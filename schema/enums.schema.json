@@ -237,6 +237,10 @@
         {
           "value": "owner_recommendation",
           "description": "AIPOS-F248 件①: 收件箱事项推荐(看板「需要你」推荐按钮; records/owner_recommendations/<事项ID>/recommend_*.md, 只追加; `lybra owner recommend --confirm` 写出并落账; 声明 verbs.schema lybra_owner_recommend; 写入 + 落账 owner_recommend.write_recommendation)"
+        },
+        {
+          "value": "session_continuation",
+          "description": "AIPOS-F298 (P1-3, P0-D): 项目顾问自主接续 Pi 原会话的不可变投递回执(records/session_continuations/<task_id>/cont_<ts>_<short>.md, 只追加; `lybra session continue --confirm` 写出; 声明 verbs.schema lybra_session_continue 与 transitions.schema record_locations.kinds.session_continuations; 唯一实现 session_control.continue_session)"
         }
       ]
     },
