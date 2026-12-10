@@ -1919,13 +1919,23 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
     json_out = bool(getattr(args, "json", False))
     cmd = args.auth_command
     if cmd == "show":
+        from tools.aipos_cli.i18n import LanguageError, resolve_language
+
+        try:
+            lang = resolve_language(args)
+        except LanguageError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return codes["usage"]
         view = {"governance_root": str(root), "authorizations": ap.authorization_overview(root),
                 "migrated_envelopes": ap.authorization_superseded_policies(root)}
         if json_out:
             print(render_json(view))
         else:
-            print(_authorization_text(view))
+            print(_authorization_text(view, lang=lang))
         return codes["ok"]
+    if getattr(args, "dry_run", False) and getattr(args, "confirm", False):
+        print("Error: --dry-run 与 --confirm 互斥，不能同时给出", file=sys.stderr)
+        return codes["usage"]
     notes: list[str] = []
     if cmd == "draft":
         from tools.aipos_cli.envelope_board import authorization_draft_from_envelopes
@@ -1941,6 +1951,19 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
             f"剩余 {e['remaining']}/{e['max_tasks']}, 到期 {e['expires_at']})" for e in draft["envelopes"]))
     elif cmd == "revoke":
         block = ap.authorization_block(root, action="revoke", notes=args.reason)
+    elif cmd == "upgrade":
+        if not getattr(args, "continuous", False):
+            print("Error: upgrade 须指定 --continuous", file=sys.stderr)
+            return codes["usage"]
+        block = ap.authorization_block(
+            root,
+            action="extend",
+            quota_mode=ap.QUOTA_MODE_OBSERVE,
+            max_tasks=0 if args.max_tasks is None else args.max_tasks,
+            expires_at=args.expires_at,
+            clear_expiry=not bool(args.expires_at),
+            notes="upgrade --continuous (quota_mode=observe)",
+        )
     else:
         modes, drivers = list(args.task_mode or []), list(args.driver or [])
         inline = [t.split(":") for t in (args.grant_lane or []) if t.count(":") == 2]
@@ -1951,12 +1974,47 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
                   file=sys.stderr)
             return codes["usage"]
         lanes += [{"repo": r, "task_modes": modes, "drivers": drivers} for r in plain]
-        if cmd == "sign" and (not lanes or not args.host or args.max_tasks is None or not args.expires_at):
-            print("Error: sign 须给 --grant-lane/--task-mode/--driver、--host、--max-tasks 与 --expires-at(期限 + 总卡数双上限必填)", file=sys.stderr)
+        hard_budget = getattr(args, "hard_budget", None)
+        qmode_arg = getattr(args, "quota_mode", None)
+        clear_expiry = bool(getattr(args, "clear_expiry", False))
+        if hard_budget is not None and qmode_arg == ap.QUOTA_MODE_OBSERVE:
+            print("Error: --hard-budget 与 --quota-mode observe 冲突(fail-closed); 需要硬预算上限请用 --hard-budget 或 --quota-mode hard_cap",
+                  file=sys.stderr)
             return codes["usage"]
+        if hard_budget is not None and args.max_tasks is not None and hard_budget != args.max_tasks:
+            print(f"Error: --hard-budget ({hard_budget}) 与 --max-tasks ({args.max_tasks}) 值不一致", file=sys.stderr)
+            return codes["usage"]
+        if clear_expiry and args.expires_at:
+            print("Error: --clear-expiry 与 --expires-at 互斥，不能同时给出", file=sys.stderr)
+            return codes["usage"]
+        if hard_budget is not None:
+            eff_mode: str | None = ap.QUOTA_MODE_HARD_CAP
+            eff_max: int | None = hard_budget
+        elif qmode_arg is not None:
+            eff_mode = qmode_arg
+            eff_max = (0 if args.max_tasks is None else args.max_tasks) if (cmd == "sign" and eff_mode == ap.QUOTA_MODE_OBSERVE) else args.max_tasks
+        elif cmd == "sign":
+            if args.max_tasks is not None:
+                eff_mode = ap.QUOTA_MODE_HARD_CAP
+                eff_max = args.max_tasks
+            else:
+                eff_mode = ap.QUOTA_MODE_OBSERVE
+                eff_max = 0
+        else:
+            eff_mode = None
+            eff_max = args.max_tasks
+        if cmd == "sign":
+            if not lanes or not args.host:
+                print("Error: sign 须给 --grant-lane/--task-mode/--driver 与 --host", file=sys.stderr)
+                return codes["usage"]
+            if eff_mode == ap.QUOTA_MODE_HARD_CAP and (eff_max is None or not args.expires_at):
+                print("Error: hard_cap 模式 sign 须同时给正整数额度(--max-tasks / --hard-budget)与 --expires-at; "
+                      "持续观测模式可省略额度与到期(或显式给 --quota-mode observe)", file=sys.stderr)
+                return codes["usage"]
         block = ap.authorization_block(root, action="grant" if cmd == "sign" else "extend", lanes=lanes,
                                        hosts=list(args.host or []), launch_harnesses=list(args.launch_harness or []),
-                                       zones_open=list(args.open_zone or []), max_tasks=args.max_tasks, expires_at=args.expires_at)
+                                       zones_open=list(args.open_zone or []), max_tasks=eff_max, expires_at=args.expires_at,
+                                       quota_mode=eff_mode, clear_expiry=clear_expiry)
     payload = {"decision_id": f"grant-{block['authorization_id']}-r{int(block['base_revision']) + 1:04d}",
                "project_authorization": block, "actor": args.actor, "decided_by_ref": args.actor}
     if args.decision_summary:
@@ -2006,27 +2064,72 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
     return codes["refused"] if reasons else codes["ok"]
 
 
-def _authorization_text(view: dict[str, Any]) -> str:
-    """`project grant show` 文本(数据 = autonomy_policy.authorization_overview, 看板「项目授权」同读)。"""
-    lines = [f"项目授权 — 治理根 {view['governance_root']}"]
+def _authorization_text(view: dict[str, Any], *, lang: str = "zh") -> str:
+    """`project grant show` 文本(数据 = autonomy_policy.authorization_overview, 看板「项目授权」同读; 支持 zh / en, en 零 CJK)。"""
+    is_en = str(lang or "zh").strip().lower() == "en"
+    lines = [f"Project grant — governance root {view['governance_root']}" if is_en
+             else f"项目授权 — 治理根 {view['governance_root']}"]
     if not view["authorizations"]:
-        lines.append("  (无项目授权: 覆盖判定只看旧信封, 行为不变)")
+        lines.append("  (no project grant: coverage falls back to legacy envelopes)" if is_en
+                     else "  (无项目授权: 覆盖判定只看旧信封, 行为不变)")
     for row in view["authorizations"]:
         if row.get("state") == "missing":
-            lines.append(f"  {row['authorization_id']}: 最新修订缺失或格式不合规")
+            lines.append(f"  {row['authorization_id']}: latest revision missing or malformed" if is_en
+                         else f"  {row['authorization_id']}: 最新修订缺失或格式不合规")
             continue
-        lines.append(f"  {row['authorization_id']} r{row['revision']} 状态={row['state']} 已放行 {row['used']}/{row['max_tasks']} 张业务卡, "
-                     f"到期 {row['expires_at']}")
-        for lane in row["lanes"]:
-            lines.append(f"    车道 {lane['repo']}: 任务类型 {', '.join(lane['task_modes'])}; 驱动方 {', '.join(lane['drivers'])}")
-        lines.append(f"    主机 {', '.join(row['hosts'])} · 拉起 {', '.join(row['launch_harnesses']) or '只手工 /go'} · "
-                     f"放开禁区 {', '.join(row['zones_open']) or '无(全禁)'}")
-        if row["supersedes_policies"]:
-            lines.append(f"    迁入的旧信封(superseded): {', '.join(row['supersedes_policies'])}")
-        for why in row["notices"]:
-            lines.append(f"    告知: {why}")
-        for rev in row["revisions"]:
-            lines.append(f"    修订 r{rev['revision']} {rev.get('action')} {rev.get('status')} @ {rev.get('revised_at')} 裁决 {rev.get('owner_approval_ref')}")
+        qmode = str(row.get("quota_mode") or "hard_cap")
+        used, max_tasks = int(row.get("used") or 0), int(row.get("max_tasks") or 0)
+        exp = str(row.get("expires_at") or "").strip()
+        if is_en:
+            if qmode == "observe":
+                quota_part = (f"released {used} business cards (soft observation threshold {max_tasks}, non-blocking)"
+                              if max_tasks > 0 else f"released {used} business cards (usage observation only, non-blocking)")
+                exp_part = f"expires {exp}" if exp else "continuous (no expiry, revocable anytime)"
+            else:
+                quota_part = f"released {used}/{max_tasks} business cards"
+                exp_part = f"expires {exp}"
+            lines.append(f"  {row['authorization_id']} r{row['revision']} state={row['state']} quota_mode={qmode} {quota_part}, {exp_part}")
+            for lane in row["lanes"]:
+                lines.append(f"    lane {lane['repo']}: task_modes {', '.join(lane['task_modes'])}; drivers {', '.join(lane['drivers'])}")
+            lines.append(f"    hosts {', '.join(row['hosts'])} | launch {', '.join(row['launch_harnesses']) or 'manual /go only'} | "
+                         f"open zones {', '.join(row['zones_open']) or 'none (all closed)'}")
+            if row["supersedes_policies"]:
+                lines.append(f"    migrated legacy envelopes (superseded): {', '.join(row['supersedes_policies'])}")
+            if row.get("notices"):
+                from tools.aipos_cli.autonomy_policy import project_authorization_declaration
+
+                notice_cfg = project_authorization_declaration()["notice"]
+                ratio = float(notice_cfg["used_ratio"])
+                expiry_days = int(notice_cfg["expiry_days"])
+                if qmode == "observe" and max_tasks > 0 and used >= max_tasks:
+                    lines.append(f"    notice: observation threshold reached ({used}/{max_tasks} business cards, non-blocking)")
+                if exp and isinstance(row.get("seconds_to_expiry"), int) and row["seconds_to_expiry"] <= expiry_days * 86400:
+                    lines.append(f"    notice: expires at {exp} ({max(0, row['seconds_to_expiry'] // 86400)} day(s) remaining)")
+                if qmode != "observe" and max_tasks > 0 and used >= ratio * max_tasks:
+                    lines.append(f"    notice: released {used}/{max_tasks} business cards (>={ratio:.0%})")
+            for rev in row["revisions"]:
+                rmode = rev.get("quota_mode") or "hard_cap"
+                lines.append(f"    revision r{rev['revision']} {rev.get('action')} {rev.get('status')} quota_mode={rmode} @ {rev.get('revised_at')} decision {rev.get('owner_approval_ref')}")
+        else:
+            if qmode == "observe":
+                quota_part = (f"已放行 {used} 张业务卡(软观测阈值 {max_tasks}, 不阻断)"
+                              if max_tasks > 0 else f"已放行 {used} 张业务卡(仅观测用量, 不阻断)")
+                exp_part = f"到期 {exp}" if exp else "持续有效(不设到期, 撤销即止)"
+            else:
+                quota_part = f"已放行 {used}/{max_tasks} 张业务卡"
+                exp_part = f"到期 {exp}"
+            lines.append(f"  {row['authorization_id']} r{row['revision']} 状态={row['state']} 模式={qmode} {quota_part}, {exp_part}")
+            for lane in row["lanes"]:
+                lines.append(f"    车道 {lane['repo']}: 任务类型 {', '.join(lane['task_modes'])}; 驱动方 {', '.join(lane['drivers'])}")
+            lines.append(f"    主机 {', '.join(row['hosts'])} · 拉起 {', '.join(row['launch_harnesses']) or '只手工 /go'} · "
+                         f"放开禁区 {', '.join(row['zones_open']) or '无(全禁)'}")
+            if row["supersedes_policies"]:
+                lines.append(f"    迁入的旧信封(superseded): {', '.join(row['supersedes_policies'])}")
+            for why in row["notices"]:
+                lines.append(f"    告知: {why}")
+            for rev in row["revisions"]:
+                rmode = rev.get("quota_mode") or "hard_cap"
+                lines.append(f"    修订 r{rev['revision']} {rev.get('action')} {rev.get('status')} 模式={rmode} @ {rev.get('revised_at')} 裁决 {rev.get('owner_approval_ref')}")
     return "\n".join(lines)
 
 
@@ -3817,12 +3920,16 @@ def build_parser() -> argparse.ArgumentParser:
     project_import_parser.add_argument("--actor", default=default_actor, help="Actor for provenance (registered_by)")
     project_import_parser.add_argument("--json", action="store_true", help="Output JSON")
 
-    # AIPOS-F224: 项目常设授权(声明 verbs.schema lybra_project_authorization; 唯一实现 autonomy_policy)
+    # AIPOS-F224 + AIPOS-F296: 项目常设授权(声明 verbs.schema lybra_project_authorization; 唯一实现 autonomy_policy)
+    from tools.aipos_cli.autonomy_policy import project_authorization_declaration
+
+    quota_mode_choices = list(project_authorization_declaration()["quota_modes"])
     project_auth_parser = project_subparsers.add_parser(
         "grant",
-        help="AIPOS-F224: project standing grant (项目常设授权; one Owner signature per project: lanes x task modes x drivers / hosts / harness "
-             "launch / expiry + total business cards / forbidden zones) replacing per-card envelopes: show (read-only), draft --from-envelopes "
-             "(migration preview), sign / extend / revoke (default local preview; --confirm signs through the gate owner_decision_record path)")
+        help="AIPOS-F224/F296: project standing grant (one Owner signature per project: lanes x task modes x drivers / hosts / harness "
+             "launch / quota_mode observe|hard_cap / optional expiry / forbidden zones) replacing per-card envelopes: show (read-only), "
+             "draft --from-envelopes (migration preview), sign / extend / upgrade --continuous / revoke (default local preview; --confirm "
+             "signs through the gate owner_decision_record path)")
     project_auth_sub = project_auth_parser.add_subparsers(dest="auth_command", required=True)
 
     def _auth_common(sub: argparse.ArgumentParser, *, write: bool) -> None:
@@ -3834,6 +3941,7 @@ def build_parser() -> argparse.ArgumentParser:
             return
         sub.add_argument("--actor", default="owner", help="Actor recorded on the Owner decision (default: owner)")
         sub.add_argument("--decision-summary", default=None, help="Decision summary (default: derived from the authorization)")
+        sub.add_argument("--dry-run", action="store_true", help="Local preview, zero writes (default; mutually exclusive with --confirm)")
         sub.add_argument("--confirm", action="store_true", help="Sign through the gate (lybra_owner_decision_record_dry_run -> _confirm, Owner-only "
                                                                 "owner_confirm); without it = local preview, zero writes")
         sub.add_argument("--connection-json", help="connection.json holding the Owner credential (token never printed, fingerprint only)")
@@ -3843,7 +3951,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                          "\"*\"); also names the project when the positional name is omitted (both given = must match). "
                                                          "Default: the gate's existing inference")
 
-    def _auth_scope(sub: argparse.ArgumentParser) -> None:
+    def _auth_scope(sub: argparse.ArgumentParser, *, allow_clear_expiry: bool = False) -> None:
         sub.add_argument("--grant-lane", dest="grant_lane", action="append", default=None, help="Lane repo (name in project.json repos.items, or the code repo path); "
                                                                        "repeatable; each gets every --task-mode and --driver given. Inline form "
                                                                        "REPO:MODE[,MODE…]:DRIVER[,DRIVER…] sets that lane's own modes and drivers "
@@ -3853,23 +3961,39 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--host", action="append", default=None, help="Allowed host label (instance host segment / validation-root host); repeatable")
         sub.add_argument("--launch-harness", action="append", default=None, help="Harness the loop may launch (enums harness.launch); repeatable")
         sub.add_argument("--open-zone", action="append", default=None, help="Open a forbidden zone (default all closed; declared zones); repeatable")
-        sub.add_argument("--max-tasks", type=int, default=None, help="Total business cards for the whole project (hard bound)")
-        sub.add_argument("--expires-at", default=None, help="Expiry ISO8601 (hard bound)")
+        sub.add_argument("--quota-mode", choices=quota_mode_choices, default=None,
+                         help="AIPOS-F296: quota mode (observe = continuous non-blocking observation; hard_cap = strict task-count cap)")
+        sub.add_argument("--hard-budget", type=int, default=None, metavar="N",
+                         help="AIPOS-F296: shorthand for --quota-mode hard_cap --max-tasks N (mutually exclusive with --quota-mode observe)")
+        sub.add_argument("--max-tasks", type=int, default=None,
+                         help="Business card budget (hard_cap) or soft observation threshold (observe; 0 = usage tracking only)")
+        sub.add_argument("--expires-at", default=None, help="Optional expiry ISO8601 (required in hard_cap mode; omit for continuous in observe mode)")
+        if allow_clear_expiry:
+            sub.add_argument("--clear-expiry", action="store_true",
+                             help="AIPOS-F296: clear expires_at so an observe grant stays continuous until project completion or Owner revocation")
 
-    auth_show = project_auth_sub.add_parser("show", help="Show authorizations (latest revision, usage, notices, revisions, migrated envelopes)")
+    auth_show = project_auth_sub.add_parser("show", help="Show project grants (latest revision, quota_mode, usage, notices, revisions, migrated envelopes)")
     _auth_common(auth_show, write=False)
-    auth_draft = project_auth_sub.add_parser("draft", help="Merge the in-use envelopes into one authorization draft (preview; --confirm signs it)")
+    auth_draft = project_auth_sub.add_parser("draft", help="Merge the in-use envelopes into one project grant draft (preview; --confirm signs it)")
     _auth_common(auth_draft, write=True)
     auth_draft.add_argument("--from-envelopes", action="store_true", required=True, help="Draft from the project's in-use envelopes")
     auth_draft.add_argument("--max-tasks", type=int, default=None, help="Override the total (default = sum of the envelopes' remaining quota)")
-    auth_sign = project_auth_sub.add_parser("sign", help="Sign a project authorization (the scope given is the whole scope)")
+    auth_sign = project_auth_sub.add_parser("sign", help="Sign a project grant (defaults to continuous observe mode when --max-tasks/--hard-budget/--quota-mode are omitted)")
     _auth_common(auth_sign, write=True)
     _auth_scope(auth_sign)
-    auth_extend = project_auth_sub.add_parser("extend", help="Extend the current authorization (lanes / modes / drivers / hosts / harnesses / "
-                                                             "zones are merged in; --max-tasks / --expires-at replace)")
+    auth_extend = project_auth_sub.add_parser("extend", help="Extend the current project grant (lanes / modes / drivers / hosts / harnesses / "
+                                                             "zones are merged in; --quota-mode / --hard-budget / --max-tasks / --expires-at / --clear-expiry update)")
     _auth_common(auth_extend, write=True)
-    _auth_scope(auth_extend)
-    auth_revoke = project_auth_sub.add_parser("revoke", help="Revoke the current authorization (a new revision with status revoked)")
+    _auth_scope(auth_extend, allow_clear_expiry=True)
+    auth_upgrade = project_auth_sub.add_parser("upgrade", help="AIPOS-F296: upgrade the current project grant to continuous observation mode (quota_mode=observe, optional expiry) without widening scope")
+    _auth_common(auth_upgrade, write=True)
+    auth_upgrade.add_argument("--continuous", action="store_true", required=True,
+                              help="Switch the current project grant to quota_mode=observe with no expiry (unless --expires-at is given) while preserving lanes/hosts/launch_harnesses/zones_open verbatim")
+    auth_upgrade.add_argument("--max-tasks", type=int, default=None,
+                              help="Optional soft observation threshold in business cards (default 0: usage tracking only, non-blocking)")
+    auth_upgrade.add_argument("--expires-at", default=None,
+                              help="Optional explicit expiry ISO8601 (default: cleared / continuous until project completion or Owner revocation)")
+    auth_revoke = project_auth_sub.add_parser("revoke", help="Revoke the current project grant (a new revision with status revoked)")
     _auth_common(auth_revoke, write=True)
     auth_revoke.add_argument("--reason", required=True, help="Why (single line)")
 

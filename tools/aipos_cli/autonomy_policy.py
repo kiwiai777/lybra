@@ -1055,30 +1055,48 @@ def envelope_usage(governance_root: Path | str, policy_id: str, *, now: datetime
         claim_records = preauthorized_claim_records(root, pid)
     used = len(cards)
     max_tasks = int(policy.get("max_tasks") or 0)
-    exp = _parse_iso(policy.get("expires_at"))
+    raw_exp = str(policy.get("expires_at") or "").strip()
+    exp = _parse_iso(raw_exp) if raw_exp else None
     state = _usage_state(policy, used, now)
-    return {"policy_id": pid, "state": state, "used": used, "max_tasks": max_tasks, "remaining": max(0, max_tasks - used),
-            "expires_at": policy.get("expires_at"), "seconds_to_expiry": int((exp - now).total_seconds()) if exp else None,
-            "released_cards": sorted(cards), "claim_records": claim_records, "policy": policy}
+    is_auth = is_authorization(policy)
+    quota_mode = authorization_quota_mode(policy) if is_auth else None
+    observe = is_auth and quota_mode == QUOTA_MODE_OBSERVE
+    remaining = None if (observe and max_tasks <= 0) else max(0, max_tasks - used)
+    out = {"policy_id": pid, "state": state, "used": used, "max_tasks": max_tasks, "remaining": remaining,
+           "expires_at": policy.get("expires_at"), "seconds_to_expiry": int((exp - now).total_seconds()) if exp else None,
+           "released_cards": sorted(cards), "claim_records": claim_records, "policy": policy}
+    if is_auth:
+        out["quota_mode"] = quota_mode
+        out["continuous"] = observe and not raw_exp
+    return out
 
 
 def _usage_state(policy: dict[str, Any], used: int, now: datetime) -> str:
-    """已载入信封 + 已放行认领计数 → 用量状态(envelope_usage 与 select_envelope 接替判定同读; 次序与门判定一致: 过期先于额度)。"""
+    """已载入信封 / 项目授权 + 已放行认领计数 → 用量状态(envelope_usage 与 select_envelope 接替判定同读; 次序与门判定一致: 过期先于额度)。"""
     try:
         max_tasks = int(policy.get("max_tasks") or 0)
     except (TypeError, ValueError):
         max_tasks = 0
-    frm, exp = _parse_iso(policy.get("active_from")), _parse_iso(policy.get("expires_at"))
+    is_auth = is_authorization(policy)
+    observe = is_auth and authorization_quota_mode(policy) == QUOTA_MODE_OBSERVE
+    raw_exp = str(policy.get("expires_at") or "").strip()
+    frm = _parse_iso(policy.get("active_from"))
+    exp = _parse_iso(raw_exp) if raw_exp else None
     holds_until(now, frm, exp)  # AIPOS-F249: not yet active / expired flip at these instants
     if policy.get("status") != POLICY_STATUS_ACTIVE or not policy.get("approved_by_owner"):
         return "inactive"
-    if frm is None or exp is None:
+    if frm is None:
+        return "invalid"
+    if observe:
+        if raw_exp and exp is None:
+            return "invalid"
+    elif exp is None:
         return "invalid"
     if now < frm:
         return "not_yet_active"
-    if now >= exp:
+    if exp is not None and now >= exp:
         return "expired"
-    if max_tasks <= 0 or used >= max_tasks:
+    if not observe and (max_tasks <= 0 or used >= max_tasks):
         return "exhausted"
     return "active"
 
@@ -1416,7 +1434,10 @@ def envelope_status(governance_root: Path | str, policy_id: str, *, now: datetim
 
 #: 授权记录载入后(normalize_authorization)的种类标记键; 值 = 声明 record_type。信封族函数据此分派, 信封本身无此键(行为不变)。
 GRANT_KIND_KEY = "grant_kind"
-_AUTH_DECL_KEYS = ("record_type", "id_template", "revision_file_template", "priority", "dimensions", "dimension_order", "zones",
+QUOTA_MODE_OBSERVE = "observe"
+QUOTA_MODE_HARD_CAP = "hard_cap"
+_AUTH_DECL_KEYS = ("record_type", "id_template", "revision_file_template", "quota_modes", "legacy_quota_mode",
+                   "default_quota_mode", "priority", "dimensions", "dimension_order", "zones",
                    "notice", "extend", "end_reason", "messages", "write_actions", "card_zones_field")
 _AUTH_MESSAGES = ("out_of_bound", "extend", "no_extend", "migrated", "notice")
 _AUTH_REVISION_RE = re.compile(r"^r(\d{1,9})\.md$")
@@ -1429,11 +1450,16 @@ AUTHORIZATION_FRONTMATTER_ORDER = [
     "revised_at", "active_from", "expires_at", "max_tasks", "lanes", "hosts", "launch_harnesses", "zones_open",
     "supersedes_policies", "previous_revision", "notes",
 ]
+_AUTHORIZATION_RENDER_ORDER = [
+    "record_type", "authorization_id", "revision", "project", "status", "approved_by_owner", "owner_approval_ref", "action",
+    "revised_at", "active_from", "expires_at", "quota_mode", "max_tasks", "lanes", "hosts", "launch_harnesses", "zones_open",
+    "supersedes_policies", "previous_revision", "notes",
+]
 
 
 def project_authorization_declaration() -> dict[str, Any]:
     """verbs.schema lybra_loop.envelope.project_authorization(fail-closed): 键齐; dimension_order 恰为 dimensions 的键; 每维有 label 与
-    error_code 且 error_code ∈ transitions envelope_guards(拒因码唯一声明); notice / extend 数值; zones 非空; messages 齐。"""
+    error_code 且 error_code ∈ transitions envelope_guards(拒因码唯一声明); notice / extend 数值; zones / quota_modes 非空; messages 齐。"""
     from tools.schema_loader import SchemaLoadError
 
     decl = loop_envelope_declaration().get("project_authorization")
@@ -1441,14 +1467,19 @@ def project_authorization_declaration() -> dict[str, Any]:
         raise SchemaLoadError(f"verbs.schema.json verbs.lybra_loop.envelope.project_authorization 未声明齐 {list(_AUTH_DECL_KEYS)}")
     dims, order = decl["dimensions"], decl["dimension_order"]
     notice, extend, msgs = decl["notice"], decl["extend"], decl["messages"]
+    qmodes = decl["quota_modes"]
     codes = set(envelope_guard_codes())
     if (not isinstance(dims, dict) or not isinstance(order, list) or set(order) != set(dims) or len(order) != len(dims)
             or any(not isinstance(v, dict) or not str(v.get("label") or "").strip() or str(v.get("error_code") or "") not in codes
                    for v in dims.values())
             or not isinstance(decl["zones"], dict) or not decl["zones"]
+            or not isinstance(qmodes, dict) or set(qmodes) != {QUOTA_MODE_OBSERVE, QUOTA_MODE_HARD_CAP}
+            or any(not isinstance(v, str) or not v.strip() for v in qmodes.values())
+            or str(decl["legacy_quota_mode"]) not in qmodes or str(decl["default_quota_mode"]) not in qmodes
             or not isinstance(notice, dict) or not isinstance(notice.get("used_ratio"), (int, float)) or isinstance(notice.get("used_ratio"), bool)
             or not isinstance(notice.get("expiry_days"), int) or isinstance(notice.get("expiry_days"), bool)
-            or not isinstance(notice.get("messages"), dict) or any(not isinstance(notice["messages"].get(k), str) for k in ("quota", "expiry"))
+            or not isinstance(notice.get("messages"), dict)
+            or any(not isinstance(notice["messages"].get(k), str) for k in ("quota", "observe_quota", "expiry"))
             or not isinstance(extend, dict) or not isinstance(extend.get("quota_step_ratio"), (int, float))
             or not isinstance(extend.get("expiry_days"), int) or extend["expiry_days"] < 1
             or not isinstance(msgs, dict) or any(not isinstance(msgs.get(k), str) for k in _AUTH_MESSAGES)
@@ -1456,9 +1487,18 @@ def project_authorization_declaration() -> dict[str, Any]:
             or not str(decl["record_type"]).strip() or "{project}" not in str(decl["id_template"])
             or "{revision" not in str(decl["revision_file_template"])):
         raise SchemaLoadError("verbs.schema.json verbs.lybra_loop.envelope.project_authorization 形不合(dimensions{label, error_code∈envelope_guards} "
-                              "与 dimension_order 一致 / zones 非空 / notice{used_ratio, expiry_days, messages{quota, expiry}} / "
+                              "与 dimension_order 一致 / zones 非空 / quota_modes{observe, hard_cap} / "
+                              "notice{used_ratio, expiry_days, messages{quota, observe_quota, expiry}} / "
                               "extend{quota_step_ratio, expiry_days≥1} / messages / write_actions{grant, extend, revoke})")
     return decl
+
+
+def authorization_quota_mode(policy: Any) -> str:
+    """AIPOS-F296: 读授权记录的 quota_mode(observe | hard_cap); 存量旧记录缺键安全回落声明 legacy_quota_mode(hard_cap)。"""
+    decl = project_authorization_declaration()
+    raw = policy.get("quota_mode") if isinstance(policy, dict) else None
+    text = str(raw or "").strip()
+    return text if text in decl["quota_modes"] else str(decl["legacy_quota_mode"])
 
 
 def is_authorization(policy: Any) -> bool:
@@ -1552,13 +1592,27 @@ def normalize_authorization(metadata: dict[str, Any], *, governance_root: Path |
     aid = str(metadata.get("authorization_id") or "").strip()
     if not aid or not POLICY_ID_PATTERN.fullmatch(aid):
         return None
+    raw_qmode = metadata.get("quota_mode")
+    if raw_qmode in (None, ""):
+        quota_mode = str(decl["legacy_quota_mode"])
+    elif isinstance(raw_qmode, str) and raw_qmode.strip() in decl["quota_modes"]:
+        quota_mode = raw_qmode.strip()
+    else:
+        return None
+    raw_max = metadata.get("max_tasks")
     try:
-        revision, max_tasks = int(metadata.get("revision")), int(metadata.get("max_tasks"))
+        revision = int(metadata.get("revision"))
+        if quota_mode == QUOTA_MODE_OBSERVE and raw_max in (None, ""):
+            max_tasks = 0
+        elif isinstance(raw_max, bool):
+            return None
+        else:
+            max_tasks = int(raw_max)
     except (TypeError, ValueError):
         return None
     lanes = _normalize_lanes(metadata.get("lanes"))
     lists = {k: _str_list(metadata.get(k)) for k in ("hosts", "launch_harnesses", "zones_open", "supersedes_policies")}
-    if revision < 1 or lanes is None or any(v is None for v in lists.values()):
+    if revision < 1 or max_tasks < 0 or lanes is None or any(v is None for v in lists.values()):
         return None
     from tools.aipos_cli.workspace_config import repo_name_set
 
@@ -1572,7 +1626,7 @@ def normalize_authorization(metadata: dict[str, Any], *, governance_root: Path |
         "owner_approval_ref": str(metadata.get("owner_approval_ref") or "").strip(),
         "action": str(metadata.get("action") or "").strip(), "revised_at": str(metadata.get("revised_at") or "").strip(),
         "active_from": str(metadata.get("active_from") or "").strip(), "expires_at": str(metadata.get("expires_at") or "").strip(),
-        "max_tasks": max_tasks, "lanes": lanes, **{k: list(v or []) for k, v in lists.items()},
+        "quota_mode": quota_mode, "max_tasks": max_tasks, "lanes": lanes, **{k: list(v or []) for k, v in lists.items()},
         "previous_revision": metadata.get("previous_revision"), "notes": str(metadata.get("notes") or "").strip(),
         # 信封族兼容键(调用方按同一 owner_policy_ref / 拉起授权 / lane 指称解析认它; 判定不读)
         "agent_or_role": "", "task_selector_task_mode": "", "task_selector_project": project, "task_selector_task_ids": [],
@@ -1778,15 +1832,23 @@ def judge_project_authorization(
         return {"matched": dimension is None, "reason": reason, "error_code": (spec or {}).get("error_code"), "dimension": dimension,
                 "label": (spec or {}).get("label"), "facts": facts, "authorization_id": aid, "revision": rev}
 
-    frm, exp = _parse_iso(auth.get("active_from")), _parse_iso(auth.get("expires_at"))
+    quota_mode = authorization_quota_mode(auth)
+    raw_exp = str(auth.get("expires_at") or "").strip()
+    frm = _parse_iso(auth.get("active_from"))
+    exp = _parse_iso(raw_exp) if raw_exp else None
     holds_until(now, frm, exp)  # AIPOS-F249: not yet active / expired flip at these instants
     if auth.get("status") != POLICY_STATUS_ACTIVE or not auth.get("approved_by_owner"):
         return verdict("revoked", f"project grant {aid} r{rev} status={auth.get('status') or 'unset'} (not active / not owner-approved)")
-    if frm is None or exp is None:
+    if frm is None:
+        return verdict("expiry", f"project grant {aid} r{rev} active_from missing or unparseable")
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        if raw_exp and exp is None:
+            return verdict("expiry", f"project grant {aid} r{rev} expires_at unparseable ({raw_exp!r})")
+    elif exp is None:
         return verdict("expiry", f"project grant {aid} r{rev} time window missing or unparseable")
     if now < frm:
         return verdict("not_yet_active", f"project grant {aid} r{rev} not yet active (active_from={auth.get('active_from')})")
-    if now >= exp:
+    if exp is not None and now >= exp:
         return verdict("expiry", f"project grant {aid} r{rev} expired (expires_at={auth.get('expires_at')})")
     if project and auth.get("project") and str(project).strip() != auth["project"]:
         return verdict("project", f"card project {project!r} ≠ grant project {auth['project']!r}")
@@ -1834,6 +1896,9 @@ def judge_project_authorization(
         facts["zones_closed"] = closed
         return verdict("zone", f"card touches forbidden zones {closed} (zones_open={auth.get('zones_open')})")
     max_tasks = int(auth.get("max_tasks") or 0)
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        threshold_note = f", soft observation threshold {max_tasks}" if max_tasks > 0 else ", usage observation only"
+        return verdict(None, f"matched project grant {aid} r{rev} (quota_mode=observe; released {released_count} business cards{threshold_note})")
     if max_tasks <= 0 or (released_count >= max_tasks and not card_released):
         return verdict("quota", f"grant count bound reached ({released_count}/{max_tasks} business cards)")
     if card_released:
@@ -1930,18 +1995,25 @@ def authorization_refusal(
 
 
 def authorization_notices(governance_root: Path | str, authorization_id: str, *, now: datetime | None = None) -> list[str]:
-    """告知(第二档, 不阻塞; 唯一判定): 有效授权已放行根业务卡 ≥ notice.used_ratio × 总卡数, 或距到期 ≤ notice.expiry_days 天 = 各一行。
+    """告知(第二档, 不阻塞; 唯一判定): hard_cap 模式下已放行根业务卡 ≥ notice.used_ratio × 总卡数, observe 模式下设了正整数软阈值且
+    已放行根业务卡 ≥ max_tasks(标明不阻断推进), 或显式设了到期且距到期 ≤ notice.expiry_days 天 = 各一行。
     无效 / 用尽 / 过期 = [](越界走 authorization_refusal, 不归告知管)。看板「项目授权」/ 收件箱 / loop 启动行同读。"""
     decl = project_authorization_declaration()
     notice = decl["notice"]
     usage = envelope_usage(governance_root, authorization_id, now=now)
     if usage.get("state") != "active":
         return []
+    policy = usage.get("policy") or {}
+    quota_mode = authorization_quota_mode(policy)
     out: list[str] = []
     used, max_tasks = int(usage.get("used") or 0), int(usage.get("max_tasks") or 0)
-    ratio = float(notice["used_ratio"])
-    if max_tasks > 0 and used >= ratio * max_tasks:
-        out.append(str(notice["messages"]["quota"]).format(used=used, max_tasks=max_tasks, ratio=ratio))
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        if max_tasks > 0 and used >= max_tasks:
+            out.append(str(notice["messages"]["observe_quota"]).format(used=used, max_tasks=max_tasks))
+    else:
+        ratio = float(notice["used_ratio"])
+        if max_tasks > 0 and used >= ratio * max_tasks:
+            out.append(str(notice["messages"]["quota"]).format(used=used, max_tasks=max_tasks, ratio=ratio))
     seconds = usage.get("seconds_to_expiry")
     if isinstance(seconds, int) and seconds <= int(notice["expiry_days"]) * 86400:
         out.append(str(notice["messages"]["expiry"]).format(expires_at=usage.get("expires_at"), days=max(0, seconds // 86400),
@@ -1965,30 +2037,44 @@ def authorization_overview(governance_root: Path | str, *, now: datetime | None 
             out.append({"authorization_id": aid, "state": "missing", "revisions": history})
             continue
         usage = envelope_usage(root, aid, now=now)
+        quota_mode = authorization_quota_mode(auth)
         out.append({
             "authorization_id": aid, "revision": auth["revision"], "revision_path": auth["revision_path"], "project": auth["project"],
-            "state": usage.get("state"), "status": auth["status"], "used": usage.get("used"), "max_tasks": usage.get("max_tasks"),
+            "state": usage.get("state"), "status": auth["status"], "quota_mode": quota_mode,
+            "continuous": quota_mode == QUOTA_MODE_OBSERVE and not bool(auth["expires_at"]),
+            "used": usage.get("used"), "max_tasks": usage.get("max_tasks"),
             "remaining": usage.get("remaining"), "active_from": auth["active_from"], "expires_at": auth["expires_at"],
             "seconds_to_expiry": usage.get("seconds_to_expiry"), "lanes": auth["lanes"], "hosts": auth["hosts"],
             "launch_harnesses": auth["launch_harnesses"], "zones_open": auth["zones_open"],
             "supersedes_policies": auth["supersedes_policies"], "owner_approval_ref": auth["owner_approval_ref"],
             "released_cards": usage.get("released_cards") or [], "notices": authorization_notices(root, aid, now=now),
-            "revisions": [{k: r.get(k) for k in ("revision", "action", "status", "revised_at", "owner_approval_ref", "max_tasks",
-                                                  "expires_at", "invalid")} for r in history],
+            "revisions": [{k: r.get(k) for k in ("revision", "action", "status", "revised_at", "owner_approval_ref", "quota_mode",
+                                                  "max_tasks", "expires_at", "invalid")} for r in history],
         })
     return out
 
 
 def authorization_notice_command(governance_root: Path | str, row: dict[str, Any], *, now: datetime | None = None) -> str:
-    """AIPOS-F232 件③: 告知行的扩大授权建议命令(唯一渲染; 收件箱告知 / loop status / brief 同读): 总卡数 + max(1, ceil(extend.quota_step_ratio ×
-    原总卡数)), 到期 = 现在 + extend.expiry_days 天(声明 project_authorization.extend)。row = authorization_overview 的一行。"""
+    """AIPOS-F232 件③ + AIPOS-F296: 告知行的扩大 / 调整授权建议命令(唯一渲染; 收件箱告知 / loop status / brief 同读): hard_cap 为总卡数 +
+    max(1, ceil(extend.quota_step_ratio × 原总卡数)) 与到期 + extend.expiry_days 天; observe 仅调整软阈值或已设到期(不给持续模式强加到期)。"""
     import math
     from datetime import timedelta
 
     from tools.aipos_cli.clock import iso_z
 
     decl = project_authorization_declaration()
+    quota_mode = authorization_quota_mode(row)
     total = int(row.get("max_tasks") or 0)
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        flags: list[str] = []
+        used = int(row.get("used") or 0)
+        if total > 0 and used >= total:
+            step = max(1, math.ceil(float(decl["extend"]["quota_step_ratio"]) * total))
+            flags.append(f"--max-tasks {max(total, used) + step}")
+        if str(row.get("expires_at") or "").strip():
+            later = iso_z(((now or judged_now(utc_now)) + timedelta(days=int(decl["extend"]["expiry_days"]))).replace(microsecond=0))
+            flags.append(f"--expires-at {later}")
+        return render_authorization_command(governance_root, "extend", flags or ["--max-tasks 0"])
     step = max(1, math.ceil(float(decl["extend"]["quota_step_ratio"]) * total))
     later = iso_z(((now or judged_now(utc_now)) + timedelta(days=int(decl["extend"]["expiry_days"]))).replace(microsecond=0))  # time field
     return render_authorization_command(governance_root, "extend", [f"--max-tasks {total + step}", f"--expires-at {later}"])
@@ -1996,10 +2082,9 @@ def authorization_notice_command(governance_root: Path | str, row: dict[str, Any
 
 def authorization_warnings(governance_root: Path | str, *, now: datetime | None = None,
                            authorization_id: str | None = None) -> list[dict[str, Any]]:
-    """AIPOS-F232 件③(F224 执行体自报: loop status / brief 预警只认信封): 有告知(authorization_notices: 已用 ≥ notice.used_ratio / 到期前
-    notice.expiry_days 天)的项目授权各一行 {authorization_id, revision, why, command, line, used, max_tasks, expires_at, drivers}; line =
-    messages.notice + 扩大命令(authorization_notice_command)。authorization_id 给定 = 只看该份。brief / loop status / 收件箱告知同读, 判定只在
-    authorization_notices。"""
+    """AIPOS-F232 件③(F224 执行体自报: loop status / brief 预警只认信封) + AIPOS-F296: 有告知(authorization_notices: hard_cap 已用 ≥
+    notice.used_ratio / observe 达到软观测阈值 / 到期前 notice.expiry_days 天)的项目授权各一行 {authorization_id, revision, quota_mode,
+    continuous, why, command, line, used, max_tasks, expires_at, drivers}; line = messages.notice + 建议命令。authorization_id 给定 = 只看该份。"""
     decl = project_authorization_declaration()
     out: list[dict[str, Any]] = []
     for row in authorization_overview(governance_root, now=now):
@@ -2008,9 +2093,13 @@ def authorization_warnings(governance_root: Path | str, *, now: datetime | None 
         if not row.get("notices"):
             continue
         aid, why = str(row["authorization_id"]), "; ".join(row["notices"])
+        quota_mode = authorization_quota_mode(row)
         command = authorization_notice_command(governance_root, row, now=now)
-        line = decl["messages"]["notice"].format(authorization_id=aid, why=why) + f"; 扩大授权(Owner 执行): {command}"
-        out.append({"authorization_id": aid, "revision": row.get("revision"), "why": why, "command": command, "line": line,
+        suffix = (f"; 调整观测阈值/到期(可选, 不阻断推进): {command}" if quota_mode == QUOTA_MODE_OBSERVE
+                  else f"; 扩大授权(Owner 执行): {command}")
+        line = decl["messages"]["notice"].format(authorization_id=aid, why=why) + suffix
+        out.append({"authorization_id": aid, "revision": row.get("revision"), "quota_mode": quota_mode,
+                    "continuous": bool(row.get("continuous")), "why": why, "command": command, "line": line,
                     "used": row.get("used"), "max_tasks": row.get("max_tasks"), "expires_at": row.get("expires_at"),
                     "notices": list(row["notices"]),
                     "drivers": sorted({d for lane in row.get("lanes") or [] for d in lane.get("drivers") or []})})
@@ -2030,14 +2119,16 @@ def authorization_block(
     zones_open: list[str] | None = None,
     max_tasks: int | None = None,
     expires_at: str | None = None,
+    quota_mode: str | None = None,
+    clear_expiry: bool = False,
     supersedes_policies: list[str] | None = None,
     notes: str = "",
     authorization_id: str | None = None,
 ) -> dict[str, Any]:
-    """owner_decision_record payload 的 project_authorization 块唯一构造(CLI / 看板 / 收件箱扩大授权同调)。
+    """owner_decision_record payload 的 project_authorization 块唯一构造(CLI / 看板 / 收件箱扩大授权 / grant upgrade --continuous 同调)。
     grant = 给出的范围即全集(无现授权时 base_revision 0); extend = 在最新修订上并入(车道按仓合并任务类型与驱动方, 主机 / 拉起 / 禁区 / 迁入信封取并集,
-    max_tasks / expires_at 给出即替换); revoke = 照抄最新修订、status 改撤销。时刻(active_from / revised_at)在此定死, 预演与确认同一快照。
-    不校验(校验唯一在 build_authorization_decision, 预演即见拒因)。"""
+    quota_mode / max_tasks / expires_at / clear_expiry 给出即替换, 否则继承上一修订); revoke = 照抄最新修订、status 改撤销。
+    时刻(active_from / revised_at)在此定死, 预演与确认同一快照。不校验(校验唯一在 build_authorization_decision, 预演即见拒因)。"""
     from tools.aipos_cli.clock import iso_z
     from tools.aipos_cli.workspace_config import read_project_json
 
@@ -2049,17 +2140,24 @@ def authorization_block(
     base = int(current["revision"]) if current else max([n for n, _p in _revision_files(authorizations_dir(root) / aid)] or [0])
     stamp = iso_z(now.replace(microsecond=0))
     if action == "grant" or current is None:
+        eff_mode = (str(quota_mode).strip() if quota_mode is not None
+                    else (QUOTA_MODE_HARD_CAP if max_tasks is not None else QUOTA_MODE_OBSERVE))
+        eff_max = (0 if max_tasks is None else max_tasks) if eff_mode == QUOTA_MODE_OBSERVE else max_tasks
+        eff_exp = "" if clear_expiry else ("" if (expires_at is None and eff_mode == QUOTA_MODE_OBSERVE) else expires_at)
         block = {"lanes": _normalize_lanes(lanes) or list(lanes or []), "hosts": list(dict.fromkeys(hosts or [])),
                  "launch_harnesses": list(dict.fromkeys(launch_harnesses or [])), "zones_open": list(dict.fromkeys(zones_open or [])),
-                 "max_tasks": max_tasks, "expires_at": expires_at, "active_from": stamp,
+                 "quota_mode": eff_mode, "max_tasks": eff_max, "expires_at": eff_exp, "active_from": stamp,
                  "supersedes_policies": list(dict.fromkeys(supersedes_policies or []))}
     else:
+        eff_mode = str(quota_mode).strip() if quota_mode is not None else authorization_quota_mode(current)
+        eff_exp = "" if clear_expiry else (str(expires_at).strip() if expires_at is not None else current["expires_at"])
         merged = _normalize_lanes(list(current["lanes"]) + list(lanes or [])) or list(current["lanes"])
         block = {"lanes": merged, "hosts": list(dict.fromkeys(list(current["hosts"]) + list(hosts or []))),
                  "launch_harnesses": list(dict.fromkeys(list(current["launch_harnesses"]) + list(launch_harnesses or []))),
                  "zones_open": list(dict.fromkeys(list(current["zones_open"]) + list(zones_open or []))),
+                 "quota_mode": eff_mode,
                  "max_tasks": int(max_tasks) if max_tasks is not None else current["max_tasks"],
-                 "expires_at": expires_at or current["expires_at"], "active_from": current["active_from"],
+                 "expires_at": eff_exp, "active_from": current["active_from"],
                  "supersedes_policies": list(dict.fromkeys(list(current["supersedes_policies"]) + list(supersedes_policies or [])))}
     return {"action": action, "authorization_id": aid, "project": project, "base_revision": base, "revised_at": stamp,
             "notes": str(notes or "").strip(), **block}
@@ -2096,18 +2194,49 @@ def _validate_authorization_block(root: Path, block: Any, blocking: list[str]) -
         blocking.append(f"授权 {aid} 最新修订 r{latest}, 本次基于 r{base}(预演已过期或并发修订), 请重新预演")
     if action in ("extend", "revoke") and (current is None or current.get("status") != POLICY_STATUS_ACTIVE):
         blocking.append(f"授权 {aid} 无生效修订, 不能 {action}(先 grant)")
+    raw_qmode = block.get("quota_mode")
+    if raw_qmode in (None, ""):
+        quota_mode = str(decl["legacy_quota_mode"])
+    elif isinstance(raw_qmode, str) and raw_qmode.strip() in decl["quota_modes"]:
+        quota_mode = raw_qmode.strip()
+    else:
+        quota_mode = str(decl["legacy_quota_mode"])
+        blocking.append(f"project_authorization.quota_mode={raw_qmode!r} 不在 {list(decl['quota_modes'])}")
     revised = _parse_iso(block.get("revised_at"))
-    frm, exp = _parse_iso(block.get("active_from")), _parse_iso(block.get("expires_at"))
-    if revised is None or frm is None or exp is None:
-        blocking.append("project_authorization 须带可解析的 revised_at / active_from / expires_at(ISO8601)")
-    elif exp <= frm:
-        blocking.append("project_authorization.expires_at 须晚于 active_from")
-    try:
-        max_tasks = int(block.get("max_tasks"))
-    except (TypeError, ValueError):
+    frm = _parse_iso(block.get("active_from"))
+    raw_exp = str(block.get("expires_at") or "").strip()
+    exp = _parse_iso(raw_exp) if raw_exp else None
+    if revised is None or frm is None:
+        blocking.append("project_authorization 须带可解析的 revised_at / active_from(ISO8601)")
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        if raw_exp:
+            if exp is None:
+                blocking.append(f"project_authorization.expires_at={raw_exp!r} 不可解析(ISO8601)")
+            elif frm is not None and exp <= frm:
+                blocking.append("project_authorization.expires_at 须晚于 active_from")
+    else:
+        if exp is None:
+            blocking.append("project_authorization 须带可解析的 expires_at(ISO8601; hard_cap 模式必填)")
+        elif frm is not None and exp <= frm:
+            blocking.append("project_authorization.expires_at 须晚于 active_from")
+    raw_max = block.get("max_tasks")
+    if quota_mode == QUOTA_MODE_OBSERVE and raw_max in (None, ""):
         max_tasks = 0
-    if max_tasks <= 0 or isinstance(block.get("max_tasks"), bool):
-        blocking.append("project_authorization.max_tasks 须为正整数(总卡数硬上限必填)")
+    elif isinstance(raw_max, bool):
+        max_tasks = -1
+        blocking.append("project_authorization.max_tasks 须为整数(不能为布尔)")
+    else:
+        try:
+            max_tasks = int(raw_max)
+        except (TypeError, ValueError):
+            max_tasks = -1
+            blocking.append("project_authorization.max_tasks 须为整数")
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        if max_tasks < 0:
+            blocking.append("project_authorization.max_tasks 在 observe 模式下须为 ≥0 的整数(0 = 仅统计用量, 正整数 = 软观测阈值)")
+    else:
+        if max_tasks <= 0:
+            blocking.append("project_authorization.max_tasks 须为正整数(hard_cap 模式总卡数硬上限必填)")
     lanes = _normalize_lanes(block.get("lanes"))
     if lanes is None:
         blocking.append("project_authorization.lanes 须为非空 [{repo, task_modes(非空), drivers(非空)}]")
@@ -2148,7 +2277,8 @@ def _validate_authorization_block(root: Path, block: Any, blocking: list[str]) -
         "authorization_id": aid, "revision": latest + 1, "project": project,
         "status": "revoked" if action == "revoke" else POLICY_STATUS_ACTIVE, "approved_by_owner": True,
         "owner_approval_ref": "", "action": action, "revised_at": str(block.get("revised_at") or ""),
-        "active_from": str(block.get("active_from") or ""), "expires_at": str(block.get("expires_at") or ""), "max_tasks": max_tasks,
+        "active_from": str(block.get("active_from") or ""), "expires_at": raw_exp,
+        "quota_mode": quota_mode, "max_tasks": max_tasks,
         "lanes": lanes, "hosts": hosts, "launch_harnesses": launch, "zones_open": zones, "supersedes_policies": supersedes,
         "previous_revision": latest or None, "notes": str(block.get("notes") or "").strip(),
     }
@@ -2157,8 +2287,19 @@ def _validate_authorization_block(root: Path, block: Any, blocking: list[str]) -
 def build_authorization_markdown(record: dict[str, Any]) -> str:
     """授权修订工件唯一渲染(只经 owner_decision_record 写路径落盘 = Owner 一次手确认; 红线 1: 预授权不是委托)。"""
     decl = project_authorization_declaration()
-    metadata = {"record_type": decl["record_type"], **{k: record.get(k) for k in AUTHORIZATION_FRONTMATTER_ORDER if k != "record_type"}}
+    quota_mode = authorization_quota_mode(record)
+    metadata = {"record_type": decl["record_type"], **{k: record.get(k) for k in _AUTHORIZATION_RENDER_ORDER if k != "record_type"}}
+    metadata["quota_mode"] = quota_mode
     zones_open = ", ".join(record.get("zones_open") or []) or "none (all forbidden zones closed)"
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        exp_text = (f"until `{record['expires_at']}` (from `{record['active_from']}`)" if record.get("expires_at")
+                    else f"continuous (from `{record['active_from']}`, no expiry, revocable anytime)")
+        quota_text = (f"soft observation threshold {record['max_tasks']} business cards (non-blocking)"
+                      if int(record.get("max_tasks") or 0) > 0 else "usage observation only (non-blocking)")
+        bounds_line = f"- Quota mode: `{quota_mode}` ({quota_text}); validity: {exp_text}."
+    else:
+        bounds_line = (f"- Quota mode: `{quota_mode}`; bounds: until `{record['expires_at']}` (from `{record['active_from']}`) "
+                       f"and at most {record['max_tasks']} business cards in total.")
     body = "\n".join([
         f"# Project Authorization: {record['authorization_id']} (r{record['revision']})", "",
         "## Scope", "",
@@ -2167,13 +2308,13 @@ def build_authorization_markdown(record: dict[str, Any]) -> str:
         f"- Hosts: {', '.join(record.get('hosts') or []) or 'none'}.",
         f"- Harness launch: {', '.join(record.get('launch_harnesses') or []) or 'none (manual /go only)'}.",
         f"- Open forbidden zones: {zones_open}.",
-        f"- Bounds: until `{record['expires_at']}` (from `{record['active_from']}`) and at most {record['max_tasks']} business cards in total.",
+        bounds_line,
         f"- Supersedes envelopes: {', '.join(record.get('supersedes_policies') or []) or 'none'}.",
         f"- Owner approval: `{record['owner_approval_ref']}`.", "",
         "## Boundary", "",
         render_envelope_boundary(record.get("launch_harnesses")), "",
     ])
-    return render_markdown(metadata, body, AUTHORIZATION_FRONTMATTER_ORDER)
+    return render_markdown(metadata, body, _AUTHORIZATION_RENDER_ORDER)
 
 
 def client_tag(project: str) -> str:
@@ -2201,13 +2342,21 @@ def _synthesize_authorization_decision(payload: dict[str, Any], record: dict[str
     digest = hashlib.sha256(json.dumps({k: v for k, v in record.items() if k != "owner_approval_ref"}, ensure_ascii=False,
                                        sort_keys=True).encode("utf-8")).hexdigest()
     surface = str(payload.get("capture_surface") or "cli").strip() or "cli"
+    quota_mode = authorization_quota_mode(record)
+    if quota_mode == QUOTA_MODE_OBSERVE:
+        quota_desc = (f"quota_mode=observe (soft threshold {record['max_tasks']} business cards)"
+                      if int(record.get("max_tasks") or 0) > 0 else "quota_mode=observe (usage tracking only)")
+        exp_desc = f"until {record['expires_at']}" if record.get("expires_at") else "continuous (no expiry)"
+    else:
+        quota_desc = f"quota_mode=hard_cap (max {record['max_tasks']} business cards)"
+        exp_desc = f"until {record['expires_at']}"
     return {
         "decision_id": str(payload.get("decision_id") or "").strip() or f"grant-{aid}-r{rev:04d}",
         "decision_type": f"project_authorization_{action}", "decision_status": "approved", "decided_at": record["revised_at"],
         "decided_by_ref": decided_by, "captured_by": captured_by, "capture_surface": surface,
         "decision_summary": (str(payload.get("decision_summary") or "").strip()
                              or f"{action} project grant {aid} r{rev}: {len(record['lanes'])} lane(s), hosts {record['hosts']}, "
-                                f"max {record['max_tasks']} business cards, until {record['expires_at']}")[:320],
+                                f"{quota_desc}, {exp_desc}")[:320],
         "decision_rationale": str(payload.get("decision_rationale") or "").strip() or None,
         "applies_to": {"project": project if project == tag else None, "task_id": str(payload.get("task_id") or "").strip() or None,
                        "external_ref": external_ref},
@@ -2378,8 +2527,11 @@ def authorization_refusal_message(governance_root: Path | str, refusal: dict[str
                                                                          "--max-tasks <总卡数> --expires-at <到期>"])
         tail = msgs["no_extend"].format(dimension_label=refusal.get("label") or refusal.get("dimension"), command=command)
     auth = refusal.get("auth") or {}
-    state = {"policy_id": refusal.get("authorization_id"), "state": refusal.get("dimension"), "used": refusal.get("used"),
-             "max_tasks": auth.get("max_tasks"), "remaining": max(0, int(auth.get("max_tasks") or 0) - int(refusal.get("used") or 0)),
+    qmode = authorization_quota_mode(auth) if auth else None
+    max_tasks = int(auth.get("max_tasks") or 0)
+    rem = None if (qmode == QUOTA_MODE_OBSERVE and max_tasks <= 0) else max(0, max_tasks - int(refusal.get("used") or 0))
+    state = {"policy_id": refusal.get("authorization_id"), "state": refusal.get("dimension"), "quota_mode": qmode,
+             "used": refusal.get("used"), "max_tasks": auth.get("max_tasks"), "remaining": rem,
              "expires_at": auth.get("expires_at"), "renew_command": command, "next_policy_id": refusal.get("authorization_id"),
              "note": f"越界维度 {refusal.get('label')}", "quota_line": (extension or {}).get("change") or ""}
     return {"message": f"{head}\n{tail}", "command": command, "extension": extension, "state": state}
