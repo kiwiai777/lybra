@@ -2062,6 +2062,7 @@
           "restart_limit": "子进程达重拉上限",
           "aborted": "收尾异常退出"
         },
+        "board_disabled": "看板已停用(--no-board)",
         "line_stopped": "门进程: {label}(supervisor 于 {stopped_at} 退出: {reason}; 最后所记 pid 留在 service_state.json 供排查)",
         "line_recorded": "门进程: {label}({parts}; 前台 serve 由 `lybra serve stop` 停止)",
         "line_none": "门进程: {label}"
@@ -2077,6 +2078,7 @@
           "restart_limit": "a child process hit the restart limit",
           "aborted": "exited abnormally while finishing"
         },
+        "board_disabled": "board disabled (--no-board)",
         "line_stopped": "Gate processes: {label} (supervisor exited at {stopped_at}: {reason}; the last recorded pids stay in service_state.json for troubleshooting)",
         "line_recorded": "Gate processes: {label} ({parts}; a foreground serve is stopped with `lybra serve stop`)",
         "line_none": "Gate processes: {label}"

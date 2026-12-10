@@ -639,12 +639,22 @@ def render_connection_table(report: dict[str, Any], lang: str | None = None) -> 
     # AIPOS-346 S3: show rotated_at if present
     rotated_at = connection.get("rotated_at")
     rotated_line = f"Rotated: {rotated_at}" if rotated_at else ""
-    
+    service_state = report.get("service_state") if isinstance(report.get("service_state"), dict) else {}
+    raw_board_enabled = report.get("board_enabled")
+    if raw_board_enabled is None:
+        raw_board_enabled = service_state.get("board_enabled")
+    board_enabled = True if raw_board_enabled is None else bool(raw_board_enabled)
+    board_line = (
+        f"Board: {board.get('url') or '(missing)'}"
+        if board_enabled
+        else "Board: (disabled; --no-board)"
+    )
+
     lines = [
         "Lybra service mode",
         "",
         f"Workspace: {workspace_status}",
-        f"Board: {board.get('url') or '(missing)'}",
+        board_line,
         f"MCP:   {mcp.get('rpc_url') or '(missing)'}",
     ]
     if rotated_line:
@@ -727,11 +737,14 @@ def status_report(workspace_root: Path, *, connection_target: Path | None = None
 
 def redacted_service_state(state: dict[str, Any]) -> dict[str, Any]:
     """serve status 的 state 投影。AIPOS-F268 件④: state 已标停止(stopped_at)= 未运行, 不列旧 pid(旧 pid 只留在
-    service_state.json 供排查); 无 state = 无运行记录; 其余 = 列出所记 supervisor / 子进程。"""
+    service_state.json 供排查); 无 state = 无运行记录; 其余 = 列出所记 supervisor / 子进程。
+    AIPOS-F295: board_enabled 缺键按 True 向后兼容旧 service_state.json。"""
+    board_enabled = True if state.get("board_enabled") is None else bool(state.get("board_enabled"))
     if state.get("stopped_at"):
         reason = str(state.get("stopped_reason") or "")
         return {
             "mode": state.get("mode"),
+            "board_enabled": board_enabled,
             "started_at": state.get("started_at"),
             "status": "stopped",
             "label": _serve_text("state_labels.stopped"),
@@ -749,6 +762,7 @@ def redacted_service_state(state: dict[str, Any]) -> dict[str, Any]:
     status = "recorded" if (processes or isinstance(supervisor, dict)) else "none"
     return {
         "mode": state.get("mode"),
+        "board_enabled": board_enabled,
         "started_at": state.get("started_at"),
         "status": status,
         "label": _serve_text(f"state_labels.{status}"),
@@ -774,17 +788,21 @@ def _serve_text(key: str, /, **values: Any) -> str:
 
 
 def render_service_state_line(service_state: dict[str, Any] | None, lang: str | None = None) -> str:
-    """AIPOS-F268 件④: serve status 人读的门进程一行(未运行 / 所记 pid / 无记录)。AIPOS-F277: lang = 用户语言(缺省 = 缺省语言)。"""
+    """AIPOS-F268 件④: serve status 人读的门进程一行(未运行 / 所记 pid / 无记录)。AIPOS-F277: lang = 用户语言(缺省 = 缺省语言)。
+    AIPOS-F295: board_enabled=False 时标注无看板模式(单子进程 MCP 正常显示, 不误报缺 board 子进程)。"""
     from tools.aipos_cli.i18n import pick
 
     st = service_state or {}
     label = st.get("label") or _serve_text("state_labels.none")
+    board_enabled = True if st.get("board_enabled") is None else bool(st.get("board_enabled"))
     if st.get("status") == "stopped":
         return pick(_serve_text("line_stopped", label=label, stopped_at=st.get("stopped_at"), reason=st.get("stopped_reason_label")), lang)
     if st.get("status") == "recorded":
         sup = st.get("supervisor") or {}
         parts = [f"supervisor pid {sup.get('pid')}"] if sup else []
         parts += [f"{p.get('name')} pid {p.get('pid')}" for p in st.get("processes") or []]
+        if not board_enabled:
+            parts.append(pick(_serve_text("board_disabled"), lang))
         return pick(_serve_text("line_recorded", label=label, parts=", ".join(parts)), lang)
     return pick(_serve_text("line_none", label=label), lang)
 
@@ -1009,6 +1027,7 @@ def start_report(
     board_advertise_host: str | None = None,
     mcp_advertise_host: str | None = None,
     reuse_port: bool = False,
+    no_board: bool = False,
 ) -> dict[str, Any]:
     # AIPOS-349: default is workspace path (<workspace>/.lybra/connection.json) via _resolve_connection_target.
     # No fallback to global agent-side credentials.
@@ -1020,6 +1039,8 @@ def start_report(
     #  (F-258-2) bind (child --host) and advertise (client URLs) are split: rpc_url/sse_url/board
     #    url carry the ADVERTISE host; a wildcard bind (0.0.0.0) REQUIRES an explicit advertise
     #    or the call BLOCKs fail-closed (a 0.0.0.0 URL is unusable by clients).
+    # AIPOS-F295: no_board=True (MCP-only mode) skips board bind/advertise blocking checks and board
+    # port probes while preserving connection.json format compatibility.
     blocking, warnings = check_service_permissions(
         workspace_root, for_secret_use=True, connection_target=connection_target
     )
@@ -1032,11 +1053,19 @@ def start_report(
     )
     stored_board = stored.get("board") if isinstance(stored, dict) and isinstance(stored.get("board"), dict) else {}
     stored_mcp = stored.get("mcp") if isinstance(stored, dict) and isinstance(stored.get("mcp"), dict) else {}
-    board_bind, board_adv, board_block = _resolve_bind_advertise(
-        label="board", workspace_root=workspace_root, param_host=board_host,
-        param_advertise=board_advertise_host, stored_host=stored_board.get("host"),
-        stored_advertise=stored_board.get("advertise_host"), default_host=DEFAULT_BOARD_HOST,
-    )
+    if no_board:
+        board_bind = _normalize_host(board_host) or _normalize_host(stored_board.get("host")) or DEFAULT_BOARD_HOST
+        board_adv_raw = _normalize_host(board_advertise_host) or (
+            _normalize_host(stored_board.get("advertise_host")) if board_host is None else ""
+        )
+        board_adv = _advertise_or_bind(board_bind, board_adv_raw)
+        board_block = None
+    else:
+        board_bind, board_adv, board_block = _resolve_bind_advertise(
+            label="board", workspace_root=workspace_root, param_host=board_host,
+            param_advertise=board_advertise_host, stored_host=stored_board.get("host"),
+            stored_advertise=stored_board.get("advertise_host"), default_host=DEFAULT_BOARD_HOST,
+        )
     mcp_bind, mcp_adv, mcp_block = _resolve_bind_advertise(
         label="mcp", workspace_root=workspace_root, param_host=mcp_host,
         param_advertise=mcp_advertise_host, stored_host=stored_mcp.get("host"),
@@ -1052,7 +1081,8 @@ def start_report(
     if conn_exists:
         config = stored
         if host_param_given:
-            config["board"] = _board_block(board_bind, board_adv, int(stored_board.get("port") or DEFAULT_BOARD_PORT))
+            if not no_board or board_host is not None or board_advertise_host is not None:
+                config["board"] = _board_block(board_bind, board_adv, int(stored_board.get("port") or DEFAULT_BOARD_PORT))
             config["mcp"] = _mcp_block(mcp_bind, mcp_adv, int(stored_mcp.get("port") or DEFAULT_MCP_PORT))
             write_connection_config(workspace_root, config, connection_target=connection_target)
     else:
@@ -1072,6 +1102,7 @@ def start_report(
             "ok": True,
             "verdict": Verdict.PASS,
             "workspace_root": str(workspace_root),
+            "board_enabled": not no_board,
             "connection_path": str(connection_path(workspace_root, connection_target=connection_target)),
             "connection": redacted_connection(config),
             "service_state": None,
@@ -1079,7 +1110,14 @@ def start_report(
             "blocking_reasons": [],
             "secrets_notice": "Raw role tokens were written only to <workspace>/.lybra/connection.json and are not printed.",
         }
-    return _run_supervisor(workspace_root, config, warnings=warnings, connection_target=connection_target, reuse_port=reuse_port)
+    return _run_supervisor(
+        workspace_root,
+        config,
+        warnings=warnings,
+        connection_target=connection_target,
+        reuse_port=reuse_port,
+        no_board=no_board,
+    )
 
 
 def _build_child_commands(
@@ -1139,9 +1177,11 @@ def _run_supervisor(
     warnings: list[dict[str, Any]],
     connection_target: Path | None = None,
     reuse_port: bool = False,
+    no_board: bool = False,
 ) -> dict[str, Any]:
     board = config.get("board") if isinstance(config.get("board"), dict) else {}
     mcp = config.get("mcp") if isinstance(config.get("mcp"), dict) else {}
+    board_enabled = not no_board
     child_workspace_root = Path(str(config.get("workspace_root") or workspace_root)).expanduser().resolve()
     env = os.environ.copy()
     # AIPOS-F106 件③: 子进程只带新名 LYBRA_WORKSPACE_ROOT; 继承来的废弃旧名剔除(免子进程重复告警/歧义)
@@ -1158,13 +1198,19 @@ def _run_supervisor(
     # board + mcp with a connect() active-listener test (see _ports_in_use).
     # AIPOS-356: skip the port-in-use check when reuse_port is True — the whole point is that
     # another process is already listening on the same port (graceful deploy handoff).
+    # AIPOS-F295: when no_board=True, only probe MCP port (board port may be occupied without blocking).
     board_host_v = str(board.get("host") or DEFAULT_BOARD_HOST)
     board_port_v = int(board.get("port") or DEFAULT_BOARD_PORT)
     mcp_host_v = str(mcp.get("host") or DEFAULT_MCP_HOST)
     mcp_port_v = int(mcp.get("port") or DEFAULT_MCP_PORT)
     # AIPOS-356: skip port-in-use check when reuse_port is True (graceful handoff).
     if not reuse_port:
-        occupied = _ports_in_use([(board_host_v, board_port_v, "board"), (mcp_host_v, mcp_port_v, "mcp")])
+        probe_targets = (
+            [(board_host_v, board_port_v, "board"), (mcp_host_v, mcp_port_v, "mcp")]
+            if board_enabled
+            else [(mcp_host_v, mcp_port_v, "mcp")]
+        )
+        occupied = _ports_in_use(probe_targets)
         if occupied:
             names = ", ".join(f"{n} {h}:{p}" for h, p, n in occupied)
             return _blocked(
@@ -1208,9 +1254,9 @@ def _run_supervisor(
     # 也跑这段; `serve stop` 先停 supervisor 再停子进程(AIPOS-F266), 常驻模式的 stop 交给 systemctl / launchctl。
     MAX_RESTARTS = 5
     BACKOFF_DELAYS = [1, 2, 4, 8, 16]
-    restart_counts = {"board": 0, "mcp": 0}
-    child_started = {"board": started_at, "mcp": started_at}
-    child_specs = [("board", board_cmd), ("mcp", mcp_cmd)]
+    child_specs = [("board", board_cmd), ("mcp", mcp_cmd)] if board_enabled else [("mcp", mcp_cmd)]
+    restart_counts = {name: 0 for name, _cmd in child_specs}
+    child_started = {name: started_at for name, _cmd in child_specs}
     should_exit = False
     # AIPOS-F266 件①: state 记 supervisor 自身(pid + 启动时刻指纹 + 是否由 systemd / launchd 直接拉起), 子进程同记指纹。
     supervisor_record = _supervisor_record(started_at)
@@ -1218,6 +1264,7 @@ def _run_supervisor(
     def _persist_state() -> None:
         state = {
             "mode": SERVICE_MODE,
+            "board_enabled": board_enabled,
             "started_at": started_at,
             "connection_path": str(connection_path(workspace_root, connection_target=connection_target)),
             "supervisor": supervisor_record,
@@ -1234,10 +1281,20 @@ def _run_supervisor(
             time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
 
     try:
-        processes.append(subprocess.Popen(board_cmd, env=env))
-        processes.append(subprocess.Popen(mcp_cmd, env=env))
+        for _name, cmd in child_specs:
+            processes.append(subprocess.Popen(cmd, env=env))
         _persist_state()
-        print(render_connection_table({"workspace_root": str(workspace_root), "connection": redacted_connection(config), "warnings": warnings, "blocking_reasons": []}))
+        print(
+            render_connection_table(
+                {
+                    "workspace_root": str(workspace_root),
+                    "connection": redacted_connection(config),
+                    "board_enabled": board_enabled,
+                    "warnings": warnings,
+                    "blocking_reasons": [],
+                }
+            )
+        )
         while not should_exit and not stop_requested["flag"]:
             for i, (name, cmd) in enumerate(child_specs):
                 proc = processes[i]
@@ -1291,7 +1348,7 @@ def _run_supervisor(
     # clean 0 → PASS. Exit-reason covers external stop with no flag needed.
     crashed = [
         (name, proc.returncode)
-        for name, proc in zip(("board", "mcp"), processes)
+        for (name, _cmd), proc in zip(child_specs, processes)
         if proc.returncode is not None and proc.returncode > 0
     ]
     if crashed:
@@ -1317,6 +1374,7 @@ def _run_supervisor(
         "ok": True,
         "verdict": Verdict.PASS,
         "workspace_root": str(workspace_root),
+        "board_enabled": board_enabled,
         "connection": redacted_connection(config),
         "supervisor_printed": True,
         "warnings": warnings,

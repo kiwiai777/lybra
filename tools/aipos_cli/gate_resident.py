@@ -108,13 +108,27 @@ def install_command(workspace_root: str | Path, phase: str) -> str:
     return shlex.join(["lybra", "serve", "--workspace-root", str(workspace_root), "install", f"--{phase}"])
 
 
-def lybra_exec_argv(workspace_root: Path, *, connection_json: str | None = None, start_args: list[str] | None = None) -> list[str]:
+def _normalize_start_args(start_args: list[str] | None = None, *, no_board: bool = False) -> list[str]:
+    """透传给 `serve start` 的旗标清单(AIPOS-F295: 汇总 start_args 与 no_board 布尔参数, 不重复追加 `--no-board`)。"""
+    args = [str(a) for a in (start_args or [])]
+    if no_board and "--no-board" not in args:
+        args.append("--no-board")
+    return args
+
+
+def lybra_exec_argv(
+    workspace_root: Path,
+    *,
+    connection_json: str | None = None,
+    start_args: list[str] | None = None,
+    no_board: bool = False,
+) -> list[str]:
     """ExecStart / ProgramArguments 指向的当前 lybra: 本进程解释器 + module_argv + serve … start。"""
     decl = gate_resident_declaration()
     argv = [sys.executable, *[str(a) for a in decl["module_argv"]], "serve", "--workspace-root", str(workspace_root)]
     if connection_json:
         argv += ["--connection-json", str(Path(connection_json).expanduser())]
-    return argv + ["start", *(start_args or [])]
+    return argv + ["start", *_normalize_start_args(start_args, no_board=no_board)]
 
 
 def current_code_root() -> Path:
@@ -315,15 +329,16 @@ def resident_status(*, platform: str | None = None, env: Mapping[str, str] | Non
 
 
 def plan_install(workspace_root: Path, *, connection_json: str | None = None, start_args: list[str] | None = None,
-                 platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+                 no_board: bool = False, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """预演(零写入): 将写的文件与全文、将执行的命令、拒因(同名 / 手写单元)与提示。"""
     from tools.aipos_cli.workspace_config import resolve_home_root_with_source
 
     ws = Path(workspace_root).expanduser().resolve()
     home_root, home_source = resolve_home_root_with_source()
     code_root = current_code_root()
+    normalized_start_args = _normalize_start_args(start_args, no_board=no_board)
     unit = render_unit(workspace_root=ws, home_root=str(home_root), code_root=code_root,
-                       exec_argv=lybra_exec_argv(ws, connection_json=connection_json, start_args=start_args),
+                       exec_argv=lybra_exec_argv(ws, connection_json=connection_json, start_args=normalized_start_args),
                        platform=platform, env=env)
     pp = platform_paths(platform=unit["platform"], env=env)
     path = Path(unit["path"])
@@ -374,9 +389,10 @@ def plan_install(workspace_root: Path, *, connection_json: str | None = None, st
 
 
 def install(workspace_root: Path, *, confirm: bool, connection_json: str | None = None, start_args: list[str] | None = None,
-            platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+            no_board: bool = False, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """dry-run(缺省)= plan_install; --confirm = 无拒因才写文件 → commands.install → 回读 commands.status。"""
-    plan = plan_install(workspace_root, connection_json=connection_json, start_args=start_args, platform=platform, env=env)
+    plan = plan_install(workspace_root, connection_json=connection_json, start_args=start_args, no_board=no_board,
+                        platform=platform, env=env)
     plan["phase"] = "confirm" if confirm else "dry_run"
     if not confirm:
         plan["ok"] = not plan["refusals"]
