@@ -4291,6 +4291,29 @@ def build_parser() -> argparse.ArgumentParser:
                                 help="Brief for this role; default = by the card (audit card = auditor); a mismatch is refused")
     kickoff_parser.add_argument("--json", action="store_true", help="JSON output (text plus the projected values)")
 
+    # AIPOS-F297 (P1-2, P0-D 基础): lybra session inspect — 项目顾问只读会话 6 态真态诊断(声明 verbs.schema lybra_session_inspect;
+    # 唯一实现 tools/aipos_cli/session_control.inspect_session)
+    from tools.aipos_cli.session_control import inspect_roles as _session_inspect_roles
+
+    session_parser = subparsers.add_parser(
+        "session",
+        help="AIPOS-F297: read-only harness session diagnosis for project advisors (P0-D foundation)",
+    )
+    session_subparsers = session_parser.add_subparsers(dest="session_command")
+    session_inspect_parser = session_subparsers.add_parser(
+        "inspect",
+        help="AIPOS-F297: read-only 6-state session diagnosis (running/waiting_model/waiting_input/stalled/completed/uncertain) "
+             "with structured binding, can_continue, and sanitized evidence",
+    )
+    session_inspect_parser.add_argument("--task-id", required=True, help="Target task card ID (executor card or audit card)")
+    session_inspect_parser.add_argument("--session-id", default=None,
+                                        help="Optional explicit session ID (must belong to the bound card/project; mismatch = refused)")
+    session_inspect_parser.add_argument("--role", choices=list(_session_inspect_roles()), default=None,
+                                        help="Optional role filter (executor or auditor; selects associated audit card for auditor)")
+    session_inspect_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                        help="User language for bilingual output (same as global --lang: zh | en)")
+    session_inspect_parser.add_argument("--json", action="store_true", help="JSON output")
+
     # AIPOS-F247 件①: lybra history search — 按关键字查各项目已结案卡怎么做 / 怎么验证 / 谁审的(声明 verbs.schema lybra_history_search;
     # 唯一实现 history_search, 看板「历史与审计」页同一实现; 跨项目命令(home 根), 只读)
     history_parser = subparsers.add_parser(
@@ -7217,6 +7240,15 @@ def main(argv: list[str] | None = None) -> int:
         # AIPOS-F187 件①: 只读薄壳 — 全部逻辑在 subagent_kickoff(渲染唯一 render_kickoff_brief), 治理根经同一薄壳解析
         from tools.aipos_cli.subagent_kickoff import run_kickoff_cli
         return run_kickoff_cli(args)
+
+    if args.command == "session":
+        # AIPOS-F297 (P1-2): 只读薄壳 — 全部逻辑在 session_control(单源 inspect_session), 治理根经同一薄壳解析并支持双语与 JSON 错误载荷
+        if getattr(args, "session_command", None) == "inspect":
+            from tools.aipos_cli.session_control import session_inspect_cli
+            return session_inspect_cli(args)
+        print("usage: lybra session inspect --task-id <ID> [--session-id <SID>] [--role executor|auditor] [--workspace-root <ROOT>] [--lang zh|en] [--json]",
+              file=sys.stderr)
+        return 2
 
     try:
         repo_root = _find_repo_root_for_args(args)

@@ -379,7 +379,8 @@
       "loop stop",
       "queue pause",
       "queue resume",
-      "project headline"
+      "project headline",
+      "session inspect"
     ],
     "announce_commands": [
       "next",
@@ -7316,6 +7317,257 @@
         "usage": {
           "code": 2,
           "meaning": "参数错(argparse)"
+        }
+      }
+    },
+    "lybra_session_inspect": {
+      "description": "AIPOS-F297 (P1-2, P0-D 基础): `lybra session inspect --task-id <ID> [--session-id <SID>] [--role executor|auditor] [--workspace-root <治理根>] [--lang zh|en] [--json]` —— 项目顾问只读会话真态诊断。纯只读、零写入、不改写队列/记录/会话文件、不发信号; 复用既有单源实现(loop_run_record / artifact_ingest._session_locators / next_resolver / task_loader / task_complexity.closure_state), 输出 6 态确定性真相(running / waiting_model / waiting_input / stalled / completed / uncertain)、完整绑定(binding)、可续接判据(can_continue + continue_refusal_reason)与脱敏活动证据(evidence, 不含凭据或会话敏感正文)。无法证实状态时明示 uncertain 与 uncertainty_reasons; 卡不存在或显式 --session-id 不属于该卡/该项目时 fail-closed 拒收。",
+      "phase": "driver",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra session inspect",
+      "single_implementation": "tools/aipos_cli/session_control.inspect_session",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "目标卡 ID(执行卡或审计卡; 搭配 --role auditor 时可传原执行卡 ID 自动定位关联审计卡)"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "可选: 显式指定要诊断的会话 ID(必须归属目标卡/当前项目的已记录会话, 否则 fail-closed 拒收 SESSION_BINDING_MISMATCH)"
+          },
+          "role": {
+            "type": "string",
+            "$enum": "kickoff_role",
+            "description": "可选: 按角色筛选目标卡(值域 enums.schema kickoff_role: executor | auditor)"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出(完整结构化载荷, 供项目顾问与 P1-3 session continue 消费)"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "states": {
+        "running": "拉起进程存活且未超停滞阈值, 且最近处于工具执行或活跃事件输出阶段",
+        "waiting_model": "拉起进程存活且未超停滞阈值, 且会话末条为 user/toolResult 或活动处于等待模型响应阶段",
+        "waiting_input": "进程已退出或空闲且产物未落盘, 但会话记录末条明确处于可接收下一步输入态(如上下文压缩 compaction 完成后待输入, 或正常助手收尾且无未完成工具调用)",
+        "stalled": "拉起进程存活但静默超停滞阈值(复用 judge_run 停滞判据), 或进程已退出且产物未落盘且会话为早退报错/超限/异常中断",
+        "completed": "目标卡已结案或对应报告产物已有效落盘(非认领骨架占位符)且无活跃拉起进程",
+        "uncertain": "无法证实真实状态(无运行/会话记录、远端跨机拉起不可本机探活 unprobeable、探活不确定、或会话记录文件缺失/损坏且无法证实状态), 须附 uncertainty_reasons"
+      },
+      "error_codes": {
+        "SESSION_TASK_NOT_FOUND": "目标卡(或指定角色对应的卡/审计卡)在当前项目治理根队列中不存在",
+        "SESSION_BINDING_MISMATCH": "显式 --session-id 不属于目标卡/当前项目的已记录会话, 或 --role 与显式传入卡类型冲突",
+        "SESSION_GOVERNANCE_ROOT_UNRESOLVED": "治理根不可解析或全局与子命令级 --workspace-root 冲突",
+        "SESSION_RECORD_UNREADABLE": "卡面或 loop 运行记录不可读"
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "只读诊断完成(覆盖全部 6 态, 含 uncertain)"
+        },
+        "not_found": {
+          "code": 1,
+          "meaning": "目标卡/对应审计卡不存在(SESSION_TASK_NOT_FOUND)或治理根不可解析(SESSION_GOVERNANCE_ROOT_UNRESOLVED)"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "binding_mismatch": {
+          "code": 3,
+          "meaning": "绑定校验拒收(SESSION_BINDING_MISMATCH: --session-id 不属于该卡/该项目, 或 --role 与卡类型冲突)"
+        },
+        "unreadable": {
+          "code": 4,
+          "meaning": "卡面或运行记录不可读(SESSION_RECORD_UNREADABLE)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "title": "会话只读诊断: {card_id} ({role})",
+          "state_line": "状态: {state} ({state_label})",
+          "can_continue_line": "可接续: {can_continue}{refusal_part}",
+          "refusal_part": " (拒因: {reason} — {reason_label})",
+          "binding_heading": "绑定:",
+          "evidence_heading": "证据:",
+          "none_value": "(无)",
+          "bool_true": "是",
+          "bool_false": "否",
+          "bool_unknown": "未知",
+          "seconds_unit": "{n} 秒",
+          "binding_fields": {
+            "project": "项目",
+            "task_id": "主任务卡",
+            "card_id": "目标卡",
+            "role": "角色",
+            "instance": "实例",
+            "harness": "执行框架",
+            "workstation": "工位",
+            "host": "主机",
+            "session_id": "会话 ID",
+            "run_id": "运行 ID",
+            "round": "轮次",
+            "loop_run_record": "运行记录"
+          },
+          "evidence_fields": {
+            "process_alive": "进程存活",
+            "pid": "PID",
+            "pgid": "PGID",
+            "last_event_at": "最近事件时刻",
+            "last_activity_kind": "最近活动类别",
+            "idle_seconds": "静默时长",
+            "stall_threshold_seconds": "停滞阈值",
+            "session_file": "会话文件",
+            "session_mtime": "会话文件修改时刻",
+            "last_entry_type": "末条记录类型",
+            "last_entry_role": "末条角色",
+            "stop_reason": "停止原因",
+            "diagnosis_kind": "早退诊断",
+            "compaction_count": "压缩次数",
+            "has_pending_tool_call": "未完成工具调用",
+            "returncode": "退出码",
+            "artifact_ready": "报告产物就绪",
+            "artifact_path": "报告产物路径",
+            "card_concluded": "卡已结案",
+            "card_queue_state": "队列状态",
+            "loop_run_state": "运行记录状态",
+            "uncertainty_reasons": "不确定原因"
+          },
+          "state_labels": {
+            "running": "运行中(进程存活, 正在执行工具或持续输出事件)",
+            "waiting_model": "等待模型响应(进程存活, 已提交用户输入或工具结果待模型作答)",
+            "waiting_input": "等待输入(产物未落盘, 会话明确处于可接收下一步输入态)",
+            "stalled": "停滞或异常中断(进程静默超阈值, 或早退报错/超限/中断且产物未落盘)",
+            "completed": "已完成(卡已结案或有效报告产物已落盘且无活跃拉起进程)",
+            "uncertain": "状态不确定(缺少可核验记录/会话文件或跨机无法探活, 不作猜测)"
+          },
+          "continue_refusal": {
+            "SESSION_ACTIVE_RUNNING": "会话进程正在运行中, 禁止抢占或并发续接",
+            "SESSION_WAITING_MODEL": "会话进程正在等待模型响应, 禁止抢占或并发续接",
+            "SESSION_ALREADY_COMPLETED": "目标卡已结案或有效报告产物已落盘, 无需续接",
+            "SESSION_STATE_UNCERTAIN": "当前状态无法证实, 须先核实记录/远端主机/会话文件",
+            "SESSION_STALLED_PROCESS_ALIVE": "停滞进程仍然存活, 须先协作停线并清理进程后再决定是否续接",
+            "SESSION_ID_MISSING": "未记录可续接的固定会话 ID"
+          },
+          "uncertainty": {
+            "no_run_or_session_record": "未找到该卡的 loop 运行记录或会话记录",
+            "no_launch_session_for_card": "运行记录中未包含该卡的拉起会话条目",
+            "remote_host_unprobeable": "记录或拉起位于远端主机, 本机无法探活(unprobeable)",
+            "process_probe_uncertain": "拉起进程探活失败或缺少可核身 PID/指纹",
+            "session_file_missing": "本机未找到对应会话 JSONL 记录文件",
+            "session_file_corrupted": "会话 JSONL 文件非空但无法解析有效条目",
+            "session_file_empty": "会话 JSONL 文件为空, 无法证实会话状态",
+            "session_locator_unavailable": "当前 harness 未声明可用的会话诊断定位器",
+            "missing_stop_reason": "末条助手消息缺少 stopReason, 无法确定收尾状态",
+            "unrecognized_tail_entry": "会话末条记录类型无法确定性归类"
+          },
+          "errors": {
+            "SESSION_TASK_NOT_FOUND": "错误 [SESSION_TASK_NOT_FOUND]: 在当前项目治理根队列中找不到目标卡 {task_id}(角色筛选: {role})",
+            "SESSION_BINDING_MISMATCH": "错误 [SESSION_BINDING_MISMATCH]: {detail}",
+            "SESSION_GOVERNANCE_ROOT_UNRESOLVED": "错误 [SESSION_GOVERNANCE_ROOT_UNRESOLVED]: {detail}",
+            "SESSION_RECORD_UNREADABLE": "错误 [SESSION_RECORD_UNREADABLE]: {detail}"
+          }
+        },
+        "en": {
+          "title": "Session Read-Only Inspection: {card_id} ({role})",
+          "state_line": "State: {state} ({state_label})",
+          "can_continue_line": "Can continue: {can_continue}{refusal_part}",
+          "refusal_part": " (refusal: {reason} - {reason_label})",
+          "binding_heading": "Binding:",
+          "evidence_heading": "Evidence:",
+          "none_value": "(none)",
+          "bool_true": "yes",
+          "bool_false": "no",
+          "bool_unknown": "unknown",
+          "seconds_unit": "{n}s",
+          "binding_fields": {
+            "project": "Project",
+            "task_id": "Task ID",
+            "card_id": "Card ID",
+            "role": "Role",
+            "instance": "Instance",
+            "harness": "Harness",
+            "workstation": "Workstation",
+            "host": "Host",
+            "session_id": "Session ID",
+            "run_id": "Run ID",
+            "round": "Round",
+            "loop_run_record": "Loop run record"
+          },
+          "evidence_fields": {
+            "process_alive": "Process alive",
+            "pid": "PID",
+            "pgid": "PGID",
+            "last_event_at": "Last event at",
+            "last_activity_kind": "Last activity kind",
+            "idle_seconds": "Idle duration",
+            "stall_threshold_seconds": "Stall threshold",
+            "session_file": "Session file",
+            "session_mtime": "Session file mtime",
+            "last_entry_type": "Last entry type",
+            "last_entry_role": "Last entry role",
+            "stop_reason": "Stop reason",
+            "diagnosis_kind": "Early-exit diagnosis",
+            "compaction_count": "Compaction count",
+            "has_pending_tool_call": "Pending tool call",
+            "returncode": "Return code",
+            "artifact_ready": "Artifact ready",
+            "artifact_path": "Artifact path",
+            "card_concluded": "Card concluded",
+            "card_queue_state": "Queue state",
+            "loop_run_state": "Loop run state",
+            "uncertainty_reasons": "Uncertainty reasons"
+          },
+          "state_labels": {
+            "running": "running (process alive, actively executing tools or emitting events)",
+            "waiting_model": "waiting for model (process alive, awaiting model response to user/tool result)",
+            "waiting_input": "waiting for input (artifact not ready, session tail is clearly ready for next input)",
+            "stalled": "stalled or exited abnormally (silent past stall threshold, or early error/overflow/interrupt without artifact)",
+            "completed": "completed (card concluded or valid report artifact on disk with no active launch process)",
+            "uncertain": "uncertain (insufficient verifiable evidence or remote host unprobeable; not guessing)"
+          },
+          "continue_refusal": {
+            "SESSION_ACTIVE_RUNNING": "session process is actively running; preemption and concurrent resume are refused",
+            "SESSION_WAITING_MODEL": "session process is waiting for model response; preemption and concurrent resume are refused",
+            "SESSION_ALREADY_COMPLETED": "target card is concluded or valid report artifact is already on disk",
+            "SESSION_STATE_UNCERTAIN": "true session state cannot be verified; inspect records, remote host, or session file first",
+            "SESSION_STALLED_PROCESS_ALIVE": "stalled process is still alive; stop and clean up the process before continuing",
+            "SESSION_ID_MISSING": "no recorded fixed session ID is available to continue"
+          },
+          "uncertainty": {
+            "no_run_or_session_record": "no loop run record or launch session record found for this card",
+            "no_launch_session_for_card": "no launch entry for this card found in loop run records",
+            "remote_host_unprobeable": "run or launch belongs to a remote host and cannot be probed locally (unprobeable)",
+            "process_probe_uncertain": "process liveness probe failed or launch lacks verifiable PID/fingerprint",
+            "session_file_missing": "session JSONL file was not found on this host",
+            "session_file_corrupted": "session JSONL file is non-empty but contains no parseable JSON entries",
+            "session_file_empty": "session JSONL file is empty and cannot prove session state",
+            "session_locator_unavailable": "no session diagnostic locator is declared for this harness",
+            "missing_stop_reason": "last assistant message has no stopReason; completion state cannot be confirmed",
+            "unrecognized_tail_entry": "last session entry type cannot be deterministically classified"
+          },
+          "errors": {
+            "SESSION_TASK_NOT_FOUND": "Error [SESSION_TASK_NOT_FOUND]: target card {task_id} not found in current governance root queue (role filter: {role})",
+            "SESSION_BINDING_MISMATCH": "Error [SESSION_BINDING_MISMATCH]: {detail}",
+            "SESSION_GOVERNANCE_ROOT_UNRESOLVED": "Error [SESSION_GOVERNANCE_ROOT_UNRESOLVED]: {detail}",
+            "SESSION_RECORD_UNREADABLE": "Error [SESSION_RECORD_UNREADABLE]: {detail}"
+          }
         }
       }
     }
