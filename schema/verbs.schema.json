@@ -624,7 +624,13 @@
       "texts": {
         "heading": "项目授权 {authorization_id}(修订 r{revision} · {state})",
         "none": "该项目还没有项目授权(覆盖判定只看旧信封)",
-        "usage_line": "已放行 {used}/{max_tasks} 张业务卡(每张含其审计与返工), 到期 {expires_at}",
+        "usage_line": "模式 hard_cap: 已放行 {used}/{max_tasks} 张业务卡(每张含其审计与返工), 到期 {expires_at}",
+        "usage_line_observe": "模式 observe(持续观测): 已放行 {used} 张业务卡({quota_label}), 有效期 {expiry_label}",
+        "expiry_continuous": "持续有效(不设到期, 撤销即止)",
+        "quota_observe_unbounded": "仅观测用量, 不设阈值, 不阻断",
+        "quota_observe_threshold": "软观测阈值 {max_tasks} 张, 不阻断",
+        "bounds_hard_cap": "硬预算(hard_cap): 最多 {max_tasks} 张业务卡(全项目合计; 每张含其审计与返工), 到期 {expires_at}",
+        "bounds_observe": "持续观测(observe): {quota_label}, 有效期 {expiry_label}",
         "lane_line": "车道 {repo}: 任务类型 {task_modes}; 驱动方 {drivers}",
         "hosts_line": "允许主机 {hosts} · 拉起 {launch} · 放开禁区 {zones}",
         "launch_manual": "只手工 /go",
@@ -649,7 +655,7 @@
           "项目: {project} · 授权 {authorization_id} 修订 r{revision}({action})",
           "车道: {lanes}",
           "主机: {hosts} · 拉起: {launch} · 放开禁区: {zones}",
-          "硬上限: {max_tasks} 张业务卡(全项目合计; 每张含其审计与返工), 到期 {expires_at}",
+          "预算与期限: {bounds}",
           "迁入并退役的旧信封: {supersedes}",
           "预演裁决: {verdict}"
         ]
@@ -2909,10 +2915,16 @@
         },
         "task_selector_lane_repo": "AIPOS-F134 件③: 信封字段 task_selector_lane_repo(缺省 \"\"/键缺 = 不限 lane, 存量信封行为不变)——值 = 本项目 project.json repos.items 的仓名(无清单时 = code_repo 路径), `lybra envelope mint --lane-repo <仓名>` 经 --confirm 由 Owner 签, 门 owner_decision_writer._normalize_autonomy_policy 按 workspace_config.resolve_card_repo 校验可解析(不可解析 = BLOCK)。判定对象 = subject_rule 所指卡的 lane.repo 经 resolve_card_repo 解析出的仓(autonomy_policy.card_lane_refs: 路径 / 卡面原值 / 指向同一路径的仓名), 判定只在 match_claim_envelope 谓词 lane_repo 与原因链(不匹配 = transitions envelope_guards.selector_lane_repo_mismatch)。用途: 同一项目多顾问实例各管一个 lane(如 OTA 顾问只推 OTA 仓的卡)。AIPOS-F139: 值为仓集合——`--lane-repo` 可重复(一个子项目跨多个仓; 共用仓可同时列入多个顾问的信封), 新铸信封 frontmatter 落列表, 存量单值信封按单元素集合读(文件逐字节不变); 集合内每个名都须可解析, 任一不可解析 = BLOCK(逐个点名); 卡 lane 指称命中集合任一即匹配, 不匹配原因链列出整个集合。集合序列化/解析唯一 workspace_config.repo_name_set(见 lane_view.repo_set)。",
         "project_authorization": {
-          "description": "AIPOS-F224(设计稿 governance/research/2026-10-24-owner-intervention-tiers-design.md §4 / §8, Owner 10-24 同意): 项目常设授权替代逐卡逐周信封——每个项目 Owner 签一次(车道 × 任务类型 × 驱动方 / 允许主机 / 允许拉起方式 / 硬上限 = 到期时刻 + 总卡数(二者必填)/ 禁区开关(缺省全禁)), 范围内 loop 自动覆盖; 越界(车道 / 任务类型 / 驱动方 / 主机 / 禁区 / 总额 / 到期 / 撤销)= loop 停 owner_needed(结束原因 end_reason), 事由点名越界维度, 收件箱事项选项 = 扩大授权(一次裁决改授权)/ 不批准。记录 = record_type 声明的记录类型, 落 project.json paths.authorizations_root/<authorization_id>/r<修订号>.md, 只追加修订(签发 / 扩大 / 撤销各落一份新修订, 最新修订生效, 旧修订不改不删)。写路径 = 既有 owner_decision_record(payload 带 project_authorization 块: 本地预演与门两阶段同一 board_adapter.record_owner_decision, 构造唯一实现 autonomy_policy.build_authorization_decision; 看板经 F172 同一写路由 board_owner_envelopes.write_path(mode = authorization), CLI = lybra project grant)。覆盖判定唯一实现 autonomy_policy.match_claim_envelope(授权记录经 load_policy 载入后在其内分派到 autonomy_policy.judge_project_authorization; 门 _match_claim_envelope / _match_driver_envelope 与 loop find_envelope → select_envelope 同读, 不另立第二套判定)。额度单位与信封同(根业务卡, 审计 / 复审 / 补审 / 返工派生 / FINALIZE 卡归根卡不另扣, 见 quota); 迁移来的旧信封已放行的根卡由授权承接(不扣授权额度、后续步骤不受额度拦截)。",
+          "description": "AIPOS-F224(设计稿 governance/research/2026-10-24-owner-intervention-tiers-design.md §4 / §8, Owner 10-24 同意) + AIPOS-F296(P1-1 持续可撤销授权, Owner 2026-12-10 第 3 项裁定): 项目常设授权替代逐卡逐周信封——每个项目 Owner 签一次(车道 × 任务类型 × 驱动方 / 允许主机 / 允许拉起方式 / quota_mode(observe 持续观测 | hard_cap 硬预算) / 可选到期与观测阈值或硬上限 / 禁区开关(缺省全禁)), 范围内 loop 自动覆盖; 越界(车道 / 任务类型 / 驱动方 / 主机 / 禁区 / 显式到期 / 撤销, 及 hard_cap 模式下总额)= loop 停 owner_needed(结束原因 end_reason), 事由点名越界维度, 收件箱事项选项 = 扩大授权(一次裁决改授权)/ 不批准。AIPOS-F296: 新增向后兼容字段 quota_mode(值域见 quota_modes; 存量旧修订缺键按 legacy_quota_mode=hard_cap 解释, 行为 100% 不变); observe 模式下 max_tasks 允许为 0(仅统计用量)或正整数(软观测提醒阈值, 永不因 quota 硬阻断), expires_at 允许为空串(持续有效至项目完成或 Owner 撤销; 显式设置时仍严格校验晚于 active_from 且到期硬拒); 真实风险边界(revoked/not_yet_active/显式到期/project/lane/task_mode/driver/host/zones_open)零降级。记录 = record_type 声明的记录类型, 落 project.json paths.authorizations_root/<authorization_id>/r<修订号>.md, 只追加修订(签发 / 扩大 / 升级持续模式 / 撤销各落一份新修订, 最新修订生效, 旧修订不改不删)。写路径 = 既有 owner_decision_record(payload 带 project_authorization 块: 本地预演与门两阶段同一 board_adapter.record_owner_decision, 构造唯一实现 autonomy_policy.build_authorization_decision; 看板经 F172 同一写路由 board_owner_envelopes.write_path(mode = authorization), CLI = lybra project grant)。覆盖判定唯一实现 autonomy_policy.match_claim_envelope(授权记录经 load_policy 载入后在其内分派到 autonomy_policy.judge_project_authorization; 门 _match_claim_envelope / _match_driver_envelope 与 loop find_envelope → select_envelope 同读, 不另立第二套判定)。额度单位与信封同(根业务卡, 审计 / 复审 / 补审 / 返工派生 / FINALIZE 卡归根卡不另扣, 见 quota); 迁移来的旧信封已放行的根卡由授权承接(不扣授权额度、后续步骤不受额度拦截)。",
           "record_type": "project_authorization",
           "id_template": "auth_{project}",
           "revision_file_template": "r{revision:04d}.md",
+          "quota_modes": {
+            "observe": "持续观测模式(新默认): max_tasks 允许为 0(仅统计用量)或正整数(软观测阈值, 达到只输出观测提醒不阻断推进); expires_at 可选(空串 = 持续有效直至项目完成或 Owner 撤销, 显式设置时仍严格校验且到期硬拒)",
+            "hard_cap": "硬预算模式(显式上限 / 存量兼容): max_tasks 须为正整数且达到硬拒(quota); expires_at 必填且到期硬拒(expiry)"
+          },
+          "legacy_quota_mode": "hard_cap",
+          "default_quota_mode": "observe",
           "priority": "覆盖判定优先级(唯一实现 autonomy_policy.select_envelope): ①项目授权(本项目 authorizations_root 下各授权的最新修订)先判, 覆盖本卡与驱动方即用之; ②未覆盖时才兼容旧信封——已被项目授权迁移(授权任一修订 supersedes_policies 列名)的旧信封一律视为 superseded(不挑中、不消耗), 只有未迁移的旧信封照原规则判; ③都不覆盖 = 无授权: 项目有授权则按授权越界出口(end_reason, 点名维度 + 扩大授权命令), 否则照旧无信封出口。显式 --envelope 指向已迁移旧信封 = 改用迁入的项目授权(autonomy_policy.envelope_successor)。只有旧信封、没有任何项目授权的项目 = 行为不变。",
           "dimensions": {
             "revoked": {"label": "授权已撤销", "error_code": "ENVELOPE_STATUS_NOT_ACTIVE"},
@@ -2939,9 +2951,10 @@
           "notice": {
             "used_ratio": 0.8,
             "expiry_days": 3,
-            "note": "告知(第二档, 不阻塞): 已放行业务卡 ≥ used_ratio × 总卡数, 或距到期 ≤ expiry_days 天 = 看板信封页「项目授权」与 Owner 收件箱 envelope_warning 类各一行, loop 启动时打印一行; 唯一判定 autonomy_policy.authorization_notices。",
+            "note": "告知(第二档, 不阻塞): hard_cap 模式下已放行业务卡 ≥ used_ratio × 总卡数, observe 模式下设了正整数软阈值且已放行业务卡 ≥ max_tasks(标明不阻断推进), 或显式设了到期且距到期 ≤ expiry_days 天 = 看板信封页「项目授权」与 Owner 收件箱 envelope_warning 类各一行, loop 启动时打印一行; 唯一判定 autonomy_policy.authorization_notices。",
             "messages": {
               "quota": "已用 {used}/{max_tasks} 张业务卡(≥{ratio:.0%})",
+              "observe_quota": "持续观测提醒: 已放行 {used} 张业务卡(达到软观测阈值 {max_tasks}, 不阻断推进)",
               "expiry": "{expires_at} 到期(剩 {days} 天, 阈值 ≤{expiry_days} 天)"
             }
           },
@@ -6570,7 +6583,7 @@
       }
     },
     "lybra_project_authorization": {
-      "description": "AIPOS-F224: `lybra project grant show|draft|sign|extend|revoke` —— 项目常设授权(声明 lybra_loop.envelope.project_authorization)。show 只读(各授权最新修订 + 门侧同一用量 + 告知 + 修订史 + 已迁入的旧信封); draft --from-envelopes = 迁移草案(唯一实现 envelope_board.authorization_draft_from_envelopes); sign(--grant-lane --task-mode --driver 成组, --host, --launch-harness, --open-zone, --max-tasks, --expires-at 必给)/ extend(在最新修订上并入同形增量, --max-tasks / --expires-at 给出即替换)/ revoke --reason; 写动作缺省 = 本地预演(board_adapter.record_owner_decision dry_run, 零写入, 授权修订全文可见), --confirm = 经门 owner_decision_record 两阶段(Owner 凭据 --connection-json, Owner-only owner_confirm; envelope_mint.mint_via_gate 同一门路径)并落账(post_write_landing.commands.project_authorization)。块构造唯一 autonomy_policy.authorization_block。",
+      "description": "AIPOS-F224 + AIPOS-F296: `lybra project grant show|draft|sign|extend|upgrade|revoke` —— 项目常设授权(声明 lybra_loop.envelope.project_authorization)。show 只读(各授权最新修订 + quota_mode + 持续有效/到期状态 + 门侧同一用量 + 告知 + 修订史 + 已迁入的旧信封); draft --from-envelopes = 迁移草案(唯一实现 envelope_board.authorization_draft_from_envelopes); sign(--grant-lane --task-mode --driver 成组, --host, --launch-harness, --open-zone; 未给 --max-tasks/--hard-budget/--quota-mode 默认 quota_mode=observe 持续有效, 给了 --max-tasks 而未给 --quota-mode 默认 hard_cap 兼容 F224, --hard-budget N 等价 quota_mode=hard_cap + max_tasks=N)/ extend(在最新修订上并入同形增量, 支持 --quota-mode / --hard-budget / --clear-expiry, 不传继承上一修订)/ upgrade --continuous(复用 extend 写路径将当前授权一键升级为 quota_mode=observe + 无到期, 严格保留原 lanes/hosts/launch_harnesses/zones_open)/ revoke --reason; 写动作缺省 = 本地预演(board_adapter.record_owner_decision dry_run, 零写入, 授权修订全文可见), --confirm = 经门 owner_decision_record 两阶段(Owner 凭据 --connection-json, Owner-only owner_confirm; envelope_mint.mint_via_gate 同一门路径)并落账(post_write_landing.commands.project_authorization)。块构造唯一 autonomy_policy.authorization_block。",
       "phase": "two_phase",
       "surface": ["cli", "board"],
       "cli_command": "lybra project grant",

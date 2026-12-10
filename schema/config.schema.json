@@ -298,7 +298,7 @@
             "authorizations_root": {
               "type": "string",
               "default": "5_tasks/authorizations",
-              "description": "AIPOS-F224: 项目常设授权目录(<authorizations_root>/<authorization_id>/r<修订号>.md, 只追加修订; 相对治理根或绝对, 门只在治理根内落授权)。唯一读取口 autonomy_policy.authorizations_dir(经 workspace_config.project_paths); 记录形与覆盖判定见 verbs.schema lybra_loop.envelope.project_authorization。缺省 = 目录不存在 = 项目无授权(只有旧信封, 行为不变)。"
+              "description": "AIPOS-F224 + AIPOS-F296: 项目常设授权目录(<authorizations_root>/<authorization_id>/r<修订号>.md, 只追加修订; 相对治理根或绝对, 门只在治理根内落授权)。唯一读取口 autonomy_policy.authorizations_dir(经 workspace_config.project_paths); 记录形(含 quota_mode: observe|hard_cap 与持续模式下可选 expires_at; 旧修订缺 quota_mode 兼容按 hard_cap 解释)与覆盖判定见 verbs.schema lybra_loop.envelope.project_authorization。缺省 = 目录不存在 = 项目无授权(只有旧信封, 行为不变)。"
             },
             "loop_runs_root": {
               "type": "string",

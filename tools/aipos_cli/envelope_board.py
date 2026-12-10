@@ -181,24 +181,41 @@ def collect_envelopes(home_root: str | Path | None = None, *, now: datetime | No
     return {"home_root": str(enumerated["home_root"]), "home_source": enumerated["home_source"], "projects": projects}
 
 
-_AUTH_PUBLIC_KEYS = ("authorization_id", "revision", "state", "status", "used", "max_tasks", "remaining", "expires_at", "lanes", "hosts",
-                     "launch_harnesses", "zones_open", "supersedes_policies", "notices", "revisions", "owner_approval_ref")
+_AUTH_PUBLIC_KEYS = ("authorization_id", "revision", "state", "status", "quota_mode", "continuous", "used", "max_tasks",
+                     "remaining", "expires_at", "lanes", "hosts", "launch_harnesses", "zones_open",
+                     "supersedes_policies", "notices", "revisions", "owner_approval_ref")
 
 
 def authorization_board_declaration() -> dict[str, Any]:
-    """verbs.schema board_owner_envelopes.authorization(AIPOS-F224 件③, fail-closed): actions / audit_action / texts 齐。"""
+    """verbs.schema board_owner_envelopes.authorization(AIPOS-F224 件③ + AIPOS-F296, fail-closed): actions / audit_action / texts 齐。"""
     from tools.schema_loader import SchemaLoadError
 
     decl = board_envelopes_declaration().get("authorization")
-    keys = ("heading", "none", "usage_line", "lane_line", "hosts_line", "launch_manual", "zones_none", "notice_line", "migrated_line",
-            "revision_line", "revisions_toggle", "migrate_heading", "migrate_button", "extend_heading", "field_lane", "field_host",
-            "field_open_zone", "field_max_tasks", "field_expires_at", "extend_button", "revoke_heading", "field_reason", "revoke_button",
-            "summary_lines")
+    keys = ("heading", "none", "usage_line", "usage_line_observe", "expiry_continuous", "quota_observe_unbounded",
+            "quota_observe_threshold", "bounds_hard_cap", "bounds_observe", "lane_line", "hosts_line", "launch_manual",
+            "zones_none", "notice_line", "migrated_line", "revision_line", "revisions_toggle", "migrate_heading",
+            "migrate_button", "extend_heading", "field_lane", "field_host", "field_open_zone", "field_max_tasks",
+            "field_expires_at", "extend_button", "revoke_heading", "field_reason", "revoke_button", "summary_lines")
     if (not isinstance(decl, dict) or set(decl.get("actions") or []) != {"migrate", "extend", "revoke"}
             or not str(decl.get("audit_action") or "").strip() or not isinstance(decl.get("texts"), dict)
             or any(k not in decl["texts"] for k in keys) or not isinstance(decl["texts"]["summary_lines"], list)):
         raise SchemaLoadError(f"verbs.schema.json {DECL_KEY}.authorization 未声明齐(actions{{migrate, extend, revoke}} / audit_action / texts {list(keys)})")
     return decl
+
+
+def _authorization_bounds_parts(row: dict[str, Any], texts: dict[str, Any]) -> tuple[str, str, str]:
+    """(quota_mode, quota_label, expiry_label) for observe / hard_cap project grants (board readonly + preview single helper)."""
+    from tools.aipos_cli.autonomy_policy import QUOTA_MODE_OBSERVE, authorization_quota_mode
+
+    qmode = authorization_quota_mode(row)
+    max_tasks = int(row.get("max_tasks") or 0)
+    exp = str(row.get("expires_at") or "").strip()
+    if qmode == QUOTA_MODE_OBSERVE:
+        qlabel = (_fmt(texts["quota_observe_threshold"], "authorization.texts.quota_observe_threshold", max_tasks=max_tasks)
+                  if max_tasks > 0 else texts["quota_observe_unbounded"])
+        elabel = exp if exp else texts["expiry_continuous"]
+        return qmode, qlabel, elabel
+    return qmode, str(max_tasks), exp
 
 
 def _authorization_view(root: Path, *, now: datetime | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
@@ -234,7 +251,12 @@ def _authorization_html(proj: dict[str, Any], *, owner: bool) -> str:
         if row.get("state") == "missing":
             out.append("</section>")
             continue
-        lines = [_fmt(t["usage_line"], "authorization.texts.usage_line", **row)]
+        qmode, qlabel, elabel = _authorization_bounds_parts(row, t)
+        usage_line = (_fmt(t["usage_line_observe"], "authorization.texts.usage_line_observe",
+                           used=row.get("used"), quota_label=qlabel, expiry_label=elabel)
+                      if qmode == "observe"
+                      else _fmt(t["usage_line"], "authorization.texts.usage_line", **row))
+        lines = [usage_line]
         lines += [_fmt(t["lane_line"], "authorization.texts.lane_line", repo=l["repo"], task_modes=", ".join(l["task_modes"]),
                        drivers=", ".join(l["drivers"])) for l in row.get("lanes") or []]
         lines.append(_fmt(t["hosts_line"], "authorization.texts.hosts_line", hosts=", ".join(row.get("hosts") or []),
@@ -909,8 +931,14 @@ def _authorization_callbacks(decl: dict[str, Any], connection_json: Path | None)
                                                                         or result.get("message"), ensure_ascii=False)[:800])
         record = (result.get("data") or {}).get("authorization_record") or {}
         t = authorization_board_declaration()["texts"]
+        qmode, qlabel, elabel = _authorization_bounds_parts(record, t)
+        bounds = (_fmt(t["bounds_observe"], "authorization.texts.bounds_observe", quota_label=qlabel, expiry_label=elabel)
+                  if qmode == "observe"
+                  else _fmt(t["bounds_hard_cap"], "authorization.texts.bounds_hard_cap",
+                            max_tasks=record.get("max_tasks"), expires_at=record.get("expires_at")))
         values = {"project": params["project"], "authorization_id": record.get("authorization_id"), "revision": record.get("revision"),
-                  "action": record.get("action"), "max_tasks": record.get("max_tasks"), "expires_at": record.get("expires_at"),
+                  "action": record.get("action"), "quota_mode": qmode, "bounds": bounds,
+                  "max_tasks": record.get("max_tasks"), "expires_at": record.get("expires_at"),
                   "lanes": "; ".join(f"{l['repo']}({', '.join(l['task_modes'])} / {', '.join(l['drivers'])})" for l in record.get("lanes") or []),
                   "hosts": ", ".join(record.get("hosts") or []), "launch": ", ".join(record.get("launch_harnesses") or []) or t["launch_manual"],
                   "zones": ", ".join(record.get("zones_open") or []) or t["zones_none"],

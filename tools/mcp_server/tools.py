@@ -41,6 +41,8 @@ from tools.aipos_cli.board_adapter import (
 from tools.aipos_cli.autonomy_policy import (
     AUTONOMY_MODE_PREAUTHORIZED,
     AUTONOMY_MODE_SUPERVISED,
+    QUOTA_MODE_OBSERVE,
+    authorization_quota_mode,
     authorization_superseded_policies,
     driver_envelope_identities,
     is_authorization,
@@ -2419,12 +2421,22 @@ def _match_claim_envelope(
           released_count=released, card_released=bool(quota["card_released"]), card_root=quota["root"],
           inner_matched=matched, inner_reason=inner_reason,
           error_code=error_code, release_switch=matched)
-    # AIPOS-F44A ①: Compute quota info for matched envelopes (remaining count + low water warning)
+    # AIPOS-F44A ① + AIPOS-F296: Compute quota info for matched envelopes / project grants
     quota_info = None
     if matched:
         try:
             max_tasks = int(policy.get("max_tasks") or 0)
-            if max_tasks > 0:
+            if is_authorization(policy) and authorization_quota_mode(policy) == QUOTA_MODE_OBSERVE:
+                quota_info = {
+                    "quota_mode": "observe",
+                    "released": released,
+                    "max_tasks": max_tasks,
+                    "card_released": bool(quota["card_released"]),
+                }
+                if max_tasks > 0 and released >= max_tasks:
+                    quota_info["observation_notice"] = True
+                    quota_info["warning_message"] = f"持续观测提醒: 已放行 {released} 张业务卡(达到软观测阈值 {max_tasks}, 不阻断推进)。"
+            elif max_tasks > 0:
                 remaining = max_tasks - released
                 quota_info = {
                     "released": released,
