@@ -7281,6 +7281,10 @@
             "type": "boolean",
             "description": "透传 serve start --reuse-port"
           },
+          "no_board": {
+            "type": "boolean",
+            "description": "透传 serve start --no-board(AIPOS-F295: 无看板 MCP-only 模式, 仅拉起 MCP 门服务不启动 web.board.app)"
+          },
           "json": {
             "type": "boolean",
             "description": "输出 JSON"
