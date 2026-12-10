@@ -1447,6 +1447,11 @@ _AUTH_DRIVER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$")
 _AUTH_NO_EXTEND = ("revoked", "not_yet_active", "project")
 AUTHORIZATION_FRONTMATTER_ORDER = [
     "record_type", "authorization_id", "revision", "project", "status", "approved_by_owner", "owner_approval_ref", "action",
+    "revised_at", "active_from", "expires_at", "max_tasks", "lanes", "hosts", "launch_harnesses", "zones_open",
+    "supersedes_policies", "previous_revision", "notes",
+]
+_AUTHORIZATION_RENDER_ORDER = [
+    "record_type", "authorization_id", "revision", "project", "status", "approved_by_owner", "owner_approval_ref", "action",
     "revised_at", "active_from", "expires_at", "quota_mode", "max_tasks", "lanes", "hosts", "launch_harnesses", "zones_open",
     "supersedes_policies", "previous_revision", "notes",
 ]
@@ -2283,7 +2288,7 @@ def build_authorization_markdown(record: dict[str, Any]) -> str:
     """授权修订工件唯一渲染(只经 owner_decision_record 写路径落盘 = Owner 一次手确认; 红线 1: 预授权不是委托)。"""
     decl = project_authorization_declaration()
     quota_mode = authorization_quota_mode(record)
-    metadata = {"record_type": decl["record_type"], **{k: record.get(k) for k in AUTHORIZATION_FRONTMATTER_ORDER if k != "record_type"}}
+    metadata = {"record_type": decl["record_type"], **{k: record.get(k) for k in _AUTHORIZATION_RENDER_ORDER if k != "record_type"}}
     metadata["quota_mode"] = quota_mode
     zones_open = ", ".join(record.get("zones_open") or []) or "none (all forbidden zones closed)"
     if quota_mode == QUOTA_MODE_OBSERVE:
@@ -2309,7 +2314,7 @@ def build_authorization_markdown(record: dict[str, Any]) -> str:
         "## Boundary", "",
         render_envelope_boundary(record.get("launch_harnesses")), "",
     ])
-    return render_markdown(metadata, body, AUTHORIZATION_FRONTMATTER_ORDER)
+    return render_markdown(metadata, body, _AUTHORIZATION_RENDER_ORDER)
 
 
 def client_tag(project: str) -> str:
