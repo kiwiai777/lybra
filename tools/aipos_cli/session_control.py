@@ -1438,22 +1438,19 @@ def _build_continue_launch_plan(
     governance_root: Path,
     *,
     card_id: str,
-    resolved_role: str,
     binding: dict[str, Any],
     dispatched_prompt: str,
     contract: dict[str, Any],
 ) -> tuple[Any | None, dict[str, Any] | None, str, str]:
-    """Build a `LaunchPlan` reusing `harness_launch.session_launch_args`, `model_launch_args`,
+    """Build a `LaunchPlan` reusing `harness_launch.session_launch_args`,
     `privilege_guard_state`, and `autonomy_policy.launchable_harnesses` (zero second implementation).
     """
     from tools.aipos_cli.autonomy_policy import launchable_harnesses
     from tools.aipos_cli.harness_launch import (
-        model_launch_args,
         privilege_guard_state,
         session_launch_args,
     )
     from tools.aipos_cli.loop_driver import LaunchPlan, launch_declaration
-    from tools.aipos_cli.workspace_config import ExecutionDeclarationError, pi_model_for_role
     from tools.schema_loader import SchemaLoadError
 
     harness = str(binding.get("harness") or "").strip()
@@ -1499,18 +1496,6 @@ def _build_continue_launch_plan(
             None,
             f"拉起禁提权或 launch 声明不可用: {exc}",
             "launch or privilege-guard declaration unavailable",
-        )
-
-    try:
-        model_info = pi_model_for_role(governance_root, resolved_role)
-        if model_info.get("model"):
-            argv_template = argv_template + model_launch_args(template, harness, str(model_info["model"]))
-    except (ExecutionDeclarationError, ValueError, OSError, SchemaLoadError) as exc:
-        return (
-            None,
-            None,
-            f"pi 模型声明不可用: {exc}",
-            "harness model declaration unavailable",
         )
 
     try:
@@ -1887,7 +1872,6 @@ def continue_session(
     plan, launch_decl, plan_err_zh, plan_err_en = _build_continue_launch_plan(
         root,
         card_id=card_id,
-        resolved_role=resolved_role,
         binding=binding,
         dispatched_prompt=dispatched_prompt,
         contract=contract,
