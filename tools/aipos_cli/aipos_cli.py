@@ -4291,13 +4291,17 @@ def build_parser() -> argparse.ArgumentParser:
                                 help="Brief for this role; default = by the card (audit card = auditor); a mismatch is refused")
     kickoff_parser.add_argument("--json", action="store_true", help="JSON output (text plus the projected values)")
 
-    # AIPOS-F297 (P1-2, P0-D 基础): lybra session inspect — 项目顾问只读会话 6 态真态诊断(声明 verbs.schema lybra_session_inspect;
-    # 唯一实现 tools/aipos_cli/session_control.inspect_session)
-    from tools.aipos_cli.session_control import inspect_roles as _session_inspect_roles
+    # AIPOS-F297 (P1-2) & AIPOS-F298 (P1-3, P0-D): lybra session inspect / continue
+    # (声明 verbs.schema lybra_session_inspect / lybra_session_continue; 唯一实现 tools/aipos_cli/session_control.py)
+    from tools.aipos_cli.session_control import (
+        continue_default_mode as _session_continue_default_mode,
+        continue_modes as _session_continue_modes,
+        inspect_roles as _session_inspect_roles,
+    )
 
     session_parser = subparsers.add_parser(
         "session",
-        help="AIPOS-F297: read-only harness session diagnosis for project advisors (P0-D foundation)",
+        help="AIPOS-F297/F298: harness session read-only diagnosis (inspect) and controlled continuation (continue) for project advisors (P0-D)",
     )
     session_subparsers = session_parser.add_subparsers(dest="session_command")
     session_inspect_parser = session_subparsers.add_parser(
@@ -4313,6 +4317,36 @@ def build_parser() -> argparse.ArgumentParser:
     session_inspect_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
                                         help="User language for bilingual output (same as global --lang: zh | en)")
     session_inspect_parser.add_argument("--json", action="store_true", help="JSON output")
+
+    session_continue_parser = session_subparsers.add_parser(
+        "continue",
+        help="AIPOS-F298: controlled original-session continuation (append engineering feedback or resume stalled session) "
+             "with authorization check, non-preemptive lock, credential guard, auditor boundary shell, idempotent replay, and immutable receipt",
+    )
+    session_continue_parser.add_argument("--task-id", required=True, help="Target task card ID (executor card or audit card)")
+    session_continue_parser.add_argument("--message", required=True, help="Feedback or resume instruction (scanned by credential_guard)")
+    session_continue_parser.add_argument("--mode", choices=list(_session_continue_modes()), default=_session_continue_default_mode(),
+                                         help="Continuation mode (feedback or resume; default: feedback)")
+    session_continue_parser.add_argument("--session-id", default=None,
+                                         help="Optional explicit original session ID (must belong to target card/project)")
+    session_continue_parser.add_argument("--role", choices=list(_session_inspect_roles()), default=None,
+                                         help="Optional role filter (executor or auditor; auditor applies read-only boundary shell)")
+    session_continue_parser.add_argument("--actor", default="",
+                                         help="Project advisor instance initiating continuation (must be covered by active project grant or envelope)")
+    session_continue_parser.add_argument("--envelope", default=None,
+                                         help="Optional explicit project authorization or legacy envelope ID")
+    session_continue_parser.add_argument("--request-id", default=None,
+                                         help="Optional idempotency key (replays existing receipt without relaunching)")
+    session_continue_parser.add_argument("--wait", type=float, default=None,
+                                         help="Bounded wait seconds to verify post-launch activity (default from schema: 15)")
+    session_continue_phase = session_continue_parser.add_mutually_exclusive_group()
+    session_continue_phase.add_argument("--dry-run", action="store_true",
+                                        help="Preview binding, wrapped prompt, and target receipt path with zero writes (default)")
+    session_continue_phase.add_argument("--confirm", action="store_true",
+                                        help="Execute original-session continuation and write immutable delivery receipt")
+    session_continue_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                         help="User language for bilingual output (same as global --lang: zh | en)")
+    session_continue_parser.add_argument("--json", action="store_true", help="JSON output")
 
     # AIPOS-F247 件①: lybra history search — 按关键字查各项目已结案卡怎么做 / 怎么验证 / 谁审的(声明 verbs.schema lybra_history_search;
     # 唯一实现 history_search, 看板「历史与审计」页同一实现; 跨项目命令(home 根), 只读)
@@ -7242,12 +7276,18 @@ def main(argv: list[str] | None = None) -> int:
         return run_kickoff_cli(args)
 
     if args.command == "session":
-        # AIPOS-F297 (P1-2): 只读薄壳 — 全部逻辑在 session_control(单源 inspect_session), 治理根经同一薄壳解析并支持双语与 JSON 错误载荷
-        if getattr(args, "session_command", None) == "inspect":
+        # AIPOS-F297 (P1-2) & AIPOS-F298 (P1-3): 薄壳 — 全部逻辑在 session_control(单源 inspect_session / continue_session)
+        subcmd = getattr(args, "session_command", None)
+        if subcmd == "inspect":
             from tools.aipos_cli.session_control import session_inspect_cli
             return session_inspect_cli(args)
-        print("usage: lybra session inspect --task-id <ID> [--session-id <SID>] [--role executor|auditor] [--workspace-root <ROOT>] [--lang zh|en] [--json]",
-              file=sys.stderr)
+        if subcmd == "continue":
+            from tools.aipos_cli.session_control import session_continue_cli
+            return session_continue_cli(args)
+        print(
+            "usage: lybra session {inspect|continue} --task-id <ID> [--workspace-root <ROOT>] [--lang zh|en] [--json]",
+            file=sys.stderr,
+        )
         return 2
 
     try:
