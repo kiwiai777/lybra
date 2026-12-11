@@ -265,6 +265,9 @@ def find_gate_pass_verdict_for_task(
             "verdict_id": None,
             "verdict_file": None,
             "verdict_at": None,
+            "artifact_subject": None,
+            "is_legacy_verdict": False,
+            "reviewed_return_record_ref": "",
             "reason": f"无门生裁决记录: {verdicts_dir} 目录不存在",
         }
     
@@ -315,90 +318,46 @@ def find_gate_pass_verdict_for_task(
             "verdict_at": None,
             "artifact_subject": None,
             "is_legacy_verdict": False,
+            "reviewed_return_record_ref": "",
             "reason": reason,
         }
     
-    # 按 verdict_at 排序,取最新
+    # AIPOS-F299 件②①: 全部返回分支统一 9 键稳定契约, 拒绝路径保留已选裁决的 verdict_file 与 verdict_at
     latest = max(candidates, key=lambda c: c["verdict_at"])
-    
-    from tools.aipos_cli.target_branch import verdict_target_problem
-    target_problem = verdict_target_problem(governance_root, task_id, latest)
-    if target_problem:
-        return {"found": False, "verdict": latest["verdict"], "verdict_id": latest["verdict_id"],
-                "artifact_subject": latest["artifact_subject"], "reason": target_problem}
-
-    # AIPOS-F70: 判断是否为 legacy 裁决 (无 artifact_subject)
-    is_legacy = latest["artifact_subject"] is None
-    
-    if latest["verdict"] in {Verdict.PASS, Verdict.PASS_WITH_NOTES}:
-        # AIPOS-F70: 如果要求精确 commit SHA 匹配
-        if required_commit_sha:
-            if is_legacy:
-                # 存量 legacy 裁决 -> 警告但放行
-                return {
-                    "found": True,
-                    "verdict": latest["verdict"],
-                    "verdict_id": latest["verdict_id"],
-                    "verdict_file": str(latest["path"]),
-                    "verdict_at": latest["verdict_at"],
-                    "artifact_subject": None,
-                    "is_legacy_verdict": True,
-                    "reason": f"最新门生裁决: {latest['verdict']} ({latest['path'].name}), 但是 legacy 裁决 (无 artifact_subject), 警告放行",
-                }
-            else:
-                # 新裁决: 精确匹配 commit_sha
-                verdict_commit_sha = str(latest["artifact_subject"].get("commit_sha") or "").strip()
-                if verdict_commit_sha.lower() == required_commit_sha.lower():
-                    return {
-                        "found": True,
-                        "verdict": latest["verdict"],
-                        "verdict_id": latest["verdict_id"],
-                        "verdict_file": str(latest["path"]),
-                        "verdict_at": latest["verdict_at"],
-                        "artifact_subject": latest["artifact_subject"],
-                        "is_legacy_verdict": False,
-                        "reason": f"最新门生裁决: {latest['verdict']} ({latest['path'].name}), 精确覆盖 commit {required_commit_sha[:8]}",
-                    }
-                else:
-                    # commit SHA 不匹配 -> 拒绝
-                    return {
-                        "found": False,
-                        "verdict": latest["verdict"],
-                        "verdict_id": latest["verdict_id"],
-                        "verdict_file": str(latest["path"]),
-                        "verdict_at": latest["verdict_at"],
-                        "artifact_subject": latest["artifact_subject"],
-                        "is_legacy_verdict": False,
-                        "reason": (
-                            f"AIPOS-F70: 裁决 commit_sha 不匹配. "
-                            f"裁决覆盖: {verdict_commit_sha[:8] if verdict_commit_sha else 'None'}, "
-                            f"要求: {required_commit_sha[:8]}. "
-                            f"产物已变化,须复审 ({latest['path'].name})"
-                        ),
-                    }
-        else:
-            # 未要求精确匹配 (旧逻辑, finalize 不带 required_commit_sha)
-            return {
-                "found": True,
-                "verdict": latest["verdict"],
-                "verdict_id": latest["verdict_id"],
-                "verdict_file": str(latest["path"]),
-                "verdict_at": latest["verdict_at"],
-                "artifact_subject": latest["artifact_subject"],
-                "is_legacy_verdict": is_legacy,
-                "reviewed_return_record_ref": latest["reviewed_return_record_ref"],  # AIPOS-F259 件①: 审计区间基线读所审交回记录
-                "reason": f"最新门生裁决: {latest['verdict']} ({latest['path'].name})",
-            }
-    
-    return {
-        "found": False,
+    artifact = latest["artifact_subject"]
+    common = {
         "verdict": latest["verdict"],
         "verdict_id": latest["verdict_id"],
         "verdict_file": str(latest["path"]),
         "verdict_at": latest["verdict_at"],
-        "artifact_subject": latest["artifact_subject"],
-        "is_legacy_verdict": is_legacy,
-        "reason": f"最新门生裁决不是 PASS: {latest['verdict']} ({latest['path'].name})",
+        "artifact_subject": artifact,
+        "is_legacy_verdict": artifact is None,
+        "reviewed_return_record_ref": latest["reviewed_return_record_ref"],
+    }
+    from tools.aipos_cli.target_branch import verdict_target_problem
+
+    target_problem = verdict_target_problem(governance_root, task_id, latest)
+    if target_problem:
+        return {**common, "found": False, "reason": target_problem}
+    label = f"{latest['verdict']} ({latest['path'].name})"
+    if latest["verdict"] not in {Verdict.PASS, Verdict.PASS_WITH_NOTES}:
+        return {**common, "found": False, "reason": f"最新门生裁决不是 PASS: {label}"}
+    reason = f"最新门生裁决: {label}"
+    if not required_commit_sha:
+        return {**common, "found": True, "reason": reason}
+    if artifact is None:
+        return {**common, "found": True, "reason": f"{reason}, 但是 legacy 裁决 (无 artifact_subject), 警告放行"}
+    verdict_commit_sha = str(artifact.get("commit_sha") or "").strip()
+    if verdict_commit_sha.lower() == required_commit_sha.lower():
+        return {**common, "found": True, "reason": f"{reason}, 精确覆盖 commit {required_commit_sha[:8]}"}
+    return {
+        **common,
+        "found": False,
+        "reason": (
+            f"AIPOS-F70: 裁决 commit_sha 不匹配. "
+            f"裁决覆盖: {verdict_commit_sha[:8] if verdict_commit_sha else 'None'}, "
+            f"要求: {required_commit_sha[:8]}. 产物已变化,须复审 ({latest['path'].name})"
+        ),
     }
 
 

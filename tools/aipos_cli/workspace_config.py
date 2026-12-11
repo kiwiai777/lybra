@@ -2744,6 +2744,43 @@ def set_return_summary_source(project_root: str | Path, *, frontmatter_keys: lis
     return {**outcome, "return_summary_source": view}
 
 
+def project_auto_bind_report_headers(
+    governance_root: str | Path,
+    *,
+    project: dict[str, Any] | None = None,
+) -> bool:
+    """AIPOS-F299 (P2-1): Single-source reader for project.json auto_bind_report_headers.
+
+    Reads schema declaration and default (False) from config.schema.json
+    configuration_sources.project_json.schema.auto_bind_report_headers.
+    Non-boolean values in project.json fail closed with ValueError.
+    """
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    decl = (
+        (((load_schema("config", code_repo_schema_root()).get("configuration_sources") or {}).get("project_json") or {}).get("schema") or {})
+        .get("auto_bind_report_headers")
+    )
+    if not isinstance(decl, dict) or not isinstance(decl.get("default"), bool):
+        raise SchemaLoadError(
+            "config.schema.json configuration_sources.project_json.schema.auto_bind_report_headers (default bool) not declared"
+        )
+    default_val = bool(decl["default"])
+    if project is not None:
+        data = project
+    else:
+        pj = project_json_path(governance_root)
+        if not pj.is_file():
+            return default_val
+        data = read_project_json(governance_root)
+    if not isinstance(data, dict) or "auto_bind_report_headers" not in data or data["auto_bind_report_headers"] is None:
+        return default_val
+    raw = data["auto_bind_report_headers"]
+    if not isinstance(raw, bool):
+        raise ValueError(f"project.json auto_bind_report_headers must be a boolean, got {type(raw).__name__}")
+    return raw
+
+
 # ---------------------------------------------------------------------------
 # AIPOS-F127 件①: project 族写命令目标项目解析的唯一实现(声明 verbs.schema two_phase_protocol.project_json_writers
 # .target_resolution)。序: 显式项目名 > --workspace-root / 当前目录所在治理根声明的 project.json#project > 拒;

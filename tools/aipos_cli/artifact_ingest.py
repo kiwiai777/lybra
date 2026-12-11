@@ -1145,7 +1145,12 @@ def _apply_credential_refusal(out: dict[str, Any], workspace_root: Path, slot: P
     return True
 
 
-def validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any]:
+def validate_task_artifact(
+    task_id: str,
+    workspace_root: Path,
+    *,
+    frontmatter_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """校验一张卡的产物(见 _validate_task_artifact)。AIPOS-F100 件②: 卡/记录/产物 frontmatter 读不出 = 拒
     INGEST_FRONTMATTER_UNREADABLE(原文点名文件与行号), 不取缺省继续校验。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError
@@ -1153,7 +1158,9 @@ def validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any]
     from tools.aipos_cli.audit_derivation import is_audit_card
 
     try:
-        return _with_header_repair_note(_validate_task_artifact(task_id, workspace_root))
+        return _with_header_repair_note(
+            _validate_task_artifact(task_id, workspace_root, frontmatter_overrides=frontmatter_overrides)
+        )
     except FrontmatterReadError as exc:
         is_audit = is_audit_card(task_id)
         out = {"ok": False, "kind": "verdict" if is_audit else "return",
@@ -1223,7 +1230,12 @@ def _with_header_repair_note(out: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any]:
+def _validate_task_artifact(
+    task_id: str,
+    workspace_root: Path,
+    *,
+    frontmatter_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """校验一张卡的产物(执行卡=Return; R 卡=裁决报告; external finalize 且裁决 PASS 的执行卡=FINALIZE 卡 Return)是否可铸记录。纯校验, 不提交。
 
     返回 {ok, kind: return|verdict|finalization, category, reasons[], path, frontmatter, exit_code}。
@@ -1295,6 +1307,8 @@ def _validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any
             out["category"], out["reasons"], out["code_files"] = refusal["category"], refusal["reasons"], refusal["code_files"]
             return out
         fm = _read_frontmatter(path, allow_missing_block=True)
+        if frontmatter_overrides:
+            fm = {**fm, **frontmatter_overrides}
         out["frontmatter"] = fm
         if _apply_credential_refusal(out, workspace_root, return_artifact_dir(workspace_root, fin_id), kind="finalization", report=path,
                                      card_fm=card_fm, report_fm=fm):  # AIPOS-F239 件②
@@ -1346,6 +1360,8 @@ def _validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any
             out["category"], out["reasons"], out["code_files"] = refusal["category"], refusal["reasons"], refusal["code_files"]
             return out
         fm = _read_frontmatter(path, allow_missing_block=True)
+        if frontmatter_overrides:
+            fm = {**fm, **frontmatter_overrides}
         out["frontmatter"] = fm
         missing = missing_return_frontmatter(fm, governance=governance)
         if missing:
@@ -1501,7 +1517,7 @@ def _validate_task_artifact(task_id: str, workspace_root: Path) -> dict[str, Any
         return out
 
     # R 卡: 裁决报告
-    path = _check_verdict_artifact(workspace_root, task_id)
+    path = _check_verdict_artifact(workspace_root, task_id, card_fm)
     if path is None:
         out["category"] = "INGEST_VERDICT_MISSING"
         out["reasons"] = [
@@ -3311,28 +3327,81 @@ def ingest_task_artifact(
     dry_run: bool = False,
     execute: Any = None,
     kind: str | None = None,
+    auto_bind: bool = False,
 ) -> dict[str, Any]:
-    """产物入口主函数: 校验 → 推导核派生同一条薄壳命令 → 产品填模型字段 → execute_derived_action(既有执行体)提交。
+    """产物入口主函数: (可选前置机械头自动补齐) → 校验 → 推导核派生同一条薄壳命令 → 产品填模型字段 → execute_derived_action(既有执行体)提交。
 
     AIPOS-F90 件②: 推导核对 return/verdict 步派生的命令就是本入口(`lybra artifact ingest --kind`); 本入口执行的是推导核同时
     给出的 shell_command(唯一构建), 补上 runtime_model_bundle(运行时模型取自会话记录)后经 execute_derived_action 提交。
+    AIPOS-F299 (P2-1): auto_bind=True 或 project.json auto_bind_report_headers=true 时前置执行 auto_bind_report_header
+    (dry_run=True 时仅预览零写入; 真审错另一提交 other_commit 保持 fail-closed 拒收)。
     裁决入门时审计报告全文由门快照进 records(transitions artifact_ingest.verdict.report_snapshot)。
     返回 {ok, exit_code, category, reasons, command, path, output, message, agent_runtime}。execute 可注入(靶场)。
     """
     from tools.aipos_cli.next_resolver import (
+        _extract_return_summary,
         _find_task_in_queue,
         _read_frontmatter,
         derive_next_step,
         execute_derived_action,
         with_runtime_model,
     )
+    from tools.aipos_cli.workspace_config import project_auto_bind_report_headers
 
-    check = validate_task_artifact(task_id, workspace_root)
+    root = Path(workspace_root)
+    try:
+        cfg_auto_bind = project_auto_bind_report_headers(root)
+    except ValueError as exc:
+        return {
+            "task_id": task_id,
+            "kind": kind or "return",
+            "ok": False,
+            "exit_code": INGEST_EXIT_REJECTED,
+            "category": "INGEST_CONFIG_INVALID",
+            "reasons": [str(exc)],
+            "command": "",
+            "path": None,
+            "output": "",
+            "message": "artifact ingest 拒: project.json auto_bind_report_headers 配置非法",
+            "agent_runtime": None,
+        }
+
+    effective_auto_bind = bool(auto_bind) or cfg_auto_bind
+    preview_overrides: dict[str, Any] | None = None
+    auto_bound_fields: dict[str, Any] = {}
+    if effective_auto_bind and kind != "finalization":
+        probe = auto_bind_report_header(
+            root,
+            task_id,
+            kind=kind if kind in ("return", "verdict") else None,
+            dry_run=True,
+        )
+        if probe.get("ok"):
+            can_write = not dry_run
+            if can_write and probe.get("kind") == "return" and _extract_return_summary(root, task_id) is None:
+                # Untouched claim skeleton without summary: do not mutate disk before summary validation
+                can_write = False
+            if can_write and probe.get("auto_bound_fields"):
+                applied = auto_bind_report_header(
+                    root,
+                    task_id,
+                    kind=kind if kind in ("return", "verdict") else None,
+                    dry_run=False,
+                )
+                if applied.get("ok"):
+                    auto_bound_fields = dict(applied.get("auto_bound_fields") or {})
+            elif dry_run and probe.get("auto_bound_fields"):
+                auto_bound_fields = dict(probe.get("auto_bound_fields") or {})
+                preview_overrides = auto_bound_fields
+
+    check = validate_task_artifact(task_id, root, frontmatter_overrides=preview_overrides)
     result: dict[str, Any] = {
         "task_id": task_id, "kind": check["kind"], "ok": False, "exit_code": check["exit_code"],
         "category": check["category"], "reasons": list(check["reasons"]), "command": "", "path": check["path"],
         "output": "", "message": "", "agent_runtime": None,
     }
+    if effective_auto_bind:
+        result["auto_bound_fields"] = auto_bound_fields
     if check.get("notes"):  # AIPOS-F233 件⑥: 报告头容错 note(报告原文不改)
         result["notes"] = list(check["notes"])
     if kind and kind != check["kind"]:
@@ -3343,12 +3412,12 @@ def ingest_task_artifact(
     if not check["ok"]:
         result["message"] = f"artifact ingest 拒: {check['category']}"
         if not dry_run and not (kind and kind != check["kind"]):
-            _record_ingest_event(Path(workspace_root), task_id, result, check, rejected=True)  # AIPOS-F236 件②: 拒收入真相
+            _record_ingest_event(root, task_id, result, check, rejected=True)  # AIPOS-F236 件②: 拒收入真相
         return result
     if check.get("input_copies"):
         result["input_copies"] = list(check["input_copies"])  # AIPOS-F236 件①: 输入副本注记(--json 可见; 文本输出走 notes)
 
-    derivation = derive_next_step(task_id, Path(workspace_root))
+    derivation = derive_next_step(task_id, root, auto_bind_preview=bool(preview_overrides))
     action_type = derivation.get("verb") or ""
     expected_verb = {"return": "lybra_queue_return_dry_run", "verdict": "lybra_audit_verdict_dry_run", "finalization": "lybra_finalize"}[check["kind"]]
     if not derivation.get("derivable") or action_type != expected_verb:
@@ -3435,7 +3504,7 @@ def run_ingest_cli(args: Any) -> int:
     result = ingest_task_artifact(
         args.task_id, governance_root,
         connection_json=getattr(args, "connection_json", None), dry_run=bool(getattr(args, "dry_run", False)),
-        kind=getattr(args, "kind", None),
+        kind=getattr(args, "kind", None), auto_bind=bool(getattr(args, "auto_bind", False)),
     )
     if getattr(args, "json", False):
         print(_json.dumps(result, indent=2, ensure_ascii=False))
@@ -3444,6 +3513,9 @@ def run_ingest_cli(args: Any) -> int:
         print(f"artifact ingest {args.task_id} [{result['kind']}]: {status}")
         if result.get("path"):
             print(f"  artifact: {result['path']}")
+        if result.get("auto_bound_fields"):
+            bound_summary = ", ".join(f"{k}={v}" for k, v in result["auto_bound_fields"].items())
+            print(f"  auto_bound: {bound_summary}")
         if result.get("command"):
             print(f"  command: {result['command']}")
         for reason in result.get("reasons") or []:
@@ -3452,6 +3524,1365 @@ def run_ingest_cli(args: Any) -> int:
             print(f"  note: {note}")
         if result.get("output") and result["ok"]:
             print(result["output"].rstrip())
+    return int(result["exit_code"])
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F299 (P2-1, P0-A): 件① 机械报告头自动采集绑定 & 件② 存量目标分支追加补正
+# ---------------------------------------------------------------------------
+
+BIND_HEADER_VERB = "lybra_artifact_bind_header"
+BIND_TARGET_VERB = "lybra_artifact_bind_target"
+
+
+def bind_header_declaration() -> dict[str, Any]:
+    """Single-source reader for verbs.schema.json verbs.lybra_artifact_bind_header."""
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    decl = ((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(BIND_HEADER_VERB))
+    if (
+        not isinstance(decl, dict)
+        or not isinstance(decl.get("kinds"), list)
+        or not decl["kinds"]
+        or not isinstance(decl.get("texts"), dict)
+    ):
+        raise SchemaLoadError(f"verbs.schema.json verbs.{BIND_HEADER_VERB} (kinds / texts) not declared")
+    return decl
+
+
+def bind_header_kinds() -> tuple[str, ...]:
+    """Allowed --kind values for `lybra artifact bind-header` projected from schema."""
+    return tuple(str(k) for k in bind_header_declaration()["kinds"])
+
+
+def _bind_header_texts(lang: str) -> dict[str, Any]:
+    from tools.schema_loader import SchemaLoadError
+
+    texts = (bind_header_declaration().get("texts") or {}).get(lang)
+    if not isinstance(texts, dict):
+        raise SchemaLoadError(f"verbs.schema.json verbs.{BIND_HEADER_VERB}.texts.{lang} not declared")
+    return texts
+
+
+def bind_target_declaration() -> dict[str, Any]:
+    """Single-source reader for verbs.schema.json verbs.lybra_artifact_bind_target."""
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    decl = ((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(BIND_TARGET_VERB))
+    if (
+        not isinstance(decl, dict)
+        or not isinstance(decl.get("texts"), dict)
+        or not isinstance(decl.get("error_codes"), dict)
+        or not str(decl.get("record_kind") or "").strip()
+    ):
+        raise SchemaLoadError(f"verbs.schema.json verbs.{BIND_TARGET_VERB} (record_kind / error_codes / texts) not declared")
+    return decl
+
+
+def _bind_target_texts(lang: str) -> dict[str, Any]:
+    from tools.schema_loader import SchemaLoadError
+
+    texts = (bind_target_declaration().get("texts") or {}).get(lang)
+    if not isinstance(texts, dict):
+        raise SchemaLoadError(f"verbs.schema.json verbs.{BIND_TARGET_VERB}.texts.{lang} not declared")
+    return texts
+
+
+def _sanitize_en_detail(text: Any) -> str:
+    """Guarantee zero CJK characters leak into English messages from underlying detail strings."""
+    cleaned = "".join(ch if ord(ch) < 0x3000 else " " for ch in str(text or ""))
+    collapsed = " ".join(cleaned.split())
+    return collapsed or "details omitted"
+
+
+def _replace_report_frontmatter_atomic(
+    path: Path,
+    raw_text: str,
+    original_fm: dict[str, Any],
+    updated_fm: dict[str, Any],
+) -> None:
+    """Atomically replace report YAML frontmatter via temporary file while preserving report body verbatim."""
+    import secrets
+
+    from tools.aipos_cli.record_writer import render_frontmatter_block
+
+    order = list(dict.fromkeys([*(str(k) for k in original_fm.keys()), *(str(k) for k in updated_fm.keys())]))
+    block = render_frontmatter_block(updated_fm, order=order)
+
+    if raw_text.startswith("---"):
+        lines_keep = raw_text.splitlines(keepends=True)
+        end_idx: int | None = None
+        for idx in range(1, len(lines_keep)):
+            if lines_keep[idx].strip() == "---":
+                end_idx = idx
+                break
+        if end_idx is None:
+            raise ValueError(f"Unclosed frontmatter delimiter in {path}")
+        closing_line = lines_keep[end_idx]
+        body_tail = "".join(lines_keep[end_idx + 1 :])
+        if closing_line.endswith("\r\n"):
+            new_text = block + "\r\n" + body_tail
+        elif closing_line.endswith("\n"):
+            new_text = block + "\n" + body_tail
+        else:
+            new_text = block + ("\n" if not body_tail else "\n" + body_tail)
+    else:
+        new_text = block + "\n" + raw_text
+
+    encoded = new_text.encode("utf-8")
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    fd = os.open(str(tmp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    try:
+        os.write(fd, encoded)
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)
+        if tmp.exists():
+            tmp.unlink()
+        raise
+    os.close(fd)
+    try:
+        os.replace(str(tmp), str(path))
+    except BaseException:
+        if tmp.exists():
+            tmp.unlink()
+        raise
+
+
+def auto_bind_report_header(
+    workspace_root: Path | str,
+    task_id: str,
+    *,
+    kind: str | None = None,
+    dry_run: bool = False,
+    lang: str | None = None,
+) -> dict[str, Any]:
+    """AIPOS-F299 (P2-1) 件①: Single-source mechanical report header auto-collection & binding.
+
+    Determines the authoritative mechanical header from Git branch tip, fixed candidate
+    (`candidate_subject_values`), or governance-root outputs (`governance_outputs_recheck`),
+    and fills/repairs missing, empty, placeholder, truncated, or same-commit tree miscopied
+    mechanical fields while preserving the report body byte-for-byte verbatim.
+
+    Safety redline: If reported `commit_sha` (or reported branch on a branch card) resolves
+    to ANOTHER real commit in the repository (`tip_mismatch_diagnosis` -> `other_commit`),
+    strictly refuses fail-closed with zero writes so genuinely wrong-commit reviews/returns
+    are never masked.
+    """
+    from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
+    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
+    from tools.aipos_cli.i18n import resolve_language
+    from tools.aipos_cli.next_resolver import (
+        CandidateSubjectError,
+        _check_verdict_artifact,
+        _find_task_in_queue,
+        _is_placeholder_value,
+        _read_frontmatter,
+        candidate_subject_values,
+        card_branch_name,
+        card_governance_outputs,
+        find_return_artifact,
+        governance_outputs_recheck,
+        return_artifact_dir,
+        verdict_artifact_dir,
+    )
+    from tools.aipos_cli.task_loader import AmbiguousTaskCard
+
+    effective_lang = resolve_language(lang)
+    texts = _bind_header_texts(effective_lang)
+    allowed_kinds = set(bind_header_kinds())
+    root = Path(workspace_root)
+    exit_ok = declared_exit_code(BIND_HEADER_VERB, "ok")
+    exit_rejected = declared_exit_code(BIND_HEADER_VERB, "rejected")
+
+    def reject(
+        category: str,
+        reason: str,
+        *,
+        actual_kind: str = kind or "return",
+        contract: str = "",
+        report_path: Path | None = None,
+        tip_diag: dict[str, Any] | None = None,
+        expected: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        out_err: dict[str, Any] = {
+            "ok": False,
+            "task_id": task_id,
+            "kind": actual_kind,
+            "contract": contract,
+            "dry_run": bool(dry_run),
+            "wrote": False,
+            "path": str(report_path) if report_path is not None else None,
+            "auto_bound_fields": {},
+            "previous_fields": {},
+            "expected_fields": dict(expected or {}),
+            "category": category,
+            "reasons": [reason],
+            "exit_code": exit_rejected,
+        }
+        if tip_diag is not None:
+            out_err["tip_diagnosis"] = tip_diag
+        return out_err
+
+    try:
+        task_path, _q = _find_task_in_queue(root, task_id)
+    except AmbiguousTaskCard as exc:
+        detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+        return reject("TASK_AMBIGUOUS", str(texts["err_task_ambiguous"]).format(task_id=task_id, detail=detail))
+    if not task_path:
+        return reject("TASK_NOT_FOUND", str(texts["err_task_not_found"]).format(task_id=task_id))
+
+    try:
+        card_fm = _read_frontmatter(task_path)
+    except FrontmatterReadError as exc:
+        detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+        return reject(
+            "INGEST_FRONTMATTER_UNREADABLE",
+            str(texts["err_frontmatter_unreadable"]).format(path=task_path, detail=detail),
+        )
+
+    is_audit = is_audit_card(task_id, card_fm)
+    actual_kind = "verdict" if is_audit else "return"
+    if not is_audit:
+        pending, _records = _external_finalize_pending(root, task_id)
+        if pending:
+            actual_kind = "finalization"
+
+    if kind is not None and (kind not in allowed_kinds or kind != actual_kind):
+        return reject(
+            "INGEST_KIND_MISMATCH",
+            str(texts["err_kind_mismatch"]).format(requested=kind, task_id=task_id, actual=actual_kind),
+            actual_kind=actual_kind,
+        )
+
+    if actual_kind == "finalization":
+        return reject(
+            "INGEST_NOT_SUPPORTED_FINALIZATION",
+            str(texts["err_not_supported_finalization"]).format(task_id=task_id),
+            actual_kind=actual_kind,
+        )
+
+    # Locate report file & parse frontmatter fail-closed
+    if actual_kind == "return":
+        slot = return_artifact_dir(root, task_id)
+        report_path = find_return_artifact(root, task_id)
+        if report_path is None or report_path.is_symlink() or not report_path.is_file():
+            return reject(
+                "INGEST_RETURN_MISSING",
+                str(texts["err_return_missing"]).format(slot=slot, task_id=task_id),
+                actual_kind=actual_kind,
+            )
+    else:
+        slot = verdict_artifact_dir(root, task_id)
+        report_path = _check_verdict_artifact(root, task_id, card_fm)
+        if report_path is None or report_path.is_symlink() or not report_path.is_file():
+            return reject(
+                "INGEST_VERDICT_MISSING",
+                str(texts["err_verdict_missing"]).format(slot=slot, task_id=task_id),
+                actual_kind=actual_kind,
+            )
+
+    try:
+        raw_text = report_path.read_text(encoding="utf-8")
+        report_fm, _parsed_body = require_frontmatter(report_path, raw_text, allow_missing_block=True)
+    except (FrontmatterReadError, OSError, UnicodeDecodeError) as exc:
+        detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+        return reject(
+            "INGEST_FRONTMATTER_UNREADABLE",
+            str(texts["err_frontmatter_unreadable"]).format(path=report_path, detail=detail),
+            actual_kind=actual_kind,
+            report_path=report_path,
+        )
+
+    if actual_kind == "verdict" and _is_placeholder_value(report_fm.get("verdict")):
+        return reject(
+            "INGEST_VERDICT_MISSING",
+            str(texts["err_verdict_missing"]).format(slot=slot, task_id=task_id),
+            actual_kind=actual_kind,
+            report_path=report_path,
+        )
+
+    # Resolve subject card (for audit card: reviewed business card)
+    bound_reviewed = ""
+    if is_audit:
+        bound_reviewed = str(audit_card_reviewed_id(task_id, card_fm) or "").strip()
+        raw_rev = report_fm.get("reviewed_task_id")
+        reported_rev = "" if _is_placeholder_value(raw_rev) else str(raw_rev or "").strip()
+        if reported_rev and reported_rev != bound_reviewed:
+            return reject(
+                "INGEST_REVIEWED_TASK_MISMATCH",
+                str(texts["err_reviewed_task_mismatch"]).format(reported=reported_rev, expected=bound_reviewed),
+                actual_kind=actual_kind,
+                report_path=report_path,
+            )
+        try:
+            reviewed_path, _rq = _find_task_in_queue(root, bound_reviewed)
+        except AmbiguousTaskCard as exc:
+            detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+            return reject(
+                "TASK_AMBIGUOUS",
+                str(texts["err_task_ambiguous"]).format(task_id=bound_reviewed, detail=detail),
+                actual_kind=actual_kind,
+                report_path=report_path,
+            )
+        if not reviewed_path:
+            return reject(
+                "TASK_NOT_FOUND",
+                str(texts["err_task_not_found"]).format(task_id=bound_reviewed),
+                actual_kind=actual_kind,
+                report_path=report_path,
+            )
+        try:
+            subject_fm = _read_frontmatter(reviewed_path)
+        except FrontmatterReadError as exc:
+            detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+            return reject(
+                "INGEST_FRONTMATTER_UNREADABLE",
+                str(texts["err_frontmatter_unreadable"]).format(path=reviewed_path, detail=detail),
+                actual_kind=actual_kind,
+                report_path=report_path,
+            )
+        subject_id = bound_reviewed
+    else:
+        subject_id = task_id
+        subject_fm = card_fm
+
+    governance = card_governance_outputs(root, {**card_fm, "task_id": str(card_fm.get("task_id") or task_id)})
+    code_repo, repo_problem = (root, {}) if governance else _code_repo_for(root, subject_id, subject_fm)
+    if code_repo is None:
+        raw_detail = "; ".join(str(r) for r in (repo_problem.get("reasons") or []))
+        detail = _sanitize_en_detail(raw_detail) if effective_lang == "en" else raw_detail
+        return reject(
+            str(repo_problem.get("category") or "INGEST_REPO_UNRESOLVED"),
+            str(texts["err_repo_unresolved"]).format(task_id=subject_id, detail=detail),
+            actual_kind=actual_kind,
+            report_path=report_path,
+        )
+
+    expected_fields: dict[str, str] = {}
+    if governance:
+        contract = "governance"
+        if actual_kind == "verdict":
+            recheck = governance_outputs_recheck(root, subject_id, subject_fm)
+            if not recheck["ok"]:
+                return reject(
+                    str(recheck["code"]),
+                    str(texts["err_outputs_recheck_failed"]).format(reviewed=subject_id, code=recheck["code"]),
+                    actual_kind=actual_kind,
+                    contract=contract,
+                    report_path=report_path,
+                )
+            expected_digest = str((recheck.get("bound") or {}).get("outputs_digest") or "").strip()
+            raw_digest = report_fm.get("outputs_digest")
+            reported_digest = "" if _is_placeholder_value(raw_digest) else str(raw_digest or "").strip()
+            if (
+                reported_digest
+                and re.fullmatch(r"[0-9a-fA-F]{64}", reported_digest)
+                and reported_digest.lower() != expected_digest.lower()
+            ):
+                return reject(
+                    "INGEST_OUTPUTS_CHANGED",
+                    str(texts["err_outputs_digest_conflict"]).format(reported=reported_digest, expected=expected_digest),
+                    actual_kind=actual_kind,
+                    contract=contract,
+                    report_path=report_path,
+                )
+            expected_fields = {"reviewed_task_id": bound_reviewed, "outputs_digest": expected_digest}
+    else:
+        try:
+            cand_values = candidate_subject_values(root, subject_id, subject_fm)
+        except CandidateSubjectError as exc:
+            return reject(
+                "INGEST_CANDIDATE_INVALID",
+                str(texts["err_candidate_invalid"]).format(task_id=subject_id, code=exc.code),
+                actual_kind=actual_kind,
+                contract="candidate",
+                report_path=report_path,
+            )
+
+        if cand_values is not None:
+            contract = "candidate"
+            expected_sha = str(cand_values["commit_sha"])
+            expected_tree = str(cand_values["tree_hash"])
+            expected_branch = str(cand_values["branch"])
+        else:
+            contract = "branch"
+            expected_branch = card_branch_name(subject_id)
+            resolved_tip = _git_out(code_repo, "rev-parse", "--verify", f"{expected_branch}^{{commit}}")
+            if resolved_tip is None:
+                return reject(
+                    "INGEST_BRANCH_MISSING",
+                    str(texts["err_branch_missing"]).format(repo=code_repo, branch=expected_branch),
+                    actual_kind=actual_kind,
+                    contract=contract,
+                    report_path=report_path,
+                )
+            resolved_tree = _git_out(code_repo, "rev-parse", "--verify", f"{resolved_tip}^{{tree}}")
+            if resolved_tree is None:
+                return reject(
+                    "INGEST_TREE_MISSING",
+                    str(texts["err_tree_missing"]).format(repo=code_repo, commit_sha=resolved_tip),
+                    actual_kind=actual_kind,
+                    contract=contract,
+                    report_path=report_path,
+                )
+            expected_sha = resolved_tip
+            expected_tree = resolved_tree
+
+        # Safety redline: NEVER mask a report whose commit_sha points to another real commit in repo!
+        raw_sha = report_fm.get("commit_sha")
+        reported_sha = "" if _is_placeholder_value(raw_sha) else str(raw_sha or "").strip()
+        if reported_sha and reported_sha != expected_sha:
+            diagnose_tip = tip_mismatch_diagnosis
+            diag = diagnose_tip(code_repo, expected_sha, reported_sha, branch=expected_branch)
+            if "other_commit" in (diag.get("kinds") or []) or not diag.get("correctable", False):
+                return reject(
+                    "INGEST_TIP_MISMATCH",
+                    str(texts["err_other_commit"]).format(
+                        reported=reported_sha,
+                        resolved=diag.get("resolved") or reported_sha,
+                        expected=expected_sha,
+                        branch=expected_branch,
+                    ),
+                    actual_kind=actual_kind,
+                    contract=contract,
+                    report_path=report_path,
+                    tip_diag=diag,
+                )
+
+        if actual_kind == "return" and contract == "branch":
+            raw_br = report_fm.get("branch")
+            reported_br = "" if _is_placeholder_value(raw_br) else str(raw_br or "").strip()
+            if reported_br and reported_br != expected_branch and reported_sha != expected_sha:
+                br_resolved = _git_out(code_repo, "rev-parse", "--verify", "--quiet", f"{reported_br}^{{commit}}")
+                if br_resolved and br_resolved != expected_sha:
+                    return reject(
+                        "INGEST_TIP_MISMATCH",
+                        str(texts["err_branch_other_commit"]).format(
+                            reported_branch=reported_br,
+                            resolved=br_resolved,
+                            expected_branch=expected_branch,
+                            expected=expected_sha,
+                        ),
+                        actual_kind=actual_kind,
+                        contract=contract,
+                        report_path=report_path,
+                    )
+
+        if actual_kind == "return":
+            expected_fields = {
+                "commit_sha": expected_sha,
+                "tree_hash": expected_tree,
+                "branch": expected_branch,
+            }
+        else:
+            expected_fields = {
+                "reviewed_task_id": bound_reviewed,
+                "commit_sha": expected_sha,
+            }
+
+    auto_bound_fields: dict[str, str] = {}
+    previous_fields: dict[str, str | None] = {}
+    for field_name, exp_value in expected_fields.items():
+        prev_raw = report_fm.get(field_name)
+        prev_clean = "" if prev_raw is None else str(prev_raw).strip()
+        if _is_placeholder_value(prev_raw) or prev_clean != exp_value:
+            auto_bound_fields[field_name] = exp_value
+            previous_fields[field_name] = None if prev_raw is None else str(prev_raw)
+
+    wrote = False
+    if auto_bound_fields and not dry_run:
+        updated_fm = {**report_fm, **auto_bound_fields}
+        _replace_report_frontmatter_atomic(report_path, raw_text, report_fm, updated_fm)
+        wrote = True
+
+    return {
+        "ok": True,
+        "task_id": task_id,
+        "kind": actual_kind,
+        "contract": contract,
+        "dry_run": bool(dry_run),
+        "wrote": wrote,
+        "path": str(report_path),
+        "auto_bound_fields": auto_bound_fields,
+        "previous_fields": previous_fields,
+        "expected_fields": expected_fields,
+        "category": "OK",
+        "reasons": [],
+        "exit_code": exit_ok,
+    }
+
+
+def render_bind_header(result: dict[str, Any], *, lang: str | None = None) -> str:
+    """Render bilingual human-readable output for `lybra artifact bind-header`."""
+    from tools.aipos_cli.i18n import resolve_language
+
+    effective_lang = resolve_language(lang)
+    texts = _bind_header_texts(effective_lang)
+    phase = str(texts["phase_dry_run"] if result.get("dry_run") else texts["phase_confirm"])
+    bound = result.get("auto_bound_fields") or {}
+    prev = result.get("previous_fields") or {}
+    if not result.get("ok"):
+        status = str(texts["status_rejected"]).format(category=result.get("category") or "REJECTED")
+    elif not bound:
+        status = str(texts["status_unchanged"])
+    elif result.get("dry_run"):
+        status = str(texts["status_preview"]).format(count=len(bound))
+    else:
+        status = str(texts["status_bound"]).format(count=len(bound))
+
+    lines = [
+        str(texts["header"]).format(
+            phase=phase,
+            task_id=result.get("task_id") or "",
+            kind=result.get("kind") or "",
+            status=status,
+        )
+    ]
+    if result.get("path"):
+        lines.append(str(texts["line_artifact"]).format(path=result["path"]))
+    if result.get("contract"):
+        lines.append(str(texts["line_contract"]).format(contract=result["contract"]))
+    for field_name, new_val in bound.items():
+        old_val = prev.get(field_name)
+        old_disp = "(unset)" if old_val is None or old_val == "" else repr(old_val)
+        lines.append(str(texts["line_field_diff"]).format(field=field_name, old=old_disp, new=new_val))
+    for reason in result.get("reasons") or []:
+        lines.append(f"  - {reason}")
+    return "\n".join(lines)
+
+
+def run_bind_header_cli(args: Any) -> int:
+    """CLI entrypoint for `lybra artifact bind-header`."""
+    import sys
+
+    from tools.aipos_cli.aipos_cli import _cli_language, _find_repo_root_for_args
+
+    lang = _cli_language(args, "lybra artifact bind-header")
+    if lang is None:
+        return declared_exit_code(BIND_HEADER_VERB, "usage")
+
+    dry_run = not bool(getattr(args, "confirm", False))
+    json_mode = bool(getattr(args, "json", False))
+    texts = _bind_header_texts(lang)
+
+    try:
+        governance_root = Path(_find_repo_root_for_args(args))
+    except FileNotFoundError as exc:
+        detail = _sanitize_en_detail(exc) if lang == "en" else str(exc)
+        reason = str(texts["err_governance_unresolved"]).format(detail=detail)
+        exit_rejected = declared_exit_code(BIND_HEADER_VERB, "rejected")
+        payload = {
+            "ok": False,
+            "task_id": getattr(args, "task_id", ""),
+            "kind": getattr(args, "kind", None) or "return",
+            "contract": "",
+            "dry_run": dry_run,
+            "wrote": False,
+            "path": None,
+            "auto_bound_fields": {},
+            "previous_fields": {},
+            "expected_fields": {},
+            "category": "GOVERNANCE_ROOT_UNRESOLVED",
+            "reasons": [reason],
+            "exit_code": exit_rejected,
+        }
+        if json_mode:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(render_bind_header(payload, lang=lang), file=sys.stderr)
+        return exit_rejected
+
+    result = auto_bind_report_header(
+        governance_root,
+        args.task_id,
+        kind=getattr(args, "kind", None),
+        dry_run=dry_run,
+        lang=lang,
+    )
+    if json_mode:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        rendered = render_bind_header(result, lang=lang)
+        print(rendered, file=sys.stdout if result["ok"] else sys.stderr)
+    return int(result["exit_code"])
+
+
+def _verify_target_binding_actor(
+    governance_root: Path,
+    *,
+    actor: str,
+    project_name: str,
+    task_id: str,
+    card_fm: dict[str, Any],
+    envelope: str | None,
+    now: Any,
+    texts: dict[str, Any],
+) -> tuple[dict[str, str] | None, str | None]:
+    """Verify caller holds active project authorization / envelope for this project & card, or is enrolled Owner."""
+    from tools.aipos_cli.autonomy_policy import (
+        driver_envelope_identities,
+        is_authorization,
+        policies_dir,
+        select_envelope,
+    )
+    from tools.aipos_cli.custom_roles import resolve_role_to_class
+    from tools.aipos_cli.enrollment import session_role
+    from tools.aipos_cli.naming_profile import parse_instance_name
+    from tools.aipos_cli.target_branch import _sha256_file
+
+    actor_str = str(actor or "").strip()
+    parsed = parse_instance_name(actor_str)
+    actor_project = str((parsed or {}).get("project") or "").strip()
+    if actor_project and project_name and actor_project != project_name:
+        return None, str(texts["err_cross_project"]).format(
+            actor=actor_str,
+            actor_project=actor_project,
+            project=project_name,
+        )
+
+    enrolled_role = session_role(governance_root, actor_str)
+    enrolled_class = resolve_role_to_class(enrolled_role or "", governance_root) if enrolled_role else None
+    if enrolled_class in {"advisor", "owner"}:
+        identities = driver_envelope_identities(actor_str, enrolled_role, enrolled_class)
+    else:
+        identities = [(actor_str, actor_str, None)]
+
+    task_obj = {
+        "task_id": task_id,
+        "task_mode": str(card_fm.get("task_mode") or ""),
+        "project": project_name,
+        "reviewed_task_id": str(card_fm.get("reviewed_task_id") or ""),
+        "lane": card_fm.get("lane") if isinstance(card_fm.get("lane"), dict) else {},
+    }
+    policy, _reasons = select_envelope(
+        governance_root,
+        identities=identities,
+        task=task_obj,
+        policy_id=str(envelope).strip() if envelope else None,
+        now=now,
+    )
+    if policy is None:
+        return None, str(texts["err_unauthorized"]).format(
+            actor=actor_str,
+            project=project_name or "(unknown)",
+            task_id=task_id,
+        )
+
+    policy_proj = str(policy.get("project") or policy.get("task_selector_project") or "").strip()
+    if policy_proj and project_name and policy_proj != project_name:
+        return None, str(texts["err_unauthorized"]).format(
+            actor=actor_str,
+            project=project_name,
+            task_id=task_id,
+        )
+
+    gov_resolved = governance_root.resolve()
+    if is_authorization(policy):
+        auth_kind = "project_authorization"
+        auth_ref = str(policy["authorization_id"])
+        rel = str(policy.get("revision_path") or "").strip()
+        auth_file = (governance_root / rel) if rel else Path("")
+    else:
+        auth_kind = "owner_autonomy_policy"
+        auth_ref = str(policy["policy_id"])
+        auth_file = policies_dir(governance_root) / f"{auth_ref}.md"
+
+    try:
+        auth_resolved = auth_file.resolve()
+        rel_posix = auth_resolved.relative_to(gov_resolved).as_posix()
+    except (OSError, ValueError):
+        return None, str(texts["err_unauthorized"]).format(
+            actor=actor_str,
+            project=project_name or "(unknown)",
+            task_id=task_id,
+        )
+    if auth_file.is_symlink() or not auth_file.is_file():
+        return None, str(texts["err_unauthorized"]).format(
+            actor=actor_str,
+            project=project_name or "(unknown)",
+            task_id=task_id,
+        )
+
+    return {
+        "authorization_kind": auth_kind,
+        "authorization_ref": auth_ref,
+        "authorization_path": rel_posix,
+        "authorization_sha256": _sha256_file(auth_resolved),
+    }, None
+
+
+def _write_immutable_target_binding(
+    target_dir: Path,
+    *,
+    prefix: str,
+    ts_slug: str,
+    initial_short: str,
+    base_frontmatter: dict[str, Any],
+    body: str,
+) -> tuple[Path, str, str]:
+    """Atomically append an immutable target_binding record without ever overwriting an existing file."""
+    import secrets
+
+    from tools.aipos_cli.record_writer import render_markdown
+    from tools.aipos_cli.target_branch import compute_target_binding_seal
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    short = initial_short
+    for attempt in range(8):
+        bid = f"{prefix}_{ts_slug}_{short}"
+        fm = {**base_frontmatter, "binding_id": bid}
+        seal = compute_target_binding_seal(fm)
+        fm["evidence_chain_seal"] = seal
+        content = render_markdown(fm, body).encode("utf-8")
+        target = target_dir / f"{bid}.md"
+        tmp = target_dir / f".{bid}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+        fd = os.open(str(tmp), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            os.write(fd, content)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            os.link(str(tmp), str(target))
+            return target, bid, seal
+        except FileExistsError:
+            short = secrets.token_hex(4)
+            if attempt == 7:
+                raise
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+    raise OSError(f"Failed to allocate unique target_binding record in {target_dir}")
+
+
+def bind_target_record(
+    workspace_root: Path | str,
+    task_id: str,
+    *,
+    actor: str,
+    envelope: str | None = None,
+    dry_run: bool = True,
+    lang: str | None = None,
+    now: Any = None,
+) -> dict[str, Any]:
+    """AIPOS-F299 (P2-1, 收编 HBLX-209) 件②③: Controlled append-only target_branch binding recovery.
+
+    Verifies caller authorization (`autonomy_policy` or enrolled Owner) and cross-verifies the
+    entire gate-born authoritative evidence chain (`card`, `claim_record`, local target Git ref,
+    original `return_record` lacking `target_branch` + Git commit/tree objects, and latest
+    gate-born PASS/PASS_WITH_NOTES `audit_verdict_record`). Appends an immutable `target_binding`
+    record with SHA-256 fingerprints of all referenced artifacts without altering a single byte
+    of the original return, verdict, or task card. Idempotent on retry.
+    """
+    import contextlib
+
+    from tools.aipos_cli.audit_derivation import is_audit_card
+    from tools.aipos_cli.audit_helpers import is_gate_born_verdict_metadata
+    from tools.aipos_cli.clock import file_slug, iso_z, judged_now, utc_now
+    from tools.aipos_cli.frontmatter import FrontmatterReadError
+    from tools.aipos_cli.i18n import resolve_language
+    from tools.aipos_cli.next_resolver import (
+        CandidateSubjectError,
+        _card_repo_root,
+        _find_task_in_queue,
+        _read_frontmatter,
+        candidate_subject_values,
+    )
+    from tools.aipos_cli.record_writer import (
+        ensure_safe_record_path,
+        expected_claim_log_path,
+        record_dir,
+        record_file_prefix,
+    )
+    from tools.aipos_cli.target_branch import (
+        _sha256_file,
+        card_target_branch,
+        compute_target_binding_seal,
+        inspect_target_bindings,
+        is_gate_born_claim_metadata,
+        is_gate_born_return_metadata,
+        target_branch_problem,
+        verified_target_binding,
+    )
+    from tools.aipos_cli.task_loader import AmbiguousTaskCard
+    from tools.aipos_cli.workspace_config import CardRepoUnresolved, exclusive_flock, read_project_json
+    from tools.schema_constants import Verdict
+    from tools.schema_loader import SchemaLoadError
+
+    decl = bind_target_declaration()
+    record_kind = str(decl["record_kind"])
+    effective_lang = resolve_language(lang)
+    texts = _bind_target_texts(effective_lang)
+    root = Path(workspace_root)
+    eval_now = now or judged_now(utc_now)
+    actor_str = str(actor or "").strip()
+
+    def refuse(code: str, reason: str, *, exit_key: str = "rejected") -> dict[str, Any]:
+        return {
+            "ok": False,
+            "verdict": "BLOCK",
+            "task_id": task_id,
+            "actor": actor_str or None,
+            "dry_run": bool(dry_run),
+            "wrote": False,
+            "idempotent_replay": False,
+            "error_code": code,
+            "reason": reason,
+            "reasons": [reason],
+            "target_branch": None,
+            "repository": None,
+            "commit_sha": None,
+            "tree_hash": None,
+            "binding_id": None,
+            "record_path": None,
+            "fingerprints": None,
+            "exit_key": exit_key,
+            "exit_code": declared_exit_code(BIND_TARGET_VERB, exit_key),
+        }
+
+    if not actor_str:
+        return refuse("TARGET_BINDING_UNAUTHORIZED", str(texts["err_actor_missing"]), exit_key="usage")
+
+    try:
+        card_path, queue_state = _find_task_in_queue(root, task_id)
+    except AmbiguousTaskCard:
+        return refuse(
+            "TARGET_BINDING_TASK_NOT_FOUND",
+            str(texts["err_task_ambiguous"]).format(task_id=task_id),
+            exit_key="not_found",
+        )
+    if not card_path:
+        return refuse(
+            "TARGET_BINDING_TASK_NOT_FOUND",
+            str(texts["err_task_not_found"]).format(task_id=task_id),
+            exit_key="not_found",
+        )
+
+    lock_cm = contextlib.ExitStack()
+    with lock_cm:
+        if not dry_run:
+            lock_handle = lock_cm.enter_context(open(card_path, "r", encoding="utf-8"))
+            lock_cm.enter_context(exclusive_flock(lock_handle))
+
+        try:
+            card_fm = _read_frontmatter(card_path)
+        except FrontmatterReadError as exc:
+            detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+            return refuse("TARGET_BINDING_INVALID_STATE", detail)
+
+        if is_audit_card(task_id, card_fm):
+            return refuse(
+                "TARGET_BINDING_INVALID_STATE",
+                str(texts["err_audit_card"]).format(task_id=task_id),
+            )
+        if queue_state != "claimed":
+            return refuse(
+                "TARGET_BINDING_INVALID_STATE",
+                str(texts["err_invalid_state"]).format(task_id=task_id, queue_state=queue_state or "(unknown)"),
+            )
+
+        proj_data = read_project_json(root) if (root / "project.json").is_file() else {}
+        project_name = str(card_fm.get("project") or (proj_data or {}).get("project") or "").strip()
+
+        auth_info, auth_err = _verify_target_binding_actor(
+            root,
+            actor=actor_str,
+            project_name=project_name,
+            task_id=task_id,
+            card_fm=card_fm,
+            envelope=envelope,
+            now=eval_now,
+            texts=texts,
+        )
+        if auth_info is None:
+            return refuse("TARGET_BINDING_UNAUTHORIZED", str(auth_err), exit_key="unauthorized")
+
+        if "target_branch" not in card_fm and "claimed_target_branch" not in card_fm:
+            return refuse(
+                "TARGET_BINDING_NO_EXPLICIT_TARGET",
+                str(texts["err_no_explicit_target"]).format(task_id=task_id),
+            )
+
+        pre_problem = target_branch_problem(root, card_fm, require_binding=False)
+        if pre_problem:
+            detail = _sanitize_en_detail(pre_problem) if effective_lang == "en" else pre_problem
+            return refuse(
+                "TARGET_BINDING_TARGET_INVALID",
+                str(texts["err_target_problem"]).format(task_id=task_id, problem=detail),
+            )
+
+        try:
+            target = card_target_branch(card_fm)
+            code_repo = _card_repo_root(root, task_id, card_fm)
+        except (SchemaLoadError, CardRepoUnresolved) as exc:
+            detail = _sanitize_en_detail(exc) if effective_lang == "en" else str(exc)
+            return refuse(
+                "TARGET_BINDING_TARGET_INVALID",
+                str(texts["err_target_problem"]).format(task_id=task_id, problem=detail),
+            )
+
+        # Verify gate-born claim_record binds the same target_branch
+        claim_id = str(card_fm.get("claim_id") or "").strip()
+        if not claim_id:
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_missing"]).format(task_id=task_id, claim_id="(missing claim_id)"),
+            )
+        try:
+            claim_path = ensure_safe_record_path(
+                root,
+                expected_claim_log_path(root, task_id, claim_id),
+                RecordType.CLAIM_LOG,
+                task_id,
+            )
+        except ValueError:
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_missing"]).format(task_id=task_id, claim_id=claim_id),
+            )
+        if claim_path.is_symlink() or not claim_path.is_file():
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_missing"]).format(task_id=task_id, claim_id=claim_id),
+            )
+        try:
+            claim_fm = _read_frontmatter(claim_path)
+        except FrontmatterReadError:
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_missing"]).format(task_id=task_id, claim_id=claim_id),
+            )
+        if not is_gate_born_claim_metadata(claim_fm, expected_task_id=task_id, expected_claim_id=claim_id):
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_missing"]).format(task_id=task_id, claim_id=claim_id),
+            )
+        claim_target = str(claim_fm.get("target_branch") or "").strip()
+        if claim_target != target:
+            return refuse(
+                "TARGET_BINDING_CLAIM_INVALID",
+                str(texts["err_claim_target_mismatch"]).format(
+                    claim_id=claim_id,
+                    claim_target=claim_target or "(unset)",
+                    target_branch=target,
+                ),
+            )
+
+        # Fail-closed inspection of any pre-existing files in target_bindings/<task_id>/
+        existing_bindings = inspect_target_bindings(root, task_id)
+        if not existing_bindings["ok"]:
+            detail = _sanitize_en_detail(existing_bindings["problem"]) if effective_lang == "en" else str(existing_bindings["problem"])
+            return refuse(
+                "TARGET_BINDING_FORGED_OR_CORRUPT",
+                str(texts["err_existing_forged"]).format(detail=detail),
+            )
+
+        # Verify latest gate-born audit_verdict_record is PASS / PASS_WITH_NOTES
+        verdicts_dir = record_dir(root, "audit_verdicts", task_id)
+        gate_verdicts: list[tuple[str, Path, dict[str, Any]]] = []
+        if verdicts_dir.is_dir() and not verdicts_dir.is_symlink():
+            for vfile in sorted(verdicts_dir.glob("*.md")):
+                if vfile.is_symlink() or not vfile.is_file():
+                    continue
+                try:
+                    vfm = _read_frontmatter(vfile)
+                except FrontmatterReadError:
+                    continue
+                if not is_gate_born_verdict_metadata(vfm):
+                    continue
+                if str(vfm.get("reviewed_task_id") or "").strip() != task_id:
+                    continue
+                gate_verdicts.append((str(vfm.get("verdict_at") or ""), vfile, vfm))
+        if not gate_verdicts:
+            return refuse(
+                "TARGET_BINDING_VERDICT_INVALID",
+                str(texts["err_verdict_missing"]).format(task_id=task_id),
+            )
+        _verdict_at, verdict_path, verdict_fm = max(gate_verdicts, key=lambda item: item[0])
+        verdict_val = str(verdict_fm.get("verdict") or "").strip().upper()
+        if verdict_val not in {Verdict.PASS, Verdict.PASS_WITH_NOTES}:
+            return refuse(
+                "TARGET_BINDING_VERDICT_INVALID",
+                str(texts["err_verdict_missing"]).format(task_id=task_id),
+            )
+        verdict_id = str(verdict_fm.get("verdict_id") or "").strip()
+        return_id = str(verdict_fm.get("reviewed_return_record_ref") or "").strip()
+        verdict_subj = verdict_fm.get("artifact_subject") if isinstance(verdict_fm.get("artifact_subject"), dict) else {}
+        verdict_sha = str(verdict_subj.get("commit_sha") or "").strip()
+        if not return_id or not re.fullmatch(r"[0-9a-fA-F]{40}", verdict_sha):
+            return refuse(
+                "TARGET_BINDING_VERDICT_INVALID",
+                str(texts["err_verdict_incomplete"]).format(verdict_id=verdict_id),
+            )
+
+        # Verify referenced gate-born return_record originally lacked target_branch & matches Git objects
+        return_path = record_dir(root, "returns", task_id) / f"{return_id}.md"
+        if return_path.is_symlink() or not return_path.is_file():
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_return_missing"]).format(return_id=return_id),
+            )
+        try:
+            return_fm = _read_frontmatter(return_path)
+        except FrontmatterReadError:
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_return_missing"]).format(return_id=return_id),
+            )
+        if not is_gate_born_return_metadata(return_fm, expected_task_id=task_id, expected_return_id=return_id):
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_return_missing"]).format(return_id=return_id),
+            )
+
+        raw_subject = return_fm.get("artifact_subject")
+        if not isinstance(raw_subject, dict):
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_return_subject_invalid"]).format(return_id=return_id),
+            )
+        existing_return_target = str(raw_subject.get("target_branch") or "").strip()
+        if existing_return_target:
+            return refuse(
+                "TARGET_BINDING_CONFLICT",
+                str(texts["err_return_has_target"]).format(
+                    return_id=return_id,
+                    existing_target=existing_return_target,
+                    target_branch=target,
+                ),
+            )
+
+        commit_sha = str(raw_subject.get("commit_sha") or "").strip().lower()
+        tree_hash = str(raw_subject.get("tree_hash") or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not re.fullmatch(r"[0-9a-f]{40}", tree_hash):
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_return_subject_invalid"]).format(return_id=return_id),
+            )
+        if verdict_sha.lower() != commit_sha:
+            return refuse(
+                "TARGET_BINDING_VERDICT_INVALID",
+                str(texts["err_verdict_commit_mismatch"]).format(
+                    verdict_id=verdict_id,
+                    verdict_sha=verdict_sha,
+                    return_sha=commit_sha,
+                ),
+            )
+
+        actual_tree = _git_out(code_repo, "rev-parse", "--verify", f"{commit_sha}^{{tree}}")
+        if actual_tree is None or actual_tree.lower() != tree_hash:
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_git_object_mismatch"]).format(
+                    return_id=return_id,
+                    commit_sha=commit_sha,
+                    tree_hash=tree_hash,
+                    repo=code_repo,
+                    actual_tree=actual_tree or "(missing)",
+                ),
+            )
+
+        try:
+            cand_values = candidate_subject_values(root, task_id, card_fm)
+        except CandidateSubjectError:
+            return refuse(
+                "TARGET_BINDING_RETURN_INVALID",
+                str(texts["err_candidate_mismatch"]).format(return_id=return_id),
+            )
+        if cand_values is not None:
+            if (
+                str(cand_values["commit_sha"]).lower() != commit_sha
+                or str(cand_values["tree_hash"]).lower() != tree_hash
+            ):
+                return refuse(
+                    "TARGET_BINDING_RETURN_INVALID",
+                    str(texts["err_candidate_mismatch"]).format(return_id=return_id),
+                )
+            repository = str(raw_subject.get("repository") or cand_values.get("repository") or code_repo.name)
+            if raw_subject.get("repository") and cand_values.get("repository") and str(raw_subject["repository"]) != str(cand_values["repository"]):
+                return refuse(
+                    "TARGET_BINDING_RETURN_INVALID",
+                    str(texts["err_return_subject_invalid"]).format(return_id=return_id),
+                )
+        else:
+            repository = str(raw_subject.get("repository") or code_repo.name)
+
+        claim_sha256 = _sha256_file(claim_path)
+        return_sha256 = _sha256_file(return_path)
+        verdict_sha256 = _sha256_file(verdict_path)
+        fingerprints = {
+            "claim_record_ref": claim_id,
+            "claim_record_sha256": claim_sha256,
+            "return_record_ref": return_id,
+            "return_record_sha256": return_sha256,
+            "verdict_record_ref": verdict_id,
+            "verdict_record_sha256": verdict_sha256,
+            "authorization_kind": auth_info["authorization_kind"],
+            "authorization_ref": auth_info["authorization_ref"],
+            "authorization_path": auth_info["authorization_path"],
+            "authorization_sha256": auth_info["authorization_sha256"],
+        }
+
+        # Idempotent replay check against already-verified existing target_binding records
+        if existing_bindings["records"]:
+            prev = existing_bindings["records"][-1]
+            if (
+                str(prev.get("return_record_ref") or "") == return_id
+                and str(prev.get("target_branch") or "") == target
+                and str(prev.get("commit_sha") or "").lower() == commit_sha
+            ):
+                return {
+                    "ok": True,
+                    "verdict": "PASS",
+                    "task_id": task_id,
+                    "actor": actor_str,
+                    "dry_run": bool(dry_run),
+                    "wrote": False,
+                    "idempotent_replay": True,
+                    "error_code": None,
+                    "reason": None,
+                    "reasons": [],
+                    "target_branch": target,
+                    "repository": repository,
+                    "commit_sha": commit_sha,
+                    "tree_hash": tree_hash,
+                    "binding_id": str(prev["binding_id"]),
+                    "record_path": str(prev["_path"]),
+                    "evidence_chain_seal": str(prev["evidence_chain_seal"]),
+                    "fingerprints": fingerprints,
+                    "exit_key": "ok",
+                    "exit_code": declared_exit_code(BIND_TARGET_VERB, "ok"),
+                }
+            return refuse(
+                "TARGET_BINDING_CONFLICT",
+                str(texts["err_binding_conflict"]).format(
+                    binding_id=prev.get("binding_id"),
+                    bound_return=prev.get("return_record_ref"),
+                    bound_target=prev.get("target_branch"),
+                    return_id=return_id,
+                    target_branch=target,
+                ),
+            )
+
+        target_dir = record_dir(root, record_kind, task_id)
+        prefix = record_file_prefix(record_kind)
+        ts_slug = file_slug("compact", eval_now)
+        short = hashlib.sha256(f"{task_id}|{return_id}|{target}|{commit_sha}".encode("utf-8")).hexdigest()[:8]
+        planned_id = f"{prefix}_{ts_slug}_{short}"
+        bound_at = iso_z(eval_now)
+
+        base_fm: dict[str, Any] = {
+            "record_type": RecordType.TARGET_BINDING,
+            "binding_id": planned_id,
+            "bound_at": bound_at,
+            "event_type": "cli_artifact_bind_target",
+            "surface": "cli",
+            "operation": "artifact_bind_target",
+            "actor": actor_str,
+            "project": project_name,
+            "task_id": task_id,
+            "target_branch": target,
+            "repository": repository,
+            "source_branch": str(raw_subject.get("branch") or ""),
+            "commit_sha": commit_sha,
+            "tree_hash": tree_hash,
+            **fingerprints,
+        }
+        planned_seal = compute_target_binding_seal(base_fm)
+        planned_path = target_dir / f"{planned_id}.md"
+
+        if dry_run:
+            return {
+                "ok": True,
+                "verdict": "PASS",
+                "task_id": task_id,
+                "actor": actor_str,
+                "dry_run": True,
+                "wrote": False,
+                "idempotent_replay": False,
+                "error_code": None,
+                "reason": None,
+                "reasons": [],
+                "target_branch": target,
+                "repository": repository,
+                "commit_sha": commit_sha,
+                "tree_hash": tree_hash,
+                "binding_id": planned_id,
+                "record_path": str(planned_path),
+                "evidence_chain_seal": planned_seal,
+                "fingerprints": fingerprints,
+                "exit_key": "ok",
+                "exit_code": declared_exit_code(BIND_TARGET_VERB, "ok"),
+            }
+
+        body = "\n".join([
+            f"# Historical Target Branch Binding: {task_id}",
+            "",
+            f"- `target_branch`: `{target}`",
+            f"- `repository`: `{repository}`",
+            f"- `commit_sha`: `{commit_sha}`",
+            f"- `tree_hash`: `{tree_hash}`",
+            f"- `claim_record_ref`: `{claim_id}` (`{claim_sha256}`)",
+            f"- `return_record_ref`: `{return_id}` (`{return_sha256}`)",
+            f"- `verdict_record_ref`: `{verdict_id}` (`{verdict_sha256}`)",
+            f"- `authorization_ref`: `{auth_info['authorization_ref']}` (`{auth_info['authorization_sha256']}`)",
+            f"- `actor`: `{actor_str}`",
+            f"- `bound_at`: `{bound_at}`",
+            "",
+        ])
+        written_path, written_id, written_seal = _write_immutable_target_binding(
+            target_dir,
+            prefix=prefix,
+            ts_slug=ts_slug,
+            initial_short=short,
+            base_frontmatter=base_fm,
+            body=body,
+        )
+
+        # Post-write roundtrip verification through single-source verified_target_binding
+        post_check = verified_target_binding(root, task_id, return_id)
+        if post_check is None or str(post_check.get("binding_id") or "") != written_id:
+            if written_path.exists():
+                written_path.unlink()
+            return refuse(
+                "TARGET_BINDING_FORGED_OR_CORRUPT",
+                str(texts["err_existing_forged"]).format(detail="post-write verification failed"),
+            )
+
+        return {
+            "ok": True,
+            "verdict": "PASS",
+            "task_id": task_id,
+            "actor": actor_str,
+            "dry_run": False,
+            "wrote": True,
+            "idempotent_replay": False,
+            "error_code": None,
+            "reason": None,
+            "reasons": [],
+            "target_branch": target,
+            "repository": repository,
+            "commit_sha": commit_sha,
+            "tree_hash": tree_hash,
+            "binding_id": written_id,
+            "record_path": str(written_path),
+            "evidence_chain_seal": written_seal,
+            "fingerprints": fingerprints,
+            "exit_key": "ok",
+            "exit_code": declared_exit_code(BIND_TARGET_VERB, "ok"),
+        }
+
+
+def render_bind_target(result: dict[str, Any], *, lang: str | None = None) -> str:
+    """Render bilingual human-readable output for `lybra artifact bind-target`."""
+    from tools.aipos_cli.i18n import resolve_language
+
+    effective_lang = resolve_language(lang)
+    texts = _bind_target_texts(effective_lang)
+    phase = str(texts["phase_dry_run"] if result.get("dry_run") else texts["phase_confirm"])
+    target = str(result.get("target_branch") or "")
+    if not result.get("ok"):
+        status = str(texts["status_rejected"]).format(code=result.get("error_code") or "REJECTED")
+    elif result.get("idempotent_replay"):
+        status = str(texts["status_replayed"]).format(target_branch=target)
+    elif result.get("dry_run"):
+        status = str(texts["status_preview"]).format(target_branch=target)
+    else:
+        status = str(texts["status_written"]).format(target_branch=target)
+
+    lines = [
+        str(texts["header"]).format(
+            phase=phase,
+            task_id=result.get("task_id") or "",
+            status=status,
+        )
+    ]
+    if result.get("ok"):
+        lines.append(
+            str(texts["line_target"]).format(
+                target_branch=target,
+                repository=result.get("repository") or "",
+                commit_sha=result.get("commit_sha") or "",
+            )
+        )
+        if result.get("record_path"):
+            lines.append(str(texts["line_record"]).format(record_path=result["record_path"]))
+        fps = result.get("fingerprints") or {}
+        if fps:
+            lines.append(
+                str(texts["line_evidence"]).format(
+                    claim_sha=str(fps.get("claim_record_sha256") or "")[:12],
+                    return_sha=str(fps.get("return_record_sha256") or "")[:12],
+                    verdict_sha=str(fps.get("verdict_record_sha256") or "")[:12],
+                )
+            )
+    else:
+        for reason in result.get("reasons") or []:
+            lines.append(f"  - {reason}")
+    return "\n".join(lines)
+
+
+def run_bind_target_cli(args: Any) -> int:
+    """CLI entrypoint for `lybra artifact bind-target`."""
+    import sys
+
+    from tools.aipos_cli.aipos_cli import _cli_language, _find_repo_root_for_args
+
+    lang = _cli_language(args, "lybra artifact bind-target")
+    if lang is None:
+        return declared_exit_code(BIND_TARGET_VERB, "usage")
+
+    dry_run = not bool(getattr(args, "confirm", False))
+    json_mode = bool(getattr(args, "json", False))
+    texts = _bind_target_texts(lang)
+
+    try:
+        governance_root = Path(_find_repo_root_for_args(args))
+    except FileNotFoundError as exc:
+        detail = _sanitize_en_detail(exc) if lang == "en" else str(exc)
+        reason = str(texts["err_governance_unresolved"]).format(detail=detail)
+        exit_not_found = declared_exit_code(BIND_TARGET_VERB, "not_found")
+        payload = {
+            "ok": False,
+            "verdict": "BLOCK",
+            "task_id": getattr(args, "task_id", ""),
+            "actor": getattr(args, "actor", "") or None,
+            "dry_run": dry_run,
+            "wrote": False,
+            "idempotent_replay": False,
+            "error_code": "TARGET_BINDING_GOVERNANCE_UNRESOLVED",
+            "reason": reason,
+            "reasons": [reason],
+            "target_branch": None,
+            "repository": None,
+            "commit_sha": None,
+            "tree_hash": None,
+            "binding_id": None,
+            "record_path": None,
+            "fingerprints": None,
+            "exit_key": "not_found",
+            "exit_code": exit_not_found,
+        }
+        if json_mode:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(render_bind_target(payload, lang=lang), file=sys.stderr)
+        return exit_not_found
+
+    result = bind_target_record(
+        governance_root,
+        args.task_id,
+        actor=getattr(args, "actor", "") or "",
+        envelope=getattr(args, "envelope", None),
+        dry_run=dry_run,
+        lang=lang,
+    )
+    if json_mode:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        rendered = render_bind_target(result, lang=lang)
+        print(rendered, file=sys.stdout if result["ok"] else sys.stderr)
     return int(result["exit_code"])
 
 

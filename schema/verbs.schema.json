@@ -381,7 +381,9 @@
       "queue resume",
       "project headline",
       "session inspect",
-      "session continue"
+      "session continue",
+      "artifact bind-header",
+      "artifact bind-target"
     ],
     "announce_commands": [
       "next",
@@ -6153,6 +6155,7 @@
           "connection_json": {"type": "string", "description": "connection.json(驱动方 token, 永不上屏)"},
           "dry_run": {"type": "boolean", "description": "只校验与打印将执行的薄壳命令, 不提交"},
           "kind": {"type": "string", "enum": ["return", "verdict", "finalization"], "description": "AIPOS-F90 件②: 推导核声明的入门节点; 给出时与入口自判种类不符即拒(INGEST_KIND_MISMATCH)。return/verdict 步的派生命令恒带此参数, loop 据此映射动作(next_resolver._action_type_for_command)"},
+          "auto_bind": {"type": "boolean", "description": "AIPOS-F299 (P2-1): 入门校验前自动执行 auto_bind_report_header 从权威 Git/固定候选/治理根产出补齐漏填或纯形式错误机械报告头(真审错指向另一真实提交 other_commit 仍 fail-closed 拒收); project.json auto_bind_report_headers=true 时自动启用"},
           "json": {"type": "boolean", "description": "JSON 输出"}
         },
         "required": ["task_id"],
@@ -7838,6 +7841,290 @@
             "SESSION_CONTINUE_LAUNCH_UNAVAILABLE": "Error [SESSION_CONTINUE_LAUNCH_UNAVAILABLE]: {detail}",
             "SESSION_CONTINUE_DELIVERY_FAILED": "Error [SESSION_CONTINUE_DELIVERY_FAILED]: {detail}"
           }
+        }
+      }
+    },
+    "lybra_artifact_bind_header": {
+      "description": "AIPOS-F299 (P2-1, P0-A): `lybra artifact bind-header --task-id <ID> [--kind return|verdict] [--dry-run|--confirm] [--workspace-root <治理根>] [--lang zh|en] [--json]` —— 从权威 Git 分支 tip / 固定候选(candidate_subject_values) / 治理根产出(governance_outputs_recheck)自动采集补齐交回或审计报告漏填、为空或纯形式/截断/同提交 tree 抄错的机械报告头(commit_sha / tree_hash / branch / outputs_digest / reviewed_task_id), 保留报告正文逐字不变。若报告已填 commit_sha 指向仓库内另一真实提交(tip_mismatch_diagnosis 判 other_commit), 严禁覆盖并 fail-closed 拒收。缺省 --dry-run 返回差异预览零写入; --confirm 经临时文件原子更新报告头。",
+      "phase": "ingest",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra artifact bind-header",
+      "single_implementation": "tools/aipos_cli/artifact_ingest.auto_bind_report_header",
+      "kinds": [
+        "return",
+        "verdict"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "目标卡 ID(执行卡=Return 报告头; 审计卡=审计裁决报告头)"
+          },
+          "kind": {
+            "type": "string",
+            "description": "可选: 报告种类(值域见本动词声明 kinds: return | verdict; 缺省按卡面自动判定, 不符即拒 INGEST_KIND_MISMATCH)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "预演模式(缺省): 仅返回将补齐/修正的机械字段差异预览, 零写入"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认模式: 经临时文件原子替换报告 frontmatter 并保留报告正文逐字不变"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出(含 auto_bound_fields / expected_fields / previous_fields)"
+          }
+        },
+        "required": [
+          "task_id"
+        ],
+        "additionalProperties": false
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "预演 PASS 或报告头机械字段已自动补齐(或原本即一致)"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "rejected": {
+          "code": 4,
+          "meaning": "真审错另一提交(other_commit)、卡/报告缺失、种类不符、YAML 不可读或治理根不可解析(fail-closed, 零写入)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "header": "报告头机械绑定 [{phase}] {task_id} ({kind}): {status}",
+          "phase_dry_run": "预演(零写入)",
+          "phase_confirm": "确认写入",
+          "status_bound": "已补齐 {count} 个机械字段",
+          "status_preview": "将补齐 {count} 个机械字段",
+          "status_unchanged": "机械字段已完整一致(无需改动)",
+          "status_rejected": "拒收 ({category})",
+          "line_artifact": "  报告路径: {path}",
+          "line_contract": "  契约类型: {contract}",
+          "line_field_diff": "  绑定字段 {field}: {old} -> {new}",
+          "err_governance_unresolved": "治理根不可解析: {detail}",
+          "err_task_ambiguous": "任务卡 {task_id} 在队列中存在多份冲突定义: {detail}",
+          "err_task_not_found": "队列中找不到任务卡 {task_id}",
+          "err_kind_mismatch": "请求绑定种类 --kind {requested} 与卡 {task_id} 实际种类 {actual} 不符",
+          "err_not_supported_finalization": "外部 FINALIZE 卡 {task_id} 不适用自动机械头补齐",
+          "err_repo_unresolved": "卡 {task_id} 代码仓不可解析: {detail}",
+          "err_return_missing": "未在声明落点 {slot} 找到卡 {task_id} 的 Return 报告",
+          "err_verdict_missing": "未在声明落点 {slot} 找到审计卡 {task_id} 已动笔的审计报告(须先填写 verdict 等非机械结论字段)",
+          "err_frontmatter_unreadable": "报告 {path} 的 YAML frontmatter 解析失败: {detail}",
+          "err_candidate_invalid": "卡 {task_id} 固定候选声明不可用({code})",
+          "err_branch_missing": "代码仓 {repo} 中不存在分支 {branch}",
+          "err_tree_missing": "代码仓 {repo} 中无法解析提交 {commit_sha} 的 tree_hash",
+          "err_other_commit": "安全红线拦截(other_commit): 报告已填 commit_sha={reported} 指向仓内另一真实提交 {resolved}, 与当前权威目标提交 {expected} ({branch}) 不符, 严禁自动覆盖掩盖真审错产物",
+          "err_branch_other_commit": "安全红线拦截: 报告自述分支 {reported_branch} 指向仓内另一真实提交 {resolved}, 与当前卡分支 {expected_branch} tip {expected} 不符, 严禁自动覆盖",
+          "err_reviewed_task_mismatch": "审计报告自述 reviewed_task_id={reported} 与审计卡绑定的被审卡 {expected} 不符, 严禁自动覆盖",
+          "err_outputs_recheck_failed": "被审卡 {reviewed} 治理根产出清单复核未通过({code}), 无法自动绑定 outputs_digest",
+          "err_outputs_digest_conflict": "审计报告已填完整 64 位 outputs_digest={reported} 与被审卡绑定指纹 {expected} 冲突, 严禁自动覆盖",
+          "err_config_invalid": "project.json auto_bind_report_headers 配置非法(须为布尔值)"
+        },
+        "en": {
+          "header": "Report mechanical header bind [{phase}] {task_id} ({kind}): {status}",
+          "phase_dry_run": "dry-run (zero writes)",
+          "phase_confirm": "confirm",
+          "status_bound": "bound {count} mechanical field(s)",
+          "status_preview": "would bind {count} mechanical field(s)",
+          "status_unchanged": "mechanical header already matches (no changes needed)",
+          "status_rejected": "rejected ({category})",
+          "line_artifact": "  artifact: {path}",
+          "line_contract": "  contract: {contract}",
+          "line_field_diff": "  field {field}: {old} -> {new}",
+          "err_governance_unresolved": "cannot resolve governance root: {detail}",
+          "err_task_ambiguous": "ambiguous task card definition in queue for {task_id}: {detail}",
+          "err_task_not_found": "task card {task_id} not found in queue",
+          "err_kind_mismatch": "requested --kind {requested} does not match actual report kind {actual} for {task_id}",
+          "err_not_supported_finalization": "external finalization card {task_id} is not eligible for mechanical header auto-bind",
+          "err_repo_unresolved": "cannot resolve code repository for card {task_id}: {detail}",
+          "err_return_missing": "return report not found in declared slot {slot} for card {task_id}",
+          "err_verdict_missing": "submitted verdict report not found in declared slot {slot} for audit card {task_id} (non-mechanical verdict field must be filled first)",
+          "err_frontmatter_unreadable": "unreadable YAML frontmatter in report {path}: {detail}",
+          "err_candidate_invalid": "fixed candidate declaration invalid for card {task_id} ({code})",
+          "err_branch_missing": "branch {branch} does not exist in repository {repo}",
+          "err_tree_missing": "cannot resolve tree_hash for commit {commit_sha} in repository {repo}",
+          "err_other_commit": "safety redline refusal (other_commit): reported commit_sha={reported} resolves to another real commit {resolved} != expected {expected} ({branch}); refusing to overwrite",
+          "err_branch_other_commit": "safety redline refusal: reported branch {reported_branch} resolves to another real commit {resolved} != expected {expected} ({expected_branch}); refusing to overwrite",
+          "err_reviewed_task_mismatch": "reported reviewed_task_id={reported} conflicts with bound reviewed task {expected}; refusing to overwrite",
+          "err_outputs_recheck_failed": "governance outputs recheck failed for reviewed card {reviewed} ({code}); cannot auto-bind outputs_digest",
+          "err_outputs_digest_conflict": "reported 64-hex outputs_digest={reported} conflicts with bound digest {expected}; refusing to overwrite",
+          "err_config_invalid": "invalid project.json auto_bind_report_headers setting (must be a boolean)"
+        }
+      }
+    },
+    "lybra_artifact_bind_target": {
+      "description": "AIPOS-F299 (P2-1, P0-A, 收编 HBLX-209 存量恢复): `lybra artifact bind-target --task-id <ID> --actor <实例> [--envelope <授权ID>] [--dry-run|--confirm] [--workspace-root <治理根>] [--lang zh|en] [--json]` —— 对历史固定候选/显式目标分支交回记录当时漏记 `target_branch` 的在途任务执行受控、只追加不改史的目标分支绑定补正。严格核验调用方具备本项目有效授权(autonomy_policy 覆盖本项目驱动方, 或已认证 Owner)且全套权威门生证据链独立交叉一致(卡面与门生 claim_record 绑定同一 target_branch、目标仓存在本地 refs/heads/<target_branch>、被审门生 return_record 当时确无 target_branch 且 commit_sha/tree_hash 在仓内核实一致、最新门生 audit_verdict_record 为 PASS/PASS_WITH_NOTES 且精确引用该 return_record 与 commit_sha), 追加带门生来源标记与各证据文件 sha256 指纹的不可变 target_binding 记录(5_tasks/records/target_bindings/<task_id>/bind_<ts>_<short>.md), 原 return/verdict/卡文件字节不变; 重试幂等复用同一记录; 任何未授权、伪造 YAML、冲突目标或指纹失配一律 fail-closed 拒收。",
+      "phase": "driver",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra artifact bind-target",
+      "single_implementation": "tools/aipos_cli/artifact_ingest.bind_target_record",
+      "record_kind": "target_bindings",
+      "record_type": "target_binding",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "需补正目标分支绑定的在途业务卡 ID"
+          },
+          "actor": {
+            "type": "string",
+            "description": "发起补正的本项目驱动方实例(经 autonomy_policy 核验)或已认证 Owner"
+          },
+          "envelope": {
+            "type": "string",
+            "description": "可选: 显式指定用于权限校验的项目授权或旧信封 ID"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "预演模式(缺省): 独立核验全套权限与证据指纹链并返回拟落盘记录路径与指纹摘要, 零写入"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认模式: 排他锁下复核全部指纹并追加不可变 target_binding 记录(已存在同指纹可信记录则幂等复用)"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出(含完整证据链 sha256 指纹、记录路径与 idempotent_replay)"
+          }
+        },
+        "required": [
+          "task_id",
+          "actor"
+        ],
+        "additionalProperties": false
+      },
+      "error_codes": {
+        "TARGET_BINDING_GOVERNANCE_UNRESOLVED": "治理根不可解析",
+        "TARGET_BINDING_TASK_NOT_FOUND": "队列中找不到目标任务卡或任务卡定义多义",
+        "TARGET_BINDING_INVALID_STATE": "任务卡不在可补正的 claimed 在途状态或为审计派生卡",
+        "TARGET_BINDING_UNAUTHORIZED": "调用方未通过本项目有效授权或 Owner 权限校验",
+        "TARGET_BINDING_NO_EXPLICIT_TARGET": "任务卡未显式声明 target_branch / claimed_target_branch",
+        "TARGET_BINDING_TARGET_INVALID": "目标分支校验未通过(本地缺少 refs/heads/<target_branch>、分支歧义或 claim 未绑定同一目标)",
+        "TARGET_BINDING_CLAIM_INVALID": "缺少真实门生 claim_record 或 claim_record 未绑定该 target_branch",
+        "TARGET_BINDING_VERDICT_INVALID": "缺少真实门生 PASS/PASS_WITH_NOTES 裁决记录或裁决缺少 return 引用/commit_sha",
+        "TARGET_BINDING_RETURN_INVALID": "被引用 return_record 缺失、非门生记录或 commit_sha/tree_hash 在目标仓核验不一致",
+        "TARGET_BINDING_CONFLICT": "原 return_record 已存在冲突或已绑定的 target_branch, 或既有 target_binding 记录冲突",
+        "TARGET_BINDING_FORGED_OR_CORRUPT": "target_bindings 目录存在无门生真实性标记的伪造文件或证据指纹失配记录"
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "预演核验 PASS, 或已追加不可变 target_binding 记录, 或幂等重放复用既有可信记录"
+        },
+        "not_found": {
+          "code": 1,
+          "meaning": "任务卡不存在或治理根不可解析"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "rejected": {
+          "code": 4,
+          "meaning": "证据链缺失、原 return 已有 target_branch、claim 未绑该目标、本地缺目标分支、伪造记录或指纹失配(fail-closed, 零写入)"
+        },
+        "unauthorized": {
+          "code": 6,
+          "meaning": "调用方未获本项目生效项目授权/信封或 Owner 权限覆盖(TARGET_BINDING_UNAUTHORIZED)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "header": "存量目标分支绑定补正 [{phase}] {task_id}: {status}",
+          "phase_dry_run": "预演(零写入)",
+          "phase_confirm": "确认写入",
+          "status_preview": "证据链核验通过, 拟追加 target_binding -> {target_branch}",
+          "status_written": "已追加不可变 target_binding -> {target_branch}",
+          "status_replayed": "幂等复用既有可信 target_binding -> {target_branch}",
+          "status_rejected": "拒收 ({code})",
+          "line_target": "  目标分支: {target_branch} (仓: {repository}, 候选: {commit_sha})",
+          "line_record": "  记录路径: {record_path}",
+          "line_evidence": "  证据指纹: claim={claim_sha} return={return_sha} verdict={verdict_sha}",
+          "err_governance_unresolved": "治理根不可解析: {detail}",
+          "err_task_not_found": "队列中找不到任务卡 {task_id}",
+          "err_task_ambiguous": "队列中任务卡 {task_id} 存在多份冲突定义",
+          "err_audit_card": "任务卡 {task_id} 是审计卡, 目标分支补正仅适用于原业务卡",
+          "err_invalid_state": "任务卡 {task_id} 当前位于 {queue_state}(仅允许对在途 claimed 卡执行目标绑定补正)",
+          "err_actor_missing": "缺少必填参数 --actor",
+          "err_cross_project": "调用方 {actor} 归属项目 {actor_project}, 与目标卡项目 {project} 不一致(禁跨项目补正)",
+          "err_unauthorized": "调用方 {actor} 未获项目 {project} 对卡 {task_id} 的生效授权或已认证 Owner 权限覆盖",
+          "err_no_explicit_target": "任务卡 {task_id} 未显式声明 target_branch 或 claimed_target_branch",
+          "err_target_problem": "任务卡 {task_id} 目标分支前置校验未通过: {problem}",
+          "err_claim_missing": "任务卡 {task_id} 缺少真实门生 claim_record ({claim_id})",
+          "err_claim_target_mismatch": "claim_record ({claim_id}) 绑定的 target_branch={claim_target} 与卡面目标 {target_branch} 不一致",
+          "err_existing_forged": "target_bindings 目录存在伪造、损坏或指纹失配记录: {detail}",
+          "err_verdict_missing": "任务卡 {task_id} 缺少真实门生 PASS / PASS_WITH_NOTES 裁决记录",
+          "err_verdict_incomplete": "最新门生裁决 {verdict_id} 缺少 reviewed_return_record_ref 或 artifact_subject.commit_sha",
+          "err_return_missing": "被裁决引用的门生 return_record ({return_id}) 不存在或缺少门生真实性标记",
+          "err_return_has_target": "原 return_record ({return_id}) 已含 target_branch={existing_target}(目标目标={target_branch}), 严禁覆盖既有目标绑定",
+          "err_return_subject_invalid": "原 return_record ({return_id}) 的 artifact_subject 缺少有效 40 位 commit_sha / tree_hash 或仓库名不匹配",
+          "err_git_object_mismatch": "原 return_record ({return_id}) 的 commit_sha={commit_sha} / tree_hash={tree_hash} 在目标仓 {repo} 中核验失败(实际 tree={actual_tree})",
+          "err_candidate_mismatch": "原 return_record ({return_id}) 的候选三键与卡面固定候选声明不一致",
+          "err_verdict_commit_mismatch": "最新门生裁决 {verdict_id} 的 commit_sha={verdict_sha} 与原 return_record commit_sha={return_sha} 不一致",
+          "err_binding_conflict": "既有可信 target_binding 记录 {binding_id} 绑定于 ({bound_return}, {bound_target}), 与当前证据 ({return_id}, {target_branch}) 冲突"
+        },
+        "en": {
+          "header": "Historical target branch binding [{phase}] {task_id}: {status}",
+          "phase_dry_run": "dry-run (zero writes)",
+          "phase_confirm": "confirm",
+          "status_preview": "evidence chain verified; would append target_binding -> {target_branch}",
+          "status_written": "appended immutable target_binding -> {target_branch}",
+          "status_replayed": "idempotent replay of verified target_binding -> {target_branch}",
+          "status_rejected": "rejected ({code})",
+          "line_target": "  target_branch: {target_branch} (repo: {repository}, candidate: {commit_sha})",
+          "line_record": "  record_path: {record_path}",
+          "line_evidence": "  fingerprints: claim={claim_sha} return={return_sha} verdict={verdict_sha}",
+          "err_governance_unresolved": "cannot resolve governance root: {detail}",
+          "err_task_not_found": "task card {task_id} not found in queue",
+          "err_task_ambiguous": "ambiguous task card definition in queue for {task_id}",
+          "err_audit_card": "task card {task_id} is an audit card; target binding applies only to execution/validation cards",
+          "err_invalid_state": "task card {task_id} is in queue state {queue_state} (only active claimed tasks are eligible)",
+          "err_actor_missing": "missing required --actor instance",
+          "err_cross_project": "actor {actor} belongs to project {actor_project}, which does not match card project {project}",
+          "err_unauthorized": "actor {actor} is not covered by any active project authorization, envelope, or authenticated owner role for card {task_id} in project {project}",
+          "err_no_explicit_target": "task card {task_id} does not declare explicit target_branch or claimed_target_branch",
+          "err_target_problem": "target branch validation failed for card {task_id}: {problem}",
+          "err_claim_missing": "task card {task_id} lacks an authentic gate-born claim_record ({claim_id})",
+          "err_claim_target_mismatch": "claim_record ({claim_id}) target_branch={claim_target} does not match card target {target_branch}",
+          "err_existing_forged": "target_bindings directory contains forged, corrupt, or fingerprint-mismatched record: {detail}",
+          "err_verdict_missing": "task card {task_id} lacks an authentic gate-born PASS / PASS_WITH_NOTES audit verdict",
+          "err_verdict_incomplete": "latest gate-born verdict {verdict_id} lacks reviewed_return_record_ref or artifact_subject.commit_sha",
+          "err_return_missing": "referenced return_record ({return_id}) is missing or lacks gate-born authenticity markers",
+          "err_return_has_target": "original return_record ({return_id}) already binds target_branch={existing_target} (expected {target_branch}); refusing to override",
+          "err_return_subject_invalid": "original return_record ({return_id}) artifact_subject lacks valid 40-hex commit_sha / tree_hash or repository match",
+          "err_git_object_mismatch": "original return_record ({return_id}) commit_sha={commit_sha} / tree_hash={tree_hash} failed verification in repository {repo} (actual tree={actual_tree})",
+          "err_candidate_mismatch": "original return_record ({return_id}) candidate fields do not match declared card candidate subject",
+          "err_verdict_commit_mismatch": "latest gate-born verdict {verdict_id} commit_sha={verdict_sha} does not match return_record commit_sha={return_sha}",
+          "err_binding_conflict": "existing verified target_binding {binding_id} binds ({bound_return}, {bound_target}), conflicting with ({return_id}, {target_branch})"
         }
       }
     }
