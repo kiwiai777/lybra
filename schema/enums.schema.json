@@ -245,6 +245,10 @@
         {
           "value": "target_binding",
           "description": "AIPOS-F299 (P2-1, P0-A): 存量交回缺失目标分支绑定的不可变追加补正记录(records/target_bindings/<task_id>/bind_<ts>_<short>.md, 只追加不改史; `lybra artifact bind-target --confirm` 写出; 声明 verbs.schema lybra_artifact_bind_target 与 transitions.schema record_locations.kinds.target_bindings; 唯一实现 artifact_ingest.bind_target_record; 唯一判据 target_branch.verified_target_binding)"
+        },
+        {
+          "value": "evidence_record",
+          "description": "AIPOS-F300 (P2-2, P0-A): 可追溯验证/执行/审计证据账本不可变记录(records/evidence_ledger/<task_id>/ev_<ts>_<short>.md, 只追加不改写; `lybra evidence record|admit --confirm` 写出; 声明 verbs.schema lybra_evidence 与 transitions.schema record_locations.kinds.evidence_ledger; 唯一实现 tools/aipos_cli/evidence_ledger)"
         }
       ]
     },

@@ -4348,6 +4348,72 @@ def build_parser() -> argparse.ArgumentParser:
                                          help="User language for bilingual output (same as global --lang: zh | en)")
     session_continue_parser.add_argument("--json", action="store_true", help="JSON output")
 
+    # AIPOS-F300 (P2-2, P0-A): lybra evidence {record|query|admit}
+    from tools.aipos_cli.evidence_ledger import evidence_outcomes as _evidence_outcomes
+
+    evidence_parser = subparsers.add_parser(
+        "evidence",
+        help="AIPOS-F300: traceable evidence ledger (record/query) and external evidence admission (admit) (P0-A)",
+    )
+    evidence_subparsers = evidence_parser.add_subparsers(dest="evidence_command")
+
+    evidence_record_parser = evidence_subparsers.add_parser(
+        "record",
+        help="AIPOS-F300: archive an immutable evidence_record after verifying Git objects, SHA-256 digests, and credential_guard",
+    )
+    evidence_record_parser.add_argument("--task-id", required=True, help="Associated task card ID")
+    evidence_record_parser.add_argument("--repo", required=True, help="Target repository name (project.json repos) or Git repo path")
+    evidence_record_parser.add_argument("--commit-sha", required=True, help="Target candidate 40-char Git commit SHA")
+    evidence_record_parser.add_argument("--tree-hash", default=None, help="Optional 40-char Git tree hash (verified against commit_sha)")
+    evidence_record_parser.add_argument("--env-fingerprint", required=True, help="Execution environment fingerprint")
+    evidence_record_parser.add_argument("--command", dest="command_signature", required=True, help="Build/test/verification command signature")
+    evidence_record_parser.add_argument("--outcome", choices=list(_evidence_outcomes()), required=True, help="Verification outcome (schema-projected)")
+    evidence_record_parser.add_argument("--log-path", required=True, help="Path to execution log file")
+    evidence_record_parser.add_argument("--log-sha256", default=None, help="Optional expected 64-char SHA-256 of log file")
+    evidence_record_parser.add_argument("--artifact", action="append", default=None, help="Repeatable artifact spec: path or path=sha256")
+    evidence_record_parser.add_argument("--scope-path", action="append", default=None, help="Repeatable repo path covered by this evidence")
+    evidence_record_parser.add_argument("--actor", default="", help="Actor instance recording the evidence")
+    evidence_record_parser.add_argument("--executor-identity", default="", help="Executor identity")
+    evidence_record_parser.add_argument("--auditor-identity", default="", help="Auditor identity (must differ from executor_identity)")
+    evidence_record_parser.add_argument("--provenance-ref", default="", help="Provenance reference")
+    evidence_record_parser.add_argument("--request-id", default=None, help="Idempotency key for safe replay")
+    evidence_record_phase = evidence_record_parser.add_mutually_exclusive_group()
+    evidence_record_phase.add_argument("--dry-run", action="store_true", help="Verify and preview target record path with zero writes (default)")
+    evidence_record_phase.add_argument("--confirm", action="store_true", help="Atomically append immutable evidence_record")
+    evidence_record_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                        help="User language for bilingual output (same as global --lang: zh | en)")
+    evidence_record_parser.add_argument("--json", action="store_true", help="JSON output")
+
+    evidence_query_parser = evidence_subparsers.add_parser(
+        "query",
+        help="AIPOS-F300: read-only query for reusable PASS evidence with live SHA-256 integrity recheck and disjoint-scope support",
+    )
+    evidence_query_parser.add_argument("--repo", default=None, help="Filter by repository name or path")
+    evidence_query_parser.add_argument("--commit-sha", default=None, help="Filter by 40-char Git commit SHA")
+    evidence_query_parser.add_argument("--tree-hash", default=None, help="Filter by 40-char Git tree hash")
+    evidence_query_parser.add_argument("--command", dest="command_signature", default=None, help="Filter by command signature")
+    evidence_query_parser.add_argument("--env-fingerprint", default=None, help="Filter by environment fingerprint")
+    evidence_query_parser.add_argument("--changed-path", action="append", default=None, help="Repeatable changed path for scope-disjoint reuse")
+    evidence_query_parser.add_argument("--task-id", default=None, help="Optional filter by task card ID")
+    evidence_query_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                       help="User language for bilingual output (same as global --lang: zh | en)")
+    evidence_query_parser.add_argument("--json", action="store_true", help="JSON output")
+
+    evidence_admit_parser = evidence_subparsers.add_parser(
+        "admit",
+        help="AIPOS-F300: controlled admission of external execution/audit evidence package JSON manifest",
+    )
+    evidence_admit_parser.add_argument("--manifest", required=True, help="Path to external evidence package JSON manifest")
+    evidence_admit_parser.add_argument("--actor", required=True, help="Authorized project driver instance or enrolled Owner")
+    evidence_admit_parser.add_argument("--envelope", default=None, help="Optional explicit project authorization or legacy envelope ID")
+    evidence_admit_parser.add_argument("--request-id", default=None, help="Optional idempotency key for safe replay")
+    evidence_admit_phase = evidence_admit_parser.add_mutually_exclusive_group()
+    evidence_admit_phase.add_argument("--dry-run", action="store_true", help="Verify authorization, Git objects, hashes, and credentials with zero writes (default)")
+    evidence_admit_phase.add_argument("--confirm", action="store_true", help="Atomically append immutable external_admitted evidence_record")
+    evidence_admit_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                       help="User language for bilingual output (same as global --lang: zh | en)")
+    evidence_admit_parser.add_argument("--json", action="store_true", help="JSON output")
+
     # AIPOS-F247 件①: lybra history search — 按关键字查各项目已结案卡怎么做 / 怎么验证 / 谁审的(声明 verbs.schema lybra_history_search;
     # 唯一实现 history_search, 看板「历史与审计」页同一实现; 跨项目命令(home 根), 只读)
     history_parser = subparsers.add_parser(
@@ -7332,6 +7398,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+
+    if args.command == "evidence":
+        # AIPOS-F300 (P2-2, P0-A): thin CLI shell delegating to single-source evidence_ledger
+        from tools.aipos_cli.evidence_ledger import run_evidence_cli
+        return run_evidence_cli(args)
 
     if args.command == "artifact":
         subcmd = getattr(args, "artifact_command", None)
