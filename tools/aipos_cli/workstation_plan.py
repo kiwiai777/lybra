@@ -241,8 +241,8 @@ def _validation_summary(root: Path) -> dict[str, Any]:
             "hosts": {k: str(v["ssh_alias"]) for k, v in sorted(hosts.items())}, "used_hosts": used}
 
 
-def _routing(execution: dict[str, Any] | None, modes: list[str]) -> list[dict[str, Any]]:
-    """各卡类型派给谁(card_execution_mode 同一判定)+ 是否独立审计(task_mode_independent_audit)。"""
+def _routing(execution: dict[str, Any] | None, modes: list[str], *, routing: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """各卡类型派给谁(card_execution_mode 同一判定, 含 AIPOS-F301 execution.routing)+ 是否独立审计(task_mode_independent_audit)。"""
     from tools.aipos_cli.next_resolver import task_mode_independent_audit
     from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, card_execution_mode
 
@@ -252,7 +252,7 @@ def _routing(execution: dict[str, Any] | None, modes: list[str]) -> list[dict[st
         if execution is None:
             rows.append({"mode": mode, "kind": "undeclared", "instance": None, "independent_audit": independent, "auditor": None})
             continue
-        kind = card_execution_mode(execution, {"task_mode": mode})
+        kind = card_execution_mode(execution, {"task_mode": mode}, routing=routing)
         instance = execution.get("pi_executor") if kind == EXECUTION_MODE_PI else execution.get("subagent_executor")
         # AIPOS-F260: 非代码卡须 pi 执行工位做(不可选配); 未声明 = 无法派发(起草即拒 EXECUTOR_PI_UNDECLARED), 不显示成「pi 执行工位 -」
         rows.append({"mode": mode, "kind": ("pi" if instance else "pi_undeclared") if kind == EXECUTION_MODE_PI else "subagent",
@@ -303,8 +303,12 @@ def collect_status(root: str | Path, *, project: str, home_root: str | Path | No
     status: dict[str, Any] = {"project": project, "governance_root": str(gov),
                               "home_root": str(Path(home_root).expanduser().resolve()) if home_root else str(gov.parent),
                               "execution": None, "execution_error": None}
+    status["execution_routing"] = None
     try:
+        from tools.aipos_cli.workspace_config import project_execution_routing
+
         status["execution"] = project_execution(gov)
+        status["execution_routing"] = project_execution_routing(gov)
     except (ExecutionDeclarationError, OSError, ValueError) as exc:
         status["execution_error"] = _err(exc)
     execution = status["execution"] or {}
@@ -313,7 +317,7 @@ def collect_status(root: str | Path, *, project: str, home_root: str | Path | No
     status["auditor"] = _instance_view(gov, execution.get("auditor"), needs_workstation=True)
     status["noncode_modes"] = noncode_modes()  # AIPOS-F260: 非代码一律 pi(enums.schema task_mode.executor), 不读退役键
     status["validation"] = _validation_summary(gov)
-    status["routing"] = _routing(status["execution"], routed_modes())
+    status["routing"] = _routing(status["execution"], routed_modes(), routing=status["execution_routing"])
     try:
         status["advisors"] = advisor_instances(gov)
     except (OSError, ValueError, LookupError, RoleRegistryReadError) as exc:
@@ -538,7 +542,7 @@ def build_plan(root: str | Path, *, project: str, home_root: str | Path | None =
             "target": {k: tgt[k] for k in ("pi_executor", "workspace", "host", "ssh_alias", "owner_ref")},
             "owner_ref": owner_ref if (changes or tgt["owner_ref"]) else None, "decision_path": decision_rel,
             "steps": [steps[n] for n in STEP_NAMES], "changes": changes,
-            "target_routing": _routing(target_exec, routed_modes()), "envelope_url": _envelope_url(project)}
+            "target_routing": _routing(target_exec, routed_modes(), routing=st.get("execution_routing")), "envelope_url": _envelope_url(project)}
     plan["prompts"] = {"lead": _lead_prompt(plan, t), "specialist": _specialist_prompt(plan, t)}
     plan["lines"] = render_lines(plan)
     return plan

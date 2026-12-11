@@ -2293,6 +2293,8 @@ def project_execution(project_root: str | Path, *, project: dict[str, Any] | Non
     problems.extend(_subagent_max_wait_problems(raw.get("subagent_max_wait")))  # AIPOS-F185 件①: 同段同一校验(视图不含, 读取口 project_subagent_max_wait)
     # AIPOS-F284: 能力执行实例声明同段同一校验(视图不含, 读取口 project_capability_executors)
     problems.extend(_capability_executors_problems(raw.get("capability_executors"), clash={"auditor": auditor, "pi_executor": pi_exec}))
+    # AIPOS-F301: 策略化执行路由覆盖同段同一校验(视图不含, 读取口 project_execution_routing)
+    problems.extend(_execution_routing_problems(raw.get("routing"), pi_executor=pi_exec))
     if problems:
         raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", problems)
     return {"default_mode": mode, "subagent_executor": subagent, "pi_allowed_task_modes": allowed, "pi_executor": pi_exec,
@@ -2369,11 +2371,81 @@ EXECUTION_MODE_PI = "pi"
 EXECUTION_MODE_SUBAGENT = "subagent"
 
 
-def execution_wants_pi(execution: dict[str, Any], card: dict[str, Any] | None) -> bool:
+def execution_routing_declaration() -> dict[str, Any]:
+    """AIPOS-F301: config.schema project_json.schema.execution.schema.routing。缺 / 形不合 = SchemaLoadError(fail-closed)。"""
+    from tools.schema_loader import SchemaLoadError
+
+    decl = execution_declaration()["schema"].get("routing")
+    fields = decl.get("schema") if isinstance(decl, dict) else None
+    classes = decl.get("classes") if isinstance(decl, dict) else None
+    if (not isinstance(fields, dict) or not {"by_task_mode", "owner_ref"} <= set(fields)
+            or not isinstance(classes, list) or not classes or not all(isinstance(c, str) and c for c in classes)):
+        raise SchemaLoadError("config.schema.json project_json.schema.execution.schema.routing(schema {by_task_mode, owner_ref} / "
+                              "classes)未声明齐")
+    return decl
+
+
+def _execution_routing_problems(raw: Any, *, pi_executor: str | None = None) -> list[str]:
+    """AIPOS-F301: execution.routing 形与语义判定(config.schema project_json.execution.schema.routing): 缺 / null = 合规;
+    否则须为 {by_task_mode: {<非审计 task_mode>: subagent|pi}, owner_ref: 非空单行且不含凭据}。audit 永不可覆盖; 路由到 pi 须声明 pi_executor。"""
+    from tools.aipos_cli.harness_launch import READABLE_REF_HINT, credential_flagged
+    from tools.aipos_cli.next_resolver import task_mode_is_audit
+    from tools.schema_loader import get_enum_values
+
+    decl = execution_routing_declaration()
+    if raw is None:
+        return []
+    if not isinstance(raw, dict):
+        return ["routing 须为 JSON 对象"]
+    problems = [f"routing 未知键 {k}(可写键: {', '.join(decl['schema'])})" for k in raw if k not in decl["schema"]]
+    allowed_modes = set(get_enum_values("task_mode"))
+    allowed_classes = [str(c) for c in decl["classes"]]
+    by_mode = raw.get("by_task_mode", {})
+    if not isinstance(by_mode, dict):
+        problems.append("routing.by_task_mode 须为 JSON 对象(键 = 非审计 task_mode, 值 = subagent|pi)")
+    else:
+        for mode, target in by_mode.items():
+            if not isinstance(mode, str) or mode not in allowed_modes:
+                problems.append(f"routing.by_task_mode 键 {mode!r} 不在 enums.schema task_mode 值域 {sorted(allowed_modes)}")
+                continue
+            if task_mode_is_audit(mode):
+                problems.append(f"routing.by_task_mode 不得覆盖审计模式 {mode!r}(EXECUTION_ROUTING_AUDIT_FORBIDDEN: 审计恒为独立 pi 审计工位)")
+                continue
+            if not isinstance(target, str) or target not in allowed_classes:
+                problems.append(f"routing.by_task_mode.{mode}={target!r} 不在允许的执行方类别 {allowed_classes}")
+            elif target == EXECUTION_MODE_PI and not pi_executor:
+                problems.append(f"routing.by_task_mode.{mode}={target!r} 须声明 pi_executor")
+    ref = raw.get("owner_ref")
+    if ref is not None and (not isinstance(ref, str) or not ref.strip() or "\n" in ref or "\r" in ref or credential_flagged(ref)):
+        problems.append(f"routing.owner_ref 须为非空单行串且不含凭据字样, 实为 {ref!r}({READABLE_REF_HINT})")
+    elif isinstance(by_mode, dict) and by_mode and ref is None:
+        problems.append("routing.by_task_mode 非空时须声明 routing.owner_ref(非空单行串且不含凭据字样)")
+    return problems
+
+
+def project_execution_routing(project_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """AIPOS-F301: project.json execution.routing 的唯一读取口 → {by_task_mode, owner_ref};
+    未声明 execution / 缺键 / null / by_task_mode 为空 = None(回落 F256 缺省推荐)。形不合 = ExecutionDeclarationError(经 project_execution 同一校验)。"""
+    data = project if project is not None else read_project_json(project_root)
+    if project_execution(project_root, project=data) is None:
+        return None
+    raw = data["execution"].get("routing")
+    if raw is None:
+        return None
+    by_mode = raw.get("by_task_mode") or {}
+    if not by_mode:
+        return None
+    return {"by_task_mode": {str(k): str(v).strip() for k, v in by_mode.items()},
+            "owner_ref": str(raw["owner_ref"]).strip() if raw.get("owner_ref") is not None else None}
+
+
+def execution_wants_pi(execution: dict[str, Any], card: dict[str, Any] | None, *, routing: dict[str, Any] | None = None) -> bool:
     """卡要派 pi 执行工位: harness=pi, 或未给 harness 而 assigned_to = 声明的 pi_executor(起草缺省与卡执行方式同一谓词)。
-    AIPOS-F256 件①(取代 F196 按项目选配 pi_allowed_task_modes): 卡稿既未给 harness 也未给 assigned_to = 按 task_mode 声明的执行方
-    (enums.schema task_mode.executor, 唯一读取口 next_resolver.task_mode_executor): 该执行方不接受子 agent 类(非代码卡)= 派 pi;
-    代码卡 = 缺省子 agent。pi_allowed_task_modes 只作兼容读取, 不再改变路由。未知 task_mode = False(由分工判定拒, 不在此猜)。"""
+    AIPOS-F256 件① / AIPOS-F301: 卡稿既未给 harness 也未给 assigned_to 时:
+      - 审计模式(pi_auditor)恒派 pi(不可被 routing 覆盖);
+      - 若项目声明了 execution.routing 且对该 task_mode 有覆盖, 按 routing.by_task_mode[mode] == 'pi' 判定;
+      - 否则回落 enums.schema task_mode.executor 缺省推荐(非代码 -> pi, 代码 -> subagent)。
+    pi_allowed_task_modes 只作兼容读取, 不再改变路由。未知 task_mode = False(由分工判定拒, 不在此猜)。"""
     from tools.aipos_cli.next_resolver import task_mode_executor, task_mode_executor_declaration
 
     fm = card if isinstance(card, dict) else {}
@@ -2383,18 +2455,28 @@ def execution_wants_pi(execution: dict[str, Any], card: dict[str, Any] | None) -
         return True
     if harness or assigned:
         return False
-    kind = task_mode_executor(str(fm.get("task_mode") or "").strip())
-    return kind is not None and EXECUTION_MODE_SUBAGENT not in task_mode_executor_declaration()["kinds"][kind]["accepts"]
+    mode = str(fm.get("task_mode") or "").strip()
+    kind = task_mode_executor(mode)
+    if kind is None:
+        return False
+    if kind == "pi_auditor":
+        return True
+    if isinstance(routing, dict):
+        by_mode = routing.get("by_task_mode")
+        if isinstance(by_mode, dict) and mode in by_mode:
+            return str(by_mode[mode]).strip() == EXECUTION_MODE_PI
+    return EXECUTION_MODE_SUBAGENT not in task_mode_executor_declaration()["kinds"][kind]["accepts"]
 
 
-def card_execution_mode(execution: dict[str, Any] | None, card: dict[str, Any] | None, *, audit_card: bool = False) -> str | None:
-    """AIPOS-F156 件①: 卡的执行方式。execution = project_execution 结果; 未声明(None)= None(行为不变, 调用方按原口径);
+def card_execution_mode(execution: dict[str, Any] | None, card: dict[str, Any] | None, *, audit_card: bool = False,
+                        routing: dict[str, Any] | None = None) -> str | None:
+    """AIPOS-F156 件① / AIPOS-F301: 卡的执行方式。execution = project_execution 结果; 未声明(None)= None(行为不变, 调用方按原口径);
     审计卡(audit_card, 调用方经唯一判据 audit_derivation.is_audit_card 给出——本模块在 finalize 合并前预载闭包内, 不引入该依赖)= "pi"
-    (审计恒为独立 pi 审计工位); 卡要 pi(execution_wants_pi)= "pi"; 其余 = 声明的 default_mode(值域 config.schema
+    (审计恒为独立 pi 审计工位); 卡要 pi(execution_wants_pi, 可传入 routing)= "pi"; 其余 = 声明的 default_mode(值域 config.schema
     project_json.execution.default_mode, 如 subagent = 顾问派子 agent)。"""
     if execution is None:
         return None
-    if audit_card or execution_wants_pi(execution, card):
+    if audit_card or execution_wants_pi(execution, card, routing=routing):
         return EXECUTION_MODE_PI
     return str(execution["default_mode"])
 

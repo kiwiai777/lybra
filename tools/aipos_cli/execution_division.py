@@ -363,11 +363,30 @@ def _strict_refusal(governance_root: str | Path, card: dict[str, Any], *, stage:
         return _capability_refusal(gov, fm, cap, stage=stage, actor=actor, execution=execution, fallback_class=fallback_class)
     who = card_executor(gov, fm, execution=execution, actor=actor, fallback_class=fallback_class)
     spec = decl["kinds"][kind]
-    if who["class"] is None or who["class"] in spec["accepts"]:
+    accepts = list(spec["accepts"])
+    required_label = spec["label"]
+    if kind != "pi_auditor" and execution is not None:
+        from tools.aipos_cli.workspace_config import (
+            EXECUTION_MODE_PI,
+            EXECUTION_MODE_SUBAGENT,
+            project_execution_routing,
+            project_json_path,
+        )
+
+        if project_json_path(gov).is_file():
+            routing = project_execution_routing(gov)
+            override = (routing or {}).get("by_task_mode", {}).get(mode)
+            if override == EXECUTION_MODE_SUBAGENT:
+                accepts = [EXECUTION_MODE_SUBAGENT, EXECUTION_MODE_PI]
+                required_label = decl["kinds"]["subagent_executor"]["label"]
+            elif override == EXECUTION_MODE_PI:
+                accepts = [EXECUTION_MODE_PI]
+                required_label = decl["kinds"]["pi_executor"]["label"]
+    if who["class"] is None or who["class"] in accepts:
         return None
     exits = refusal_exits(gov, fm, stage=stage, execution=execution)
     message = str(texts["refusal"]).format(code="EXECUTOR_DIVISION_REFUSED", task_id=task_id, task_mode=mode or "(缺)",
-                                           required_label=spec["label"], stage_label=stages[stage], actor=who["actor"],
+                                           required_label=required_label, stage_label=stages[stage], actor=who["actor"],
                                            actor_class=who["class"], basis=who["basis"], exits="; ".join(exits))
     return {"code": "EXECUTOR_DIVISION_REFUSED", "message": message, "exits": exits, "required": kind, "executor": who}
 
@@ -456,6 +475,16 @@ def surface_class_problem(governance_root: str | Path, *, surface: str | None, i
         return None  # AIPOS-F256B 件⑤: 过渡在途卡的写面按认领时执行方继续
     if card and capability_trace(gov, {**card, "task_id": str(task_id)}, name) is not None:
         return None  # AIPOS-F284: 能力卡的写面放行其具备能力的执行实例(写面范围不变, 只放行身份类别)
+    if card and execution and name == execution.get("subagent_executor"):
+        from tools.aipos_cli.audit_derivation import is_audit_card
+        from tools.aipos_cli.next_resolver import task_mode_is_audit
+        from tools.aipos_cli.workspace_config import EXECUTION_MODE_SUBAGENT, project_execution_routing
+
+        mode = str(card.get("task_mode") or "").strip()
+        routing = project_execution_routing(gov)
+        if (mode and not task_mode_is_audit(mode) and not is_audit_card(str(task_id or ""), card)
+                and (routing or {}).get("by_task_mode", {}).get(mode) == EXECUTION_MODE_SUBAGENT):
+            return None  # AIPOS-F301: 策略路由到 subagent 的非审计卡放行已声明 subagent_executor 的写面身份类别检查(写面路径范围不变)
     return {"code": str(decl["code"]), "reason": str(decl["reason"]).format(surface=surface, instance=name, cls=cls, basis=basis,
                                                                               classes=list(decl["classes"]))}
 
@@ -562,8 +591,13 @@ def division_summary(governance_root: str | Path) -> dict[str, Any]:
                 f" —— 出口: {refusal_exits(governance_root, {}, stage='draft', execution=view['execution'])[0]}" if view["execution"] else
                 "(项目未声明 execution)"))
     lines = [head]
-    from tools.aipos_cli.workspace_config import project_capability_executors
+    from tools.aipos_cli.workspace_config import project_capability_executors, project_execution_routing
 
+    routing = project_execution_routing(Path(governance_root))
+    if routing:  # AIPOS-F301: 策略化执行路由覆盖(生效映射 + owner_ref)
+        pairs = ", ".join(f"{m}={t}" for m, t in routing["by_task_mode"].items())
+        ref = f" (owner_ref={routing['owner_ref']})" if routing.get("owner_ref") else ""
+        lines.append(f"  策略路由覆盖(execution.routing): {pairs}{ref}")
     for name, entry in project_capability_executors(Path(governance_root)).items():  # AIPOS-F284: 能力执行实例(声明序)
         lines.append("  " + capability_text("summary_line", {"instance": name, "host": entry["host"], "capabilities": capability_labels(entry["capabilities"])}))
     if view["subagent_mode_pending"]:  # AIPOS-F261 件②
@@ -576,7 +610,7 @@ def division_summary(governance_root: str | Path) -> dict[str, Any]:
         lines.append(f"  ~ 过渡在途 {t['task_id']}({t['state']}): {t['message']}")
     lines += [f"  读不出: {e}" for e in view["errors"]]
     return {"ok": True, "pi_executor": pi, "retired_key": view["retired_key"], "noncode_cards": view["noncode_cards"],
-            "subagent_mode_pending": view["subagent_mode_pending"],
+            "routing": routing, "subagent_mode_pending": view["subagent_mode_pending"],
             "violations": view["violations"], "transitions": view["transitions"], "errors": view["errors"], "lines": lines}
 
 

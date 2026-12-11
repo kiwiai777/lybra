@@ -2315,9 +2315,10 @@ def card_wait_execution_mode(governance_root: Path, task_id: str, fm: dict[str, 
     governance_root_mode, loop_driver.wait_instance_is_subagent)= 子 agent。未声明 execution = None。声明不合 = ExecutionDeclarationError 上抛。"""
     from tools.aipos_cli.audit_derivation import is_audit_card
     from tools.aipos_cli.loop_driver import wait_instance_is_subagent
-    from tools.aipos_cli.workspace_config import EXECUTION_MODE_SUBAGENT, card_execution_mode, project_execution
+    from tools.aipos_cli.workspace_config import EXECUTION_MODE_SUBAGENT, card_execution_mode, project_execution, project_execution_routing
 
-    mode = card_execution_mode(project_execution(Path(governance_root)), fm, audit_card=is_audit_card(task_id, fm))
+    mode = card_execution_mode(project_execution(Path(governance_root)), fm, audit_card=is_audit_card(task_id, fm),
+                               routing=project_execution_routing(Path(governance_root)))
     # AIPOS-F157 件③(gap #125): 等待目标实例是无工位的子 agent 执行者 = 子 agent 口径——与 loop_driver.plan_launch 开工提示同一判定
     if mode != EXECUTION_MODE_SUBAGENT and wait_instance_is_subagent(Path(governance_root), task_id, fm):
         return EXECUTION_MODE_SUBAGENT

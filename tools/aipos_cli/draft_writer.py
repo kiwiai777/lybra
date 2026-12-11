@@ -319,12 +319,13 @@ def apply_execution_defaults(metadata: dict[str, Any], repo_root: Path) -> list[
         return reasons
     from tools.aipos_cli.enrollment import card_dispatch_advisor, dispatch_harness
     from tools.aipos_cli.execution_division import pi_undeclared_refusal
-    from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, execution_wants_pi
+    from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, execution_wants_pi, project_execution_routing
 
     from tools.aipos_cli.execution_division import capability_assignee
 
     harness = str(metadata.get("harness") or "").strip()
     assigned = str(metadata.get("assigned_to") or "").strip()
+    routing = project_execution_routing(repo_root)
     # AIPOS-F284: 卡带 requires_capabilities(能力例外)= 缺省执行者为具备全部能力的子 agent 执行实例(无实例具备 = 拒并给出口), 不走「非代码派 pi」
     try:
         capable = capability_assignee(repo_root, metadata, execution=execution)
@@ -338,7 +339,7 @@ def apply_execution_defaults(metadata: dict[str, Any], repo_root: Path) -> list[
             return refusals
         assigned = assigned or str(capable["instance"])
         metadata["assigned_to"] = assigned  # 之后 execution_wants_pi 恒假(执行方已是具备能力的子 agent 实例)
-    if execution_wants_pi(execution, metadata):  # AIPOS-F156 件①: 与卡执行方式判定(card_execution_mode)同一谓词
+    if execution_wants_pi(execution, metadata, routing=routing):  # AIPOS-F156 件① / AIPOS-F301: 与卡执行方式判定(card_execution_mode)同一谓词
         if not assigned and not execution["pi_executor"]:
             return [pi_undeclared_refusal(repo_root, metadata, execution)["message"]]
         metadata["assigned_to"] = assigned or execution["pi_executor"]
