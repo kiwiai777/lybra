@@ -355,4 +355,4 @@ def test_invariants_single_sources():
     draft = (REPO_ROOT / "tools" / "aipos_cli" / "draft_writer.py").read_text(encoding="utf-8")
     assert "signer_role_for_actor(" in draft
     defaults = draft.split("def apply_execution_defaults(", 1)[1].split("\ndef ", 1)[0]
-    assert "if execution_wants_pi(execution, metadata):" in defaults and "wants_pi = " not in defaults
+    assert "if execution_wants_pi(execution, metadata" in defaults and "wants_pi = " not in defaults
