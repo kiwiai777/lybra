@@ -195,10 +195,14 @@ def build_forensic_anchor_section(
 
         reuse = audit_evidence_reuse_line(Path(repo_root), audit_task_id, candidate=str(subject.get("candidate") or ""), reviewed=source_task_id)
         reuse_line = f"- **运行证据复用**: {reuse}\n" if reuse else ""
+    from tools.aipos_cli.risk_tier import render_risk_tier_anchor_line
+
+    risk_tier_line = render_risk_tier_anchor_line(repo_root, source_metadata)
     return (
         "\n## 取证锚点(AIPOS-A1 大项C: 默认注入, 路径来自注册表)\n\n"
         f"- **产品仓绝对路径**: `{code_repo}` (被审卡 lane.repo → project.json repos/code_repo, 禁写死)\n"
         f"{render_forensic_anchor(subject, form='line')}\n"
+        f"{risk_tier_line}"
         f"{fail_scope_line}"
         f"{reuse_line}"
         f"{carried_line}"
