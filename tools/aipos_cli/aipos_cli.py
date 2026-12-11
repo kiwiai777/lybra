@@ -3663,27 +3663,32 @@ def build_parser() -> argparse.ArgumentParser:
     project_headline_mode.add_argument("--confirm", action="store_true", help="Write the record and land it")
     project_headline_parser.add_argument("--json", action="store_true", help="JSON output")
     # AIPOS-F143 件②: 项目执行方式声明写入口(project.json execution; 声明 config.schema project_json.execution; update_project_json 唯一写路径)
-    project_setexec_parser = project_subparsers.add_parser("set-execution", help="AIPOS-F143/F256: declare the project's execution mode (project.json execution: code cards go to the sub-agent executor, every non-code card goes to the pi executor workstation, audits always by an independent pi auditor); every instance must already be enrolled in this project, the sub-agent executor in sub-agent mode (AIPOS-F261); --dry-run (default) shows the diff, --confirm writes")
+    project_setexec_parser = project_subparsers.add_parser("set-execution", help="AIPOS-F143/F256/F301: declare the project's execution mode and policy routing (project.json execution: default recommendation sends code cards to sub-agent executor, non-code cards to pi executor workstation, audits always to independent pi auditor; --route/--clear-routing with --owner-ref switches non-audit task_mode routing); every instance must already be enrolled in this project, the sub-agent executor in sub-agent mode (AIPOS-F261); --dry-run (default) shows the diff, --confirm writes")
     project_setexec_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
-    project_setexec_parser.add_argument("--subagent-executor", required=True, metavar="INSTANCE", help="Sub-agent executor instance (its latest enrollment must be sub-agent mode: lybra roles enroll-deliver --executor-mode subagent; a workstation-mode instance is refused with the re-enroll command, AIPOS-F261); default assigned_to of drafted code cards")
-    project_setexec_parser.add_argument("--auditor", required=True, metavar="INSTANCE", help="Independent pi auditor workstation instance (must have a workstation location); default audit_by of drafted cards")
-    project_setexec_parser.add_argument("--pi-executor", default=None, metavar="INSTANCE", help="pi executor workstation instance (AIPOS-F256: every non-code card — docs/governance/config/validation — goes to it; sub-agents take code cards only)")
-    project_setexec_parser.add_argument("--pi-allowed-task-mode", action="append", dest="pi_allowed_task_modes", default=[], metavar="TASK_MODE", help="RETIRED (AIPOS-F256): compatibility only, no longer changes routing (non-code always goes to the pi executor); omit it — `lybra project upgrade` removes the stored key")
+    project_setexec_parser.add_argument("--subagent-executor", default=None, metavar="INSTANCE", help="Sub-agent executor instance (its latest enrollment must be sub-agent mode: lybra roles enroll-deliver --executor-mode subagent; a workstation-mode instance is refused with the re-enroll command, AIPOS-F261); default assigned_to of drafted code cards; optional when --route or --clear-routing updates an existing execution declaration")
+    project_setexec_parser.add_argument("--auditor", default=None, metavar="INSTANCE", help="Independent pi auditor workstation instance (must have a workstation location); default audit_by of drafted cards; optional when --route or --clear-routing updates an existing execution declaration")
+    project_setexec_parser.add_argument("--pi-executor", default=None, metavar="INSTANCE", help="pi executor workstation instance (AIPOS-F256: every non-code card — docs/governance/config/validation — goes to it by default)")
+    project_setexec_parser.add_argument("--pi-allowed-task-mode", action="append", dest="pi_allowed_task_modes", default=[], metavar="TASK_MODE", help="RETIRED (AIPOS-F256): compatibility only, no longer changes routing; omit it — `lybra project upgrade` removes the stored key")
     project_setexec_parser.add_argument("--default-mode", default=None, help="Default execution mode (config.schema project_json.execution.default_mode enum; default subagent)")
     project_setexec_parser.add_argument("--capability-executor", action="append", dest="capability_executors", default=None, metavar="INSTANCE=CAP[,CAP]", help="AIPOS-F284: declare that a sub-agent-mode execution instance has host capabilities (enums.schema host_capability, e.g. gui_session,login_keychain), bound to its enrolled host (project.json execution.capability_executors); cards with requires_capabilities go to it instead of pi. Repeatable; INSTANCE= with nothing after = remove that instance; omitted = keep the current value")
     project_setexec_parser.add_argument("--subagent-max-wait", type=float, default=None, metavar="SECONDS", help="AIPOS-F185: how long `lybra loop` waits for a sub-agent executor/auditor return by default (project.json execution.subagent_max_wait; omitted = keep the current value, absent = verbs.schema lybra_loop.wait_limits default)")
+    project_setexec_parser.add_argument("--route", action="append", dest="routes", default=None, metavar="TASK_MODE=CLASS", help="AIPOS-F301: override execution routing for a non-audit task_mode (subagent or pi, e.g. docs=subagent or code=pi); repeatable; TASK_MODE= with nothing after removes that override; requires --owner-ref; audit is forbidden")
+    project_setexec_parser.add_argument("--clear-routing", action="store_true", default=False, help="AIPOS-F301: clear all execution.routing overrides and restore the default recommendation (requires --owner-ref)")
+    project_setexec_parser.add_argument("--owner-ref", default=None, metavar="TEXT", help="AIPOS-F301: Owner instruction summary or decision record (required with --route or --clear-routing; single line, no credentials)")
     project_setexec_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
     project_setexec_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
     project_setexec_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(project_setexec_parser, "set-execution")  # 缺省预演 / --confirm 才写(同一包装)
-    # AIPOS-F169: pi 模型声明写入口(project.json execution.pi_models; 并入 set-execution 族: 同一两阶段包装与写后落账)
+    # AIPOS-F169 / AIPOS-F301: pi 模型声明写入口(project.json execution.pi_models; 并入 set-execution 族: 同一两阶段包装与写后落账)
     from tools.aipos_cli.workspace_config import pi_models_declaration
 
-    project_setmodel_parser = project_subparsers.add_parser("set-model", help="AIPOS-F169: declare which pi model the loop launches for this project (project.json execution.pi_models: project default, or per role with --role); the model must be one the local pi already has configured (pi --list-models), otherwise refused with near matches; takes effect on the next launch (in-flight processes unaffected); --dry-run (default) shows the diff and affected workstations, --confirm writes and lands")
+    project_setmodel_parser = project_subparsers.add_parser("set-model", help="AIPOS-F169/F301: declare or clear which pi model the loop launches for this project (project.json execution.pi_models: project default, or per role with --role); --model checks the local pi model catalog, --clear restores defaults without checking the catalog; takes effect on the next launch (in-flight processes unaffected); --dry-run (default) shows the diff and affected workstations, --confirm writes and lands")
     project_setmodel_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
     project_setmodel_parser.add_argument("--role", default=None, choices=list(pi_models_declaration()["roles"]), help="Override for one role only (by_role.<role>); omitted = the project default for every role")
-    project_setmodel_parser.add_argument("--model", required=True, metavar="PROVIDER/ID", help="pi model id as listed by `pi --list-models` (<provider>/<model>, e.g. kiwiai/qwen3.7-plus)")
-    project_setmodel_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this switch follows (single line, recorded as execution.pi_models.owner_ref)")
+    project_setmodel_action = project_setmodel_parser.add_mutually_exclusive_group(required=True)
+    project_setmodel_action.add_argument("--model", default=None, metavar="PROVIDER/ID", help="pi model id as listed by `pi --list-models` (<provider>/<model>, e.g. kiwiai/qwen3.7-plus)")
+    project_setmodel_action.add_argument("--clear", action="store_true", default=False, help="AIPOS-F301: clear the declared pi model override (with --role removes by_role.<role>; without --role clears default, removing pi_models if both default and by_role become empty); skips the local pi model catalog check")
+    project_setmodel_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this switch or clear follows (single line, recorded as execution.pi_models.owner_ref)")
     project_setmodel_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
     project_setmodel_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
     project_setmodel_parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -6213,7 +6218,8 @@ def main(argv: list[str] | None = None) -> int:
                         target["project_root"], subagent_executor=args.subagent_executor, auditor=args.auditor,
                         pi_executor=args.pi_executor, pi_allowed_task_modes=list(args.pi_allowed_task_modes or []),
                         default_mode=args.default_mode, subagent_max_wait=args.subagent_max_wait,
-                        capability_executors=args.capability_executors, dry_run=not args.confirm)
+                        capability_executors=args.capability_executors, routes=args.routes,
+                        clear_routing=args.clear_routing, owner_ref=args.owner_ref, dry_run=not args.confirm)
                 except ExecutionDeclarationError as exc:
                     from tools.aipos_cli.i18n import pick, resolve_language
 
@@ -6223,9 +6229,18 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  - {pick(problem, lang)}", file=sys.stderr)
                     return 1
                 view = outcome["execution"]
+                extra: dict[str, Any] = {"execution": view}
+                if "routing" in outcome:
+                    extra["routing"] = outcome["routing"]
+                routing_details: list[str] = []
+                if "routing" in outcome:
+                    routing_details.append(
+                        f"execution.routing = {json.dumps(outcome['routing'], ensure_ascii=False)}(AIPOS-F301 策略路由覆盖)"
+                        if outcome["routing"] else "execution.routing = None(AIPOS-F301 已清除，恢复缺省推荐路由)"
+                    )
                 return _project_json_two_phase_emit(
                     "set-execution", target, {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
-                    actor=args.actor, json_out=getattr(args, "json", False), extra={"execution": view},
+                    actor=args.actor, json_out=getattr(args, "json", False), extra=extra,
                     details=[f"execution.{k} = {view[k]!r}" for k in ("default_mode", "subagent_executor", "pi_executor", "auditor")]
                     + (["execution.pi_allowed_task_modes(AIPOS-F256 退役, 不再改变路由) = "
                         f"{view['pi_allowed_task_modes']!r}"] if view["pi_allowed_task_modes"] else [])
@@ -6233,9 +6248,10 @@ def main(argv: list[str] | None = None) -> int:
                        if args.subagent_max_wait is not None else [])
                     + ([f"execution.capability_executors = {json.dumps(outcome['capability_executors'], ensure_ascii=False)}"
                         "(AIPOS-F284 能力执行实例: 子 agent 模式登记, 绑定登记主机)"] if "capability_executors" in outcome else [])
+                    + routing_details
                     + ["各实例已核: 本项目已接入(审计者 / pi 执行者有工位位置; 子 agent 执行者为子 agent 模式登记); 起草缺省与发卡核身份同读本段"])
             if args.project_command == "set-model":
-                # AIPOS-F169: 唯一实现 enrollment.set_project_pi_model(pi --list-models 核可用 + project_execution 校验 + update_project_json 唯一写路径)
+                # AIPOS-F169 / AIPOS-F301: 唯一实现 enrollment.set_project_pi_model(pi --list-models 核可用或 --clear 清除 + project_execution 校验 + update_project_json 唯一写路径)
                 from tools.aipos_cli.enrollment import set_project_pi_model
                 from tools.aipos_cli.workspace_config import ExecutionDeclarationError
 
@@ -6244,18 +6260,23 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 try:
                     outcome = set_project_pi_model(target["project_root"], model=args.model, owner_ref=args.owner_ref, role=args.role,
-                                                   dry_run=not args.confirm)
+                                                   clear=args.clear, dry_run=not args.confirm)
                 except ExecutionDeclarationError as exc:
                     print(f"Error: {exc.code}(project.json 未改动)", file=sys.stderr)
                     for problem in exc.problems:
                         print(f"  - {problem}", file=sys.stderr)
                     return 1
+                model_details = (
+                    [f"清除模型覆盖: execution.pi_models.{outcome['target_key']}  owner_ref = {args.owner_ref.strip()}"]
+                    if outcome.get("cleared") else
+                    [f"模型可用: {outcome['model']} 在本机 pi 已配置模型中({outcome['catalog']['detail']})",
+                     f"execution.pi_models.{outcome['target_key']} = {outcome['model']}  owner_ref = {args.owner_ref.strip()}"]
+                )
                 return _project_json_two_phase_emit(
                     "set-model", target, {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
                     actor=args.actor, json_out=getattr(args, "json", False),
-                    extra={k: outcome[k] for k in ("pi_models", "model", "role", "target_key", "catalog", "affected", "effect_note")},
-                    details=[f"模型可用: {outcome['model']} 在本机 pi 已配置模型中({outcome['catalog']['detail']})",
-                             f"execution.pi_models.{outcome['target_key']} = {outcome['model']}  owner_ref = {args.owner_ref.strip()}"]
+                    extra={k: outcome[k] for k in ("pi_models", "model", "cleared", "role", "target_key", "catalog", "affected", "effect_note")},
+                    details=model_details
                     + [_render_pi_model_affected(entry) for entry in outcome["affected"]]
                     + [f"生效: {outcome['effect_note']}"])
             if args.project_command == "set-test-contract":

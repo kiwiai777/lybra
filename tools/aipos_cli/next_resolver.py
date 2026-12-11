@@ -1280,7 +1280,7 @@ def card_harness_mismatch(workspace_root: Path, task_id: str, fm: dict[str, Any]
     执行方式声明形坏 / 连接文件读不出 = None(该口径由 harness 推导 / 发卡核身份各自拒, 本判定不重复拒)。"""
     from tools.aipos_cli.audit_derivation import is_audit_card
     from tools.aipos_cli.enrollment import card_dispatch_advisor, dispatch_harness, redeclaration_declaration
-    from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, card_execution_mode, project_execution
+    from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, card_execution_mode, project_execution, project_execution_routing
 
     card = fm or {}
     face = str(card.get("harness") or "").strip()
@@ -1289,7 +1289,8 @@ def card_harness_mismatch(workspace_root: Path, task_id: str, fm: dict[str, Any]
         return None
     try:
         execution = project_execution(Path(workspace_root))
-        mode = card_execution_mode(execution, card, audit_card=is_audit_card(task_id, card))
+        routing = project_execution_routing(Path(workspace_root))
+        mode = card_execution_mode(execution, card, audit_card=is_audit_card(task_id, card), routing=routing)
         if mode is None or mode == EXECUTION_MODE_PI:
             return None
         view = dispatch_harness(Path(workspace_root), advisor=advisor, executor=None)

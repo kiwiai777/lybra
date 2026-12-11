@@ -1806,32 +1806,122 @@ def execution_instance_refusals(project_root: str | Path, execution: dict[str, A
     return refusals
 
 
+def _parse_execution_routes(
+    specs: list[str],
+    *,
+    pi_executor: str | None,
+    existing_routing: dict[str, Any] | None,
+) -> dict[str, str]:
+    """AIPOS-F301: 解析 `set-execution --route <task_mode>=<subagent|pi|空>` 并合入现声明; audit 拒 EXECUTION_ROUTING_AUDIT_FORBIDDEN,
+    格式/模式/类别非法或缺 pi_executor 拒 EXECUTION_ROUTING_INVALID(fail-closed)。"""
+    from tools.aipos_cli.next_resolver import task_mode_is_audit
+    from tools.aipos_cli.workspace_config import (
+        EXECUTION_MODE_PI,
+        ExecutionDeclarationError,
+        execution_routing_declaration,
+    )
+    from tools.schema_loader import get_enum_values
+
+    allowed_modes = set(get_enum_values("task_mode"))
+    allowed_classes = [str(c) for c in execution_routing_declaration()["classes"]]
+    merged: dict[str, str] = dict((existing_routing or {}).get("by_task_mode") or {})
+    for raw in specs:
+        mode, sep, target = str(raw).partition("=")
+        mode, target = mode.strip(), target.strip()
+        if not sep or not mode:
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_INVALID",
+                [f"--route {raw!r} 格式须为 <task_mode>=<subagent|pi> 或 <task_mode>=(删除该模式覆盖)"],
+            )
+        if mode not in allowed_modes:
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_INVALID",
+                [f"--route 任务模式 {mode!r} 不在 enums.schema task_mode 值域 {sorted(allowed_modes)}"],
+            )
+        if task_mode_is_audit(mode):
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_AUDIT_FORBIDDEN",
+                [f"审计模式 task_mode={mode!r} 恒为独立 pi 审计工位(executor != auditor), 严禁通过 execution.routing 覆盖"],
+            )
+        if not target:
+            merged.pop(mode, None)
+            continue
+        if target not in allowed_classes:
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_INVALID",
+                [f"--route {mode}={target!r} 执行方类别不在允许值域 {allowed_classes}"],
+            )
+        if target == EXECUTION_MODE_PI and not pi_executor:
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_INVALID",
+                [f"--route {mode}=pi 须先声明 execution.pi_executor"],
+            )
+        merged[mode] = target
+    for mode, target in merged.items():
+        if target == EXECUTION_MODE_PI and not pi_executor:
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_INVALID",
+                [f"execution.routing.{mode}=pi 须声明 execution.pi_executor"],
+            )
+    return merged
+
+
 def set_project_execution(
     project_root: str | Path,
     *,
-    subagent_executor: str,
-    auditor: str,
+    subagent_executor: str | None = None,
+    auditor: str | None = None,
     pi_executor: str | None = None,
     pi_allowed_task_modes: list[str] | tuple[str, ...] = (),
     default_mode: str | None = None,
     subagent_max_wait: float | None = None,
     capability_executors: list[str] | tuple[str, ...] | None = None,
+    routes: list[str] | tuple[str, ...] | None = None,
+    clear_routing: bool = False,
+    owner_ref: str | None = None,
     dry_run: bool = True,
 ) -> dict[str, Any]:
-    """AIPOS-F143 件②: `lybra project set-execution` 的唯一实现——整段写 project.json execution(未给的可选键 = 声明缺省; 其余键原样保留)。
+    """AIPOS-F143 件② / AIPOS-F301: `lybra project set-execution` 的唯一实现——整段写 project.json execution(未给的可选键 = 声明缺省; 其余键原样保留)。
     校验 = 唯一读取口 project_execution(写前以将写内容预检 + 写后复核, 经 update_project_json verify); 写前另核各实例为本项目已接入实例
     (execution_instance_refusals; 不过 = EXECUTION_INSTANCE_NOT_ENROLLED 零写入); AIPOS-F261 件②: 子 agent 执行者最新登记须为子 agent 模式
-    (subagent_mode_mismatch; 不过 = EXECUTION_SUBAGENT_MODE_MISMATCH 零写入, 带重登记出口)。dry_run(缺省)= 只预演 diff 零写入。
-    返回 {project_json, dry_run, changed, written, diff, execution}。"""
+    (subagent_mode_mismatch; 不过 = EXECUTION_SUBAGENT_MODE_MISMATCH 零写入, 带重登记出口)。
+    AIPOS-F301: 传 routes / clear_routing 时须给 --owner-ref(非空单行且不含凭据); 若 project.json 已有合法 execution 段且省略
+    subagent_executor / auditor, 自动沿用当前声明的 subagent_executor / auditor / pi_executor / default_mode。
+    dry_run(缺省)= 只预演 diff 零写入。返回 {project_json, dry_run, changed, written, diff, execution}。"""
+    from tools.aipos_cli.harness_launch import READABLE_REF_HINT, credential_flagged
     from tools.aipos_cli.workspace_config import (
         ExecutionDeclarationError,
         execution_declaration,
         project_execution,
+        project_execution_routing,
         project_json_path,
+        read_project_json,
         update_project_json,
     )
 
     decl = execution_declaration()
+    routing_changing = bool(routes) or bool(clear_routing)
+    if routes and clear_routing:
+        raise ExecutionDeclarationError("EXECUTION_ROUTING_INVALID", ["--route 与 --clear-routing 互斥, 不能同时传入"])
+    owner_ref_clean = str(owner_ref or "").strip()
+    if routing_changing:
+        if (not owner_ref_clean or "\n" in str(owner_ref or "") or "\r" in str(owner_ref or "")
+                or credential_flagged(owner_ref_clean)):
+            raise ExecutionDeclarationError(
+                "EXECUTION_ROUTING_OWNER_REF_REQUIRED",
+                [f"修改或清除 execution.routing 须提供 --owner-ref(非空单行串且不含凭据字样, {READABLE_REF_HINT})"],
+            )
+    existing_routing: dict[str, Any] | None = None
+    if routing_changing and project_json_path(project_root).is_file():
+        existing_data = read_project_json(project_root)
+        existing_exec = project_execution(project_root, project=existing_data)
+        existing_routing = project_execution_routing(project_root, project=existing_data)
+        if existing_exec is not None and (subagent_executor is None or auditor is None):
+            subagent_executor = existing_exec["subagent_executor"] if subagent_executor is None else subagent_executor
+            auditor = existing_exec["auditor"] if auditor is None else auditor
+            pi_executor = existing_exec["pi_executor"] if pi_executor is None else pi_executor
+            default_mode = existing_exec["default_mode"] if default_mode is None else default_mode
+
     section: dict[str, Any] = {
         "default_mode": default_mode or decl["schema"]["default_mode"].get("default"),
         "subagent_executor": str(subagent_executor or "").strip(),
@@ -1859,6 +1949,12 @@ def set_project_execution(
                 section["capability_executors"] = capability_merged
         elif isinstance(previous, dict) and previous.get("capability_executors") is not None:
             section["capability_executors"] = previous["capability_executors"]
+        # AIPOS-F301: 策略化执行路由 —— 传 --route/--clear-routing 时按新值写(空则删键); 未传则原样保留
+        if routing_changing:
+            if routing_next is not None:
+                section["routing"] = routing_next
+        elif isinstance(previous, dict) and previous.get("routing") is not None:
+            section["routing"] = previous["routing"]
         data["execution"] = section
         staged["view"] = project_execution(project_root, project=data)  # 形不合 = 抛, 零写入
 
@@ -1878,10 +1974,16 @@ def set_project_execution(
         capability_merged, cap_refusals = capability_executor_refusals(project_root, list(capability_executors), execution=view or {})
         if cap_refusals:
             raise ExecutionDeclarationError("EXECUTION_CAPABILITY_INSTANCE_INVALID", cap_refusals)
+    routing_next: dict[str, Any] | None = None
+    if routing_changing and not clear_routing:
+        merged_routes = _parse_execution_routes(list(routes or []), pi_executor=section["pi_executor"], existing_routing=existing_routing)
+        routing_next = {"by_task_mode": merged_routes, "owner_ref": owner_ref_clean} if merged_routes else None
     outcome = update_project_json(project_root, _mutate, verify=project_execution, dry_run=dry_run)
     out = {**outcome, "project_json": str(project_json_path(project_root)), "execution": staged.get("view") or view}
     if capability_merged is not None:
         out["capability_executors"] = capability_merged
+    if routing_changing:
+        out["routing"] = routing_next
     return out
 
 
@@ -1952,20 +2054,22 @@ def _pi_model_affected(project_root: str | Path, execution: dict[str, Any], role
 def set_project_pi_model(
     project_root: str | Path,
     *,
-    model: str,
+    model: str | None = None,
     owner_ref: str,
     role: str | None = None,
+    clear: bool = False,
     dry_run: bool = True,
 ) -> dict[str, Any]:
-    """AIPOS-F169: `lybra project set-model` 的唯一实现——只写 project.json execution.pi_models(role 缺 = default, 给 = by_role.<角色>;
-    owner_ref = 本次切换的 Owner 指示摘要或决定记录), execution 其余键原样保留。写前: 须已声明 execution 段(PI_MODEL_EXECUTION_UNDECLARED);
-    模型须在本机 pi 已配置模型中(harness_launch.harness_model_catalog 唯一实现; 不在 = PI_MODEL_NOT_CONFIGURED 并列相近可用模型,
-    核不了 = PI_MODEL_CATALOG_UNAVAILABLE)。校验 = project_execution(写前预检 + 写后复核, 经 update_project_json verify)。
-    dry_run(缺省)= 只预演 diff 与影响工位, 零写入。返回 {project_json, dry_run, changed, written, diff, pi_models, model, role,
+    """AIPOS-F169 / AIPOS-F301: `lybra project set-model` 的唯一实现——只写 project.json execution.pi_models(role 缺 = default, 给 = by_role.<角色>;
+    owner_ref = 本次切换/清除的 Owner 指示摘要或决定记录), execution 其余键原样保留。写前: 须已声明 execution 段(PI_MODEL_EXECUTION_UNDECLARED);
+    非清除时模型须在本机 pi 已配置模型中(harness_launch.harness_model_catalog 唯一实现; 不在 = PI_MODEL_NOT_CONFIGURED 并列相近可用模型,
+    核不了 = PI_MODEL_CATALOG_UNAVAILABLE)。AIPOS-F301: clear=True(与 model 互斥)时带 role 删 by_role.<role>, 不带 role 删 default
+    (若 default 与 by_role 皆空则移除 pi_models 键), 且不调用 pi --list-models。校验 = project_execution(写前预检 + 写后复核, 经 update_project_json verify)。
+    dry_run(缺省)= 只预演 diff 与影响工位, 零写入。返回 {project_json, dry_run, changed, written, diff, pi_models, model, cleared, role,
     target_key, catalog, affected, effect_note}。"""
     import copy
 
-    from tools.aipos_cli.harness_launch import harness_model_catalog, near_models
+    from tools.aipos_cli.harness_launch import READABLE_REF_HINT, credential_flagged, harness_model_catalog, near_models
     from tools.schema_loader import SchemaLoadError
     from tools.aipos_cli.workspace_config import (
         ExecutionDeclarationError,
@@ -1979,53 +2083,84 @@ def set_project_pi_model(
     )
 
     decl = pi_models_declaration()
-    model = str(model or "").strip()
-    if not str(owner_ref or "").strip():
+    model_str = str(model or "").strip()
+    owner_ref_str = str(owner_ref or "").strip()
+    if not owner_ref_str:
         raise ExecutionDeclarationError("PI_MODEL_OWNER_REF_REQUIRED", ["--owner-ref 须给 Owner 指示摘要或决定记录(非空)"])
+    if "\n" in str(owner_ref) or "\r" in str(owner_ref) or credential_flagged(owner_ref_str):
+        raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", [
+            f"pi_models.owner_ref 须为非空单行串且不含凭据字样, 实为 {owner_ref!r}({READABLE_REF_HINT})"])
     if role is not None and role not in decl["roles"]:
         raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", [f"--role {role!r} 不在 {decl['roles']}"])
-    problem = pi_model_id_problem(model)
-    if problem:
-        raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", [problem])
+    if clear and model_str:
+        raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", ["--clear 与 --model 互斥, 不能同时传入"])
+    if not clear:
+        problem = pi_model_id_problem(model_str)
+        if problem:
+            raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", [problem])
     before = read_project_json(project_root)
     execution = project_execution(project_root, project=before)  # 现有段形不合 = 抛(先修声明)
     if execution is None:
         raise ExecutionDeclarationError("PI_MODEL_EXECUTION_UNDECLARED", [
             f"{project_json_path(project_root)} 无 execution 段; 先 lybra project set-execution 声明执行方式"])
-    try:
-        catalog = harness_model_catalog("pi")
-    except (ValueError, SchemaLoadError) as exc:  # 清单声明不可用 = 核不了(fail-closed)
-        catalog = {"ok": False, "detail": f"模型清单声明不可用: {exc}"}
-    if not catalog["ok"]:
-        raise ExecutionDeclarationError("PI_MODEL_CATALOG_UNAVAILABLE", [catalog["detail"]])
-    if model not in catalog["models"]:
-        near = near_models(model, catalog["models"], int(decl["near_match_limit"]))
-        raise ExecutionDeclarationError("PI_MODEL_NOT_CONFIGURED", [
-            f"{model} 不在本机 pi 已配置模型中({catalog['detail']})",
-            f"相近可用模型: {', '.join(near)}" if near else f"无相近模型; 已配置: {', '.join(catalog['models'])}"])
+    if clear:
+        catalog: dict[str, Any] = {"ok": True, "command": None, "detail": "skipped (--clear)"}
+    else:
+        try:
+            catalog = harness_model_catalog("pi")
+        except (ValueError, SchemaLoadError) as exc:  # 清单声明不可用 = 核不了(fail-closed)
+            catalog = {"ok": False, "detail": f"模型清单声明不可用: {exc}"}
+        if not catalog["ok"]:
+            raise ExecutionDeclarationError("PI_MODEL_CATALOG_UNAVAILABLE", [catalog["detail"]])
+        if model_str not in catalog["models"]:
+            near = near_models(model_str, catalog["models"], int(decl["near_match_limit"]))
+            raise ExecutionDeclarationError("PI_MODEL_NOT_CONFIGURED", [
+                f"{model_str} 不在本机 pi 已配置模型中({catalog['detail']})",
+                f"相近可用模型: {', '.join(near)}" if near else f"无相近模型; 已配置: {', '.join(catalog['models'])}"])
     target_key = f"by_role.{role}" if role else "default"
     staged: dict[str, Any] = {}
 
     def _mutate(data: dict[str, Any]) -> None:
         section = data["execution"]
         current = section.get("pi_models")
-        pm = dict(current) if isinstance(current, dict) else {}
-        by_role = pm.get("by_role") or {}
-        by_role = dict(by_role) if isinstance(by_role, dict) else by_role  # 形不合 = 原样留给 verify 报 EXECUTION_DECLARATION_INVALID
-        if role and isinstance(by_role, dict):
-            by_role[role] = model
-        elif not role:
-            pm["default"] = model
-        pm["by_role"] = by_role
-        pm["owner_ref"] = str(owner_ref).strip()
-        section["pi_models"] = pm
+        if clear:
+            if isinstance(current, dict):
+                pm = dict(current)
+                by_role = pm.get("by_role") or {}
+                by_role = dict(by_role) if isinstance(by_role, dict) else by_role
+                if role and isinstance(by_role, dict):
+                    by_role.pop(role, None)
+                elif not role:
+                    pm.pop("default", None)
+                if isinstance(by_role, dict):
+                    if by_role:
+                        pm["by_role"] = by_role
+                    else:
+                        pm.pop("by_role", None)
+                if pm.get("default") is None and not (pm.get("by_role") or {}):
+                    section.pop("pi_models", None)
+                else:
+                    pm["owner_ref"] = owner_ref_str
+                    section["pi_models"] = pm
+        else:
+            pm = dict(current) if isinstance(current, dict) else {}
+            by_role = pm.get("by_role") or {}
+            by_role = dict(by_role) if isinstance(by_role, dict) else by_role  # 形不合 = 原样留给 verify 报 EXECUTION_DECLARATION_INVALID
+            if role and isinstance(by_role, dict):
+                by_role[role] = model_str
+            elif not role:
+                pm["default"] = model_str
+            pm["by_role"] = by_role
+            pm["owner_ref"] = owner_ref_str
+            section["pi_models"] = pm
         staged["after"] = copy.deepcopy(data)
 
     outcome = update_project_json(project_root, _mutate, verify=project_execution, dry_run=dry_run)
     after = staged["after"]
     roles = [role] if role else list(decl["roles"])
     return {**outcome, "project_json": str(project_json_path(project_root)), "pi_models": project_pi_models(project_root, project=after),
-            "model": model, "role": role, "target_key": target_key, "catalog": {k: catalog[k] for k in ("command", "detail")},
+            "model": None if clear else model_str, "cleared": clear, "role": role, "target_key": target_key,
+            "catalog": {k: catalog[k] for k in ("command", "detail")},
             "affected": _pi_model_affected(project_root, execution, roles, before, after), "effect_note": str(decl["effect_note"])}
 
 

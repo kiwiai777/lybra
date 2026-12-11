@@ -700,10 +700,31 @@
               "pi_default_label": "pi 缺省(未声明 execution.pi_models, 不传 --model; 由 pi 自身配置定)",
               "effect_note": "下次 loop 拉起该角色 pi 时生效; 在途已拉起的进程不受影响(进程带的是它启动时的模型), 不重启在途进程",
               "near_match_limit": 5
+            },
+            "routing": {
+              "type": "object",
+              "required": false,
+              "default": null,
+              "nullable": true,
+              "description": "AIPOS-F301(P2-3, Owner 2026-12-10 裁定 #4): 按非审计 task_mode 覆盖缺省执行路由(缺省推荐 = 非代码交 pi、代码交 subagent、审计恒独立 pi; Owner 授权可切换)。形: {\"by_task_mode\": {\"<task_mode>\": \"subagent\" | \"pi\", …}, \"owner_ref\": \"<Owner 指示摘要或决定记录>\"}; audit 永不可被路由覆盖(EXECUTION_ROUTING_AUDIT_FORBIDDEN); 路由到 pi 须已声明 pi_executor; by_task_mode 非空时 owner_ref 必填(非空单行串, 禁含凭据字样, 同 pi_models.owner_ref)。缺键 / null / by_task_mode 为空 = 无覆盖, 行为与 F256 逐字节一致。唯一读取口 workspace_config.project_execution_routing(形校验并入 project_execution, 视图不含); 唯一写入口 `lybra project set-execution --route <task_mode>=<subagent|pi> / --clear-routing --owner-ref <依据>`(enrollment.set_project_execution)。",
+              "schema": {
+                "by_task_mode": {
+                  "type": "object",
+                  "required": false,
+                  "default": {},
+                  "description": "按非审计 task_mode(enums.schema task_mode, 排除 audit)映射执行方类别(subagent | pi)"
+                },
+                "owner_ref": {
+                  "type": "string",
+                  "required": false,
+                  "description": "最近一次切换路由的 Owner 指示摘要或决定记录(非空单行串, 禁含凭据字样); 修改或声明非空路由时必填"
+                }
+              },
+              "classes": ["subagent", "pi"]
             }
           },
           "reject_codes": {
-            "EXECUTION_DECLARATION_INVALID": "execution 段形不合(非对象 / 未知键 / 必填键缺 / 值非非空单行串 / default_mode 或 task_mode 不在值域 / pi_allowed_task_modes 非空而缺 pi_executor / 审计者与执行者同一实例 / pi_models 形不合: 非对象 / 未知键 / 模型非 <provider>/<id> 单行串 / by_role 键不在 roles / owner_ref 非非空单行串或含凭据字样)",
+            "EXECUTION_DECLARATION_INVALID": "execution 段形不合(非对象 / 未知键 / 必填键缺 / 值非非空单行串 / default_mode 或 task_mode 不在值域 / pi_allowed_task_modes 非空而缺 pi_executor / 审计者与执行者同一实例 / pi_models 形不合: 非对象 / 未知键 / 模型非 <provider>/<id> 单行串 / by_role 键不在 roles / owner_ref 非非空单行串或含凭据字样 / routing 形不合)",
             "PI_MODEL_EXECUTION_UNDECLARED": "set-model: 本项目未声明 execution 段(模型声明只在 execution 段一处); 出口: 先 lybra project set-execution 声明执行方式, 再 set-model",
             "PI_MODEL_NOT_CONFIGURED": "set-model: 模型不在本机 pi 已配置模型中(`pi --list-models`); 出口: 从列出的相近可用模型中选, 或先在 pi 配置该模型(Owner 决定)",
             "PI_MODEL_CATALOG_UNAVAILABLE": "set-model: 本机 pi 已配置模型清单取不到(pi 不在 PATH / 超时 / 非零退出 / 输出无表头); 核不了不写(fail-closed)",
@@ -711,6 +732,9 @@
             "EXECUTION_INSTANCE_NOT_ENROLLED": "声明的实例不是本项目已接入实例(或审计者 / pi 执行者无工位位置); 出口: 先按 lybra onboarding guide 接入该实例(子 agent 执行者: --executor-mode subagent), 再声明",
             "EXECUTION_SUBAGENT_MODE_MISMATCH": "AIPOS-F261 件②: --subagent-executor 给的实例已接入本项目, 但最新登记不是子 agent 模式(land 事件无 mode=subagent, 如工位模式登记 / 只有凭据条目): loop 会按工位找它, 且其章程落点会被同目录接入的别的实例顶掉; 出口: 先按子 agent 模式重登记该实例(texts.subagent_mode_exit), 再声明",
             "EXECUTION_CAPABILITY_INSTANCE_INVALID": "AIPOS-F284: --capability-executor 给的实例未接入 / 最新登记非子 agent 模式 / 登记无主机 / 能力值不在 enums.schema host_capability / 与审计者或 pi 执行工位同一实例; 零写入, 拒因逐条带出口(话术 enums.schema host_capability.texts)",
+            "EXECUTION_ROUTING_AUDIT_FORBIDDEN": "AIPOS-F301: 审计卡(task_mode=audit)恒为独立 pi 审计工位(executor != auditor), 严禁通过 execution.routing 覆盖",
+            "EXECUTION_ROUTING_OWNER_REF_REQUIRED": "AIPOS-F301: 修改或声明非空 execution.routing 须提供 --owner-ref(非空单行串且不含凭据字样), 可追溯到 Owner 授权指示",
+            "EXECUTION_ROUTING_INVALID": "AIPOS-F301: execution.routing 形不合或语义非法(非对象 / 未知键 / by_task_mode 非对象 / 非法 task_mode 或非法路由类别 / 路由到 pi 而未声明 pi_executor / --route 格式非 <task_mode>=<subagent|pi|空>)",
             "EXECUTION_PI_NOT_ALLOWED": "AIPOS-F256 退役(无产生方; 原 F143 按 pi_allowed_task_modes 拒派 pi): 分工拒因改由 enums.schema task_mode.executor.reject_codes(EXECUTOR_DIVISION_REFUSED / EXECUTOR_PI_UNDECLARED)给出; 本键保留供存量记录查阅"
           },
           "texts": {

@@ -687,12 +687,13 @@ def card_harness(task_fm: dict[str, Any], governance_root: Path | None = None, *
         return face
     if governance_root is not None:
         from tools.aipos_cli.audit_derivation import is_audit_card
-        from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, card_execution_mode, project_execution
+        from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, card_execution_mode, project_execution, project_execution_routing
 
         execution = project_execution(Path(governance_root))
+        routing = project_execution_routing(Path(governance_root))
         if audit_card is None:
             audit_card = is_audit_card(task_id or str(task_fm.get("task_id") or ""), task_fm)
-        mode = card_execution_mode(execution, task_fm, audit_card=bool(audit_card))
+        mode = card_execution_mode(execution, task_fm, audit_card=bool(audit_card), routing=routing)
         if mode == EXECUTION_MODE_PI:
             return EXECUTION_MODE_PI
         if mode is not None:
@@ -816,7 +817,7 @@ def executor_mode_facts(governance_root: Path, card: str, fm: dict[str, Any]) ->
     subagent(实例接入模式 governance_root_mode, AIPOS-F146)、enrollment_mode、by_declaration(本卡执行方式 = subagent, AIPOS-F156 件①)。"""
     from tools.aipos_cli.audit_derivation import is_audit_card
     from tools.aipos_cli.enrollment import instance_enrollment
-    from tools.aipos_cli.workspace_config import ExecutionDeclarationError, card_execution_mode, project_execution
+    from tools.aipos_cli.workspace_config import ExecutionDeclarationError, card_execution_mode, project_execution, project_execution_routing
     from tools.schema_loader import SchemaLoadError
 
     facts: dict[str, Any] = {"harness": "", "harness_error": "", "instance": "", "location": {}, "subagent": False,
@@ -841,7 +842,8 @@ def executor_mode_facts(governance_root: Path, card: str, fm: dict[str, Any]) ->
     # (执行者实例无子 agent 接入登记也不出「在工位敲 /go」的 pi 口径); 声明读不出 / 不合 = 不据声明改口径, 照接入模式判定
     try:
         facts["by_declaration"] = card_execution_mode(project_execution(governance_root), fm,
-                                                      audit_card=is_audit_card(card, fm)) == "subagent"
+                                                      audit_card=is_audit_card(card, fm),
+                                                      routing=project_execution_routing(governance_root)) == "subagent"
     except (ExecutionDeclarationError, OSError, ValueError):
         facts["by_declaration"] = False
     return facts
