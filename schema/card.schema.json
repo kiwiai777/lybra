@@ -990,6 +990,12 @@
       },
       "required": false,
       "description": "AIPOS-F75 件②: 返工轮次记录 — 每轮包含轮次/依据裁决ref/点杀清单/验收标准/销账时间戳。只能通过 queue_rework 门动词追加,禁手写"
+    },
+    "risk_tier": {
+      "type": "string",
+      "$enum": "audit_risk_tier",
+      "required": false,
+      "description": "AIPOS-F302 (P2-4, P0-A): 风险分级审计档位(L1_LOW / L2_STANDARD / L3_HIGH); 缺省按卡面与路径确定性推导底线风险级(floor_tier), 允许显式升级, 严禁低于底线降级(fail-closed 拒 RISK_TIER_DOWNGRADE_FORBIDDEN)。"
     }
   },
   "frontmatter_order": {

@@ -330,6 +330,11 @@ def validate_draft_metadata(
             _add(blocking_reasons, message)
         for message in roadmap_warnings:
             _add(warnings, message)
+        # AIPOS-F302 (P2-4, P0-A): single-source risk_tier validation (reject invalid values and downgrades below floor_tier)
+        from tools.aipos_cli.risk_tier import risk_tier_problems
+
+        for message in risk_tier_problems(metadata, repo_root):
+            _add(blocking_reasons, message)
     else:
         # Fallback to hardcoded validation if schema not available
         for field in DRAFT_REQUIRED_FIELDS:

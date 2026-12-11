@@ -386,7 +386,9 @@
       "artifact bind-target",
       "evidence record",
       "evidence query",
-      "evidence admit"
+      "evidence admit",
+      "audit classify",
+      "audit triage-defect"
     ],
     "announce_commands": [
       "next",
@@ -8371,6 +8373,206 @@
           "err_manifest_missing": "external evidence manifest file is missing or is a symlink: {path}",
           "err_manifest_invalid": "failed to parse or validate external evidence manifest: {detail}",
           "err_request_conflict": "request_id={request_id!r} already archived as {evidence_id} with conflicting evidence payload"
+        }
+      }
+    },
+    "lybra_risk_tier": {
+      "description": "AIPOS-F302 (P2-4, P0-A): `lybra audit {classify|triage-defect}` —— 单源风险分级审计(L1_LOW / L2_STANDARD / L3_HIGH, 可升级不可降级)与形式修补/实质阻断分流引擎。`classify` 按卡面与车道/变更路径确定性推导底线风险级 `floor_tier`, 拦截非法值(`RISK_TIER_INVALID`)与低于底线的降级(`RISK_TIER_DOWNGRADE_FORBIDDEN`), 缺省 `risk_tier` 的存量卡自动落 `floor_tier`, L2 标记可复用 `evidence_ledger` 有效 PASS 证据, L3 标记必须全量独立核验; `triage-defect` 按声明码表区分 `non_blocking_parallel` 非阻断形式修补与 `blocking_substantive` 实质阻断, 任何未登记未知缺陷码一律 fail-closed 归入 `blocking_substantive`。",
+      "phase": "driver",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra audit",
+      "single_implementation": "tools/aipos_cli/risk_tier",
+      "high_risk_path_patterns": [
+        "schema/",
+        "auth",
+        "autonomy_policy",
+        "credential_guard",
+        "write_boundary",
+        "deploy",
+        "release",
+        "security",
+        "production",
+        "real_device",
+        "commercial_cloud",
+        "forbidden",
+        "roles.schema"
+      ],
+      "defect_triage": {
+        "default_unknown_disposition": "blocking_substantive",
+        "non_blocking_parallel": {
+          "MISSING_RECOMMENDED_FIELD": {
+            "suggested_command": "lybra queue amend --task-id <TASK_ID> --amendments '{...}' --dry-run",
+            "description_zh": "卡面缺少推荐元信息字段, 可并行补正而不阻断主线工程",
+            "description_en": "Card is missing a recommended metadata field; may be corrected in parallel without blocking main engineering"
+          },
+          "HEADER_AUTOBIND_MISSING": {
+            "suggested_command": "lybra artifact bind-header --task-id <TASK_ID> --confirm",
+            "description_zh": "交回/审计报告头缺少可自动绑定的机械键, 可并行自动补齐",
+            "description_en": "Report header is missing auto-bindable mechanical keys; may be corrected in parallel with bind-header"
+          },
+          "RETURN_HEADER_FORMAT_WARNING": {
+            "suggested_command": "lybra artifact bind-header --task-id <TASK_ID> --dry-run",
+            "description_zh": "交回报告头非阻断格式告警, 可并行形式修补",
+            "description_en": "Non-blocking return header format warning; may be corrected in parallel"
+          },
+          "ROADMAP_UNLINKED": {
+            "suggested_command": "lybra queue amend --task-id <TASK_ID> --amendments '{\"milestone\": \"<MILESTONE_ID>\"}' --dry-run",
+            "description_zh": "卡未挂接路线图里程碑(游离卡告警), 可并行回挂",
+            "description_en": "Card is not linked to a roadmap milestone (non-blocking warning); may be linked in parallel"
+          },
+          "ADVISOR_NOTICE_MISSING": {
+            "suggested_command": "lybra queue amend --task-id <TASK_ID> --amendments '{\"advisor_notice\": {...}}' --dry-run",
+            "description_zh": "卡面缺少顾问须知摘要告警, 可并行补正",
+            "description_en": "Card is missing an advisor_notice summary warning; may be added in parallel"
+          },
+          "NON_BLOCKING_FORMAT_WARNING": {
+            "suggested_command": "lybra artifact bind-header --task-id <TASK_ID> --dry-run",
+            "description_zh": "非实质形式/格式告警, 允许并行补正",
+            "description_en": "Non-substantive format warning; parallel correction is allowed"
+          }
+        },
+        "blocking_substantive": {
+          "SELF_AUDIT_FORBIDDEN": {
+            "description_zh": "违反独立审计红线(自审禁止): 执行者与审计者相同, 必须硬阻断",
+            "description_en": "Independent audit redline violation (self-audit forbidden): executor matches auditor; hard blocking"
+          },
+          "OUT_OF_LANE_WRITE": {
+            "description_zh": "越界写入声明的 lane.paths 之外, 必须硬阻断",
+            "description_en": "Write detected outside declared lane.paths; hard blocking"
+          },
+          "FORBIDDEN_ZONE_TOUCHED": {
+            "description_zh": "触碰禁写区/门领地, 必须硬阻断",
+            "description_en": "Forbidden zone or gate territory was modified; hard blocking"
+          },
+          "CREDENTIAL_LEAK_DETECTED": {
+            "description_zh": "命中明文凭据守卫(credential_guard), 必须硬阻断",
+            "description_en": "Plaintext credential detected by credential_guard; hard blocking"
+          },
+          "TEST_FAILURE": {
+            "description_zh": "真实测试或构建失败, 必须硬阻断",
+            "description_en": "Real test or build failure; hard blocking"
+          },
+          "COMMIT_TREE_MISMATCH": {
+            "description_zh": "提交 SHA 或树哈希不匹配/不存在, 必须硬阻断",
+            "description_en": "Commit SHA or tree hash mismatch or missing Git object; hard blocking"
+          },
+          "DELIVERY_MISSING": {
+            "description_zh": "声明的交付物或必备产物缺失, 必须硬阻断",
+            "description_en": "Declared deliverable or required artifact is missing; hard blocking"
+          },
+          "RISK_TIER_DOWNGRADE_FORBIDDEN": {
+            "description_zh": "试图将风险分级降至确定性底线以下, 必须硬阻断",
+            "description_en": "Attempted to downgrade risk_tier below deterministic floor_tier; hard blocking"
+          },
+          "UNAUTHORIZED_ACTION": {
+            "description_zh": "未获有效授权或违反 autonomy_policy, 必须硬阻断",
+            "description_en": "Unauthorized action or autonomy_policy violation; hard blocking"
+          },
+          "RUNTIME_EVIDENCE_MISSING": {
+            "description_zh": "缺少必填独立运行证据或运行证据核验未通过, 必须硬阻断",
+            "description_en": "Required independent runtime evidence is missing or failed verification; hard blocking"
+          }
+        }
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "目标任务卡 ID (audit classify)"
+          },
+          "changed_path": {
+            "type": "array",
+            "description": "可选: 额外变更路径列表(可重复给出, 参与高风险路径判定)"
+          },
+          "defect_code": {
+            "type": "string",
+            "description": "缺陷码 (audit triage-defect)"
+          },
+          "detail": {
+            "type": "string",
+            "description": "可选: 缺陷上下文详情"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出"
+          }
+        },
+        "additionalProperties": false
+      },
+      "error_codes": {
+        "RISK_TIER_INVALID": "卡面声明的 risk_tier 不在 enums.schema.json audit_risk_tier 允许值域内",
+        "RISK_TIER_DOWNGRADE_FORBIDDEN": "卡面声明的 risk_tier 低于按路径/字段确定性推导的底线 floor_tier(允许升级, 严禁降级)",
+        "TASK_NOT_FOUND": "在治理根队列中未找到指定 task_id 对应的任务卡",
+        "RISK_TIER_GOVERNANCE_UNRESOLVED": "治理根不可解析",
+        "DEFECT_CODE_REQUIRED": "缺少必填缺陷码 --defect-code"
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "风险分级判定或缺陷分流完成"
+        },
+        "not_found": {
+          "code": 1,
+          "meaning": "治理根不可解析或指定任务卡不存在(TASK_NOT_FOUND)"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "rejected": {
+          "code": 4,
+          "meaning": "risk_tier 非法(RISK_TIER_INVALID)或试图降级(RISK_TIER_DOWNGRADE_FORBIDDEN)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "header_classify": "风险分级判定 {task_id}: effective={effective_tier} (floor={floor_tier}, declared={declared_tier})",
+          "line_flags": "  独立审计={independent_audit_required}, L2增量证据复用={incremental_evidence_reuse}, L3全量独立核验={full_audit_required}",
+          "line_reasons": "  判定依据: {reasons}",
+          "header_triage": "缺陷分流 {defect_code}: disposition={disposition} (blocking={blocking}, parallel_fix_allowed={parallel_fix_allowed})",
+          "line_triage_desc": "  说明: {description}",
+          "line_triage_cmd": "  建议补正命令: {suggested_command}",
+          "line_triage_detail": "  详情: {detail}",
+          "unknown_defect_desc": "未登记的未知缺陷码({defect_code}): 按 fail-closed 原则一律归入 blocking_substantive 实质阻断",
+          "anchor_l1": "- **风险分级与证据复用指引(AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 低风险卡(顾问复核结案), 无需重型独审",
+          "anchor_l2": "- **风险分级与证据复用指引(AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 常规增量审计, 可经 `lybra evidence query` 复用有效 PASS 证据(须候选/环境/未变范围匹配)",
+          "anchor_l3": "- **风险分级与证据复用指引(AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 高风险卡, 须全量独立核验(禁增量证据复用)",
+          "anchor_error": "- **风险分级与证据复用指引(AIPOS-F302)**: 风险分级声明校验失败({code}: {detail}), 按 fail-closed 要求全量独立核验并先修正卡面 risk_tier",
+          "err_governance_unresolved": "治理根不可解析: {detail}",
+          "err_task_not_found": "未在队列中找到任务卡 {task_id}",
+          "err_risk_tier_invalid": "非法 risk_tier={declared!r} (仅允许 {allowed})",
+          "err_risk_tier_downgrade": "严禁降级: 卡面声明 risk_tier={declared} 低于确定性底线 floor_tier={floor} (依据: {reasons})",
+          "err_defect_code_required": "缺少必填参数 --defect-code"
+        },
+        "en": {
+          "header_classify": "Risk tier classification {task_id}: effective={effective_tier} (floor={floor_tier}, declared={declared_tier})",
+          "line_flags": "  independent_audit={independent_audit_required}, incremental_evidence_reuse={incremental_evidence_reuse}, full_audit_required={full_audit_required}",
+          "line_reasons": "  reasons: {reasons}",
+          "header_triage": "Defect triage {defect_code}: disposition={disposition} (blocking={blocking}, parallel_fix_allowed={parallel_fix_allowed})",
+          "line_triage_desc": "  description: {description}",
+          "line_triage_cmd": "  suggested_command: {suggested_command}",
+          "line_triage_detail": "  detail: {detail}",
+          "unknown_defect_desc": "Unregistered defect code ({defect_code}): fail-closed classified as blocking_substantive",
+          "anchor_l1": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); low-risk card (advisor review closure)",
+          "anchor_l2": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); standard incremental audit, eligible to reuse valid PASS evidence via `lybra evidence query` (matching candidate/env/disjoint scope)",
+          "anchor_l3": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); high-risk card, full independent verification required (incremental evidence reuse disabled)",
+          "anchor_error": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: risk_tier validation failed ({code}: {detail}); fail-closed requires full independent verification and fixing card risk_tier",
+          "err_governance_unresolved": "cannot resolve governance root: {detail}",
+          "err_task_not_found": "task card not found in queue: {task_id}",
+          "err_risk_tier_invalid": "invalid risk_tier={declared!r} (allowed: {allowed})",
+          "err_risk_tier_downgrade": "downgrade forbidden: declared risk_tier={declared} is below deterministic floor_tier={floor} (reasons: {reasons})",
+          "err_defect_code_required": "missing required parameter --defect-code"
         }
       }
     }

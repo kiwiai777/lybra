@@ -3169,6 +3169,27 @@ def build_parser() -> argparse.ArgumentParser:
     dispatch_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
     dispatch_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    # AIPOS-F302 (P2-4, P0-A): lybra audit classify & lybra audit triage-defect
+    audit_classify_parser = audit_subparsers.add_parser(
+        "classify",
+        help="AIPOS-F302: deterministic risk-tier classification (L1_LOW/L2_STANDARD/L3_HIGH) and evidence reuse eligibility",
+    )
+    audit_classify_parser.add_argument("--task-id", required=True, help="Target task card ID")
+    audit_classify_parser.add_argument("--changed-path", action="append", default=None, help="Repeatable changed path for high-risk path evaluation")
+    audit_classify_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                       help="User language for bilingual output (same as global --lang: zh | en)")
+    audit_classify_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    audit_triage_parser = audit_subparsers.add_parser(
+        "triage-defect",
+        help="AIPOS-F302: classify defect code into non_blocking_parallel vs blocking_substantive (unknown codes fail-closed)",
+    )
+    audit_triage_parser.add_argument("--defect-code", required=True, help="Defect code to triage")
+    audit_triage_parser.add_argument("--detail", default=None, help="Optional defect context detail")
+    audit_triage_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                     help="User language for bilingual output (same as global --lang: zh | en)")
+    audit_triage_parser.add_argument("--json", action="store_true", help="Output JSON")
+
     # AIPOS-370 / FND-15: audit-verdict 顶级命令（真落库过 gate MCP）
     # F-R4B2-1: verdict choices 从 enums.schema 读（唯一权威）
     from tools.schema_loader import get_enum_values
@@ -7424,6 +7445,13 @@ def main(argv: list[str] | None = None) -> int:
         # AIPOS-F300 (P2-2, P0-A): thin CLI shell delegating to single-source evidence_ledger
         from tools.aipos_cli.evidence_ledger import run_evidence_cli
         return run_evidence_cli(args)
+
+    if args.command == "audit" and getattr(args, "audit_command", None) in ("classify", "triage-defect"):
+        # AIPOS-F302 (P2-4, P0-A): thin CLI shell delegating to single-source risk_tier
+        from tools.aipos_cli.risk_tier import run_audit_classify_cli, run_audit_triage_defect_cli
+        if args.audit_command == "classify":
+            return run_audit_classify_cli(args)
+        return run_audit_triage_defect_cli(args)
 
     if args.command == "artifact":
         subcmd = getattr(args, "artifact_command", None)

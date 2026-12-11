@@ -940,6 +940,39 @@
           "description": "审计卡的开工稿(审计体)"
         }
       ]
+    },
+    "audit_risk_tier": {
+      "description": "AIPOS-F302 (P2-4, P0-A): 风险分级审计三档枚举(有序: L1_LOW < L2_STANDARD < L3_HIGH); 可显式升级, 严禁低于确定性底线降级(fail-closed 拒 RISK_TIER_DOWNGRADE_FORBIDDEN)。唯一实现 tools/aipos_cli/risk_tier.py。",
+      "values": [
+        {
+          "value": "L1_LOW",
+          "rank": 1,
+          "description": "低风险(纯文档/治理说明/无独立审计与高风险路径): 项目顾问复核结案, 零重型独审开销"
+        },
+        {
+          "value": "L2_STANDARD",
+          "rank": 2,
+          "description": "常规标准风险(常规代码/配置/验证): 走独立审计并允许按 evidence_ledger 增量复用有效 PASS 证据"
+        },
+        {
+          "value": "L3_HIGH",
+          "rank": 3,
+          "description": "高风险(安全/门禁/schema/部署/发布/生产/真机/商云/owner_verify/needs_owner/complex/requires_capabilities): 必须全量独立核验, 禁增量复用"
+        }
+      ]
+    },
+    "form_correction_disposition": {
+      "description": "AIPOS-F302 (P2-4, P0-A): 缺陷分流处置枚举——将非实质形式修补与真实失败/安全红线阻断彻底分离; 任何未登记未知缺陷码一律 fail-closed 归入 blocking_substantive。唯一实现 tools/aipos_cli/risk_tier.py。",
+      "values": [
+        {
+          "value": "non_blocking_parallel",
+          "description": "非实质形式修补(如缺推荐字段、报告头可自动绑定缺键、非阻断格式告警): 不阻断无关主线工程, 允许并行补正"
+        },
+        {
+          "value": "blocking_substantive",
+          "description": "实质阻断缺陷(自审、越界、禁区、凭据泄漏、测试失败、提交树不匹配、交付缺失或任何未知未登记缺陷码): 硬阻断, 不允许并行放行"
+        }
+      ]
     }
   }
 }
