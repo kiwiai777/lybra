@@ -398,6 +398,12 @@
           "required": false,
           "description": "AIPOS-F73C 件① 顶层兼容键: 等价 paths.manual_gate_mode(paths 段声明优先)。唯一读取口 workspace_config.project_paths(读到即视为已声明); 新项目写 paths.manual_gate_mode。"
         },
+        "auto_bind_report_headers": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "description": "AIPOS-F299 (P2-1, P0-A): 产物入口(lybra artifact ingest)是否自动前置执行 artifact_ingest.auto_bind_report_header 从权威 Git / 固定候选 / 治理根产出补齐漏填或纯形式/截断/同提交 tree 抄错的机械报告头(真审错指向另一真实提交 other_commit 仍 fail-closed 拒收)。缺省 false 保持既有纯校验语义与旧夹具不变; 设为 true 时 artifact ingest 自动前置补齐机械头。唯一读取口 workspace_config.project_auto_bind_report_headers。"
+        },
         "name": {
           "type": "string",
           "required": false,

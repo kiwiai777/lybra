@@ -4471,8 +4471,13 @@ def build_parser() -> argparse.ArgumentParser:
     card_render_parser.add_argument("--stdout", action="store_true", help="只打印不落盘")
     card_render_parser.add_argument("--json", action="store_true", help="JSON 输出(文件名→内容)")
 
-    # AIPOS-F78 件③: lybra artifact ingest — 产物入口(由 loop/next --run 触发, 非人用)
-    artifact_parser = subparsers.add_parser("artifact", help="AIPOS-F78: 产物入口(ingest)")
+    # AIPOS-F78 件③ / AIPOS-F299 (P2-1): lybra artifact ingest / credential-scan / bind-header / bind-target
+    from tools.aipos_cli.artifact_ingest import bind_header_kinds as _bind_header_kinds
+
+    artifact_parser = subparsers.add_parser(
+        "artifact",
+        help="AIPOS-F78/F299: artifact ingestion, mechanical header auto-bind, and historical target binding recovery",
+    )
     artifact_subparsers = artifact_parser.add_subparsers(dest="artifact_command")
     artifact_ingest_parser = artifact_subparsers.add_parser(
         "ingest",
@@ -4484,6 +4489,8 @@ def build_parser() -> argparse.ArgumentParser:
     artifact_ingest_parser.add_argument("--kind", choices=["return", "verdict", "finalization"], default=None,
                                         help="AIPOS-F90 件②: 推导核声明的入门节点(return=执行体 Return / verdict=审计报告 / finalization=外部 FINALIZE Return); "
                                              "给出时与产物入口自判的种类不符即拒(INGEST_KIND_MISMATCH)")
+    artifact_ingest_parser.add_argument("--auto-bind", action="store_true",
+                                        help="AIPOS-F299 (P2-1): auto-bind missing or form-mismatched mechanical report headers before validation (refuses other_commit)")
     artifact_ingest_parser.add_argument("--json", action="store_true", help="JSON 输出")
     # AIPOS-F239 件③: lybra artifact credential-scan — 存量凭据只读检查(与产物入口同一判据, 不回显值)
     artifact_cred_parser = artifact_subparsers.add_parser(
@@ -4492,6 +4499,42 @@ def build_parser() -> argparse.ArgumentParser:
     )
     artifact_cred_parser.add_argument("--workspace-root", type=Path, help="治理根; 缺省自发现")
     artifact_cred_parser.add_argument("--json", action="store_true", help="JSON 输出(命中清单不含值)")
+
+    # AIPOS-F299 (P2-1, P0-A) 件①: lybra artifact bind-header — 机械报告头自动采集绑定
+    artifact_bind_header_parser = artifact_subparsers.add_parser(
+        "bind-header",
+        help="AIPOS-F299: auto-collect and bind mechanical report header fields from authoritative Git/candidate/governance truth (refuses other_commit)",
+    )
+    artifact_bind_header_parser.add_argument("--task-id", required=True, help="Target card ID (execution card = Return; audit card = Verdict)")
+    artifact_bind_header_parser.add_argument("--kind", choices=list(_bind_header_kinds()), default=None,
+                                             help="Optional report kind (return or verdict; default inferred from card)")
+    artifact_bind_header_phase = artifact_bind_header_parser.add_mutually_exclusive_group()
+    artifact_bind_header_phase.add_argument("--dry-run", action="store_true",
+                                            help="Preview mechanical field diffs with zero writes (default)")
+    artifact_bind_header_phase.add_argument("--confirm", action="store_true",
+                                            help="Atomically update report frontmatter while preserving report body verbatim")
+    artifact_bind_header_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                             help="User language for bilingual output (same as global --lang: zh | en)")
+    artifact_bind_header_parser.add_argument("--json", action="store_true", help="JSON output")
+
+    # AIPOS-F299 (P2-1, P0-A) 件②③: lybra artifact bind-target — 存量缺失目标分支绑定的不可变追加式补正
+    artifact_bind_target_parser = artifact_subparsers.add_parser(
+        "bind-target",
+        help="AIPOS-F299: controlled append-only target_branch binding recovery for historical returns lacking target_branch",
+    )
+    artifact_bind_target_parser.add_argument("--task-id", required=True, help="Target active claimed business card ID")
+    artifact_bind_target_parser.add_argument("--actor", default="",
+                                             help="Authorized project driver instance (covered by autonomy_policy) or enrolled Owner")
+    artifact_bind_target_parser.add_argument("--envelope", default=None,
+                                             help="Optional explicit project authorization or legacy envelope ID")
+    artifact_bind_target_phase = artifact_bind_target_parser.add_mutually_exclusive_group()
+    artifact_bind_target_phase.add_argument("--dry-run", action="store_true",
+                                            help="Verify full authorization & gate-born evidence chain with zero writes (default)")
+    artifact_bind_target_phase.add_argument("--confirm", action="store_true",
+                                            help="Append immutable target_binding record with SHA-256 evidence fingerprints")
+    artifact_bind_target_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                             help="User language for bilingual output (same as global --lang: zh | en)")
+    artifact_bind_target_parser.add_argument("--json", action="store_true", help="JSON output")
 
     # AIPOS-F71: 退役旧入口 next-step 保留为兼容转发(输出退役提示); turn-advancer 入口随 AIPOS-F91 删除
     next_step_parser = subparsers.add_parser("next-step", help="[RETIRED by AIPOS-F71] Use 'lybra next --task-id <ID>' instead")
@@ -7290,6 +7333,26 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    if args.command == "artifact":
+        subcmd = getattr(args, "artifact_command", None)
+        if subcmd == "credential-scan":  # AIPOS-F239 件③: 只读存量检查
+            from tools.aipos_cli.artifact_ingest import run_credential_scan_cli
+            return run_credential_scan_cli(args)
+        if subcmd == "ingest":  # AIPOS-F78 件③ / AIPOS-F299 (P2-1)
+            from tools.aipos_cli.artifact_ingest import run_ingest_cli
+            return run_ingest_cli(args)
+        if subcmd == "bind-header":  # AIPOS-F299 (P2-1) 件①
+            from tools.aipos_cli.artifact_ingest import run_bind_header_cli
+            return run_bind_header_cli(args)
+        if subcmd == "bind-target":  # AIPOS-F299 (P2-1) 件②③
+            from tools.aipos_cli.artifact_ingest import run_bind_target_cli
+            return run_bind_target_cli(args)
+        print(
+            "Usage: lybra artifact {ingest|credential-scan|bind-header|bind-target} [--task-id <ID>] [--workspace-root <ROOT>] [--lang zh|en] [--json]",
+            file=sys.stderr,
+        )
+        return 2
+
     try:
         repo_root = _find_repo_root_for_args(args)
     except FileNotFoundError as exc:
@@ -8895,17 +8958,6 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         from tools.aipos_cli.card_render import run_render_cli
         return run_render_cli(args)
-
-    if args.command == "artifact":
-        # AIPOS-F78 件③: 产物入口薄壳(校验后经既有 queue return / audit-verdict 薄壳)
-        if getattr(args, "artifact_command", None) == "credential-scan":  # AIPOS-F239 件③: 只读存量检查
-            from tools.aipos_cli.artifact_ingest import run_credential_scan_cli
-            return run_credential_scan_cli(args)
-        if getattr(args, "artifact_command", None) != "ingest":
-            print("Usage: lybra artifact ingest --task-id <ID> [--connection-json PATH] [--dry-run] | lybra artifact credential-scan [--json]", file=sys.stderr)
-            return 2
-        from tools.aipos_cli.artifact_ingest import run_ingest_cli
-        return run_ingest_cli(args)
 
     if args.command == "next-step":
         print("[RETIRED] 'lybra next-step' is retired by AIPOS-F71. Use 'lybra next --task-id <ID>' instead.", file=sys.stderr)

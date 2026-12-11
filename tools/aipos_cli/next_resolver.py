@@ -3128,6 +3128,8 @@ def return_binding_subject(workspace_root: Path, task_id: str, card_frontmatter:
             return None
         report = find_return_artifact(workspace_root, task_id)
         bound = {"kind": "candidate", **{k: values[k] for k in ("repository", "commit_sha", "tree_hash", "branch")}}
+        if "target_branch" in fm or "claimed_target_branch" in fm:
+            bound["target_branch"] = card_target_branch(fm)
         if report is not None:
             bound[str(non_branch_rework_declaration()["return_fingerprint_key"])] = _file_sha256(report)
         return bound
@@ -3172,7 +3174,16 @@ def return_record_subject(workspace_root: Path, task_id: str, return_id: str) ->
     fm = _read_frontmatter(path)
     subject = fm.get("artifact_subject") if isinstance(fm.get("artifact_subject"), dict) else None
     sha = str((subject or {}).get("commit_sha") or "").strip()
-    return {**subject, "commit_sha": sha} if sha else None
+    if not sha or not isinstance(subject, dict):
+        return None
+    out: dict[str, Any] = {**subject, "commit_sha": sha}
+    if not str(out.get("target_branch") or "").strip():
+        from tools.aipos_cli.target_branch import verified_target_binding
+
+        binding = verified_target_binding(workspace_root, task_id, return_id)
+        if binding is not None:
+            out["target_branch"] = str(binding["target_branch"])
+    return out
 
 
 def return_staleness(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None,
@@ -5550,6 +5561,8 @@ def _derive_owner_reaudit(workspace_root: Path, task_id: str, fm: dict[str, Any]
 def derive_next_step(
     task_id: str,
     workspace_root: Path,
+    *,
+    auto_bind_preview: bool = False,
 ) -> dict[str, Any]:
     """推导单卡下一步(见 _derive_next_step)。AIPOS-F100 件②: 推导途中任何卡/记录/产物 frontmatter 读不出
     (FrontmatterReadError)= 硬停 frontmatter_unreadable_stop, 不推导放行动作。"""
@@ -5559,7 +5572,7 @@ def derive_next_step(
     try:
         # AIPOS-F112: 推导只读, 一次推导内的卡查找(本卡/审计轮 R…R2/被审卡)共用一趟队列索引(既有 task_card_lookup_scope)
         with task_card_lookup_scope(Path(workspace_root)):
-            result = _derive_next_step(task_id, workspace_root)
+            result = _derive_next_step(task_id, workspace_root, auto_bind_preview=auto_bind_preview)
     except FrontmatterReadError as exc:
         return frontmatter_unreadable_stop(task_id, exc)
     return _attach_loop_end(result, Path(workspace_root), task_id)
@@ -5587,6 +5600,8 @@ def _attach_loop_end(result: dict[str, Any], workspace_root: Path, task_id: str)
 def _derive_next_step(
     task_id: str,
     workspace_root: Path,
+    *,
+    auto_bind_preview: bool = False,
 ) -> dict[str, Any]:
     """推导单卡下一步。
 
@@ -5703,7 +5718,23 @@ def _derive_next_step(
             return _not_derivable_no_claim(task_id, node="audit_verdict", state="claimed", verb="lybra_audit_verdict_dry_run",
                                            triggered_by="auditor", notes="N4: 审计卡有 VERDICT 报告但无 claim 记录, 裁决 actor 无据(AIPOS-F73E 件①)")
         # AIPOS-F89 件③c: 报告完成判据(artifact_ingest.verdict.readiness)不成立 = 已交未完成 → 硬停点名缺项(不空等, 不入门)
-        unfilled = missing_verdict_frontmatter(verdict_fm, governance=card_report_is_governance(workspace_root, task_id, fm))
+        is_gov_report = card_report_is_governance(workspace_root, task_id, fm)
+        unfilled = missing_verdict_frontmatter(verdict_fm, governance=is_gov_report)
+        if unfilled and not _is_placeholder_value(verdict_fm.get("verdict")):
+            from tools.aipos_cli.workspace_config import project_auto_bind_report_headers
+
+            try:
+                auto_on = bool(auto_bind_preview) or project_auto_bind_report_headers(workspace_root)
+            except ValueError:
+                auto_on = False
+            if auto_on:
+                from tools.aipos_cli.artifact_ingest import auto_bind_report_header
+
+                preview = auto_bind_report_header(workspace_root, task_id, kind="verdict", dry_run=True)
+                if preview.get("ok") and isinstance(preview.get("auto_bound_fields"), dict):
+                    verdict_fm = {**verdict_fm, **preview["auto_bound_fields"]}
+                    reviewed_task_id = verdict_fm.get("reviewed_task_id") or audit_card_reviewed_id(task_id, fm)
+                    unfilled = missing_verdict_frontmatter(verdict_fm, governance=is_gov_report)
         if unfilled:
             return {
                 "task_id": task_id,
@@ -6396,6 +6427,20 @@ def _derive_next_step(
             governance_card = card_governance_outputs(workspace_root, {**fm, "task_id": task_id})  # AIPOS-F197 件②: 交回契约分形
             return_fm = _read_frontmatter(return_path, allow_missing_block=True)
             missing_fm = missing_return_frontmatter(return_fm, governance=governance_card)
+            if missing_fm and not governance_card:
+                from tools.aipos_cli.workspace_config import project_auto_bind_report_headers
+
+                try:
+                    auto_on = bool(auto_bind_preview) or project_auto_bind_report_headers(workspace_root)
+                except ValueError:
+                    auto_on = False
+                if auto_on:
+                    from tools.aipos_cli.artifact_ingest import auto_bind_report_header
+
+                    preview = auto_bind_report_header(workspace_root, task_id, kind="return", dry_run=True)
+                    if preview.get("ok") and isinstance(preview.get("auto_bound_fields"), dict):
+                        return_fm = {**return_fm, **preview["auto_bound_fields"]}
+                        missing_fm = missing_return_frontmatter(return_fm, governance=governance_card)
             if missing_fm:
                 # AIPOS-F123 件①: 拒因原文带补法(逐键说明 = 报告必填契约单源 report_frontmatter_contract)——收编的人肉期手写 Return
                 # 常缺这三项, 出口须能照做。AIPOS-F204 件①: 补法 = 本卡开工提示同一契约(候选主体卡 = 产品给值照抄, 非「卡分支
