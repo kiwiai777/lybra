@@ -383,7 +383,10 @@
       "session inspect",
       "session continue",
       "artifact bind-header",
-      "artifact bind-target"
+      "artifact bind-target",
+      "evidence record",
+      "evidence query",
+      "evidence admit"
     ],
     "announce_commands": [
       "next",
@@ -8125,6 +8128,245 @@
           "err_candidate_mismatch": "original return_record ({return_id}) candidate fields do not match declared card candidate subject",
           "err_verdict_commit_mismatch": "latest gate-born verdict {verdict_id} commit_sha={verdict_sha} does not match return_record commit_sha={return_sha}",
           "err_binding_conflict": "existing verified target_binding {binding_id} binds ({bound_return}, {bound_target}), conflicting with ({return_id}, {target_branch})"
+        }
+      }
+    },
+    "lybra_evidence": {
+      "description": "AIPOS-F300 (P2-2, P0-A): `lybra evidence {record|query|admit}` —— 单源可追溯证据账本与外部受授权证据包验签接纳引擎。`record` 将已核验 Git 提交/树、日志与产物 SHA-256 及无明文凭据检查的证据以不可变追加记录写入 `5_tasks/records/evidence_ledger/<task_id>/ev_<ts>_<short>.md`(缺省 --dry-run 零写入, --confirm 落盘并支持 request_id 幂等重放); `query` 纯只读按候选/环境/命令指纹与未变范围检索可复用 PASS 证据并实时复算文件 SHA-256(文件缺失或篡改入 stale, FAIL/NOT_RUN 永不判可复用); `admit` 对外部受授权执行/审计证据包 JSON 清单执行项目授权校验(autonomy_policy / Owner)、Git 实存校验、防自审校验(executor_identity != auditor_identity)、逐文件 SHA-256 与 credential_guard 检查后以 `source_kind: external_admitted` 验签入账。",
+      "phase": "driver",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra evidence",
+      "single_implementation": "tools/aipos_cli/evidence_ledger",
+      "record_kind": "evidence_ledger",
+      "record_type": "evidence_record",
+      "outcomes": [
+        "PASS",
+        "FAIL",
+        "NOT_RUN"
+      ],
+      "source_kinds": [
+        "internal_run",
+        "external_admitted"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "关联任务卡 ID"
+          },
+          "repo": {
+            "type": "string",
+            "description": "目标代码仓名(project.json repos.items)或本地 Git 仓路径"
+          },
+          "commit_sha": {
+            "type": "string",
+            "description": "目标候选 40 位 Git commit_sha"
+          },
+          "tree_hash": {
+            "type": "string",
+            "description": "目标候选 40 位 Git tree_hash"
+          },
+          "env_fingerprint": {
+            "type": "string",
+            "description": "运行环境指纹"
+          },
+          "command": {
+            "type": "string",
+            "description": "构建/测试/验证命令签名(command_signature)"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "验证结果(值域见本动词声明 outcomes: PASS | FAIL | NOT_RUN)"
+          },
+          "log_path": {
+            "type": "string",
+            "description": "原始执行日志文件路径"
+          },
+          "log_sha256": {
+            "type": "string",
+            "description": "可选: 预期日志 64 位 SHA-256"
+          },
+          "artifact": {
+            "type": "array",
+            "description": "证据产物路径(可重复给出 path 或 path=sha256)"
+          },
+          "scope_path": {
+            "type": "array",
+            "description": "证据覆盖的仓内路径范围(可重复给出)"
+          },
+          "changed_path": {
+            "type": "array",
+            "description": "query 用: 本次变更路径列表(与 scope_paths 严格不相交时可判 scope_disjoint_reusable)"
+          },
+          "manifest": {
+            "type": "string",
+            "description": "admit 用: 外部受授权证据包 JSON 清单路径"
+          },
+          "actor": {
+            "type": "string",
+            "description": "操作发起方实例(admit 必填且须通过本项目有效授权或 Owner 校验)"
+          },
+          "envelope": {
+            "type": "string",
+            "description": "admit 可选: 显式指定项目授权或旧信封 ID"
+          },
+          "executor_identity": {
+            "type": "string",
+            "description": "执行者身份标识"
+          },
+          "auditor_identity": {
+            "type": "string",
+            "description": "审计者身份标识(不得与 executor_identity 相同)"
+          },
+          "provenance_ref": {
+            "type": "string",
+            "description": "证据来源引用指针"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "幂等键(同 request_id 重试返回已归档记录)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "预演模式(缺省): 完成全部核验但不写入磁盘"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认模式: 原子追加不可变 evidence_record"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出"
+          }
+        },
+        "additionalProperties": false
+      },
+      "error_codes": {
+        "EVIDENCE_GOVERNANCE_UNRESOLVED": "治理根不可解析",
+        "EVIDENCE_INVALID_INPUT": "缺少必填字段或参数格式非法",
+        "EVIDENCE_INVALID_OUTCOME": "outcome 不在声明值域(PASS | FAIL | NOT_RUN)",
+        "EVIDENCE_INVALID_SOURCE_KIND": "source_kind 不在声明值域(internal_run | external_admitted)",
+        "EVIDENCE_REPO_UNRESOLVED": "目标 Git 仓不可解析或非有效 Git 仓库",
+        "EVIDENCE_GIT_OBJECT_MISMATCH": "commit_sha 在目标仓不存在或 tree_hash 与实际不匹配",
+        "EVIDENCE_FILE_MISSING": "声明的日志或产物文件不存在或为符号链接",
+        "EVIDENCE_HASH_MISMATCH": "声明的日志或产物 SHA-256 与实际文件内容不匹配",
+        "EVIDENCE_CREDENTIAL_DETECTED": "日志、产物或证据清单命中明文凭据守卫(credential_guard)",
+        "EVIDENCE_UNAUTHORIZED": "调用方未通过本项目有效授权(autonomy_policy)或 Owner 权限校验, 或存在跨项目越界",
+        "EVIDENCE_SELF_AUDIT_FORBIDDEN": "违反独立审计红线: executor_identity 与 auditor_identity 相同或审计证据缺少独立身份",
+        "EVIDENCE_MANIFEST_INVALID": "外部证据包 JSON 清单缺失、不可读或结构不合契约",
+        "EVIDENCE_REQUEST_CONFLICT": "同一 request_id 已归档但与当前提交内容冲突"
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "操作成功(预演通过、已写入不可变记录、幂等重放或只读检索完成)"
+        },
+        "not_found": {
+          "code": 1,
+          "meaning": "治理根不可解析"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "rejected": {
+          "code": 4,
+          "meaning": "校验未通过: Git 对象不匹配、文件缺失/哈希不符、命中凭据、自审红线、清单非法或幂等冲突(fail-closed, 零写入)"
+        },
+        "unauthorized": {
+          "code": 6,
+          "meaning": "外部证据接纳未通过本项目有效授权或 Owner 权限校验(EVIDENCE_UNAUTHORIZED)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "header_record": "证据账本归档 [{phase}] {task_id}: {status}",
+          "header_admit": "外部证据验签入账 [{phase}] {task_id}: {status}",
+          "header_query": "可复用证据检索: {status} (命中 {matched} 条, 失效 {stale} 条)",
+          "phase_dry_run": "预演(零写入)",
+          "phase_confirm": "确认写入",
+          "status_preview": "核验通过, 拟归档 {source_kind} ({outcome})",
+          "status_written": "已追加不可变证据记录 ({source_kind}, {outcome})",
+          "status_replayed": "幂等复用已归档证据记录 ({evidence_id})",
+          "status_rejected": "拒收 ({code})",
+          "status_reusable": "存在可复用 PASS 证据",
+          "status_not_reusable": "无可复用 PASS 证据",
+          "line_record": "  记录路径: {record_path}",
+          "line_subject": "  候选绑定: repo={repo} commit={commit_sha} tree={tree_hash}",
+          "line_command": "  命令与环境: command={command_signature} env={env_fingerprint}",
+          "line_match": "  [MATCH] {evidence_id} ({source_kind}, {match_kind}, disjoint={disjoint}) task={task_id} commit={commit_sha}",
+          "line_stale": "  [STALE] {evidence_id} task={task_id} reasons={reasons}",
+          "err_governance_unresolved": "治理根不可解析: {detail}",
+          "err_invalid_input": "参数非法: {detail}",
+          "err_invalid_outcome": "非法 outcome={outcome!r} (仅允许 {allowed})",
+          "err_invalid_source_kind": "非法 source_kind={source_kind!r} (仅允许 {allowed})",
+          "err_repo_unresolved": "目标 Git 仓 {repo!r} 不可解析或非有效 Git 仓库",
+          "err_git_commit_invalid": "非法 commit_sha={commit_sha!r} (须为 40 位十六进制)",
+          "err_git_tree_invalid": "非法 tree_hash={tree_hash!r} (须为 40 位十六进制)",
+          "err_git_commit_missing": "提交 {commit_sha} 在代码仓 {repo} 中不存在",
+          "err_git_tree_mismatch": "提交 {commit_sha} 在代码仓 {repo} 的实际 tree_hash={actual_tree} 与声明 {expected_tree} 不匹配",
+          "err_file_missing": "证据文件不存在或为符号链接: {path}",
+          "err_hash_invalid": "声明的 SHA-256 格式非法({label}): {sha}",
+          "err_hash_mismatch": "文件 {path} 的实际 SHA-256 ({actual}) 与声明值 ({expected}) 不一致",
+          "err_credential_detected": "安全红线拦截(credential_guard): {label} 命中 {count} 处明文凭据({summary})",
+          "err_actor_missing": "外部证据接纳缺少必填参数 --actor",
+          "err_cross_project": "调用方 {actor} 归属项目 {actor_project}, 与目标项目 {project} 不一致(禁跨项目接纳)",
+          "err_manifest_project_mismatch": "外部证据清单声明项目 {manifest_project} 与当前治理根项目 {project} 不一致",
+          "err_unauthorized": "调用方 {actor} 未获项目 {project} 对卡 {task_id} 的有效授权(autonomy_policy)或已认证 Owner 权限",
+          "err_self_audit": "安全红线拦截(自审禁止): executor_identity={executor!r} 与 auditor_identity={auditor!r} 相同或审计证据缺少独立双方身份",
+          "err_manifest_missing": "外部证据包清单文件不存在或为符号链接: {path}",
+          "err_manifest_invalid": "外部证据包清单解析失败或结构不合法: {detail}",
+          "err_request_conflict": "request_id={request_id!r} 已归档于 {evidence_id}, 但关键指纹与本次请求冲突"
+        },
+        "en": {
+          "header_record": "Evidence ledger record [{phase}] {task_id}: {status}",
+          "header_admit": "External evidence admit [{phase}] {task_id}: {status}",
+          "header_query": "Reusable evidence query: {status} (matched={matched}, stale={stale})",
+          "phase_dry_run": "dry-run (zero writes)",
+          "phase_confirm": "confirm",
+          "status_preview": "verified; would archive {source_kind} ({outcome})",
+          "status_written": "appended immutable evidence record ({source_kind}, {outcome})",
+          "status_replayed": "idempotent replay of existing evidence record ({evidence_id})",
+          "status_rejected": "rejected ({code})",
+          "status_reusable": "reusable PASS evidence found",
+          "status_not_reusable": "no reusable PASS evidence",
+          "line_record": "  record_path: {record_path}",
+          "line_subject": "  subject: repo={repo} commit={commit_sha} tree={tree_hash}",
+          "line_command": "  command/env: command={command_signature} env={env_fingerprint}",
+          "line_match": "  [MATCH] {evidence_id} ({source_kind}, {match_kind}, disjoint={disjoint}) task={task_id} commit={commit_sha}",
+          "line_stale": "  [STALE] {evidence_id} task={task_id} reasons={reasons}",
+          "err_governance_unresolved": "cannot resolve governance root: {detail}",
+          "err_invalid_input": "invalid input: {detail}",
+          "err_invalid_outcome": "invalid outcome={outcome!r} (allowed: {allowed})",
+          "err_invalid_source_kind": "invalid source_kind={source_kind!r} (allowed: {allowed})",
+          "err_repo_unresolved": "target Git repository {repo!r} could not be resolved or is not a valid Git repo",
+          "err_git_commit_invalid": "invalid commit_sha={commit_sha!r} (must be 40-char hex)",
+          "err_git_tree_invalid": "invalid tree_hash={tree_hash!r} (must be 40-char hex)",
+          "err_git_commit_missing": "commit {commit_sha} does not exist in repository {repo}",
+          "err_git_tree_mismatch": "actual tree_hash={actual_tree} for commit {commit_sha} in repository {repo} does not match expected {expected_tree}",
+          "err_file_missing": "evidence file is missing or is a symlink: {path}",
+          "err_hash_invalid": "invalid SHA-256 format ({label}): {sha}",
+          "err_hash_mismatch": "actual SHA-256 ({actual}) of {path} does not match declared ({expected})",
+          "err_credential_detected": "safety redline refusal (credential_guard): {label} matched {count} plaintext credential(s) ({summary})",
+          "err_actor_missing": "missing required --actor for external evidence admission",
+          "err_cross_project": "actor {actor} belongs to project {actor_project}, which does not match target project {project}",
+          "err_manifest_project_mismatch": "manifest project {manifest_project} does not match governance root project {project}",
+          "err_unauthorized": "actor {actor} is not covered by any active project authorization (autonomy_policy) or authenticated Owner role for card {task_id} in project {project}",
+          "err_self_audit": "safety redline refusal (self-audit forbidden): executor_identity={executor!r} equals auditor_identity={auditor!r} or audit evidence lacks distinct identities",
+          "err_manifest_missing": "external evidence manifest file is missing or is a symlink: {path}",
+          "err_manifest_invalid": "failed to parse or validate external evidence manifest: {detail}",
+          "err_request_conflict": "request_id={request_id!r} already archived as {evidence_id} with conflicting evidence payload"
         }
       }
     }
