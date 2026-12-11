@@ -1302,8 +1302,9 @@ def admit_external_evidence(
             task_id_val=task_id_str,
         )
 
+    audit_kinds = {str(v).strip().lower() for v in (evidence_declaration().get("audit_evidence_kinds") or [])}
     evidence_kind = str(manifest.get("evidence_kind") or manifest.get("role") or "").strip().lower()
-    is_audit_evidence = evidence_kind in {"audit", "auditor"} or bool(str(manifest.get("auditor_identity") or "").strip())
+    is_audit_evidence = evidence_kind in audit_kinds or bool(str(manifest.get("auditor_identity") or "").strip())
 
     extra_fm = {
         "authorization_kind": auth_info["authorization_kind"],

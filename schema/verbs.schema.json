@@ -8150,6 +8150,10 @@
         "internal_run",
         "external_admitted"
       ],
+      "audit_evidence_kinds": [
+        "audit",
+        "auditor"
+      ],
       "parameters": {
         "type": "object",
         "properties": {
