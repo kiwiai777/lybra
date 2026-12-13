@@ -8820,6 +8820,7 @@
       "single_implementation": "tools/aipos_cli/agent_cli_contract.py(declaration / build_agent_envelope / verify_expected_state_version / collect_headless_overview / run_overview_cli); 数据只经既有单源收集器原样(board_home.collect_home, board_pages.collect_overview / collect_onboarding / collect_project / collect_setup, envelope_board.collect_envelopes → autonomy_policy.envelope_overview / authorization_overview + owner_inbox.home_projects)",
       "contract_version": "1.0",
       "views": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"],
+      "view_project_modes": ["none", "optional", "required"],
       "view_sources": {
         "home": {"collector": "board_home.collect_home(home_root, show_all=)", "board_page": "/owner/home", "project": "none"},
         "projects": {"collector": "board_pages.collect_overview(home_root, show_all=)", "board_page": "/owner/overview", "project": "none"},

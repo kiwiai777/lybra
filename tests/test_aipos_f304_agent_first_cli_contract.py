@@ -377,7 +377,7 @@ def test_item3_declared_envelope_fields_must_match_implementation(monkeypatch):
         acc.build_agent_envelope("lybra_overview", {"a": 1})
     monkeypatch.setattr(acc, "ENVELOPE_FIELDS", tuple(ENVELOPE_FIELDS))
     # 声明有、实现无(视图未分派)= SchemaLoadError, 不猜
-    monkeypatch.setattr(acc, "_DECL", {"contract_version": "1.0", "views": ["home", "ghost"],
+    monkeypatch.setattr(acc, "_DECL", {"contract_version": "1.0", "views": ["home", "ghost"], "view_project_modes": ["none", "optional", "required"],
                                        "view_sources": {"home": {"project": "none"}, "ghost": {"project": "none"}},
                                        "error_codes": {"X": 1}, "exit_codes": {"ok": {"code": 0}, "refused": {"code": 1}, "usage": {"code": 2}, "collect_failed": {"code": 3}},
                                        "board_parity": {"write_exceptions": [], "readonly_pages": []}, "texts": {"zh": {"a": "1"}, "en": {"a": "1"}},

@@ -52,8 +52,11 @@ def overview_declaration() -> dict[str, Any]:
     if isinstance(views, list) and views and all(isinstance(v, str) for v in views):
         if isinstance(decl.get("view_sources"), dict) and set(decl["view_sources"]) != set(views):
             problems.append("view_sources(与 views 不一一对应)")
+        modes = decl.get("view_project_modes")  # 值域来自声明(不手写枚举副本, F104)
+        if not (isinstance(modes, list) and modes and all(isinstance(m, str) for m in modes)):
+            problems.append("view_project_modes")
         for name, spec in (decl.get("view_sources") or {}).items():
-            if isinstance(spec, dict) and spec.get("project") not in ("none", "optional", "required"):
+            if isinstance(spec, dict) and (not isinstance(modes, list) or spec.get("project") not in modes):
                 problems.append(f"view_sources.{name}.project")
     texts = decl.get("texts")
     if isinstance(texts, dict) and isinstance(texts.get("zh"), dict) and isinstance(texts.get("en"), dict) \
