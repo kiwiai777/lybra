@@ -8891,7 +8891,7 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "view": {"type": "string", "enum": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"], "description": "视图(缺省 home); 不在 views 内 = OVERVIEW_VIEW_INVALID(argparse 不设 choices, 由实现拒并给错误码)"},
+          "view": {"type": "string", "description": "视图(缺省 home); 值域 = 本声明 views 清单(单源, 此处不重复列值); 不在 views 内 = OVERVIEW_VIEW_INVALID(argparse 不设 choices, 由实现拒并给错误码)"},
           "project": {"type": "string", "description": "项目名(home 根下目录名); view=project 必填, view=envelopes / setup 可选, 其余视图给了 = OVERVIEW_PROJECT_UNEXPECTED"},
           "home_root": {"type": "string", "description": "home 根; 缺省 = workspace_config.resolve_home_root 同一优先级梯(--home-root > LYBRA_HOME_ROOT > ~/.lybra/config.json home_root > ~/.lybra/projects)"},
           "show_all": {"type": "boolean", "description": "与看板 show 开关同义: 也列 board_hidden 状态(测试 / 探针)项目"},
