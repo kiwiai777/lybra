@@ -5,6 +5,9 @@ Never touches real governance roots, real home roots, or real credentials.
 """
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -481,32 +484,29 @@ def test_d_tier3_challenge_owner_only_confirm_mismatch_expire_replay(tmp_path: P
     )
     assert not replay["allowed"] and replay["code"] == "CHALLENGE_INVALID"
 
-    # 8) Delegation expansion by lybra-advisor requires Tier3 delegation_expand challenge
-    exp_req = od.issue_delegation(
-        tmp_path,
+    # 8) Delegation expansion by lybra-advisor requires Tier3 delegation_expand challenge (caller = the delegate itself)
+    expand_kwargs = dict(
         delegate_instance=delegate,
         projects=["alpha", "beta"],
         owner_intent_ref="Expand to beta",
         issuer_role="lybra-advisor",
+        issuer_instance=delegate,
         delegation_id=did,
-        dry_run=False,
         now=now,
     )
+    # 8a) another advisor instance cannot even request the expansion (DELEGATION_EXPAND_SELF_ONLY, no challenge created)
+    cross = od.issue_delegation(tmp_path, dry_run=False, **{**expand_kwargs, "issuer_instance": "lybra-advisor.alpha.otherbox"})
+    assert not cross["ok"] and cross["code"] == "DELEGATION_EXPAND_SELF_ONLY" and not cross.get("challenge_id")
+    # 8b) preview never creates a challenge (zero-write); the real request does
+    exp_prev = od.issue_delegation(tmp_path, dry_run=True, create_challenge_on_tier3=False, **expand_kwargs)
+    assert not exp_prev["ok"] and exp_prev["code"] == "TIER3_CHALLENGE_REQUIRED" and not exp_prev.get("challenge_id")
+    exp_req = od.issue_delegation(tmp_path, dry_run=False, **expand_kwargs)
     assert not exp_req["ok"] and exp_req["code"] == "TIER3_CHALLENGE_REQUIRED"
     exp_cid = exp_req["challenge_id"]
     assert od.confirm_challenge(tmp_path, challenge_id=exp_cid, confirmer_role="owner", dry_run=False, now=now)["ok"]
-    exp_ok = od.issue_delegation(
-        tmp_path,
-        delegate_instance=delegate,
-        projects=["alpha", "beta"],
-        owner_intent_ref="Expand to beta",
-        issuer_role="lybra-advisor",
-        delegation_id=did,
-        challenge_id=exp_cid,
-        dry_run=False,
-        now=now,
-    )
+    exp_ok = od.issue_delegation(tmp_path, dry_run=False, challenge_id=exp_cid, **expand_kwargs)
     assert exp_ok["ok"] and exp_ok["revision"] == 2
+    assert exp_ok["record"]["issued_by"] == delegate and exp_ok["record"]["confirmed_challenge_id"] == exp_cid
 
 
 # ---------------------------------------------------------------------------
@@ -664,7 +664,8 @@ def test_h_cli_json_and_en_zero_cjk(tmp_path: Path) -> None:
     assert p1.returncode == 0, p1.stderr
     assert not CJK_RE.search(p1.stdout)
 
-    # 2) issue --confirm --json
+    # 2) issue --confirm with the gate unreachable (no connection.json in cwd) = refused before touching anything,
+    #    zero writes, English error (authorization writes only ever go through the gate; never a local self-assert)
     p2 = _run_cli([
         "owner", "delegate", "issue",
         "--delegate", delegate,
@@ -673,11 +674,18 @@ def test_h_cli_json_and_en_zero_cjk(tmp_path: Path) -> None:
         "--home-root", str(tmp_path),
         "--confirm", "--json", "--lang", "en",
     ])
-    assert p2.returncode == 0, p2.stderr
+    assert p2.returncode == 3, (p2.returncode, p2.stdout, p2.stderr)
     data2 = json.loads(p2.stdout)
-    assert data2["ok"] and data2["wrote"]
-    did = data2["delegation_id"]
-    assert not CJK_RE.search(data2["message"])
+    assert not data2["ok"] and data2["early"] and data2["via"] == "gate"
+    assert not CJK_RE.search(data2["error"])
+    assert list((tmp_path / "_lybra" / "delegations").glob("**/*.md")) == []
+    # list / show / revoke below use a delegation written by the single implementation (Owner path)
+    from tools.aipos_cli.owner_delegation import issue_delegation
+
+    did = issue_delegation(
+        tmp_path, delegate_instance=delegate, projects=["alpha"], owner_intent_ref="Owner approved alpha ops",
+        issuer_role="owner", dry_run=False, lang="en",
+    )["delegation_id"]
 
     # 3) list --json & show --json
     p3 = _run_cli(["owner", "delegate", "list", "--home-root", str(tmp_path), "--json", "--lang", "en"])
@@ -701,3 +709,319 @@ def test_h_cli_json_and_en_zero_cjk(tmp_path: Path) -> None:
     en_texts = delegation_declaration()["texts"]["en"]
     for k, v in en_texts.items():
         assert not CJK_RE.search(str(v)), f"CJK found in en text {k}: {v!r}"
+
+
+# ---------------------------------------------------------------------------
+# (i) Gate-routed two-hop: `issue --confirm` / `owner confirm --confirm` go through the gate
+#     (in-process fake GateClient → REAL gate handlers; never the real gate on this machine)
+# ---------------------------------------------------------------------------
+
+OWNER_CAP = {
+    "role": "owner",
+    "role_class": "owner",
+    "agent_instance": "owner.alpha.testbox",
+    "scopes": ["owner_decision_record", "owner_confirm"],
+    "projects": ["alpha"],
+    "token_ref": "svc-owner",
+    "expires_at": "2030-12-31T00:00:00Z",
+    "fingerprint": "sha256:own01",
+}
+ADVISOR_CAP = {
+    "role": "lybra-advisor",
+    "role_class": "lybra-advisor",
+    "agent_instance": "lybra-advisor.alpha.testbox",
+    "scopes": ["owner_delegated", "owner_decision_record"],
+    "projects": ["alpha"],
+    "token_ref": "svc-lybra-advisor",
+    "expires_at": "2030-12-31T00:00:00Z",
+    "fingerprint": "sha256:adv01",
+}
+
+
+class _FakeGateClient:
+    """Stands in for confirm_client.GateClient: dispatches call_tool to the REAL gate handlers under a fixed capability.
+    Records every (verb, args) so tests can assert the two-hop shape. Never opens a socket."""
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def __init__(self, base_url: str, token: str) -> None:
+        self.base_url = base_url
+        self.token = token
+
+    def initialize(self) -> dict[str, Any]:
+        return {}
+
+    def call_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        from tools.mcp_server import tools as gate
+
+        _FakeGateClient.calls.append((name, dict(args)))
+        with gate.request_capability_scope(dict(_FakeGateClient.cap)):
+            return _parse_mcp_result(gate.TOOL_HANDLERS[name](args))
+
+
+_FakeGateClient.cap = dict(OWNER_CAP)  # type: ignore[attr-defined]
+
+
+def _install_fake_gate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    conn = tmp_path / "station" / ".lybra" / "connection.json"
+    conn.parent.mkdir(parents=True)
+    conn.write_text(
+        json.dumps(
+            {
+                "config_version": 1,
+                "mode": "service_v0",
+                "mcp": {"rpc_url": "http://127.0.0.1:1/mcp"},
+                "tokens": [{"role": "owner", "token": "fake-owner-token", "agent_instance": "owner.alpha.testbox",
+                            "token_ref": "svc-owner", "fingerprint": "sha256:own01"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    from tools.aipos_cli import confirm_client
+
+    monkeypatch.setattr(confirm_client, "GateClient", _FakeGateClient)
+    _FakeGateClient.calls = []
+    return conn
+
+
+def _cli_namespace(argv: list[str]) -> argparse.Namespace:
+    from tools.aipos_cli.aipos_cli import build_parser
+
+    return build_parser().parse_args(argv)
+
+
+def _cli_in_process(argv: list[str]) -> tuple[int, str]:
+    from tools.aipos_cli.owner_delegation import run_owner_delegation_cli
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = run_owner_delegation_cli(_cli_namespace(argv))
+    return rc, buf.getvalue()
+
+
+def test_i_gate_routed_issue_and_challenge_confirm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.mcp_server import tools as gate
+
+    _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(tmp_path / "alpha"))
+    conn = _install_fake_gate(monkeypatch, tmp_path)
+    delegate = "lybra-advisor.alpha.testbox"
+    intent = "Owner approved alpha ops"
+
+    # 1) Owner: issue --confirm via gate two-hop → revision r0001 written under the gate's home root
+    rc, out = _cli_in_process([
+        "owner", "delegate", "issue", "--delegate", delegate, "--projects", "alpha", "--owner-intent-ref", intent,
+        "--home-root", str(tmp_path), "--confirm", "--json", "--lang", "en", "--connection-json", str(conn),
+    ])
+    assert rc == 0, out
+    rep = json.loads(out)
+    assert rep["ok"] and rep["via"] == "gate" and rep["result"]["wrote"] and rep["credential_role"] == "owner"
+    assert rep["credential_fingerprint"] and "fake-owner-token" not in out
+    did = rep["result"]["delegation_id"]
+    verbs = [name for name, _ in _FakeGateClient.calls]
+    assert verbs == ["lybra_owner_delegation_issue_dry_run", "lybra_owner_delegation_issue_confirm"]
+    revs = sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md"))
+    assert revs == ["r0001.md"]
+    assert not CJK_RE.search(out)
+
+    before = sorted(str(p) for p in (tmp_path / "_lybra").rglob("*.md"))
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        # 2) Advisor credential: fresh issue refused gate-side (DELEGATION_ISSUE_REQUIRES_OWNER), nothing written
+        denied = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": delegate, "projects": ["alpha"], "owner_intent_ref": intent}
+        ))
+        assert not denied.get("ok") and denied.get("error_code") == "DELEGATION_ISSUE_REQUIRES_OWNER"
+        # expanding someone else's delegation = refused too (no challenge minted)
+        cross = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": "lybra-advisor.alpha.otherbox", "projects": ["alpha", "beta"], "owner_intent_ref": intent,
+             "delegation_id": did}
+        ))
+        assert not cross.get("ok") and cross.get("error_code") == "DELEGATION_ISSUE_REQUIRES_OWNER"
+        assert sorted(str(p) for p in (tmp_path / "_lybra").rglob("*.md")) == before
+
+        # 3) Advisor: expansion request of its OWN delegation → gate mints the Tier3 challenge (dry-run, no revision yet)
+        exp = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": delegate, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did}
+        ))
+        assert not exp.get("ok") and exp.get("error_code") == "TIER3_CHALLENGE_REQUIRED"
+        cid = exp["challenge_id"]
+        assert cid.startswith("chal_") and "lybra owner confirm" in exp["confirm_command"]
+        assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md"]
+
+        # 4) Advisor self-confirm refused (acceptance d) — even with the OWNER_CONFIRMED literal
+        self_cf = _parse_mcp_result(gate.lybra_owner_challenge_confirm_dry_run({"challenge_id": cid}))
+        assert not self_cf.get("ok") and self_cf.get("error_code") == "CHALLENGE_CONFIRM_REQUIRES_OWNER"
+        self_cf2 = _parse_mcp_result(
+            gate.lybra_owner_challenge_confirm_confirm({"dry_run_token": "nope", "owner_confirmation_token": "OWNER_CONFIRMED"})
+        )
+        assert not self_cf2.get("ok") and self_cf2.get("error_code") == "CHALLENGE_CONFIRM_REQUIRES_OWNER"
+        assert "`confirmed`" not in (tmp_path / "_lybra" / "challenges" / f"{cid}.md").read_text(encoding="utf-8")
+        # the CLI two-hop with the advisor credential says the same (no local fallback)
+        _FakeGateClient.cap = dict(ADVISOR_CAP)  # type: ignore[attr-defined]
+        rc_adv, out_adv = _cli_in_process([
+            "owner", "confirm", cid, "--home-root", str(tmp_path), "--confirm", "--json", "--lang", "en",
+            "--connection-json", str(conn),
+        ])
+        assert rc_adv == 3 and json.loads(out_adv)["error_code"] == "CHALLENGE_CONFIRM_REQUIRES_OWNER", out_adv
+
+    # 5) Owner confirms the challenge through the gate pair (same credential both hops) → status confirmed
+    _FakeGateClient.cap = dict(OWNER_CAP)  # type: ignore[attr-defined]
+    rc, out = _cli_in_process([
+        "owner", "confirm", cid, "--home-root", str(tmp_path), "--confirm", "--json", "--lang", "en",
+        "--connection-json", str(conn),
+    ])
+    assert rc == 0, out
+    rep = json.loads(out)
+    assert rep["ok"] and rep["result"]["challenge"]["status"] == "confirmed" and rep["result"]["challenge"]["confirmed_by"]
+    assert [name for name, _ in _FakeGateClient.calls[-2:]] == [
+        "lybra_owner_challenge_confirm_dry_run", "lybra_owner_challenge_confirm_confirm"
+    ]
+    assert "`confirmed`" in (tmp_path / "_lybra" / "challenges" / f"{cid}.md").read_text(encoding="utf-8")
+
+    # 6) Advisor retries the expansion with challenge_id → r0002 (issued_by = advisor, challenge consumed; r0001 untouched)
+    r1_path = tmp_path / "_lybra" / "delegations" / did / "r0001.md"
+    r1_before = r1_path.read_text(encoding="utf-8")
+    advisor_scope = gate.request_capability_scope(dict(ADVISOR_CAP))
+    advisor_scope.__enter__()
+    dr = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+        {"delegate_instance": delegate, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did,
+         "challenge_id": cid}
+    ))
+    assert dr.get("ok") and dr.get("dry_run_token"), dr
+    cf = _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm(
+        {"dry_run_token": dr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED"}
+    ))
+    assert cf.get("ok") and cf["revision"] == 2 and cf["record"]["issued_by"] == delegate
+    assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md", "r0002.md"]
+    assert r1_path.read_text(encoding="utf-8") == r1_before
+
+    # 7) Token replay: the dry-run token is single-use → STALE_DRY_RUN; the consumed challenge → CHALLENGE_INVALID
+    replay_tok = _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm(
+        {"dry_run_token": dr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED"}
+    ))
+    assert not replay_tok.get("ok") and replay_tok.get("error_code") == "STALE_DRY_RUN"
+    replay_chal = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+        {"delegate_instance": delegate, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did,
+         "challenge_id": cid}
+    ))
+    assert not replay_chal.get("ok") and replay_chal.get("error_code") == "CHALLENGE_INVALID"
+
+    # 8) Gate-side gates: unknown parameter / missing token / literal missing, all refuse without writing
+    assert _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run({"delegate_instance": delegate, "projects": ["alpha"],
+                                                                       "owner_intent_ref": intent, "home_root": "/x"})).get("error_code") == "UNKNOWN_PARAMETER"
+    assert _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm({"owner_confirmation_token": "OWNER_CONFIRMED"})).get("error_code") == "MISSING_DRY_RUN_TOKEN"
+    assert _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm({"dry_run_token": "abc"})).get("error_code") == "OWNER_CONFIRMATION_REQUIRED"
+    advisor_scope.__exit__(None, None, None)
+
+
+# ---------------------------------------------------------------------------
+# (k) credential_guard on --owner-intent-ref (local preview AND gate-routed), lang plumbing
+# ---------------------------------------------------------------------------
+
+def test_k_credential_guard_and_lang(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.mcp_server import tools as gate
+
+    _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(tmp_path / "alpha"))
+    conn = _install_fake_gate(monkeypatch, tmp_path)
+    delegate = "lybra-advisor.alpha.testbox"
+    leak = "token=sk-live-abcdefghijklmnop1234"
+
+    # 1) local preview: credential-like owner_intent_ref refused, nothing written
+    rc, out = _cli_in_process([
+        "owner", "delegate", "issue", "--delegate", delegate, "--projects", "alpha", "--owner-intent-ref", leak,
+        "--home-root", str(tmp_path), "--json", "--lang", "en",
+    ])
+    assert rc == 3 and json.loads(out)["code"] == "CREDENTIAL_LEAK_REFUSED", out
+    assert not (tmp_path / "_lybra" / "delegations").exists()
+    # 2) gate-routed: same refusal comes from the single implementation behind the gate (no token, no write)
+    rc, out = _cli_in_process([
+        "owner", "delegate", "issue", "--delegate", delegate, "--projects", "alpha", "--owner-intent-ref", leak,
+        "--home-root", str(tmp_path), "--confirm", "--json", "--lang", "en", "--connection-json", str(conn),
+    ])
+    assert rc == 3 and json.loads(out)["error_code"] == "CREDENTIAL_LEAK_REFUSED", out
+    assert [name for name, _ in _FakeGateClient.calls] == ["lybra_owner_delegation_issue_dry_run"]
+    assert not (tmp_path / "_lybra" / "delegations").exists()
+    assert leak not in out
+    # 3) default zh messages via gate (lang plumbing defaults to zh)
+    rc, out = _cli_in_process([
+        "owner", "delegate", "issue", "--delegate", delegate, "--projects", "alpha", "--owner-intent-ref", "ok intent",
+        "--home-root", str(tmp_path), "--confirm", "--json", "--connection-json", str(conn),
+    ])
+    assert rc == 0 and CJK_RE.search(json.loads(out)["message"]), out
+    # 4) unknown challenge / bad expiry through the gate are plain refusals (exit 3)
+    rc, out = _cli_in_process([
+        "owner", "confirm", "chal_does_not_exist", "--home-root", str(tmp_path), "--confirm", "--json",
+        "--connection-json", str(conn),
+    ])
+    assert rc == 3 and json.loads(out)["error_code"] == "CHALLENGE_INVALID", out
+
+
+# ---------------------------------------------------------------------------
+# (j) Tier3 through the decision-record verb: challenge → Owner confirm via gate → retry with challenge_id
+# ---------------------------------------------------------------------------
+
+def test_j_tier3_forbidden_zone_challenge_via_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.aipos_cli import autonomy_policy as ap
+    from tools.aipos_cli.owner_delegation import issue_delegation
+    from tools.aipos_cli.frontmatter import parse_markdown_frontmatter
+    from tools.mcp_server import tools as gate
+
+    gov = _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(gov))
+    delegate = "lybra-advisor.alpha.testbox"
+    intent = "Owner wants production zone opened for release"
+    did = issue_delegation(tmp_path, delegate_instance=delegate, projects=["alpha"], owner_intent_ref=intent,
+                           issuer_role="owner", dry_run=False)["delegation_id"]
+
+    def _payload(decision_id: str, zones: list[str], challenge_id: str | None = None) -> dict[str, Any]:
+        block = ap.authorization_block(
+            gov, action="grant", lanes=[{"repo": "alpha", "task_modes": ["code"], "drivers": ["advisor.alpha.testbox"]}],
+            hosts=["testbox"], launch_harnesses=["pi"], zones_open=zones, quota_mode=ap.QUOTA_MODE_OBSERVE,
+        )
+        payload: dict[str, Any] = {"decision_id": decision_id, "workspace_root": str(gov), "owner_intent_ref": intent,
+                                   "project_authorization": block}
+        if challenge_id:
+            payload["challenge_id"] = challenge_id
+        return payload
+
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        # 1) Tier3 op → one-time challenge (no dry-run token, nothing written)
+        t3 = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-t3-1", ["production"])))
+        assert not t3.get("ok") and t3.get("error_code") == "TIER3_CHALLENGE_REQUIRED"
+        cid = t3["challenge_id"]
+        assert cid.startswith("chal_") and not t3.get("dry_run_token")
+        assert list((gov / "5_tasks" / "records" / "authorizations").rglob("r*.md")) == []
+        # 2) advisor self-confirm refused
+        self_cf = _parse_mcp_result(gate.lybra_owner_challenge_confirm_dry_run({"challenge_id": cid}))
+        assert not self_cf.get("ok") and self_cf.get("error_code") == "CHALLENGE_CONFIRM_REQUIRES_OWNER"
+
+    with gate.request_capability_scope(dict(OWNER_CAP)):
+        # 3) Owner credential confirms with the SAME params (gate pair)
+        dr = _parse_mcp_result(gate.lybra_owner_challenge_confirm_dry_run({"challenge_id": cid}))
+        assert dr.get("ok") and dr.get("dry_run_token"), dr
+        cf = _parse_mcp_result(gate.lybra_owner_challenge_confirm_confirm(
+            {"dry_run_token": dr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED"}
+        ))
+        assert cf.get("ok") and cf["challenge"]["status"] == "confirmed"
+
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        # 4) retry with the confirmed challenge → passes; three-factor provenance written
+        gdr = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-t3-1", ["production"], cid)))
+        assert gdr.get("ok"), gdr
+        gcf = _parse_mcp_result(gate.lybra_owner_decision_record_confirm(
+            {"dry_run_token": gdr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED", "workspace_root": str(gov)}
+        ))
+        assert gcf.get("ok"), gcf
+        auth_files = list((gov / "5_tasks" / "records" / "authorizations").rglob("r*.md"))
+        assert len(auth_files) == 1
+        auth_fm, _, _ = parse_markdown_frontmatter(auth_files[0].read_text(encoding="utf-8"))
+        assert (auth_fm["delegate_actor"], auth_fm["delegation_id"]) == (delegate, did)
+        # 5) params mismatch with a fresh challenge + replay of the consumed one → refused
+        t3b = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-t3-2", ["credentials"])))
+        assert not t3b.get("ok") and t3b["challenge_id"] != cid
+        mismatch = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-t3-2", ["credentials"], cid)))
+        assert not mismatch.get("ok") and mismatch.get("error_code") == "CHALLENGE_INVALID"

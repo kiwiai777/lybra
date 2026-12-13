@@ -186,7 +186,8 @@ def test_item2_class_groups_declared_on_every_role_and_read_in_registry_order():
     assert set(roles["class_groups"]["values"]) == {"workstation", "governance_seat"}
     assert all(isinstance(r.get("class_groups"), list) for r in roles["roles"])
     assert role_classes_in_group("workstation") == ("executor", "auditor")
-    assert role_classes_in_group("governance_seat") == ("planner", "advisor")
+    # AIPOS-F303A 件①: lybra-advisor 按卡声明 class_groups=["governance_seat"], 注册表顺序追加在末位
+    assert role_classes_in_group("governance_seat") == ("planner", "advisor", "lybra-advisor")
     with pytest.raises(SchemaLoadError):
         role_classes_in_group("no-such-group")
 

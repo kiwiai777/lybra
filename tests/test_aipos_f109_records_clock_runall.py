@@ -99,6 +99,13 @@ def test_item1_record_locations_single_declaration():
             if "{" in part:
                 break
             static.append(part)
+        if entry.get("relative_to") == "home_root":
+            # AIPOS-F303A: home 根平台档案(Owner 委托 / 挑战)不在治理根 5_tasks/records/ 下; 根目录唯一声明 = config.schema
+            # governance_structure.paths[<root_decl>](relative_to=home_root), 本表只登记落点模板 → 两者必须逐字一致
+            decl = config["governance_structure"]["paths"][str(entry["root_decl"])]
+            assert decl["relative_to"] == "home_root" and record_root(kind) == Path(*static) == Path(decl["path"]), (kind, location, decl)
+            table.append(f"{kind:22s} {location}  (home_root)")
+            continue
         assert record_root(kind) == Path(*static) and str(record_root(kind)).startswith("5_tasks/records/"), (kind, location)
         table.append(f"{kind:22s} {location}")
     _show("[①] record_locations(唯一声明)→ record_location:\n" + "\n".join(table))

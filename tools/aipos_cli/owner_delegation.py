@@ -131,8 +131,8 @@ def is_owner_credential(
         if cap_role != owner_cls:
             return False
         scopes = capability.get("scopes")
-        if isinstance(scopes, (list, tuple, set)) and scopes:
-            return "owner_confirm" in scopes
+        if isinstance(scopes, (list, tuple, set)):
+            return "owner_confirm" in scopes  # 空表 = 注册表未解析到 = 拒(fail-closed)
         return True
     return str(role or "").strip() == owner_cls
 
@@ -153,7 +153,8 @@ def _resolve_delegate_class(delegate_instance: str) -> str:
 
     resolved = resolve_instance_role_class(raw)
     if resolved:
-        return str(resolved).strip()
+        # AIPOS-F303A: 唯一实现返回 (角色名, 角色类) 元组; 原按 str(元组) 比较使任何实例名都判 DELEGATION_TARGET_ROLE_INVALID
+        return str(resolved[1] if isinstance(resolved, tuple) else resolved).strip()
     return ""
 
 
@@ -330,8 +331,12 @@ def create_challenge(
     ttl_seconds: int | None = None,
     now: datetime | None = None,
     lang: str = "zh",
+    reuse_pending: bool = False,
 ) -> dict[str, Any]:
-    """Create a one-time Tier3 challenge bound to delegate, op, project, params sha256, and TTL."""
+    """Create a one-time Tier3 challenge bound to delegate, op, project, params sha256, and TTL.
+
+    AIPOS-F303A: reuse_pending=True 时, 若同 (delegate, op, project, params 摘要, delegation) 的待确认挑战
+    仍在有效期内则原样返回(重复预演不再堆叠同义挑战; Owner 确认的仍是同一份参数)。"""
     leak = _check_credential_guard({"owner_intent_ref": owner_intent_ref, "delegate_actor": delegate_actor}, lang=lang)
     if leak is not None:
         return leak
@@ -344,6 +349,25 @@ def create_challenge(
     prefix = str(decl.get("challenge_id_prefix") or "chal_")
     cid = f"{prefix}{secrets.token_hex(6)}"
     digest = params_digest(op, project, params)
+    if reuse_pending:
+        for pending in list_challenges(home_root, status="pending", delegate_actor=str(delegate_actor or "").strip()):
+            pending_exp = _parse_iso(pending.get("expires_at"))
+            if (
+                str(pending.get("op") or "") == str(op or "").strip()
+                and str(pending.get("project") or "") == str(project or "").strip()
+                and str(pending.get("params_sha256") or "") == digest
+                and str(pending.get("delegation_id") or "") == str(delegation_id or "").strip()
+                and pending_exp is not None
+                and pending_exp > moment
+            ):
+                return {
+                    "ok": True,
+                    "challenge_id": str(pending.get("challenge_id") or ""),
+                    "challenge": pending,
+                    "path": str(pending.get("_path") or ""),
+                    "confirm_command": f"lybra owner confirm {pending.get('challenge_id')}",
+                    "reused": True,
+                }
     record: dict[str, Any] = {
         "record_type": str(decl.get("challenge_record_type") or "owner_challenge"),
         "challenge_id": cid,
@@ -558,8 +582,10 @@ def issue_delegation(
     expires_at: str | None = None,
     issuer_role: str = "owner",
     issuer_capability: dict[str, Any] | None = None,
+    issuer_instance: str | None = None,
     delegation_id: str | None = None,
     challenge_id: str | None = None,
+    create_challenge_on_tier3: bool = True,
     dry_run: bool = True,
     now: datetime | None = None,
     lang: str = "zh",
@@ -568,7 +594,9 @@ def issue_delegation(
 
     - Fresh issuance requires an Owner credential.
     - Target must be lybra-advisor (self-delegation to owner is SELF_DELEGATION_FORBIDDEN).
-    - Expanding an existing delegation by non-owner requires Tier3 delegation_expand challenge.
+    - Expanding an existing delegation by non-owner requires Tier3 delegation_expand challenge;
+      AIPOS-F303A: the caller identity (issuer_instance) must equal delegate_instance — an advisor can only
+      expand its OWN delegation, never another advisor's.
     - All text fields pass credential_guard; default dry_run=True writes nothing.
     """
     decl = delegation_declaration()
@@ -609,7 +637,14 @@ def issue_delegation(
     exp_iso: str | None = None
     if expires_at is not None and str(expires_at).strip():
         exp_dt = _parse_iso(expires_at)
-        exp_iso = iso_z(exp_dt) if exp_dt is not None else None
+        # AIPOS-F303A: 到期时间解析失败 = 拒(原静默当无到期 = 失败开放)
+        if exp_dt is None:
+            return {
+                "ok": False,
+                "code": "DELEGATION_EXPIRES_AT_INVALID",
+                "message": delegation_text("DELEGATION_EXPIRES_AT_INVALID", lang=lang, value=str(expires_at).strip()),
+            }
+        exp_iso = iso_z(exp_dt)
 
     did = str(delegation_id or "").strip()
     existing = show_delegation(home_root, did, include_revisions=False) if did else None
@@ -619,13 +654,47 @@ def issue_delegation(
         if issuer_capability is not None
         else str(issuer_role or "")
     )
+    if not is_owner:
+        # AIPOS-F303A: 非 Owner 只能扩自己的委托(调用方身份 = 受托实例), 禁替别的顾问扩权
+        caller_instance = str(issuer_instance or "").strip()
+        if not caller_instance or caller_instance != str(delegate_instance).strip():
+            return {
+                "ok": False,
+                "code": "DELEGATION_EXPAND_SELF_ONLY",
+                "message": delegation_text(
+                    "DELEGATION_EXPAND_SELF_ONLY", lang=lang, caller=caller_instance or "(unknown)", delegate=str(delegate_instance).strip()
+                ),
+            }
 
-    if existing is not None and _is_widening_delegation(
+    widening = existing is not None and _is_widening_delegation(
         existing, new_projects=proj_list, new_ops=ops_list, new_expires_at=exp_iso
-    ):
+    )
+    if not is_owner and challenge_id and not widening:
+        # AIPOS-F303A: 带了 challenge_id 却不再是扩权请求(典型 = 已消费的重放)→ 先核挑战, 不落到泛化的「须 Owner」
+        v = verify_challenge(
+            home_root,
+            challenge_id=challenge_id,
+            delegate_actor=str(issuer_instance).strip(),
+            op="delegation_expand",
+            project=",".join(sorted(proj_list)),
+            params={
+                "delegation_id": did,
+                "delegate_instance": str(delegate_instance).strip(),
+                "projects": sorted(proj_list),
+                "allowed_ops": sorted(ops_list),
+                "expires_at": exp_iso,
+            },
+            consume=False,
+            now=now,
+            lang=lang,
+        )
+        if not v.get("allowed"):
+            return v
+    if widening:
         if not is_owner:
             expand_params = {
                 "delegation_id": did,
+                "delegate_instance": str(delegate_instance).strip(),
                 "projects": sorted(proj_list),
                 "allowed_ops": sorted(ops_list),
                 "expires_at": exp_iso,
@@ -634,7 +703,7 @@ def issue_delegation(
                 v = verify_challenge(
                     home_root,
                     challenge_id=challenge_id,
-                    delegate_actor=str(delegate_instance).strip(),
+                    delegate_actor=str(issuer_instance).strip(),
                     op="delegation_expand",
                     project=",".join(sorted(proj_list)),
                     params=expand_params,
@@ -645,9 +714,20 @@ def issue_delegation(
                 if not v.get("allowed"):
                     return v
             else:
+                if not create_challenge_on_tier3:
+                    # 零写入预演: 不造挑战, 只提示须经门 --confirm 申请
+                    return {
+                        "ok": False,
+                        "allowed": False,
+                        "code": "TIER3_CHALLENGE_REQUIRED",
+                        "op": "delegation_expand",
+                        "challenge_id": None,
+                        "confirm_command": None,
+                        "message": delegation_text("tier3_preview_no_challenge", lang=lang, op="delegation_expand"),
+                    }
                 chal = create_challenge(
                     home_root,
-                    delegate_actor=str(delegate_instance).strip(),
+                    delegate_actor=str(issuer_instance).strip(),
                     op="delegation_expand",
                     project=",".join(sorted(proj_list)),
                     params=expand_params,
@@ -655,6 +735,7 @@ def issue_delegation(
                     owner_intent_ref=intent,
                     now=now,
                     lang=lang,
+                    reuse_pending=True,
                 )
                 if not chal.get("ok"):
                     return chal
@@ -940,10 +1021,11 @@ def check_delegated_op(
     op_str = str(op or "").strip()
     p_dict = dict(params or {})
 
-    # Escalate grant ops that open any forbidden zone to Tier3 grant_open_forbidden_zone
+    # Escalate grant ops that open any zone to Tier3 grant_open_forbidden_zone
+    # (project_authorization_declaration zones are all forbidden-class; any non-empty zones_open escalates)
     zones_open = p_dict.get("zones_open")
     if op_str in ("grant_sign", "grant_extend", "grant_upgrade") and isinstance(zones_open, (list, tuple, set)):
-        if any(str(z).strip() in forbidden_zones or str(z).strip() for z in zones_open):
+        if any(str(z).strip() for z in zones_open):
             op_str = "grant_open_forbidden_zone"
 
     if op_str in tier3_ops:
@@ -961,6 +1043,15 @@ def check_delegated_op(
             )
             if not v.get("allowed"):
                 return v
+            # AIPOS-F303A: 挑战必须绑到当前委托(禁拿 A 委托的挑战放行 B 委托的操作)
+            if str((v.get("challenge") or {}).get("delegation_id") or did) != did:
+                return {
+                    "ok": False,
+                    "allowed": False,
+                    "code": "CHALLENGE_PARAMS_MISMATCH",
+                    "delegation_id": did,
+                    "message": delegation_text("CHALLENGE_PARAMS_MISMATCH", lang=lang, challenge_id=challenge_id),
+                }
             return {
                 "ok": True,
                 "allowed": True,
@@ -986,6 +1077,7 @@ def check_delegated_op(
                 owner_intent_ref=intent,
                 now=moment,
                 lang=lang,
+                reuse_pending=True,
             )
             if not chal.get("ok"):
                 return chal
@@ -1118,8 +1210,142 @@ def _parse_csv_or_list(values: Any) -> list[str]:
     return out
 
 
+class OwnerDelegationGateError(RuntimeError):
+    """AIPOS-F303A: 薄壳未能触门(凭据文件 / 凭据 / 门地址不可得)。message 为出声拒因, 不含任何凭据值。"""
+
+    def __init__(self, message: str, *, credential_role: str, credential_fingerprint: str | None = None) -> None:
+        super().__init__(message)
+        self.credential_role = credential_role
+        self.credential_fingerprint = credential_fingerprint
+
+
+def _confirm_pair(dry_run_verb: str) -> str:
+    """读 verbs.schema 对 <dry_run_verb> 的配对声明(confirm_verb + confirm_via=dry_run_token); 未声明 = SchemaLoadError(fail-closed)。"""
+    from tools.schema_loader import SchemaLoadError, get_verb_contract
+
+    decl = get_verb_contract(dry_run_verb) or {}
+    confirm_verb = str(decl.get("confirm_verb") or "").strip()
+    if not confirm_verb or str(decl.get("confirm_via") or "") != "dry_run_token":
+        raise SchemaLoadError(f"verbs.schema.json {dry_run_verb} 未声明 confirm_verb / confirm_via=dry_run_token")
+    return confirm_verb
+
+
+def open_gate_client(*, connection_json: str | None, token_role: str, lang: str = "zh") -> tuple[Any, Path, str, str]:
+    """AIPOS-F303A: Owner 委托薄壳取门凭据 / 门地址的唯一口(envelope_mint.mint_via_gate 同一形制)。
+
+    凭据只从 connection.json 读(缺省 = 当前工位 cwd/.lybra/connection.json, --connection-json 覆盖), 只出指纹;
+    token_role 只是「出示哪份已存凭据」, 不声明身份——身份与 scope 由门按 token 核定(禁本地自断)。
+    返回 (client, conn_path, base_url, token)。门地址 / 凭据不可得 = 抛 OwnerDelegationGateError(未触门)。"""
+    from tools.aipos_cli.confirm_client import GateAddressError, GateClient, resolve_gate_base_url
+    from tools.aipos_cli.service_mode import connection_path as workspace_connection_path
+    from tools.aipos_cli.two_phase_shell_factory import load_role_token
+
+    conn_path = workspace_connection_path(
+        Path.cwd(), connection_target=Path(connection_json).expanduser() if connection_json else None
+    )
+    if not conn_path.is_file():
+        raise OwnerDelegationGateError(
+            delegation_text("gate_connection_missing", lang=lang, path=str(conn_path), role=token_role),
+            credential_role=token_role,
+        )
+    try:
+        token = load_role_token(connection_json_path=str(conn_path), role=token_role)
+    except (OSError, ValueError) as exc:
+        raise OwnerDelegationGateError(
+            delegation_text("gate_credential_unreadable", lang=lang, role=token_role, path=str(conn_path), error=str(exc)),
+            credential_role=token_role,
+        ) from exc
+    try:
+        base_url = resolve_gate_base_url(connection_json=conn_path, require_declared=True)
+    except GateAddressError as exc:
+        raise OwnerDelegationGateError(
+            delegation_text("gate_address_unresolved", lang=lang, error=str(exc)),
+            credential_role=token_role,
+        ) from exc
+    client = GateClient(base_url, token)
+    return client, conn_path, base_url, token
+
+
+def gate_two_phase(
+    dry_run_verb: str,
+    dry_run_args: dict[str, Any],
+    *,
+    connection_json: str | None,
+    token_role: str,
+    lang: str = "zh",
+) -> dict[str, Any]:
+    """AIPOS-F303A: 授权类写入(签发委托 / 确认挑战)唯一路径 = 门两跳 verbs[<dry_run_verb>].confirm_pair
+    (<dry_run_verb> → confirm_verb(dry_run_token)), 门按凭据核定身份与 scope 后调核心实现。
+    薄壳不落盘、不自断角色; 门不可达 / 门拒 = 如实报回(early=True 表示未触门)。"""
+    from tools.aipos_cli.confirm_client import GateError, token_fingerprint
+
+    report: dict[str, Any] = {
+        "ok": False,
+        "operation": dry_run_verb,
+        "via": "gate",
+        "credential_role": token_role,
+        "credential_fingerprint": None,
+        "gate_url": None,
+        "early": False,
+        "error": None,
+        "error_code": None,
+        "dry_run": None,
+        "result": None,
+    }
+    try:
+        client, _conn_path, base_url, token = open_gate_client(connection_json=connection_json, token_role=token_role, lang=lang)
+        confirm_verb = _confirm_pair(dry_run_verb)
+    except (OwnerDelegationGateError, SchemaLoadError) as exc:
+        report.update({"early": True, "error": str(exc)})
+        return report
+    report["credential_fingerprint"] = token_fingerprint(token)
+    report["gate_url"] = base_url
+    try:
+        client.initialize()
+        dry = client.call_tool(dry_run_verb, dict(dry_run_args))
+    except GateError as exc:
+        report.update({"early": True, "error_code": "GATE_UNREACHABLE",
+                       "error": delegation_text("gate_unreachable", lang=lang, gate_url=base_url, error=str(exc))})
+        return report
+    report["dry_run"] = dry if isinstance(dry, dict) else {}
+    dry = report["dry_run"]
+    if not dry.get("ok", False) or not dry.get("dry_run_token"):
+        code = str(dry.get("error_code") or dry.get("code") or "GATE_REFUSED")
+        report["error_code"] = code
+        report["error"] = str(dry.get("message") or code)
+        for key in ("challenge_id", "confirm_command", "delegation_id", "op", "tier"):
+            if dry.get(key):
+                report[key] = dry[key]
+        return report
+    try:
+        from tools.aipos_cli.controlled_execute import OWNER_CONFIRMATION_TOKEN
+
+        done = client.call_tool(
+            confirm_verb, {"dry_run_token": dry["dry_run_token"], "owner_confirmation_token": OWNER_CONFIRMATION_TOKEN}
+        )
+    except GateError as exc:
+        report.update({"error_code": "GATE_UNREACHABLE",
+                       "error": delegation_text("gate_unreachable", lang=lang, gate_url=base_url, error=str(exc))})
+        return report
+    result = done if isinstance(done, dict) else {}
+    report["result"] = result
+    if not result.get("ok", False):
+        code = str(result.get("error_code") or result.get("code") or "GATE_REFUSED")
+        report["error_code"] = code
+        report["error"] = str(result.get("message") or code)
+        for key in ("challenge_id", "confirm_command", "delegation_id", "op"):
+            if result.get(key):
+                report[key] = result[key]
+        return report
+    report["ok"] = True
+    return report
+
+
 def run_owner_delegation_cli(args: Any) -> int:
-    """CLI handler for `lybra owner delegate|confirm|challenge`."""
+    """CLI handler for `lybra owner delegate|confirm|challenge`.
+
+    AIPOS-F303A 路由规则: 授权类写入(delegate issue --confirm / owner confirm --confirm)只经门两跳(gate_two_phase),
+    门按 Owner 凭据核定; 撤销(revoke = 急停, 削权方向)与 list / show / challenge list / 预演保持本地离线。"""
     import sys
 
     decl = delegation_declaration()
@@ -1128,6 +1354,7 @@ def run_owner_delegation_cli(args: Any) -> int:
     json_out = bool(getattr(args, "json", False))
     home = _resolve_cli_home_root(args)
     action = str(getattr(args, "owner_action", "") or "")
+    connection_json = getattr(args, "connection_json", None)
 
     def _emit(payload: dict[str, Any], text_line: str, rc: int) -> int:
         if json_out:
@@ -1137,25 +1364,57 @@ def run_owner_delegation_cli(args: Any) -> int:
             print(text_line, file=stream)
         return rc
 
+    def _emit_gate(report: dict[str, Any]) -> int:
+        code = str(report.get("error_code") or "")
+        rc = codes["ok"] if report.get("ok") else (codes["challenge_required"] if code == "TIER3_CHALLENGE_REQUIRED" else codes["refused"])
+        result = report.get("result") if report.get("ok") else report.get("dry_run")
+        payload = {**report, **({"result": _strip_internal(result)} if isinstance(result, dict) else {})}
+        if report.get("ok"):
+            message = str((result or {}).get("message") or delegation_text("gate_confirmed", lang=lang))
+        else:
+            message = str(report.get("error") or code)
+            if report.get("challenge_id"):
+                message += " → " + delegation_text(
+                    "challenge_next", lang=lang, confirm_command=str(report.get("confirm_command") or "lybra owner confirm <challenge_id>")
+                )
+        payload["message"] = message
+        return _emit(payload, message, rc)
+
     if action == "delegate":
         sub = str(getattr(args, "delegate_action", "") or "")
         if sub == "issue":
             projects = _parse_csv_or_list(getattr(args, "projects", None))
             ops_raw = _parse_csv_or_list(getattr(args, "ops", None))
             confirm = bool(getattr(args, "confirm", False))
-            issuer_role = str(getattr(args, "token_role", None) or getattr(args, "actor", None) or "owner").strip()
+            token_role = str(getattr(args, "token_role", None) or "owner").strip()
+            issue_args = {
+                "delegate_instance": str(getattr(args, "delegate", "") or ""),
+                "projects": projects,
+                "allowed_ops": ops_raw or None,
+                "expires_at": getattr(args, "expires_at", None),
+                "owner_intent_ref": str(getattr(args, "owner_intent_ref", "") or ""),
+                "delegation_id": getattr(args, "delegation_id", None),
+                "challenge_id": getattr(args, "challenge_id", None),
+            }
+            if confirm:
+                # 授权写入 = 门两跳(Owner 凭据核定; 顾问扩权 = 门造 Tier3 挑战, Owner 确认后带 --challenge-id 重跑)
+                report = gate_two_phase(
+                    "lybra_owner_delegation_issue_dry_run",
+                    {**{k: v for k, v in issue_args.items() if v not in (None, "", [])}, "lang": lang},
+                    connection_json=connection_json,
+                    token_role=token_role,
+                    lang=lang,
+                )
+                return _emit_gate(report)
+            # 预演 = 本地零写入(非 Owner 扩权预演不造挑战, 只提示须经门 --confirm 申请)
             res = issue_delegation(
                 home,
-                delegate_instance=str(getattr(args, "delegate", "") or ""),
-                projects=projects,
-                owner_intent_ref=str(getattr(args, "owner_intent_ref", "") or ""),
-                allowed_ops=ops_raw or None,
-                expires_at=getattr(args, "expires_at", None),
-                issuer_role=issuer_role,
-                delegation_id=getattr(args, "delegation_id", None),
-                challenge_id=getattr(args, "challenge_id", None),
-                dry_run=not confirm,
+                issuer_role=token_role,
+                issuer_instance=issue_args["delegate_instance"] if token_role != "owner" else None,
+                dry_run=True,
+                create_challenge_on_tier3=False,
                 lang=lang,
+                **issue_args,
             )
             if not res.get("ok"):
                 rc = codes["challenge_required"] if res.get("code") == "TIER3_CHALLENGE_REQUIRED" else codes["refused"]
@@ -1225,15 +1484,24 @@ def run_owner_delegation_cli(args: Any) -> int:
         cid = str(getattr(args, "challenge_id", "") or "").strip()
         confirm = bool(getattr(args, "confirm", False))
         dry_run = bool(getattr(args, "dry_run", False))
-        # Default preview unless --confirm is given (or explicit --dry-run)
-        is_dry_run = True if dry_run else (not confirm)
-        confirmer_role = str(getattr(args, "token_role", None) or "owner").strip()
+        token_role = str(getattr(args, "token_role", None) or "owner").strip()
+        if confirm:
+            # 挑战确认 = 授权写入 → 门两跳; lybra-advisor 凭据在门侧被拒 CHALLENGE_CONFIRM_REQUIRES_OWNER
+            report = gate_two_phase(
+                "lybra_owner_challenge_confirm_dry_run",
+                {"challenge_id": cid, "lang": lang},
+                connection_json=connection_json,
+                token_role=token_role,
+                lang=lang,
+            )
+            return _emit_gate(report)
+        # 预演 = 本地零写入(只按 --token-role 预判; 真正的凭据核定在门)
         res = confirm_challenge(
             home,
             challenge_id=cid,
-            confirmer_role=confirmer_role,
+            confirmer_role=token_role,
             confirmer_actor=str(getattr(args, "actor", None) or "owner"),
-            dry_run=is_dry_run,
+            dry_run=True,
             lang=lang,
         )
         rc = codes["ok"] if res.get("ok") else codes["refused"]

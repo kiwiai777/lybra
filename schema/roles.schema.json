@@ -22,9 +22,7 @@
     {
       "role": "executor",
       "role_class": "executor",
-      "class_groups": [
-        "workstation"
-      ],
+      "class_groups": ["workstation"],
       "token_ref": "svc-executor",
       "scopes": [
         "task_progress"
@@ -70,9 +68,7 @@
     {
       "role": "auditor",
       "role_class": "auditor",
-      "class_groups": [
-        "workstation"
-      ],
+      "class_groups": ["workstation"],
       "token_ref": "svc-auditor",
       "scopes": [
         "task_progress"
@@ -95,9 +91,7 @@
     {
       "role": "planner",
       "role_class": "planner",
-      "class_groups": [
-        "governance_seat"
-      ],
+      "class_groups": ["governance_seat"],
       "token_ref": "svc-planner",
       "scopes": [
         "draft_submit",
@@ -116,9 +110,7 @@
     {
       "role": "advisor",
       "role_class": "advisor",
-      "class_groups": [
-        "governance_seat"
-      ],
+      "class_groups": ["governance_seat"],
       "token_ref": "svc-advisor",
       "scopes": [
         "draft_submit",
@@ -301,10 +293,7 @@
         "host_scoped": true,
         "row_path": "<发布根>/releases/<commit>/、<发布根>/current、入口链接(lybra project release-target list)",
         "row_scope": "只新建声明内精确路径(按主机; 只经 lybra release apply)",
-        "render_levels": [
-          "append",
-          "mutate"
-        ],
+        "render_levels": ["append", "mutate"],
         "render_levels_note": "章程 / 开工稿写权限边界表只渲染本面级别 ∈ render_levels 的角色行(只读行仍在矩阵与 check_access 判定、`lybra roles write-boundary` 可读面中; 不进章程 = 不占章程体积, roles.schema charter_size_guard)",
         "description": "AIPOS-F251: 受控生产发布面(按主机声明, project.json release_targets; `lybra project release-target`)。级别只给 append = 只新建: 只覆盖声明发布根本身、其 releases/ 目录、releases/<完整 commit>/ 新 release 目录及其内容、current 链接、逐条入口链接的精确路径; 任何已存在路径(含悬空链接)、父目录其他条目、发布根内其他路径一律拒(判定见 write_boundary.release_target, 唯一实现 release_target.judge_access)。与 validation_root 是两个面, 判定与报错文案互不冒充; 实际写入只经 `lybra release apply`(另须本卡项目授权放开禁区 production 且含目标主机)"
       }
@@ -390,10 +379,7 @@
     "matrix_note": "queue/records 对所有非 owner 角色只读: 账务动词经门铸记录(driver.role_class 的 token), 直接写 = 越界。advisor 的 governance_docs/task_cards 写是治理面(ROLES ⑩ 治理仓 push), 不含产品仓。executor 的 product_repo mutate 受本卡工作树 + lane.paths 双限(与 N3 交回判据②「改动面在界内」同一口径)。AIPOS-F190: executor / auditor 的 validation_root mutate 只对本实例本卡的声明、本卡本 run 目录(执行与审计各自卡目录 = 隔离); advisor 只读。AIPOS-F251: release_target 面 executor 只给 append(只新建声明内精确路径, 写入只经 lybra release apply); auditor / advisor 只读(审计用 lybra release verify 复核, 永不 apply / rollback)。",
     "no_write": {
       "description": "AIPOS-F215 件③(AIPOS-F212 RETURN 已知局限②: 开工稿静态 no_write_governance / no_write_product_auditor / no_write_harness 行独立于边界行措辞): 开工稿「禁写与禁止动作」节由写权限边界派生的行。选行 = write_boundary.role_rows(与章程边界表、开工稿边界行同一实现): 该角色级别为 read 且 surfaces 有条目的面各出一行(按 role_rows 序); 占位 {path} = 该面行路径(本卡已落), {slots} = 该角色 mutate 的本卡报告落点面(slot_surfaces)行路径(反引号包住, 多个以「、」连接)。唯一渲染 write_boundary.no_write_lines(lybra kickoff 经 verbs lybra_kickoff.item_templates.no_write_line 成行); 面行路径未解析(无声明根)或开工稿声明该面不适用(子 agent 无工位)= 不出该行; 同文行只出一次(多仓项目 product_repo 每仓一行而模板无 {path})。",
-      "slot_surfaces": [
-        "return_slot",
-        "verdict_slot"
-      ],
+      "slot_surfaces": ["return_slot", "verdict_slot"],
       "surfaces": {
         "governance_root": "禁写治理根 `{path}`(唯一例外: 本卡报告落点 {slots} 及其下 artifacts/、run_long/); 禁对治理仓 git add / commit / push。",
         "product_repo": "产品仓只读(审计不提交、不改文件, 取证工作树亦然)。",
@@ -416,13 +402,8 @@
     ],
     "executor_class_surfaces": {
       "description": "AIPOS-F256 件③(Owner 10-31 产品化第 5 项: 非代码一律 pi): 只认 pi 执行身份的写面(验证根 / 受控发布目标——远端主机类写面)。写访问(级别 > read)落在 surfaces 所列面时, 写者(--instance, 缺 = 本卡认领实例)的执行方类别(enums.schema task_mode.executor.classes, 判定 execution_division.instance_class: 执行方式声明 / 接入登记)不在 classes = 拒 code(子 agent 身份写这些面); 写者不可判 = 按既有判据。AIPOS-F256B 件⑤: 写入所属卡为过渡在途卡(新规则前已认领的非代码子 agent 卡, enums.schema task_mode.executor.transition)= 按认领时执行方继续, 不拒(验证根声明 / run 目录写入同此)。判定唯一 execution_division.surface_class_problem(write_boundary.check_access 在面判定放行后调用; 验证根声明 / 发布计划同经 check_access 或 task_ownership_problems)。",
-      "surfaces": [
-        "validation_root",
-        "release_target"
-      ],
-      "classes": [
-        "pi"
-      ],
+      "surfaces": ["validation_root", "release_target"],
+      "classes": ["pi"],
       "code": "SURFACE_EXECUTOR_CLASS",
       "reason": "面 {surface} 只认 pi 执行身份(roles.schema write_boundary.executor_class_surfaces), 写者 {instance} 属 {cls}({basis}), 拒; 出口: 该写入交 pi 执行工位做(非代码卡一律 pi; 卡改派见 lybra queue amend / withdraw 的分工拒因出口)"
     },
@@ -528,28 +509,11 @@
       },
       "run_evidence": {
         "description": "AIPOS-F200(gap #205: 审计 run 在 Mac 等远端主机时门读不到 run 内证据, chris 理想 iOS UI 将撞): 远端 run 证据取回声明(唯一)。run 收尾(仍活动时)在目标主机以产品铸的 helper evidence-manifest 列本 run 证据目录(include_dirs)下文件(相对路径 / 大小 / sha256)+ 主机指纹 + 封签写 <run>/.lybra-vr/evidence-manifest.json; 治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 project.json validation_roots.hosts 声明的 ssh 别名只读拉取(helper evidence-bundle: 清单 + 清单内文件, 不跟软链 / 越界 / 超限即拒)到审计报告落点副本 <verdict_root>/<审计卡>/<copy_subdir>/<run_id>/, 逐个核 sha256; 裁决入口对远端 run 读副本, 判据与本机 run 同一函数(归属 / 已开启或收口 / 候选 / src-verify SRC_OK / 日志指纹 / 命令逐字), 只换读取源。只认审计实例的声明(执行 run 证据随交回, 不经此命令)。代码文件扩展名(config.schema code_files_blacklist)不取回(清单记 skipped; 报告落点零代码文件, AIPOS-F195)。上限缺省即本段, 改上限 = 改本声明(产品卡)。",
-        "include_dirs": [
-          ".lybra-vr",
-          "logs",
-          "evidence"
-        ],
-        "helper_files": {
-          "evidence_dir": ".lybra-vr",
-          "init_run": ".lybra-vr/init-run.jsonl",
-          "src_verify": ".lybra-vr/src-verify.jsonl",
-          "evidence_manifest": ".lybra-vr/evidence-manifest.json",
-          "run_cmd": ".lybra-vr/evidence-commands.jsonl",
-          "run_cmd_log_dir": "logs",
-          "deliverable_record": ".lybra-vr/deliverables.jsonl",
-          "deliverable_dir": "deliverables"
-        },
+        "include_dirs": [".lybra-vr", "logs", "evidence"],
+        "helper_files": {"evidence_dir": ".lybra-vr", "init_run": ".lybra-vr/init-run.jsonl", "src_verify": ".lybra-vr/src-verify.jsonl", "evidence_manifest": ".lybra-vr/evidence-manifest.json", "run_cmd": ".lybra-vr/evidence-commands.jsonl", "run_cmd_log_dir": "logs", "deliverable_record": ".lybra-vr/deliverables.jsonl", "deliverable_dir": "deliverables"},
         "helper_files_description": "AIPOS-F214 件⑤(F208 P2-5): 目标主机 helper(tools/aipos_cli/validation_root_helper.py, 只用标准库、在目标主机脱离产品运行、不读 schema)的 run 内证据文件常量的声明侧——evidence_dir = run 内证据目录(须 ∈ include_dirs, 其余三项须在其下); init_run / src_verify / evidence_manifest 分别 = helper.INIT_EVIDENCE / SRC_EVIDENCE / EVIDENCE_MANIFEST。有意两份(helper 不读 schema), 读取口 validation_root.run_evidence_declaration 逐项核对 helper 常量 = 本表(不符 = SchemaLoadError), 测试 tests/test_aipos_f214_schema_cross_file.py 钉住; ios_simulator.evidence_file / side_evidence_file 两项由 F194 夹具钉。AIPOS-F289 件②: run_cmd = helper.RUN_CMD_EVIDENCE(run-cmd 记每条卡面命令的退出码 / 日志 sha256, 在 evidence_dir 下), run_cmd_log_dir = helper.RUN_CMD_LOG_DIR(run-cmd 日志目录, 须 ∈ include_dirs 以随证据清单取回)。AIPOS-F291: deliverable_record = helper.DELIVERABLE_EVIDENCE(执行体 deliverable-digest / 审计 deliverable-pull 的交付物摘要与取回记录, 在 evidence_dir 下, 随证据清单取回供裁决入口核), deliverable_dir = helper.DELIVERABLE_DIR(审计取回的交付物副本目录 <run>/deliverables/<序号>/; 须不在 include_dirs: 副本只在目标主机本 run 内被核验命令使用, 不取回治理根)。",
         "copy_subdir": "run_evidence",
-        "copy_layout": {
-          "manifest": "manifest.json",
-          "fetch_record": "fetch.json",
-          "files": "files"
-        },
+        "copy_layout": {"manifest": "manifest.json", "fetch_record": "fetch.json", "files": "files"},
         "max_file_bytes": 33554432,
         "max_total_bytes": 134217728,
         "max_files": 1000,
@@ -797,36 +761,10 @@
     "fallback": {
       "background": "**实撞背景**:审计体 curl /mcp 自挂 292s;执行体手搓 JSON-RPC 走错通道;审计体挖凭据副本致\n401 且 token 明文上屏。三笔规矩写在手册里但从未下发 → 冷启动模型无从得知,每次换会话重踩。",
       "rules_by_role_class": {
-        "executor": [
-          "1. **你不接触门** — 不调用任何 `lybra_*` 动词、不读 `connection.json`/token。",
-          "2. **凭据只按名引用** — 绝不读取/回显/硬编码任何密钥。",
-          "3. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{return_root}/<卡ID>/`(治理工作区)。",
-          "4. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。",
-          "5. **职责终点=写完报告** — `RETURN.md` 写完即停;认领/交回/裁决/finalize 由产品做(产品执行 `lybra next --run` 等命令)。"
-        ],
-        "auditor": [
-          "1. **你不接触门** — 不调用任何 `lybra_*` 动词、不读 `connection.json`/token。",
-          "2. **凭据只按名引用** — 绝不读取/回显/硬编码任何密钥。",
-          "3. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{verdict_root}/<审计卡ID>/`(治理工作区)。",
-          "4. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。",
-          "5. **职责终点=写完报告** — 审计报告(含 verdict 字段)写完即停;认领/裁决/finalize 由产品做(产品执行 `lybra next --run` 等命令)。"
-        ],
-        "advisor": [
-          "1. **永不 `curl /mcp`**(SSE 长连接,永不返回) — 门交互一律经产品命令(`lybra loop` / `lybra envelope mint` 等)。",
-          "2. **禁裸拼 JSON-RPC 报文** — 两阶段(`dry_run` → `confirm`)由产品命令内部完成,顾问不手调门工具。",
-          "3. **凭据只从本工位 `.lybra/connection.json` 读** — 禁 `.bak`/副本/其它路径;**token 永不回显上屏**。",
-          "4. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{task_cards_root}/<卡ID>/`(治理工作区)。",
-          "5. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。",
-          "6. **交回/裁决职责终点=写完报告** — `RETURN.md`/审计报告写完即停;入账由 `lybra loop` 经产物入口完成(失灵时用产品兜底命令)。"
-        ],
-        "lybra-advisor": [
-          "1. **永不 `curl /mcp`**(SSE 长连接,永不返回) — 门交互一律经产品命令(`lybra loop` / `lybra envelope mint` 等)。",
-          "2. **禁裸拼 JSON-RPC 报文** — 两阶段(`dry_run` → `confirm`)由产品命令内部完成,顾问不手调门工具。",
-          "3. **凭据只从本工位 `.lybra/connection.json` 读** — 禁 `.bak`/副本/其它路径;**token 永不回显上屏**。",
-          "4. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{task_cards_root}/<卡ID>/`(治理工作区)。",
-          "5. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。",
-          "6. **交回/裁决职责终点=写完报告** — `RETURN.md`/审计报告写完即停;入账由 `lybra loop` 经产物入口完成(失灵时用产品兜底命令)。"
-        ]
+        "executor": ["1. **你不接触门** — 不调用任何 `lybra_*` 动词、不读 `connection.json`/token。", "2. **凭据只按名引用** — 绝不读取/回显/硬编码任何密钥。", "3. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{return_root}/<卡ID>/`(治理工作区)。", "4. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。", "5. **职责终点=写完报告** — `RETURN.md` 写完即停;认领/交回/裁决/finalize 由产品做(产品执行 `lybra next --run` 等命令)。"],
+        "auditor": ["1. **你不接触门** — 不调用任何 `lybra_*` 动词、不读 `connection.json`/token。", "2. **凭据只按名引用** — 绝不读取/回显/硬编码任何密钥。", "3. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{verdict_root}/<审计卡ID>/`(治理工作区)。", "4. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。", "5. **职责终点=写完报告** — 审计报告(含 verdict 字段)写完即停;认领/裁决/finalize 由产品做(产品执行 `lybra next --run` 等命令)。"],
+        "advisor": ["1. **永不 `curl /mcp`**(SSE 长连接,永不返回) — 门交互一律经产品命令(`lybra loop` / `lybra envelope mint` 等)。", "2. **禁裸拼 JSON-RPC 报文** — 两阶段(`dry_run` → `confirm`)由产品命令内部完成,顾问不手调门工具。", "3. **凭据只从本工位 `.lybra/connection.json` 读** — 禁 `.bak`/副本/其它路径;**token 永不回显上屏**。", "4. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{task_cards_root}/<卡ID>/`(治理工作区)。", "5. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。", "6. **交回/裁决职责终点=写完报告** — `RETURN.md`/审计报告写完即停;入账由 `lybra loop` 经产物入口完成(失灵时用产品兜底命令)。"],
+        "lybra-advisor": ["1. **永不 `curl /mcp`**(SSE 长连接,永不返回) — 门交互一律经产品命令(`lybra loop` / `lybra envelope mint` 等)。", "2. **禁裸拼 JSON-RPC 报文** — 两阶段(`dry_run` → `confirm`)由产品命令内部完成,顾问不手调门工具。", "3. **凭据只从本工位 `.lybra/connection.json` 读** — 禁 `.bak`/副本/其它路径;**token 永不回显上屏**。", "4. **`records/`与`queue/`=门领地** — 裁决/记录由门落盘;报告只落 `{task_cards_root}/<卡ID>/`(治理工作区)。", "5. **遇 Lybra 侧报错=停线报告** — 禁自行诊断/修复门与部署;命令输出已自携拒因与下一步。", "6. **交回/裁决职责终点=写完报告** — `RETURN.md`/审计报告写完即停;入账由 `lybra loop` 经产物入口完成(失灵时用产品兜底命令)。"]
       }
     }
   },
@@ -861,24 +799,17 @@
       "cross_project"
     ],
     "owner_explicit_target": {
-      "description": "AIPOS-F274: Owner 中央凭据跨项目。凭据 projects 不含目标项目时, 只对 project_scope=cross_project 的角色类(Owner)放宽: 动词显式带了目标项目(dispatch 的 project 参数 / 显式 workspace_root / 显式 governance_root), 且目标是门 home 根内已注册项目(注册枚举 = workspace_config._project_candidates, 结构判据 has_workspace_queue(established); 显式根须正是 <home>/<项目>), 即放行。非 Owner 角色(顾问 / 执行 / 审计 / 规划 / 自定义)一律照 projects 成员判定, 不放宽。缺显式目标 = 照现行解析(不猜)。判定唯一实现: tools/project_resolution.ProjectEnforcer.check_project_scope(门 _project_gate_denied / _resolve_queue_workspace / 签码 governance_root 同调)。",
+      "description": "AIPOS-F274: Owner 中央凭据跨项目。凭据 projects 不含目标项目时, 只对 project_scope=cross_project 的角色类(Owner)放宽: 动词显式带了目标项目(dispatch 的 project 参数 / 显式 workspace_root / 显式 governance_root), 且目标是门 home 根内已注册项目(注册枚举 = workspace_config._project_candidates, 结构判据 has_workspace_queue(established); 显式根须正是 <home>/<项目>), 即放行。非 Owner 角色(顾问 / 执行 / 审计 / 规划 / 自定义)一律照 projects 成员判定, 不放宽。缺显式目标 = 照现行解析(不猜)。AIPOS-F303A 例外声明: 内建角色 lybra-advisor 按卡声明 project_scope=cross_project(跨项目平台顾问), 同享本放宽; 其 Owner 类 Tier1/2 操作仍另经 owner_delegation.check_delegated_op 要求有效 Owner 委托(项目域放宽 ≠ 操作授权)。判定唯一实现: tools/project_resolution.ProjectEnforcer.check_project_scope(门 _project_gate_denied / _resolve_queue_workspace / 签码 governance_root 同调)。",
       "enabled": true,
       "enabled_default_rationale": "缺省开启: 本开关只管放宽——开启只把「Owner 凭据 + 显式目标 + 已注册项目」这一类原先被拒的请求改为放行, 不让任何原先放行的请求变拒(非 Owner 角色、未带显式目标、目标未注册的判定逐字不变)。关 = false 即回到旧放宽前行为(Owner 也按 projects 成员判定)。与开关无关、始终生效的两处收紧见 owner_role_codes 与 enroll_code_scope_check。",
-      "explicit_target_args": [
-        "project",
-        "workspace_root",
-        "governance_root"
-      ],
+      "explicit_target_args": ["project", "workspace_root", "governance_root"],
       "wildcard": {
         "value": "*",
         "treatment": "refuse",
         "note": "\"*\" 不当通配: 成员判定只认字面项目名(含 \"*\" 的凭据对任何具体项目都不算成员)。Owner 跨项目走本节显式目标放宽(与 projects 值无关); 非 Owner 须按项目铸凭据。",
         "exit": "Owner: 调门时显式带目标项目(project 参数 / workspace_root / governance_root); 其他角色: lybra serve rotate --project <项目> 铸该项目凭据"
       },
-      "trace_fields": [
-        "credential_project",
-        "target_project"
-      ],
+      "trace_fields": ["credential_project", "target_project"],
       "trace_note": "跨项目签发(凭据所属项目 ≠ 目标项目)由门写入记录: Owner 决定记录 frontmatter 与注册码记录各带 credential_project / target_project; 客户端自带的同名字段一律被门丢弃(防伪造)。凭据所属项目 = 凭据 default_project, 否则 projects 列表(逗号连接); 两者皆无 = 不可归属, 不写。",
       "owner_role_codes": "签 Owner 类角色(project_scope=cross_project)的注册码只许 Owner 类凭据发起(非 Owner 自签 Owner 码 = 绕过本放宽的提权路径, 拒)",
       "enroll_code_scope_check": "签码动词显式 governance_root 也经同一执法点核凭据项目域(原只核注册不核项目域: 项目域凭据可为别的已注册项目签码); 非 Owner 凭据为凭据外项目签码 = PROJECT_SCOPE_DENIED, 无 projects 的凭据不受影响"
@@ -887,18 +818,8 @@
   "enroll_code_issuance": {
     "description": "AIPOS-F280 件①: 签注册码的角色权限——哪类凭据可签哪些角色类的码(唯一声明处)。两层同在门侧判定: ① 动词 scope = verbs.schema verbs.lybra_enroll_code_dry_run / lybra_enroll_code_confirm / lybra_roles_enroll_code 的 required_scope(既有作用域词表 owner_decision_record: 只 Owner 类与顾问类持有; 只读 copilot / 执行 / 审计 / 规划 / 派审凭据 = SCOPE_DENIED), 经门 scope 唯一读取口 _verb_scope_allowed 执法(与其他门动词同一处); ② 本表: 签发凭据的角色类(capability role_class 优先, 否则角色名; 自定义角色按其内建类)→ 可签的目标角色类; 目标角色(内建或自定义)经 custom_roles.resolve_role_to_class 解析到内建类后判。表外签发方 = 不可签(fail-closed)。读取口唯一: tools/aipos_cli/enrollment.issuable_role_classes / enroll_issuer_refusal(门三动词与看板 role_choices 同读, 前后端同源)。拒因码 reject_code; 拒因与出口文案 = config.schema owner_texts.enroll_issuance(中英双语)。缺省: 顾问类只能签工位类(执行 / 审计), Owner 类可签全部; 改本表即改门侧判定, 零代码改动。与 project_scope_semantics.owner_explicit_target.owner_role_codes(非 Owner 签 Owner 类码 = OWNER_CODE_REQUIRES_OWNER)并存: 该条先判、拒因更具体。",
     "issuers": {
-      "owner": {
-        "all_classes": true,
-        "class_groups": [],
-        "classes": []
-      },
-      "advisor": {
-        "all_classes": false,
-        "class_groups": [
-          "workstation"
-        ],
-        "classes": []
-      }
+      "owner": {"all_classes": true, "class_groups": [], "classes": []},
+      "advisor": {"all_classes": false, "class_groups": ["workstation"], "classes": []}
     },
     "issuer_shape": "issuers.<签发方内建角色类> = {all_classes: 布尔(true = roles[] 全部内建类), class_groups: [class_groups.values 内分组], classes: [内建角色类]}; 可签集合 = all_classes ? 全部 : class_groups 各组内建类 ∪ classes。只追加签发方或放宽集合须经卡。",
     "reject_code": "ENROLL_CODE_ROLE_NOT_ISSUABLE",

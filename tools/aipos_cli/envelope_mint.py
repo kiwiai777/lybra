@@ -164,8 +164,7 @@ def mint_via_gate(
             ident, covers = grant_ident(payload)
             dry = client.call_tool("lybra_owner_decision_record_dry_run", {**payload, "workspace_root": str(governance_root), **routing})
             if dry.get("verdict") == Verdict.BLOCK or not dry.get("ok", False) or not dry.get("dry_run_token"):
-                reasons = dry.get("blocking_reasons") or dry.get("errors") or dry.get("message") or dry
-                return _finish(1, f"门拒 {ident} 预演: {json.dumps(reasons, ensure_ascii=False)[:800]}")
+                return _finish(1, _gate_refusal_line(dry, ident, "预演"))
             done = client.call_tool("lybra_owner_decision_record_confirm", {
                 "dry_run_token": dry["dry_run_token"],
                 "actor": actor,
@@ -174,8 +173,7 @@ def mint_via_gate(
                 **routing,
             })
             if not done.get("ok", False):
-                reasons = done.get("errors") or done.get("message") or done.get("error_code") or done
-                return _finish(1, f"门拒 {ident} 确认: {json.dumps(reasons, ensure_ascii=False)[:800]}")
+                return _finish(1, _gate_refusal_line(done, ident, "确认"))
             writes = [str(w.get("path")) for w in (done.get("performed_writes") or []) if isinstance(w, dict) and w.get("path")]
             written_files = [governance_root / w for w in writes]
             missing = [str(f) for f in written_files if not f.is_file()]
@@ -188,6 +186,85 @@ def mint_via_gate(
         return _finish(1, f"门调用失败: {exc}(已签 {len(signed)} 张, 以门生记录为准; 未签的重跑本命令, 已落的 policy_id 会被门拒「already exists」)")
     report["ok"] = True
     return _finish(0)
+
+
+def _gate_refusal_line(dry: dict[str, Any], ident: str, stage: str) -> str:
+    """门拒一行话。AIPOS-F303A: Tier3 挑战拒因带 challenge_id / confirm_command / 带 --challenge-id 重试提示(顾问据此找 Owner 确认),
+    其它拒因照原样截断。"""
+    code = str(dry.get("error_code") or "")
+    if code == "TIER3_CHALLENGE_REQUIRED" and dry.get("challenge_id"):
+        return (
+            f"门拒 {ident} {stage}: Tier3 op {dry.get('op')} 需 Owner 挑战确认 → challenge_id={dry.get('challenge_id')}; "
+            f"请 Owner 执行 `{dry.get('confirm_command')}`, 确认后带 --challenge-id {dry.get('challenge_id')} 重跑"
+        )
+    reasons = dry.get("blocking_reasons") or dry.get("errors") or dry.get("message") or dry
+    return f"门拒 {ident} {stage}: {json.dumps(reasons, ensure_ascii=False)[:800]}"
+
+
+def mint_preview_via_gate(
+    payloads: list[dict[str, Any]],
+    *,
+    governance_root: Path,
+    connection_json: str | None,
+    token_role: str,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """AIPOS-F303A: 受托顾问(带 owner_intent_ref)的预演也经门 —— 只走 dry_run 跳, 不 confirm、不落盘。
+
+    门按委托核定 Tier1/2(三要素追溯); Tier3 在预演即出挑战(challenge_id / confirm_command), 顾问据此找 Owner 确认后再 --confirm。
+    凭据只从 connection.json 读, 只出指纹。返回 {ok, exit_code, early, error, previews: [...], challenge: {...} | None, gate_url,
+    credential_role, credential_fingerprint}; early=True 表示凭据 / 门地址未就绪(未触门)。"""
+    from tools.aipos_cli.confirm_client import (
+        GateAddressError,
+        GateClient,
+        GateError,
+        resolve_gate_base_url,
+        token_fingerprint,
+    )
+    from tools.aipos_cli.service_mode import connection_path as workspace_connection_path
+    from tools.aipos_cli.two_phase_shell_factory import load_role_token
+
+    report: dict[str, Any] = {"ok": False, "exit_code": 1, "early": False, "error": None, "previews": [], "challenge": None,
+                              "gate_url": None, "credential_role": token_role, "credential_fingerprint": None}
+
+    def _early(message: str) -> dict[str, Any]:
+        report.update({"early": True, "error": message})
+        return report
+
+    conn_path = workspace_connection_path(governance_root, connection_target=Path(connection_json).expanduser() if connection_json else None)
+    if not conn_path.is_file():
+        return _early(f"凭据文件不存在: {conn_path}(--connection-json 指向持 {token_role} 凭据的 connection.json)")
+    try:
+        token = load_role_token(connection_json_path=str(conn_path), role=token_role)
+    except (OSError, ValueError) as exc:
+        return _early(f"读不到 {token_role} 凭据({conn_path}): {exc}")
+    try:
+        base_url = resolve_gate_base_url(connection_json=conn_path, require_declared=True)
+    except GateAddressError as exc:
+        return _early(str(exc))
+    report.update({"gate_url": base_url, "credential_fingerprint": token_fingerprint(token)})
+    routing = {"project": str(project).strip()} if str(project or "").strip() else {}
+    try:
+        client = GateClient(base_url, token)
+        client.initialize()
+        for payload in payloads:
+            ident, _covers = grant_ident(payload)
+            dry = client.call_tool("lybra_owner_decision_record_dry_run", {**payload, "workspace_root": str(governance_root), **routing})
+            if not isinstance(dry, dict):
+                dry = {}
+            entry: dict[str, Any] = {"policy_id": ident, "ok": bool(dry.get("ok", False)), "verdict": str(dry.get("verdict") or ""),
+                                    "error_code": dry.get("error_code"), "message": dry.get("message"),
+                                    "blocking_reasons": dry.get("blocking_reasons") or [], "planned_writes": dry.get("planned_writes") or []}
+            if dry.get("error_code") == "TIER3_CHALLENGE_REQUIRED" and dry.get("challenge_id"):
+                report["challenge"] = {k: dry.get(k) for k in ("challenge_id", "confirm_command", "op", "delegation_id") if dry.get(k)}
+                entry["challenge"] = report["challenge"]
+            report["previews"].append(entry)
+    except GateError as exc:
+        report["error"] = f"门调用失败: {exc}(预演未触写; 门不可达时受托顾问无法预演, 不可本地自断)"
+        return report
+    report["ok"] = all(p["ok"] for p in report["previews"])
+    report["exit_code"] = 0 if report["ok"] else 1
+    return report
 
 
 # AIPOS-316: Guard against direct invocation

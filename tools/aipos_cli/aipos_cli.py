@@ -2063,6 +2063,28 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
         if report["exit_code"] and report["signed"]:
             return codes["landing_failed"]
         return codes["ok"] if report["exit_code"] == 0 else codes["refused"]
+    if getattr(args, "owner_intent_ref", None):
+        # AIPOS-F303A: 受托顾问预演经门 dry_run(门按委托核定 Tier1/2; Tier3 预演即出挑战), 不本地自断、零写入
+        from tools.aipos_cli.envelope_mint import mint_preview_via_gate
+
+        gp = mint_preview_via_gate([payload], governance_root=root, connection_json=getattr(args, "connection_json", None),
+                                   token_role=args.token_role, project=target["project"] if explicit_project else None)
+        if json_out:
+            print(render_json(gp))
+        else:
+            print(f"project grant {cmd} 预演 via {gp['gate_url']} (credential {args.token_role} {gp['credential_fingerprint']}) → {root}")
+            for pv in gp["previews"]:
+                print(f"  {pv['policy_id']}: verdict={pv['verdict']} error_code={pv['error_code']}")
+                for item in pv.get("planned_writes") or []:
+                    print(f"  将写 {item.get('path')}")
+                for reason in pv.get("blocking_reasons") or []:
+                    print(f"  ✗ 拒因: {reason}", file=sys.stderr)
+            ch = gp.get("challenge") or {}
+            if ch.get("challenge_id"):
+                print(f"  Tier3 挑战: {ch['challenge_id']} → 请 Owner 执行 `{ch.get('confirm_command')}`, 确认后带 --challenge-id {ch['challenge_id']} --confirm 重跑")
+            if gp["error"]:
+                print(f"Error: {gp['error']}", file=sys.stderr)
+        return codes["ok"] if gp["exit_code"] == 0 else codes["refused"]
     preview = record_owner_decision(payload, dry_run=True, repo_root=root, actor=args.actor)
     data = preview.get("data") or {}
     reasons = list(preview.get("blocking_reasons") or [])
@@ -4332,10 +4354,11 @@ def build_parser() -> argparse.ArgumentParser:
     od_issue.add_argument("--home-root", default=None, help="Home root (default resolve_home_root)")
     od_issue.add_argument("--workspace-root", default=None, help="Workspace root (used to resolve home root when --home-root is omitted)")
     od_issue.add_argument("--actor", default="owner", help="Issuer actor (default owner)")
-    od_issue.add_argument("--token-role", default="owner", help="Issuer credential role (default owner)")
+    od_issue.add_argument("--token-role", default="owner", help="Credential role presented to the gate for --confirm (default owner; the gate verifies identity, never self-asserted)")
+    od_issue.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json); --confirm goes through the gate two-phase")
     od_issue_mode = od_issue.add_mutually_exclusive_group()
     od_issue_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
-    od_issue_mode.add_argument("--confirm", action="store_true", help="Write delegation revision")
+    od_issue_mode.add_argument("--confirm", action="store_true", help="Write delegation revision via the gate two-phase (Owner credential verified gate-side)")
     od_issue.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
     od_issue.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -4371,10 +4394,11 @@ def build_parser() -> argparse.ArgumentParser:
     owner_confirm_parser.add_argument("--home-root", default=None, help="Home root")
     owner_confirm_parser.add_argument("--workspace-root", default=None, help="Workspace root")
     owner_confirm_parser.add_argument("--actor", default="owner", help="Confirming actor (default owner)")
-    owner_confirm_parser.add_argument("--token-role", default="owner", help="Confirming credential role (must be owner)")
+    owner_confirm_parser.add_argument("--token-role", default="owner", help="Credential role presented to the gate (default owner; lybra-advisor is refused gate-side)")
+    owner_confirm_parser.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json); --confirm goes through the gate two-phase")
     oc_mode = owner_confirm_parser.add_mutually_exclusive_group()
     oc_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
-    oc_mode.add_argument("--confirm", action="store_true", help="Confirm and persist challenge state")
+    oc_mode.add_argument("--confirm", action="store_true", help="Confirm and persist challenge state via the gate two-phase (Owner credential verified gate-side)")
     owner_confirm_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
     owner_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -7430,6 +7454,18 @@ def main(argv: list[str] | None = None) -> int:
                     connection_json=getattr(args, "connection_json", None), token_role=args.token_role,
                     json_output=bool(args.json), project=target_project,
                 )
+            if any(p.get("owner_intent_ref") for p in payloads):
+                # AIPOS-F303A: 受托顾问预演经门 dry_run(门按委托核定; Tier3 预演即出挑战), 不本地自断、零写入
+                from tools.aipos_cli.envelope_mint import mint_preview_via_gate
+
+                gp = mint_preview_via_gate(payloads, governance_root=envelope_root,
+                                           connection_json=getattr(args, "connection_json", None), token_role=args.token_role,
+                                           project=target_project)
+                if gp["early"]:
+                    print(f"Error: {gp['error']}", file=sys.stderr)
+                    return 1
+                print(render_json(gp))
+                return gp["exit_code"]
             from tools.aipos_cli.envelope_mint import mint_preview  # AIPOS-F172: 预演唯一实现(看板信封页同调)
 
             try:
