@@ -903,12 +903,88 @@ def _verb_scope_waived(verb_name: str, args: dict[str, Any] | None) -> bool:
     return str(args.get(str(waiver.get("param") or "")) or "").strip() == str(waiver.get("equals") or "")
 
 
+def _is_lybra_advisor_delegated_caller() -> bool:
+    """AIPOS-F303 件③: 当前 token 是否为持 owner_delegated scope 的 lybra-advisor 角色。
+    Owner token 永不返回 True（Owner 直签路径完全不变）。"""
+    cap = _capability_token()
+    role_cls = str(cap.get("role_class") or cap.get("role") or "").strip()
+    if role_cls != "lybra-advisor":
+        return False
+    return _capability_has_scope("owner_delegated")
+
+
+def _delegated_actor_id(cap: dict[str, Any] | None = None) -> str:
+    c = cap if cap is not None else _capability_token()
+    return str(c.get("agent_instance") or c.get("role") or "").strip()
+
+
+def _delegation_teaching_error(check_res: dict[str, Any]) -> dict[str, Any]:
+    code = str(check_res.get("code") or "DELEGATION_DENIED")
+    msg = str(check_res.get("message") or code)
+    extra: dict[str, Any] = {}
+    if check_res.get("challenge_id"):
+        extra["challenge_id"] = check_res["challenge_id"]
+    if check_res.get("confirm_command"):
+        extra["confirm_command"] = check_res["confirm_command"]
+    if check_res.get("delegation_id"):
+        extra["delegation_id"] = check_res["delegation_id"]
+    if check_res.get("op"):
+        extra["op"] = check_res["op"]
+    next_step = (
+        f"Ask the Owner to confirm challenge {check_res['challenge_id']} via `{check_res.get('confirm_command')}`, then retry with challenge_id."
+        if code == "TIER3_CHALLENGE_REQUIRED" and check_res.get("challenge_id")
+        else "Check delegation status (lybra owner delegate list) or ask the Owner to issue/confirm."
+    )
+    err = _teaching_error(code, msg, next_step, doc_ref="AIPOS-F303 verbs.schema lybra_owner_delegation")
+    if extra:
+        try:
+            content = err.get("content") or []
+            if content and isinstance(content[0], dict) and content[0].get("text"):
+                parsed = json.loads(content[0]["text"])
+                parsed.update(extra)
+                content[0]["text"] = json.dumps(parsed, ensure_ascii=False)
+        except (ValueError, TypeError, KeyError):
+            pass
+        if isinstance(err.get("structuredContent"), dict):
+            err["structuredContent"].update(extra)
+    return err
+
+
+def _infer_owner_decision_delegated_op(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    pa = args.get("project_authorization")
+    if isinstance(pa, dict):
+        action = str(pa.get("action") or "grant").strip().lower()
+        zones_open = list(pa.get("zones_open") or [])
+        if zones_open:
+            return "grant_open_forbidden_zone", {
+                "action": action,
+                "authorization_id": pa.get("authorization_id"),
+                "zones_open": sorted(str(z) for z in zones_open),
+            }
+        op_map = {"grant": "grant_sign", "extend": "grant_extend", "upgrade": "grant_upgrade"}
+        return op_map.get(action, f"grant_{action}"), {
+            "action": action,
+            "authorization_id": pa.get("authorization_id"),
+        }
+    ap = args.get("autonomy_policy")
+    if isinstance(ap, dict):
+        return "envelope_mint", {
+            "policy_id": ap.get("policy_id"),
+            "agent_or_role": ap.get("agent_or_role"),
+        }
+    if args.get("branch_initialization"):
+        return "branch_initialization", {"branch_initialization": True}
+    return "inbox_decide", {"decision_type": str(args.get("decision_type") or "").strip()}
+
+
 def _verb_scope_allowed(verb_name: str, scope_key: str = "required_scope", *, args: dict[str, Any] | None = None) -> bool:
     """当前 token 是否满足该门工具声明的 scope(声明为 null = 无需 scope)。args 给出时按 scope_waiver 判豁免(仅 required_scope)。"""
     scope = _verb_scope(verb_name, scope_key)
     if scope is None:
         return True
     if scope_key == "required_scope" and _verb_scope_waived(verb_name, args):
+        return True
+    if scope_key == "required_scope" and scope == "owner_decision_record" and _is_lybra_advisor_delegated_caller():
         return True
     return _capability_has_scope(scope)
 
@@ -1981,10 +2057,17 @@ def lybra_owner_decision_record_dry_run(arguments: dict[str, Any] | None = None)
         return _teaching_error("WORKSPACE_ROOT_INVALID", str(exc), "Pass a workspace_root the token is scoped to, or omit it.")
     # AIPOS-F274 件④: 跨项目签发追溯字段只由门算(凭据所属项目 / 目标项目), 客户端自带的同名字段丢弃(防伪造);
     # project = dispatch 路由键(已在 dispatch_tool 定目标并判项目域), 不进决策 payload(否则信封合成路径读它而确认重放读不到 = 快照不符)
-    from tools.aipos_cli.owner_decision_writer import SCOPE_TRACE_FIELDS
+    from tools.aipos_cli.owner_decision_writer import DELEGATION_TRACE_FIELDS, SCOPE_TRACE_FIELDS
     from tools.project_resolution import cross_project_trace
 
-    args = {k: v for k, v in args.items() if k not in SCOPE_TRACE_FIELDS and k != "project"}
+    raw_intent_ref = str(args.get("owner_intent_ref") or "").strip() or None
+    raw_delegation_id = str(args.get("delegation_id") or "").strip() or None
+    raw_challenge_id = str(args.get("challenge_id") or "").strip() or None
+    args = {
+        k: v
+        for k, v in args.items()
+        if k not in SCOPE_TRACE_FIELDS and k not in DELEGATION_TRACE_FIELDS and k not in ("project", "challenge_id")
+    }
     try:
         target_project = _resolve_active_project_for(repo_root, None)
     except (ValueError, FileNotFoundError, OSError):
@@ -1992,7 +2075,45 @@ def lybra_owner_decision_record_dry_run(arguments: dict[str, Any] | None = None)
     trace = cross_project_trace(_capability_token(), target_project) if target_project else None
     if trace:
         args.update(trace)
+    deleg_meta: dict[str, Any] | None = None
+    if _is_lybra_advisor_delegated_caller():
+        from tools.aipos_cli.owner_delegation import check_delegated_op
+
+        delegate = _delegated_actor_id()
+        op_name, op_params = _infer_owner_decision_delegated_op(args)
+        chk = check_delegated_op(
+            resolve_home_root(),
+            delegate,
+            target_project or repo_root.name,
+            op_name,
+            op_params,
+            owner_intent_ref=raw_intent_ref,
+            delegation_id=raw_delegation_id,
+            challenge_id=raw_challenge_id,
+            consume_challenge=False,
+            create_challenge_on_tier3=True,
+        )
+        if not chk.get("allowed"):
+            return _delegation_teaching_error(chk)
+        args.update(chk["trace"])
+        # 如实记录 lybra-advisor 实际身份，绝不伪装为 owner
+        args["decided_by_ref"] = delegate
+        args["captured_by"] = delegate
+        args["actor"] = delegate
+        deleg_meta = {
+            "delegate": delegate,
+            "project": target_project or repo_root.name,
+            "op": op_name,
+            "params": op_params,
+            "owner_intent_ref": chk["trace"]["owner_intent_ref"],
+            "delegation_id": chk["trace"]["delegation_id"],
+            "challenge_id": raw_challenge_id,
+        }
     response = record_owner_decision(args, dry_run=True, repo_root=repo_root, actor=str(args.get("actor") or "mcp.client"))
+    if deleg_meta is not None and response.get("dry_run_token"):
+        tok_obj = get_dry_run(str(response["dry_run_token"]))
+        if tok_obj is not None and isinstance(tok_obj.plan, dict):
+            tok_obj.plan["_delegation_meta"] = deleg_meta
     if response.get("verdict") == Verdict.BLOCK:
         return _map_owner_decision_dry_run_error(response)
     return _tool_result(response, is_error=not bool(response.get("ok", False)))
@@ -2017,8 +2138,32 @@ def lybra_owner_decision_record_confirm(arguments: dict[str, Any] | None = None)
     # explicit OWNER_CONFIRMED token, so an autonomy envelope can never be armed without the Owner.
     token = get_dry_run(dry_run_token)
     plan_data = token.plan.get("data") if token is not None and isinstance(token.plan, dict) else None
+    deleg_meta = token.plan.get("_delegation_meta") if token is not None and isinstance(token.plan, dict) else None
     grants_policy = bool(plan_data.get("autonomy_policy_grant")) if isinstance(plan_data, dict) else False
-    if grants_policy or bool((plan_data or {}).get("branch_initialization")):
+    if _is_lybra_advisor_delegated_caller():
+        if not isinstance(deleg_meta, dict):
+            return _teaching_error(
+                "DELEGATION_NOT_FOUND",
+                "Delegated confirm requires a dry-run created under a verified delegation.",
+                "Run lybra_owner_decision_record_dry_run with owner_intent_ref first.",
+            )
+        from tools.aipos_cli.owner_delegation import check_delegated_op
+
+        chk = check_delegated_op(
+            resolve_home_root(),
+            _delegated_actor_id(),
+            str(deleg_meta.get("project") or ""),
+            str(deleg_meta.get("op") or ""),
+            deleg_meta.get("params") if isinstance(deleg_meta.get("params"), dict) else {},
+            owner_intent_ref=str(deleg_meta.get("owner_intent_ref") or ""),
+            delegation_id=str(deleg_meta.get("delegation_id") or "") or None,
+            challenge_id=str(deleg_meta.get("challenge_id") or "") or None,
+            consume_challenge=True,
+            create_challenge_on_tier3=False,
+        )
+        if not chk.get("allowed"):
+            return _delegation_teaching_error(chk)
+    elif grants_policy or bool((plan_data or {}).get("branch_initialization")):
         if not _verb_scope_allowed("lybra_owner_decision_record_confirm", "conditional_scope"):
             return _verb_scope_denied("lybra_owner_decision_record_confirm", "owner decision record autonomy-policy grant (Owner-only)", "conditional_scope")
         if owner_confirmation_token != OWNER_CONFIRMATION_TOKEN:
@@ -2032,9 +2177,10 @@ def lybra_owner_decision_record_confirm(arguments: dict[str, Any] | None = None)
         repo_root = _resolve_queue_workspace(args)
     except ValueError as exc:
         return _teaching_error("WORKSPACE_ROOT_INVALID", str(exc), "Pass the same workspace_root used at dry_run.")
+    confirm_actor = _delegated_actor_id() if _is_lybra_advisor_delegated_caller() else str(args.get("actor") or "mcp.client")
     response = execute_dry_run(
         dry_run_token,
-        str(args.get("actor") or "mcp.client"),
+        confirm_actor,
         owner_confirmation_token=owner_confirmation_token,
         repo_root=repo_root,
     )
@@ -4482,6 +4628,7 @@ _ENROLL_CODE_KNOWN_ARGS = frozenset({
     "role", "instance", "ttl", "gate_url", "governance_root",
     "owner_authorization_ref", "reason", "actor", "agent_instance",
     "project",  # AIPOS-F274: dispatch 路由键(显式目标项目; 与 governance_root 同给时须一致)
+    "owner_intent_ref", "delegation_id", "challenge_id",  # AIPOS-F303: lybra-advisor 委托代理路径
 })
 # F24A: lybra_enroll_code_confirm 已知参数面
 _ENROLL_CODE_CONFIRM_KNOWN_ARGS = frozenset({
@@ -4550,9 +4697,11 @@ def _resolve_governance_root_arg(value: Any) -> tuple[str | None, dict[str, Any]
     )
 
 
-def _enroll_issuer_denied(role: str, role_class: str) -> dict[str, Any] | None:
+def _enroll_issuer_denied(role: str, role_class: str, *, delegated_approved: bool = False) -> dict[str, Any] | None:
     """AIPOS-F280 件①: 签码角色权限(声明表 roles.schema enroll_code_issuance, 唯一判定 enrollment.enroll_issuer_refusal)。拒 = teaching error
     (拒因码 = 声明 reject_code, 文案按用户语言); 放行 = None。dry_run / 单相动词校验与 confirm 复核同调。"""
+    if delegated_approved:
+        return None
     from tools.aipos_cli.enrollment import enroll_issuer_refusal
 
     refusal = enroll_issuer_refusal(_capability_token(), role, role_class)
@@ -4673,15 +4822,38 @@ def _validate_enroll_code_args(args: dict[str, Any], *, verb_name: str) -> tuple
         )
     # AIPOS-F274: Owner 类角色(project_scope=cross_project)的码只许 Owner 类凭据发起——否则非 Owner 凭据可自签 Owner 码、兑换出
     # Owner 凭据, 绕过「只放宽 Owner」的边界(roles.schema project_scope_semantics.owner_explicit_target.owner_role_codes)
+    from tools.aipos_cli.enrollment import issuer_role_class
     from tools.project_resolution import role_is_cross_project
 
-    if role_is_cross_project({"role": role, "role_class": role_class}) and not role_is_cross_project(_capability_token()):
+    if role_is_cross_project({"role": role, "role_class": role_class}) and issuer_role_class(_capability_token()) != "owner":
         return {}, _teaching_error(
             "OWNER_CODE_REQUIRES_OWNER",
-            f"An enrollment code for the Owner-class role {role!r} can only be issued with an Owner credential.",
+            f"An enrollment code for the cross-project role {role!r} can only be issued with an Owner credential.",
             "Ask the Owner to issue this code (Owner credential), or issue a code for a non-Owner role.",
         )
-    denied = _enroll_issuer_denied(role, role_class)  # AIPOS-F280 件①: 签发方角色类可签哪些角色类(声明表)
+    delegation_trace: dict[str, str] | None = None
+    delegated_approved = False
+    if _is_lybra_advisor_delegated_caller():
+        from tools.aipos_cli.owner_delegation import check_delegated_op
+
+        target_proj = Path(governance_root).name if governance_root else (str(args.get("project") or "").strip() or Path(root).name)
+        chk = check_delegated_op(
+            resolve_home_root(),
+            _delegated_actor_id(),
+            target_proj,
+            "enroll_code",
+            {"role": role, "role_class": role_class, "instance": instance},
+            owner_intent_ref=str(args.get("owner_intent_ref") or "").strip() or None,
+            delegation_id=str(args.get("delegation_id") or "").strip() or None,
+            challenge_id=str(args.get("challenge_id") or "").strip() or None,
+            consume_challenge=False,
+            create_challenge_on_tier3=False,
+        )
+        if not chk.get("allowed"):
+            return {}, _delegation_teaching_error(chk)
+        delegation_trace = chk["trace"]
+        delegated_approved = True
+    denied = _enroll_issuer_denied(role, role_class, delegated_approved=delegated_approved)  # AIPOS-F280 件①: 签发方角色类可签哪些角色类(声明表)
     if denied is not None:
         return {}, denied
     validated = {
@@ -4694,6 +4866,8 @@ def _validate_enroll_code_args(args: dict[str, Any], *, verb_name: str) -> tuple
         "owner_authorization_ref": owner_authorization_ref,
         "reason": reason,
         "scope_trace": scope_trace,  # AIPOS-F274 件④: 跨项目签码追溯(门算, 不收客户端值)
+        "delegation_trace": delegation_trace,  # AIPOS-F303 件③: 委托三要素追溯(Owner 直签为 None)
+        "target_project": Path(governance_root).name if governance_root else (str(args.get("project") or "").strip() or Path(root).name),
     }
     return validated, None
 
@@ -4816,7 +4990,36 @@ def lybra_enroll_code_confirm(arguments: dict[str, Any] | None = None) -> dict[s
     except ValueError:
         pass
     # AIPOS-F280 件①: 确认方凭据复核签码角色权限(确认可换凭据; 拒 = 不消费预演令牌)
-    denied = _enroll_issuer_denied(str(record["validated"]["role"]), str(record["validated"].get("role_class") or ""))
+    delegated_confirm_ok = False
+    if _is_lybra_advisor_delegated_caller():
+        dtrace = record["validated"].get("delegation_trace")
+        if not isinstance(dtrace, dict):
+            return _teaching_error("DELEGATION_NOT_FOUND", "Delegated confirm requires a delegation-verified dry-run.", "Retry dry_run with owner_intent_ref.")
+        from tools.aipos_cli.owner_delegation import check_delegated_op
+
+        chk = check_delegated_op(
+            resolve_home_root(),
+            _delegated_actor_id(),
+            str(record["validated"].get("target_project") or ""),
+            "enroll_code",
+            {
+                "role": record["validated"]["role"],
+                "role_class": record["validated"].get("role_class"),
+                "instance": record["validated"].get("instance"),
+            },
+            owner_intent_ref=str(dtrace.get("owner_intent_ref") or ""),
+            delegation_id=str(dtrace.get("delegation_id") or "") or None,
+            consume_challenge=True,
+            create_challenge_on_tier3=False,
+        )
+        if not chk.get("allowed"):
+            return _delegation_teaching_error(chk)
+        delegated_confirm_ok = True
+    denied = _enroll_issuer_denied(
+        str(record["validated"]["role"]),
+        str(record["validated"].get("role_class") or ""),
+        delegated_approved=delegated_confirm_ok,
+    )
     if denied is not None:
         return denied
     # 一次性消费(confirm 后 token 作废)
@@ -4837,9 +5040,10 @@ def lybra_enroll_code_confirm(arguments: dict[str, Any] | None = None) -> dict[s
             ttl_seconds=validated["ttl"],
             gate_url=validated["gate_url"],
             governance_root=validated.get("governance_root"),
-            by=validated["owner_authorization_ref"],
+            by=(validated["delegation_trace"]["delegate_actor"] if validated.get("delegation_trace") else validated["owner_authorization_ref"]),
             reason=validated["reason"] or f"owner-authorization-ref: {validated['owner_authorization_ref']}",
             scope_trace=validated.get("scope_trace"),
+            delegation_trace=validated.get("delegation_trace"),
         )
     except Exception as exc:
         return _error_result(f"Enrollment code issuance failed: {exc}")
@@ -4882,9 +5086,10 @@ def lybra_roles_enroll_code(arguments: dict[str, Any] | None = None) -> dict[str
             ttl_seconds=validated["ttl"],
             gate_url=validated["gate_url"],
             governance_root=validated.get("governance_root"),
-            by=validated["owner_authorization_ref"],
+            by=(validated["delegation_trace"]["delegate_actor"] if validated.get("delegation_trace") else validated["owner_authorization_ref"]),
             reason=validated["reason"] or f"owner-authorization-ref: {validated['owner_authorization_ref']}",
             scope_trace=validated.get("scope_trace"),
+            delegation_trace=validated.get("delegation_trace"),
         )
     except ValueError as exc:
         return _error_result(f"Enrollment code creation failed: {exc}")

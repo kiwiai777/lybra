@@ -8,7 +8,11 @@
     "fields": {
       "audience": {
         "description": "按 roles.schema 引用角色:self(执行者自己可恢复)/advisor(顾问)/owner(Owner)",
-        "allowed_values": ["self", "advisor", "owner"]
+        "allowed_values": [
+          "self",
+          "advisor",
+          "owner"
+        ]
       },
       "action": {
         "description": "人话一句:告诉用户下一步做什么",
@@ -210,15 +214,42 @@
           "legacy_card_runtime": "收编前卡面运行时字段原值快照(claimed_by/claimed_at/claim_id/active_session_id/active_worktree_branch/active_worktree_path; 无则空), 供审计追溯"
         },
         "guards": {
-          "ADOPT_NOT_CLAIMED": {"error_message": "只收编 claimed 目录中的卡(卡面 status 须为 claimed)", "next_step": "pending 卡走 lybra loop 正常认领; 其他目录的卡不属在途卡"},
-          "ADOPT_AUDIT_CARD": {"error_message": "审计卡不收编", "next_step": "收编被审卡, 由 lybra loop 重新派审"},
-          "ADOPT_CLAIM_EXISTS": {"error_message": "该卡已有门生 claim 记录(claims/<ID>/ 下带 claim_id + claimed_at 的 claim_*.md), 不属人肉期在途卡", "next_step": "lybra loop --task-id <ID> 照常推进"},
-          "ADOPT_LEGACY_FROZEN": {"error_message": "该卡已冻结为历史(迁移基线), 冻结卡不收编", "next_step": "确属在途: 先解冻(冻结清单追加 unfreeze 条目)后重试收编"},
-          "ADOPT_CARD_INTENT_INCOMPLETE": {"error_message": "卡面意图必填字段缺失(validator.REQUIRED_FIELDS), 收编不代填", "next_step": "顾问按拒因所列缺项一次补齐卡面意图字段后重试(收编不代填, 也不按缺省猜值)"},
-          "ADOPT_BRANCH_NOT_FOUND": {"error_message": "--branch 不在卡 lane.repo 解析仓(workspace_config.resolve_card_repo)中", "next_step": "在该仓 git branch -a 核对分支名; 分支在别的仓 = 卡 lane.repo 写错, 先修卡面"},
-          "ADOPT_CARD_BRANCH_DIVERGED": {"error_message": "卡分支已存在且 tip 与 --branch tip 不同, 绑定不唯一", "next_step": "确认哪条是在途产物: 以卡分支为准则 --branch 传卡分支名; 否则由 Owner 处置多余分支后重试"},
-          "ADOPT_WORKTREE_FAILED": {"error_message": "卡工作树建立失败, 收编被拒(卡面与记录未变更)", "next_step": "按 git 原文处置(常见: 分支已在别处检出 → 在该处切走分支或移除该工作树)后重试"},
-          "ADOPT_ENVELOPE_REQUIRED": {"error_message": "收编只走一段式信封放行(autonomy_mode=PreAuthorized, 驱动方 token, owner_policy_ref=覆盖驱动方与本卡的信封)", "next_step": "无信封 = lybra envelope mint 申领; 先用 --dry-run 预览"}
+          "ADOPT_NOT_CLAIMED": {
+            "error_message": "只收编 claimed 目录中的卡(卡面 status 须为 claimed)",
+            "next_step": "pending 卡走 lybra loop 正常认领; 其他目录的卡不属在途卡"
+          },
+          "ADOPT_AUDIT_CARD": {
+            "error_message": "审计卡不收编",
+            "next_step": "收编被审卡, 由 lybra loop 重新派审"
+          },
+          "ADOPT_CLAIM_EXISTS": {
+            "error_message": "该卡已有门生 claim 记录(claims/<ID>/ 下带 claim_id + claimed_at 的 claim_*.md), 不属人肉期在途卡",
+            "next_step": "lybra loop --task-id <ID> 照常推进"
+          },
+          "ADOPT_LEGACY_FROZEN": {
+            "error_message": "该卡已冻结为历史(迁移基线), 冻结卡不收编",
+            "next_step": "确属在途: 先解冻(冻结清单追加 unfreeze 条目)后重试收编"
+          },
+          "ADOPT_CARD_INTENT_INCOMPLETE": {
+            "error_message": "卡面意图必填字段缺失(validator.REQUIRED_FIELDS), 收编不代填",
+            "next_step": "顾问按拒因所列缺项一次补齐卡面意图字段后重试(收编不代填, 也不按缺省猜值)"
+          },
+          "ADOPT_BRANCH_NOT_FOUND": {
+            "error_message": "--branch 不在卡 lane.repo 解析仓(workspace_config.resolve_card_repo)中",
+            "next_step": "在该仓 git branch -a 核对分支名; 分支在别的仓 = 卡 lane.repo 写错, 先修卡面"
+          },
+          "ADOPT_CARD_BRANCH_DIVERGED": {
+            "error_message": "卡分支已存在且 tip 与 --branch tip 不同, 绑定不唯一",
+            "next_step": "确认哪条是在途产物: 以卡分支为准则 --branch 传卡分支名; 否则由 Owner 处置多余分支后重试"
+          },
+          "ADOPT_WORKTREE_FAILED": {
+            "error_message": "卡工作树建立失败, 收编被拒(卡面与记录未变更)",
+            "next_step": "按 git 原文处置(常见: 分支已在别处检出 → 在该处切走分支或移除该工作树)后重试"
+          },
+          "ADOPT_ENVELOPE_REQUIRED": {
+            "error_message": "收编只走一段式信封放行(autonomy_mode=PreAuthorized, 驱动方 token, owner_policy_ref=覆盖驱动方与本卡的信封)",
+            "next_step": "无信封 = lybra envelope mint 申领; 先用 --dry-run 预览"
+          }
         }
       }
     },
@@ -396,7 +427,9 @@
       },
       "audit_blocked": {
         "description": "AIPOS-F179 件③(10-16 chris HBLX-8 实撞: 审计在自己工作树独立验证了模块测试/构建/新增 UI 测试, 但 UI 全量超过审计体 bash 单次时限、又遇模拟器资源冲突, 按章程给 BLOCK; 推导核对 BLOCK 无路径(「处理裁决 BLOCK」不可推导)→ 与旧运行连成连败 → owner_needed): 审计裁决 BLOCK = 审计未能完成(环境 / 资源 / 时长), 不是执行产物不合格。判定挂推导核 N4 非 PASS 分支(next_resolver, 与 AIPOS-F155 FAIL 返工同处; 已针对该裁决登记返工轮者仍走返工): 本卡最新常规裁决值 ∈ verdicts = 不可推导, action.type = action_type(triggered_by=advisor): 按 BLOCK 原因修环境 / 资源后重新派审计 R(n+1)(卡号演进 audit_derivation.derive_audit_task_id), 不改执行产物; loop 以 end_reason 结束(verbs.schema lybra_loop_status.next_action.by_end_reason 判 advisor_fix, 附原因摘录与重审命令, 不计连败)。本卡最新连续 BLOCK 裁决数(按裁决记录时间, 与 latest_verdict 同一排序; 补审裁决不计)≥ owner_needed_after = 以 repeated_end_reason 结束(owner_needed)。重审命令唯一渲染 next_resolver.reaudit_command(既有派审动词 lybra audit dispatch, 派审人 / 信封 = 驱动方, 审计实例 = audit_derivation.resolve_audit_instance); 下一轮已派出 = 推导核照常等最新一轮(AIPOS-F112), 不再给重审命令。原因摘录 = 该裁决记录的 Findings summary(owner_truth_view._extract_summary_field, 真相视图读裁决摘要同一函数), 截 reason_excerpt_chars 字。判定唯一实现 next_resolver.audit_block_state。",
-        "verdicts": ["BLOCK"],
+        "verdicts": [
+          "BLOCK"
+        ],
         "action_type": "audit_blocked",
         "end_reason": "audit_blocked",
         "repeated_end_reason": "audit_blocked_repeated",
@@ -405,7 +438,9 @@
         "dispatch_reason": "audit_blocked: 重审 {blocked_audit_task_id}(裁决 {verdict_id} = BLOCK, 已按 BLOCK 原因修环境 / 资源; 执行产物不变)",
         "owner_reaudit": {
           "description": "AIPOS-F202(10-21 chris 理想 HBLX-21B 实撞: 审计 HBLX-21BR / HBLX-21BR2 连续 BLOCK 升 Owner, Owner 定「等产品修复」, 修复上线后续跑 loop 仍 1 秒即 audit_blocked_repeated, 无正式恢复入口): 连续 BLOCK 的正式恢复入口。Owner 在收件箱对本卡选 choices 所列选项(lybra_owner_inbox.options, 人话「环境 / 产品已修好, 重新派审」), 顾问 lybra owner decide 落既有 owner_decision_record(同一写路径, 自动落账)。连续 BLOCK 计数(audit_block_state 唯一实现)以本卡最近一条选 choices 的收件箱裁决(owner_inbox.rulings_for_task 同一读取口, 按 decided_at)为界, 只数裁决之后的 BLOCK(裁决时刻 = decided_at; 裁决记录时刻 = 裁决记录 verdict_at, 读不出退回记录 mtime)。最新常规裁决仍是界前 BLOCK(界后 0 次)且下一轮未派 = 推导核可推导: 派下一轮审计(既有派审动词 lybra audit dispatch, 卡号演进 audit_derivation.derive_audit_task_id, 派审人 / 信封 = 驱动方, 派审理由 = dispatch_reason), loop 执行后照常等待 / 拉起新一轮审计; 新一轮再 BLOCK = 界后计数从 1 起, 达 owner_needed_after 再升 Owner(repeated_end_reason)。历史裁决 / 审计卡 / 运行记录不改不删, 不重置历史。无此类裁决 = 行为不变。",
-          "choices": ["reaudit"],
+          "choices": [
+            "reaudit"
+          ],
           "dispatch_reason": "owner_reaudit: Owner 裁决 {decision_id} 重新派审(上一轮 {blocked_audit_task_id} 裁决 {verdict_id} = BLOCK; 连续 BLOCK 自该裁决起重新计数; 执行产物不变)"
         },
         "auto_reaudit": {
@@ -811,16 +846,16 @@
           "dropped": "{label} 本卡不适用: {why}",
           "fast_lane_no_reaudit": "快车道卡不声明独立审计, 无审计轮可重派",
           "rework_limit_note": "返工额度已用尽({why}), 同主体返工改为带第一档事由升 Owner",
-        "advisor_placeholder": "<你的顾问实例>",
-        "budget_unknown": "返工额度判不出({error}), 按原状态列出口(门 queue rework 照常核额度)",
-        "resubmit": "{who}; 修后重交(产物入口同一校验再判): {command}; 另有顾问要点(入门判据外须同轮纠正的问题)= 走 [same_round_fix] 同轮补正",
-        "resubmit_who_pi": "pi 卡: 原命令续跑 loop = 同会话续接执行体按拒因修一次(lybra_loop.launch.report_fix.executor.artifact)",
-        "resubmit_who_subagent": "子 agent 卡({harness}): 顾问把拒因原文派给执行子 agent 修产物 / 报告",
-        "resubmit_who_unknown": "执行方式判不出({error}): pi 卡 = 续跑 loop 续接执行体修, 子 agent 卡 = 顾问派执行子 agent 修",
-        "withdraw_gate": "门侧真实判定(queue withdraw 同源 queue_mutation.withdraw_owner_ruling_states): 本卡在 {queue}, 撤回{need}(须带裁决引用的源目录 {states}); 在途保护由预演核",
-        "withdraw_need_owner": "须带 Owner 裁决引用(--owner-ruling-ref)",
-        "withdraw_no_owner": "门不要求 Owner 裁决引用(F225 第一档 withdraw 指 Owner 放弃需求; 交回入门误拒 / 改由新卡承接不属放弃时顾问可自走)",
-        "gate_part": " — {gate}"
+          "advisor_placeholder": "<你的顾问实例>",
+          "budget_unknown": "返工额度判不出({error}), 按原状态列出口(门 queue rework 照常核额度)",
+          "resubmit": "{who}; 修后重交(产物入口同一校验再判): {command}; 另有顾问要点(入门判据外须同轮纠正的问题)= 走 [same_round_fix] 同轮补正",
+          "resubmit_who_pi": "pi 卡: 原命令续跑 loop = 同会话续接执行体按拒因修一次(lybra_loop.launch.report_fix.executor.artifact)",
+          "resubmit_who_subagent": "子 agent 卡({harness}): 顾问把拒因原文派给执行子 agent 修产物 / 报告",
+          "resubmit_who_unknown": "执行方式判不出({error}): pi 卡 = 续跑 loop 续接执行体修, 子 agent 卡 = 顾问派执行子 agent 修",
+          "withdraw_gate": "门侧真实判定(queue withdraw 同源 queue_mutation.withdraw_owner_ruling_states): 本卡在 {queue}, 撤回{need}(须带裁决引用的源目录 {states}); 在途保护由预演核",
+          "withdraw_need_owner": "须带 Owner 裁决引用(--owner-ruling-ref)",
+          "withdraw_no_owner": "门不要求 Owner 裁决引用(F225 第一档 withdraw 指 Owner 放弃需求; 交回入门误拒 / 改由新卡承接不属放弃时顾问可自走)",
+          "gate_part": " — {gate}"
         }
       },
       "same_round": {
@@ -841,7 +876,7 @@
           "without_round_suggested": "核门侧交回派审(同轮补正后下一轮应取代被撤的审计轮, audit_derivation._reaudit_round kind=same_round)后重推导; 不重复交回",
           "without_round_note": "已重交回但门未派下一轮审计(AIPOS-F230 件④ fail-closed)",
           "reviewed_what": "同轮补正所打回的是",
-        "bound_note": "同轮打回于 {at}, 等其后重写的交回(早于打回时刻的改写 / 门交回不算)",
+          "bound_note": "同轮打回于 {at}, 等其后重写的交回(早于打回时刻的改写 / 门交回不算)",
           "reaudit_ref": "★复审说理(AIPOS-F230 同轮补正): 上一轮 {superseded} 在审计开始前被顾问复核 {review_id} 同轮打回并撤回, 本轮审补正后的交回; 准绳不变(原卡全文)",
           "reaudit_note": "本卡取代被同轮打回撤回的审计卡 `{superseded}`(顾问复核 {review_id}, 所打回交回 {reviewed}); 本轮审补正后的交回, 准绳不变(原卡全文)。"
         },
@@ -860,10 +895,22 @@
       },
       "non_pass_recovery": {
         "description": "AIPOS-F218 件②: N4 非 PASS(audit_blocked.verdicts 与 FAIL)且未针对该裁决登记返工轮时, 推导核(lybra next)与 loop status 例行修法(verbs.schema routine_rejections.end_reasons.audit_blocked 占位 recovery_choice / rework_command)同给顾问两条可选路: a) 登记返工轮(既有 queue rework, 附 focus_items / acceptance_criteria; 缺省预演)后由执行体重新执行同一卡; b) 仅重审(既有 R(n+1) 派审, next_resolver.reaudit_command)。执行产物本身是 BLOCK 报告(交回报告 frontmatter 键 return_keys 之一的值 ∈ return_values, 或交回摘要去掉强调符后以 summary_prefixes 之一开头, 或裁决原因摘录含 audit_reason_markers 之一)= 推荐 a 并说明 b 会因产物不变再 BLOCK; 否则 BLOCK 推荐 b、FAIL 推荐 a。固定候选卡 FAIL 仍先走 candidate_fail(候选不合格, 来源卡出新候选)。判定唯一实现 next_resolver.non_pass_recovery。rework_command 占位 {prefix}(workspace_config.lybra_command_prefix)/ {task_id} / {actor}(驱动方; 缺 = texts.actor_placeholder)/ {verdict_id}; FAIL 仅重审的派审理由 = fail_dispatch_reason。",
-        "return_keys": ["verdict", "status"],
-        "return_values": ["BLOCK"],
-        "summary_prefixes": ["BLOCK"],
-        "audit_reason_markers": ["未执行", "未运行", "无法运行", "NOT_RUN"],
+        "return_keys": [
+          "verdict",
+          "status"
+        ],
+        "return_values": [
+          "BLOCK"
+        ],
+        "summary_prefixes": [
+          "BLOCK"
+        ],
+        "audit_reason_markers": [
+          "未执行",
+          "未运行",
+          "无法运行",
+          "NOT_RUN"
+        ],
         "rework_command": "{prefix} queue rework --task-id {task_id} --actor {actor} --verdict-ref {verdict_id} --focus-items '[\"<返工要点>\"]' --acceptance-criteria '[\"<验收标准>\"]'",
         "fail_dispatch_reason": "non_pass_reaudit: 重审 {blocked_audit_task_id}(裁决 {verdict_id} = FAIL, 仅重审; 执行产物不变)",
         "texts": {
@@ -976,7 +1023,10 @@
       "fix_derivation": {
         "description": "AIPOS-F75 件①: FAIL 后修复卡派生控制 — 默认关闭,改为 opt-in",
         "mode": "manual",
-        "allowed_values": ["auto", "manual"],
+        "allowed_values": [
+          "auto",
+          "manual"
+        ],
         "semantics": {
           "auto": "FAIL 裁决落库时自动派生修复卡(旧行为,现需显式声明)",
           "manual": "FAIL 裁决落库时不派生修复卡,改用 queue_rework 追加返工节到卡面(默认)"
@@ -1096,7 +1146,13 @@
         "deploy_status": {
           "description": "AIPOS-F73D 前置一①: finalization 记录在卡分支 merge + push 成功即落, 不以嵌入部署成功为前提(F73C2 活体: 部署被 F70 覆盖校验拒 → 记录不落 → 推导核停 N4 链断)。部署结果记在 deploy_status 字段; N5→N6 判据 = finalization 记录存在(推导核只读此记录, deployments/ 记录不参与 N5 判据——二选一取此项)。",
           "field": "deploy_status",
-          "values": ["deployed", "deploy_failed", "skipped", "not_attempted", "not_applicable"],
+          "values": [
+            "deployed",
+            "deploy_failed",
+            "skipped",
+            "not_attempted",
+            "not_applicable"
+          ],
           "values_note": "AIPOS-F135 件③: not_applicable = 项目声明本仓不部署(config.schema project_json.repos.no_deploy), 与 skipped(产品仓无部署机制)区分; 两者都在 deploy_status_reason 写明依据。判定唯一实现 deploy_gate.deploy_mechanism_present。值域只追加。",
           "reason_field": "deploy_status_reason",
           "written_when": "merge/push 成功后的每一条出口(部署成功/部署失败/部署验证失败/无需部署)都写; merge 冲突或 push 失败不写",
@@ -1105,7 +1161,12 @@
         "push_status": {
           "description": "AIPOS-F135 件②: 本次 finalize 对产品仓基线分支的推送结果如实标注(原无 remote / 无 origin/<分支> 时按「已同步」静默收尾, 结果不可辨)。推送唯一实现 finalize._git_push; 「推送是否适用」唯一判据 finalize._push_not_applicable_reason(无 origin 远端或无远端跟踪分支 origin/<基线> = 不适用), 主路径与续做路径(F130)同口径。finalize 输出(结果 push_status / operations 行)与 finalization 记录同值。",
           "field": "push_status",
-          "values": ["pushed", "already_synced", "not_applicable", "not_requested"],
+          "values": [
+            "pushed",
+            "already_synced",
+            "not_applicable",
+            "not_requested"
+          ],
           "values_meaning": {
             "pushed": "本次已推送(git push 成功)",
             "already_synced": "本卡合并提交已在远端跟踪分支上, 无需推送",
@@ -1117,20 +1178,38 @@
         },
         "merge_commit": {
           "description": "AIPOS-F78 前置零③: finalization 记录必含 merge_commit(卡分支 merge --no-ff 后 main 的 HEAD; 直提/已合并场景=finalize 时 HEAD)与 finalize_ref(记录 id)。推导核 N5→N6 派生 close 时读 merge_commit 填 closure_evidence.finalize_commit_hash, 读 return 记录填 finalize_return_ref, 读裁决填 verdict_ref——三字段齐才派生 close, 缺一即不可推导并点名缺项。",
-          "fields": ["merge_commit", "finalize_ref"],
+          "fields": [
+            "merge_commit",
+            "finalize_ref"
+          ],
           "writer": "finalization_record.build_finalization_record"
         },
         "post_merge_regression": {
           "description": "AIPOS-F118 件①(gap #77): 合并后回归检查结果。finalize 在卡分支 merge --no-ff 之后、push/deploy 之前于合并结果上跑项目测试清单(策略 = 项目声明 config.schema test_contract.post_merge_regression), 与合并前 main(合并提交第一父)失败集合比对; 本次实际合并后写出的每条 finalization 记录都带此字段(含 status=off/skipped/async_started, 不静默缺省)。merged_failures + merged_complete=true 即下一次合并的「记录基线」(merge_commit = 下一次合并的第一父时直接取用, 免每次跑两遍)。block 撤销合并时不写 finalization 记录(合并已撤销, N5 未完成), 结果落回归事件记录; async 后台完成时同样落回归事件记录(records/events/<卡>/post_merge_regression_<ts>.md, 记录类 events, event_type=post_merge_regression)。本次 finalize 无实际合并(已合并/无卡分支/直提)= 不跑, 字段 status=skipped 注明原因。",
           "field": "post_merge_regression",
           "keys": {
-            "status": "pass | new_failures | timeout | error | off | skipped | async_started | running(值域声明 config.schema test_contract.schema.post_merge_regression.statuses; AIPOS-F166 件③: running = 回归事件记录的进行中态——后台检查 / `lybra regression run --confirm` 启动即落, 结论落定时同一记录更新为 pass / new_failures / timeout / error)", "lifecycle": "AIPOS-F166 件③: 异步与补跑的回归事件记录先落 status=running(async_pid / process_fingerprint / host / async_log / started_at), 结论落定时同一 record_id 覆写为结论(进程信息保留); finalization 记录 async_started 段另带 event_record(该事件记录相对路径)。状态判定唯一实现 post_merge_regression.regression_states(verbs.schema lybra_regression_run.states)",
+            "status": "pass | new_failures | timeout | error | off | skipped | async_started | running(值域声明 config.schema test_contract.schema.post_merge_regression.statuses; AIPOS-F166 件③: running = 回归事件记录的进行中态——后台检查 / `lybra regression run --confirm` 启动即落, 结论落定时同一记录更新为 pass / new_failures / timeout / error)",
+            "lifecycle": "AIPOS-F166 件③: 异步与补跑的回归事件记录先落 status=running(async_pid / process_fingerprint / host / async_log / started_at), 结论落定时同一 record_id 覆写为结论(进程信息保留); finalization 记录 async_started 段另带 event_record(该事件记录相对路径)。状态判定唯一实现 post_merge_regression.regression_states(verbs.schema lybra_regression_run.states)",
             "action": "none | warned | blocked | recorded(async 后台结果)",
-            "mode": "warn | block | off", "execution": "sync | async", "timeout_seconds": "单次全量时限(秒; AIPOS-F242 件①: 每一跑各用一份)", "merged_timeout": "AIPOS-F242 件①: 合并后一跑的时限(= 单次全量时限)", "baseline_timeout": "AIPOS-F242 件①: 合并前基线一跑的时限(= 单次全量时限; 取已记录基线不另跑 = 无此键)", "total_timeout_seconds": "AIPOS-F242 件①: 检查总上限 = 实际(进行中记录 = 预计)跑数 × 单次全量时限; 在跑基线的预计最迟完成与排队等待上限按此(旧记录缺 = timeout_seconds)", "timeout_split_basis": "AIPOS-F242 件①: 两跑时限的依据(人读一行)", "policy_source": "策略来源(项目声明或 schema 缺省)",
-            "runall_path": "测试清单(相对产品仓根)", "merge_commit": "合并提交", "pre_merge_commit": "合并前 main(第一父)",
-            "baseline_source": "record:<记录相对路径> | run:<合并前提交>", "baseline_failures": "合并前失败集合", "merged_failures": "合并后失败集合",
-            "merged_complete": "合并后一跑是否完整(true 才可作下次基线)", "new_failures": "新增失败(合并后 − 合并前)", "fixed_failures": "转绿(合并前 − 合并后)",
-            "summary": "一行结果(行首「合并后回归:」, finalize/loop 输出同一行)", "notes": "提示(记录读不出 / 时限 ≥ loop 步超时 / 上次异步结果)"
+            "mode": "warn | block | off",
+            "execution": "sync | async",
+            "timeout_seconds": "单次全量时限(秒; AIPOS-F242 件①: 每一跑各用一份)",
+            "merged_timeout": "AIPOS-F242 件①: 合并后一跑的时限(= 单次全量时限)",
+            "baseline_timeout": "AIPOS-F242 件①: 合并前基线一跑的时限(= 单次全量时限; 取已记录基线不另跑 = 无此键)",
+            "total_timeout_seconds": "AIPOS-F242 件①: 检查总上限 = 实际(进行中记录 = 预计)跑数 × 单次全量时限; 在跑基线的预计最迟完成与排队等待上限按此(旧记录缺 = timeout_seconds)",
+            "timeout_split_basis": "AIPOS-F242 件①: 两跑时限的依据(人读一行)",
+            "policy_source": "策略来源(项目声明或 schema 缺省)",
+            "runall_path": "测试清单(相对产品仓根)",
+            "merge_commit": "合并提交",
+            "pre_merge_commit": "合并前 main(第一父)",
+            "baseline_source": "record:<记录相对路径> | run:<合并前提交>",
+            "baseline_failures": "合并前失败集合",
+            "merged_failures": "合并后失败集合",
+            "merged_complete": "合并后一跑是否完整(true 才可作下次基线)",
+            "new_failures": "新增失败(合并后 − 合并前)",
+            "fixed_failures": "转绿(合并前 − 合并后)",
+            "summary": "一行结果(行首「合并后回归:」, finalize/loop 输出同一行)",
+            "notes": "提示(记录读不出 / 时限 ≥ loop 步超时 / 上次异步结果)"
           },
           "failure_set": "runall_discovery.failure_set(唯一解析; `✗` 行 + 失败文件段内 pytest FAILED/ERROR 节点)",
           "writer": "finalize._ensure_finalization_record(regression=…) → finalization_record.build_finalization_record(post_merge_regression=…); 事件记录 post_merge_regression.write_event_record",
@@ -1139,13 +1218,20 @@
       },
       "finalize_mode": {
         "description": "AIPOS-F78B 件②: finalize 场地由项目声明 project.json paths.finalize_mode(config.schema 声明表, 默认 internal)。internal=现行(推导核派生 `lybra finalize` 在 dev 上 merge/push/部署); external=产品仓不在本机(chris: merge/push 由其 FINALIZE 卡执行, AGENTS §8/§9.4), 裁决 PASS 后推导核不派生 finalize, 改为等待 FINALIZE 卡的 Return 落盘, 经 `lybra artifact ingest --task-id <被审卡>` 读其 frontmatter 铸 finalization 记录(finalization_record.write_finalization_record 同一 writer), 随后 N5→N6 close 证据自填不变。FINALIZE 卡 ID 规则与 Return 必填字段唯一声明: #/artifact_ingest/finalization。",
-        "values": ["internal", "external"],
+        "values": [
+          "internal",
+          "external"
+        ],
         "declaration": "config.schema configuration_sources.project_json.schema.paths.finalize_mode",
         "external_flow": "N4 PASS → await_artifact(FINALIZE 卡 Return) → artifact ingest 铸 finalization 记录(merge_commit/remote_ref/deploy_status 来自 Return frontmatter) → N6 close",
         "repo_serial": {
           "description": "AIPOS-F135 件①: 同仓合入串行(外部路线)。external 模式 N4→N5 推导处: 本卡 FINALIZE Return 未落时, 若同一 lane 仓(仓键 = machine_zone.card_lane_key, 卡 lane.repo 经 resolve_card_repo 解析)另有「最新裁决 PASS/PASS_WITH_NOTES 且无 finalization 记录」的卡排在本卡之前, 推导返回 await_repo_turn(不派 FINALIZE, 点名先合入的卡), 待其 finalization 记录落盘后再派。先后序 = (FINALIZE Return 已落者优先, 裁决时间 verdict_at, 卡号)。本卡 Return 已落 = 合入已在外部发生, 照常 ingest。本卡 lane 不可解析 = 不可推导(无法判同仓, fail-closed)。internal 模式由 finalize 的仓级锁串行(#/nodes/N5/branch_integration/repo_merge_lock)。",
           "action_type": "await_repo_turn",
-          "order": ["finalize_return_present", "verdict_at", "task_id"],
+          "order": [
+            "finalize_return_present",
+            "verdict_at",
+            "task_id"
+          ],
           "implementation": "next_resolver._external_repo_turn_blocker(唯一实现); loop 等待先合入卡的 finalization 记录(loop_driver)"
         }
       },
@@ -1322,7 +1408,10 @@
       "trigger_condition": {
         "description": "fix卡(derived_from_audit_task_id非空族)close且终局∈PASS族时触发",
         "check": "task_is_fix_card AND close_verdict_in_PASS_family",
-        "PASS_family_verdicts": ["PASS", "PASS_WITH_NOTES"],
+        "PASS_family_verdicts": [
+          "PASS",
+          "PASS_WITH_NOTES"
+        ],
         "fix_card_identifier": "derived_from_audit_task_id field is non-empty"
       },
       "automation": {
@@ -1475,9 +1564,26 @@
             "hard_cap": 4,
             "round_field": "auto_extension_ref",
             "kind": "rework_extension",
-            "fingerprint_fields": ["title", "task_mode", "validation_candidate", "validation_source_task", "output_target", "governance_refs", "lane.repo", "criteria", "artifacts", "audit_runtime_evidence"],
+            "fingerprint_fields": [
+              "title",
+              "task_mode",
+              "validation_candidate",
+              "validation_source_task",
+              "output_target",
+              "governance_refs",
+              "lane.repo",
+              "criteria",
+              "artifacts",
+              "audit_runtime_evidence"
+            ],
             "fingerprint_body": true,
-            "scope_neutral_fields": ["audit_runtime_evidence.host", "lane.paths", "lane.roles", "resources", "rework_rounds"],
+            "scope_neutral_fields": [
+              "audit_runtime_evidence.host",
+              "lane.paths",
+              "lane.roles",
+              "resources",
+              "rework_rounds"
+            ],
             "scope_neutral_description": "AIPOS-F230 件③(10-24 chris HBLX-42VC2 实撞: 只经 queue amend 补 audit_runtime_evidence.host 即被当作「发布后改过」失去第二档自动追加): 「范围未变」判据只看验收 / 候选 / 范围字段(fingerprint_fields: 含验收 criteria / artifacts 与独立运行证据声明 audit_runtime_evidence)。scope_neutral_fields = 非验收字段白名单(点号 = 嵌套子键): 列在白名单的子键从所在指纹字段中剔除后再算指纹(如 audit_runtime_evidence 只剔 host: 改执行主机不算范围变化, 改 commands / required 仍算); 顶层白名单字段(lane.paths 增补、resources、rework_rounds)本不入指纹, 列出 = 声明其修订不算范围变化。白名单项不得与某个 fingerprint_fields 整字段相同(加载即拒, queue_mutation.auto_extension_declaration)。指纹唯一实现 queue_mutation.card_scope_fingerprint(门自核与发布基线同算), 授予依据句附 texts.neutral_note。",
             "texts": {
               "granted": "第 {round} 轮自动追加(第二档, AIPOS-F225: 卡面候选 / 验收 / 范围自发布起未变, 硬上限 {hard_cap} 轮; 自动放行记录 {record_id}, Owner 可撤回)",
@@ -1545,63 +1651,362 @@
     "description": "AIPOS-F109 件①(H10): 记录落点唯一声明(全系统只此一处; 原 config.schema 的两处记录路径声明(路径约定表与治理目录树 records 子目录表)零读取方且互相矛盾, 已删)。每类记录一条 location 模板(相对治理根): 节点记录的模板就在节点 record.location(node_ref 指过去, 不写第二份), 非节点记录模板在本表 location。目录部分 = 落点, 唯一读取口 record_writer.record_dir / record_root(产品代码零写死 records/<子目录>); 文件名部分 = 新写入的命名式样, {timestamp} 按 timestamp_style 取 clock.SLUG_FORMATS。legacy_filenames = 存量旧名(只读兼容: 读侧一律按目录扫描/前缀 glob, 不按新式样匹配, 存量不迁移)。record_types = 写入器 write_records_atomic 收的记录类型名(归一化后)→ 本类。",
     "gate_record_file_criterion": "AIPOS-F122 件④: 「门生记录文件」唯一判据 = 该类落点模板文件名部分第一个占位之前的静态前缀(去尾部分隔 `_`)+ `_*.md`(如 returns → return_*.md, claims → claim_*.md, closures → close_*.md, publishes → publish_*.md)。唯一实现 record_writer.record_file_prefix / gate_record_files; 推导核(next_resolver._read_task_records)与 state lint(state_lint._derive_state_from_records)共用——人手写 RETURN.md 等非前缀文件(项目 return_root 与门记录目录同址时与门记录同目录)不当门记录。",
     "kinds": {
-      "publishes": {"node_ref": "N0", "record_types": ["publish"], "timestamp_style": null, "legacy_filenames": ["publishes/<卡 ID 小写 slug>/publish_<slug>.md(F64 统一写入器起至 F109 前, 目录取自 record_id 第二段)"]},
-      "claims": {"node_ref": "N1", "record_types": ["claim"], "timestamp_style": "compact", "legacy_filenames": []},
-      "sessions": {"location": "5_tasks/records/sessions/{task_id}/session_{task_id}_{timestamp}_{agent_instance}.md", "record_types": ["session"], "timestamp_style": "compact", "legacy_filenames": []},
-      "returns": {"node_ref": "N2", "record_types": ["return"], "timestamp_style": "compact", "legacy_filenames": ["return_<ID>_<date>_<actor>.md", "RETURN.md"]},
-      "audit_dispatches": {"node_ref": "N3", "record_types": ["audit_dispatch"], "timestamp_style": "compact", "legacy_filenames": ["dispatch_<compact_t>.md", "dispatch_<ID>_<compact_t>_gate-derivation.md"]},
-      "audit_verdicts": {"node_ref": "N4", "record_types": ["audit_verdict"], "timestamp_style": "compact", "legacy_filenames": ["verdict_<ID>_<date>_<actor>.md", "verdict_<ID>_<date>.md"]},
-      "finalizations": {"node_ref": "N5", "record_types": ["finalization"], "timestamp_style": "compact", "legacy_filenames": ["finalization_<compact>.md", "finalization_<ID>_<ISO 带冒号>.md"]},
-      "deployments": {"node_ref": "N5", "record_key": "deployment_record", "record_types": ["deployment"], "timestamp_style": "compact", "legacy_filenames": ["<commit8>/deployment_<compact>.md", "deployment_<ISO 带冒号>_<commit8>.md"]},
-      "closures": {"node_ref": "N6", "record_types": ["closure"], "timestamp_style": "compact", "legacy_filenames": []},
-      "fix_closures": {"node_ref": "fix_card_closure", "record_types": ["fix_closure_derivation"], "timestamp_style": "compact", "legacy_filenames": []},
-      "amendments": {"node_ref": "queue_rework", "record_types": ["amendment", "rework_amendment"], "timestamp_style": "compact", "legacy_filenames": ["amendment_<ID>_<compact_t>Z_<actor>.md"]},
-      "events": {"location": "5_tasks/records/events/{task_id}/{event_type}_{timestamp}.md", "record_types": ["event"], "timestamp_style": "compact", "legacy_filenames": [], "note": "进度事件(task_progress_writer / 门 task_progress)与修复事件(state repair: event_repair_*)同目录; 节点 reopen 的记录也落此目录。"},
-      "owner_decisions": {"location": "5_tasks/records/owner_decisions/{decision_id}.md", "record_types": ["owner_decision"], "timestamp_style": null, "legacy_filenames": []},
-      "owner_verifications": {"location": "5_tasks/records/owner_verifications/{task_id}/verify_{task_id}_{timestamp}.md", "record_types": ["owner_verification"], "timestamp_style": "compact_t", "legacy_filenames": []},
-      "token_rotations": {"location": "5_tasks/records/token_rotations/{action}_{timestamp}.md", "record_types": ["token_rotation"], "timestamp_style": "millis", "legacy_filenames": []},
-      "bench_audit": {"location": "5_tasks/records/bench_audit/{task_id}/bench_{task_id}_{timestamp}.md", "record_types": ["bench_audit"], "timestamp_style": "compact_t", "legacy_filenames": []},
-      "authoring_provenance": {"location": "5_tasks/records/authoring_provenance/{attempt_id}.md", "record_types": ["authoring_provenance"], "timestamp_style": null, "legacy_filenames": []},
-      "advisor_update_acks": {"location": "5_tasks/records/advisor_update_acks/{agent_instance}/ack_{agent_instance}_{timestamp}.md", "record_types": ["advisor_update_ack"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F167 件③: 顾问实例对 Lybra 更新说明的已读标记(每项目每实例一个目录, 只追加; 已读集合 = 该目录全部记录 acked_update_ids 的并集; 写入 + 落账唯一实现 advisor_updates_cli.ack_updates, 读取 advisor_updates.acked_update_ids)"},
-      "advisor_headlines": {"location": "5_tasks/records/advisor_headlines/{agent_instance}/headline_{agent_instance}_{timestamp}.md", "record_types": ["advisor_headline"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F246 件①: 顾问简报(每项目每顾问实例一个目录, 只追加; 看板取最新一条; 写入 + 落账唯一实现 advisor_headline.write_headline, 读取 advisor_headline.latest_headlines)"},
-      "owner_recommendations": {"location": "5_tasks/records/owner_recommendations/{item_id}/recommend_{item_id}_{timestamp}.md", "record_types": ["owner_recommendation"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F248 件①: 收件箱事项推荐(每事项一个目录, 只追加; 取最新且事项哈希相符者; 写入 + 落账唯一实现 owner_recommend.write_recommendation, 读取 owner_recommend.recommendation_for)"},
-      "session_continuations": {"location": "5_tasks/records/session_continuations/{task_id}/cont_{timestamp}_{short}.md", "record_types": ["session_continuation"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F298 (P1-3, P0-D): 项目顾问自主接续 Pi 原会话的不可变投递回执(每卡一个目录, 只追加; 写入与幂等重放唯一实现 session_control.continue_session)"},
-      "target_bindings": {"location": "5_tasks/records/target_bindings/{task_id}/bind_{timestamp}_{short}.md", "record_types": ["target_binding"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F299 (P2-1, P0-A): 存量交回缺失目标分支绑定的不可变追加补正记录(每卡一个目录, 只追加不改原 return/verdict/卡面; 写入与幂等重放唯一实现 artifact_ingest.bind_target_record, 真实性与指纹核验唯一判据 target_branch.verified_target_binding)"},
-      "evidence_ledger": {"location": "5_tasks/records/evidence_ledger/{task_id}/ev_{timestamp}_{short}.md", "record_types": ["evidence"], "timestamp_style": "compact", "legacy_filenames": [], "note": "AIPOS-F300 (P2-2, P0-A): 可追溯验证/执行/审计证据账本不可变记录(每卡一个目录, 只追加不改写; 归档/检索/外部证据验签入账唯一实现 tools/aipos_cli/evidence_ledger)"}
+      "publishes": {
+        "node_ref": "N0",
+        "record_types": [
+          "publish"
+        ],
+        "timestamp_style": null,
+        "legacy_filenames": [
+          "publishes/<卡 ID 小写 slug>/publish_<slug>.md(F64 统一写入器起至 F109 前, 目录取自 record_id 第二段)"
+        ]
+      },
+      "claims": {
+        "node_ref": "N1",
+        "record_types": [
+          "claim"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": []
+      },
+      "sessions": {
+        "location": "5_tasks/records/sessions/{task_id}/session_{task_id}_{timestamp}_{agent_instance}.md",
+        "record_types": [
+          "session"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": []
+      },
+      "returns": {
+        "node_ref": "N2",
+        "record_types": [
+          "return"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "return_<ID>_<date>_<actor>.md",
+          "RETURN.md"
+        ]
+      },
+      "audit_dispatches": {
+        "node_ref": "N3",
+        "record_types": [
+          "audit_dispatch"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "dispatch_<compact_t>.md",
+          "dispatch_<ID>_<compact_t>_gate-derivation.md"
+        ]
+      },
+      "audit_verdicts": {
+        "node_ref": "N4",
+        "record_types": [
+          "audit_verdict"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "verdict_<ID>_<date>_<actor>.md",
+          "verdict_<ID>_<date>.md"
+        ]
+      },
+      "finalizations": {
+        "node_ref": "N5",
+        "record_types": [
+          "finalization"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "finalization_<compact>.md",
+          "finalization_<ID>_<ISO 带冒号>.md"
+        ]
+      },
+      "deployments": {
+        "node_ref": "N5",
+        "record_key": "deployment_record",
+        "record_types": [
+          "deployment"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "<commit8>/deployment_<compact>.md",
+          "deployment_<ISO 带冒号>_<commit8>.md"
+        ]
+      },
+      "closures": {
+        "node_ref": "N6",
+        "record_types": [
+          "closure"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": []
+      },
+      "fix_closures": {
+        "node_ref": "fix_card_closure",
+        "record_types": [
+          "fix_closure_derivation"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": []
+      },
+      "amendments": {
+        "node_ref": "queue_rework",
+        "record_types": [
+          "amendment",
+          "rework_amendment"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [
+          "amendment_<ID>_<compact_t>Z_<actor>.md"
+        ]
+      },
+      "events": {
+        "location": "5_tasks/records/events/{task_id}/{event_type}_{timestamp}.md",
+        "record_types": [
+          "event"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "进度事件(task_progress_writer / 门 task_progress)与修复事件(state repair: event_repair_*)同目录; 节点 reopen 的记录也落此目录。"
+      },
+      "owner_decisions": {
+        "location": "5_tasks/records/owner_decisions/{decision_id}.md",
+        "record_types": [
+          "owner_decision"
+        ],
+        "timestamp_style": null,
+        "legacy_filenames": []
+      },
+      "owner_verifications": {
+        "location": "5_tasks/records/owner_verifications/{task_id}/verify_{task_id}_{timestamp}.md",
+        "record_types": [
+          "owner_verification"
+        ],
+        "timestamp_style": "compact_t",
+        "legacy_filenames": []
+      },
+      "token_rotations": {
+        "location": "5_tasks/records/token_rotations/{action}_{timestamp}.md",
+        "record_types": [
+          "token_rotation"
+        ],
+        "timestamp_style": "millis",
+        "legacy_filenames": []
+      },
+      "bench_audit": {
+        "location": "5_tasks/records/bench_audit/{task_id}/bench_{task_id}_{timestamp}.md",
+        "record_types": [
+          "bench_audit"
+        ],
+        "timestamp_style": "compact_t",
+        "legacy_filenames": []
+      },
+      "authoring_provenance": {
+        "location": "5_tasks/records/authoring_provenance/{attempt_id}.md",
+        "record_types": [
+          "authoring_provenance"
+        ],
+        "timestamp_style": null,
+        "legacy_filenames": []
+      },
+      "advisor_update_acks": {
+        "location": "5_tasks/records/advisor_update_acks/{agent_instance}/ack_{agent_instance}_{timestamp}.md",
+        "record_types": [
+          "advisor_update_ack"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F167 件③: 顾问实例对 Lybra 更新说明的已读标记(每项目每实例一个目录, 只追加; 已读集合 = 该目录全部记录 acked_update_ids 的并集; 写入 + 落账唯一实现 advisor_updates_cli.ack_updates, 读取 advisor_updates.acked_update_ids)"
+      },
+      "advisor_headlines": {
+        "location": "5_tasks/records/advisor_headlines/{agent_instance}/headline_{agent_instance}_{timestamp}.md",
+        "record_types": [
+          "advisor_headline"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F246 件①: 顾问简报(每项目每顾问实例一个目录, 只追加; 看板取最新一条; 写入 + 落账唯一实现 advisor_headline.write_headline, 读取 advisor_headline.latest_headlines)"
+      },
+      "owner_recommendations": {
+        "location": "5_tasks/records/owner_recommendations/{item_id}/recommend_{item_id}_{timestamp}.md",
+        "record_types": [
+          "owner_recommendation"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F248 件①: 收件箱事项推荐(每事项一个目录, 只追加; 取最新且事项哈希相符者; 写入 + 落账唯一实现 owner_recommend.write_recommendation, 读取 owner_recommend.recommendation_for)"
+      },
+      "session_continuations": {
+        "location": "5_tasks/records/session_continuations/{task_id}/cont_{timestamp}_{short}.md",
+        "record_types": [
+          "session_continuation"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F298 (P1-3, P0-D): 项目顾问自主接续 Pi 原会话的不可变投递回执(每卡一个目录, 只追加; 写入与幂等重放唯一实现 session_control.continue_session)"
+      },
+      "target_bindings": {
+        "location": "5_tasks/records/target_bindings/{task_id}/bind_{timestamp}_{short}.md",
+        "record_types": [
+          "target_binding"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F299 (P2-1, P0-A): 存量交回缺失目标分支绑定的不可变追加补正记录(每卡一个目录, 只追加不改原 return/verdict/卡面; 写入与幂等重放唯一实现 artifact_ingest.bind_target_record, 真实性与指纹核验唯一判据 target_branch.verified_target_binding)"
+      },
+      "evidence_ledger": {
+        "location": "5_tasks/records/evidence_ledger/{task_id}/ev_{timestamp}_{short}.md",
+        "record_types": [
+          "evidence"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F300 (P2-2, P0-A): 可追溯验证/执行/审计证据账本不可变记录(每卡一个目录, 只追加不改写; 归档/检索/外部证据验签入账唯一实现 tools/aipos_cli/evidence_ledger)"
+      },
+      "owner_delegations": {
+        "location": "_lybra/delegations/{delegation_id}/r{revision:04d}.md",
+        "record_types": [
+          "owner_delegation"
+        ],
+        "timestamp_style": null,
+        "legacy_filenames": [],
+        "note": "AIPOS-F303 (P3-1, P0-B): Owner graded delegation revisions under <home_root>/_lybra/delegations/<delegation_id>/r<NNNN>.md (append-only revisions; single implementation tools/aipos_cli/owner_delegation.py)."
+      },
+      "owner_challenges": {
+        "location": "_lybra/challenges/{challenge_id}.md",
+        "record_types": [
+          "owner_challenge"
+        ],
+        "timestamp_style": null,
+        "legacy_filenames": [],
+        "note": "AIPOS-F303 (P3-1, P0-B): Owner Tier3 one-time challenge records under <home_root>/_lybra/challenges/<challenge_id>.md (single implementation tools/aipos_cli/owner_delegation.py)."
+      }
     }
   },
   "queue_mutations": {
-    "followup_inherit_fields": ["target_branch", "project", "assigned_to", "agent_instance", "context_bundle", "task_mode", "task_class", "priority", "output_target", "artifact_policy", "artifact_scope", "harness", "lane", "audit", "audit_by", "audit_runtime_evidence", "artifacts", "owner_verify", "validation_source_task", "validation_candidate", "resources"],
+    "followup_inherit_fields": [
+      "target_branch",
+      "project",
+      "assigned_to",
+      "agent_instance",
+      "context_bundle",
+      "task_mode",
+      "task_class",
+      "priority",
+      "output_target",
+      "artifact_policy",
+      "artifact_scope",
+      "harness",
+      "lane",
+      "audit",
+      "audit_by",
+      "audit_runtime_evidence",
+      "artifacts",
+      "owner_verify",
+      "validation_source_task",
+      "validation_candidate",
+      "resources"
+    ],
     "followup_inherit_fields_description": "AIPOS-F214 件①(F208 P1-7: 路线图修复卡 verbs lybra_roadmap.verify.fix_card 15 项与 Owner 纠正承接卡 correct.followup 20 项两份表喂同一起草口 roadmap.followup_draft_payload, 前者缺 validation_source_task / validation_candidate / artifact_scope / owner_verify / resources → roadmap verify 给验证卡出的修复卡发布被 VALIDATION_SUBJECT_MISSING 拒): 承接卡 / 修复卡承继字段单基表(唯一声明)。两处起草模板只写 inherit_fields_ref = \"transitions.queue_mutations.followup_inherit_fields\" 引用本表, 不得另列 inherit_fields(读取口 roadmap.followup_inherit_fields 校验引用并投影, 另列 = SchemaLoadError); 外加承继来的 task_class 声明的必填字段(enums.schema task_class required_fields)由起草函数补。清单只追加。",
     "description": "AIPOS-F104 件①: 队列搬卡转移表唯一声明——queue_mutation.mutate_queue_task(门 claim/block/complete/reopen/withdraw 搬卡的唯一执行器)只读本表(读取口 queue_mutation.queue_mutation_transitions), 原 queue_mutation.ALLOWED_TRANSITIONS 手写表(withdraw/reopen 源写 \"*\")与 transition_engine.validate_transition 本地简化表退役。from_states = 允许的源队列目录, to_state = 目标队列目录, 均须为 enums.schema queue_state 中 queue_dir=true 的值(读取口校验, 不符 = SchemaLoadError fail-closed)。node = 引用 nodes.<id> 的 from_states/to_state(同一转移不写两遍)。reopen 此处 = AIPOS-348 修正路径(blocked/completed → pending), 与 nodes.reopen(owner 门节点, full_reset/resume_claim)是不同动作。 AIPOS-F170: withdraw 源加 blocked(仅凭 Owner 裁决, 见 withdraw.owner_ruling_required_from)。",
     "transitions": {
-      "claim": {"node": "N1"},
-      "block": {"from_states": ["claimed"], "to_state": "blocked"},
-      "complete": {"from_states": ["claimed"], "to_state": "completed"},
-      "reopen": {"from_states": ["blocked", "completed"], "to_state": "pending", "round_boundary": {
-        "description": "AIPOS-F252 件③(KIWIWEB-003 阻塞却已 completed, 原卡无合法接续): reopen = 开新一轮。轮界 = 一条事件记录(record_writer.write_records_atomic kind event, 记录号前缀 record_id_prefix, 落 records/events/<卡>/), 只追加不改历史。推导核与门(next_resolver._read_task_records 的 latest_* 、finalization_record.existing_finalization_records、门 queue close)只认轮界之后(记录文件名时刻 ≥ 最新轮界时刻)的本卡记录: 旧轮的交回 / 派审 / 裁决 / 合入 / 结案记录原样留档但不拦新一轮(新一轮从认领起照常走 N1→N6, 复审轮卡号照常演进)。同时把本卡执行体交回报告(若有)原样移到报告落点下 archive_dir(新一轮认领重建骨架, 旧报告不被当成新交回); 移动与轮界记录随 reopen 同一次落账(queue_writers)。已审计提交判定(deployment_authorization.commit_pass_coverage)不受轮界影响: 旧轮门生 PASS 只覆盖它绑定的提交; 发布授权额度按根业务卡计(同卡新一轮认领不另扣); 计划记录按计划哈希逐份复核(旧轮计划不被新提交复用)。",
-        "event_type": "queue_reopen_round",
-        "record_id_prefix": "reopen_round",
-        "archive_dir": "rounds/round-{round}",
-        "record_fields": [
-          "record_type",
-          "event_type",
-          "task_id",
-          "round",
-          "from_state",
-          "reopened_at",
-          "reopened_by",
-          "reason",
-          "archived_report"
-        ]
-      }, "advisor_actor": {
-        "description": "AIPOS-F282 件①(11-02 AIPOS-F279 实撞: 交回 outcome=blocked 转 blocked 后续跑出口要 reopen 的 actor = 本卡认领执行实例, 顾问以自身实例 reopen 被搬卡执行器拒 Current actor does not match assigned_to or agent_instance; 顾问用执行体身份敲门动词 = 冒用身份, 只能 Owner 亲手敲, 违反 F252 设计本意与 P6 卡住即有出路): 源队列目录 ∈ from_states 的卡 reopen 时, actor 除本卡认领执行实例(既有判定, 不变)外, 也接受本项目顾问类实例: 实例角色类 = actor_role_class(custom_roles.authorize_instance_class 唯一判定, 读 roles 注册表, 自定义角色按其内建类)且实例名项目段属本项目(naming_profile.instance_project_segment: roles.schema naming.template 的 project 段 ∈ project.json naming_profile 项目段及别名)。判定唯一实现 queue_mutation.reopen_advisor_refusal; 放行时搬卡执行器(mutate_queue_task)不按卡归属判 actor(validator current_actor 置空, 与 withdraw / supersede 同一做法), 卡面 reopened_by 与轮界记录 reopened_by 如实记顾问实例。其余源状态(completed)与其余队列变更(claim / block / complete / withdraw / adopt / supersede)的 actor 判定不变。拒因文案 = config.schema owner_texts.reopen_exit.actor_refused(双语)。推导核续跑出口(owner_texts.reopen_exit.resume)的 actor = 驱动方顾问实例: loop 运行记录 driver(本卡最新一份有 driver 的运行记录; loop 进程内 = 本次 --actor), 不合本判定 = 占位(owner_texts.reopen_exit.advisor_placeholder)。",
-        "from_states": ["blocked"],
-        "actor_role_class": "advisor"
-      }},
-      "withdraw": {"from_states": ["pending", "claimed", "blocked"], "to_state": "withdrawn", "owner_ruling_required_from": ["blocked"], "owner_ruling_note": "AIPOS-F170 件①: blocked 卡可撤, 但须带 Owner 裁决引用(owner_ruling_ref = 治理根内已落的 owner_decision_record 的 decision_id, 记录 task_id 须为本卡、allowed_next_action 须为 lybra_owner_inbox 中 effect=withdraw_card 的选项); 缺 / 对不上 = 拒(预演只核引用形, 记录未落时由 owner decide 先落记录再执行)。唯一读取口 queue_mutation.withdraw_owner_ruling_states; 撤回原因写入卡面 withdrawal_reason(含裁决引用)。"},
-      "adopt": {"from_states": ["claimed"], "to_state": "claimed", "declaration": "nodes.N1.adoption"},
-      "supersede": {"from_states": ["pending", "claimed", "blocked"], "to_state": "withdrawn", "actor_role_class": "advisor", "successor_states": ["pending", "claimed", "blocked", "completed"], "decision_choice": "supersede", "card_fields": {"by": "superseded_by", "at": "superseded_at", "owner_words": "superseded_owner_words", "owner_ref": "superseded_owner_ref", "decision_id": "superseded_decision_id"}, "carry_branch": {"card_field": "carried_from", "successor_states": ["pending"], "amendment_type": "supersede_carry_branch", "note": "AIPOS-F186(gap #190, chris 理想 HBLX-16/17 实撞): `queue supersede --carry-branch` = 撤换时新卡承继原卡卡分支与已做工作(顾问起草的在途卡契约需更正 / Owner 中途改目标同一命令)。预演列原卡分支名 / tip / 工作树路径 / 未提交改动计数; 拒: 原卡工作树有未提交改动(不代提交, 先让执行体在原卡分支提交)/ 原卡无卡分支 / 新卡不在 successor_states 或已认领 / 新卡卡分支已存在 / 新卡与原卡解析到不同产品仓 / 新卡已记不同承继。确认: 决策记录落盘后经既有 pending 卡修订唯一实现 board_adapter.amend_task 写新卡卡面 card_field = {task_id, branch, tip}(修订记录 amendment_type 同本声明)再搬原卡; 原卡分支与工作树保留不删。认领: 全产品唯一建树 next_resolver._ensure_worktree 在卡分支尚不存在时以记录 tip 为起点建卡分支(原卡分支当前 tip ≠ 记录 = 拒认领, 队列与记录零变更), 认领输出写「承继自 <原卡> <分支>@<tip>」; my-tasks 开工面 / card render 显示承继来源并提示先把当前 base_branch 合入(base_sync)。审计 / 交回判据 / 合入: 差异基线仍为 base_branch(三点 diff base...卡分支 含承继提交, 一并审), commit_sha / tree_hash 判据不变; queue_close 结案记录写 carried_from。"}, "note": "AIPOS-F184 件③(gap #186): 顾问凭 Owner 裁决撤换在途卡(lybra queue supersede, 唯一实现 board_adapter.supersede_task → queue_mutation.mutate_queue_task 搬卡 + 门侧同一预演 / 执行 board_adapter.record_owner_decision + execute_dry_run 落 owner_decision_record, 与 owner decide --relayed-by 同一记录类型与写路径)。选「withdraw 的带 superseded_by 变体」(终态 = 既有 withdrawn 队列目录)而非新增队列目录 superseded: withdrawn 已是全产品统一的「不再推进」终态(看板 / 收件箱 / loop / lint / 落账判据都按它识别), 新目录须改 enums queue_state 与全部读方 = 第二套终态; 撤换与撤回的差别只在卡面多记 superseded_by 与 Owner 原话, 收件箱该卡事项随卡进 withdrawn 自动消失。actor_role_class = 执行者须为该角色类实例(custom_roles.authorize_instance_class 唯一判定; 不须执行体身份, 不受 withdraw 在途保护(queue_mutations.in_transit_guard, AIPOS-F234)——Owner 裁决即授权); successor_states = 新卡须已在队列的这些状态之一(不存在 / 已撤回 = 拒); card_fields = 卡面写入的键(AIPOS-F213 件⑤: 角色 → 键名, 角色恰为 by / at / owner_words / owner_ref / decision_id, 键名须为 card.schema fields 已声明字段; transition_engine supersede 分支经 queue_mutation.supersede_declaration 读本表写卡面, 不写死键名; card.schema fields 声明); decision_choice = 决策记录 allowed_next_action(verbs.lybra_owner_inbox.options 同名选项)。原卡工作树与卡分支不删, 由结案清理处理。"}
+      "claim": {
+        "node": "N1"
+      },
+      "block": {
+        "from_states": [
+          "claimed"
+        ],
+        "to_state": "blocked"
+      },
+      "complete": {
+        "from_states": [
+          "claimed"
+        ],
+        "to_state": "completed"
+      },
+      "reopen": {
+        "from_states": [
+          "blocked",
+          "completed"
+        ],
+        "to_state": "pending",
+        "round_boundary": {
+          "description": "AIPOS-F252 件③(KIWIWEB-003 阻塞却已 completed, 原卡无合法接续): reopen = 开新一轮。轮界 = 一条事件记录(record_writer.write_records_atomic kind event, 记录号前缀 record_id_prefix, 落 records/events/<卡>/), 只追加不改历史。推导核与门(next_resolver._read_task_records 的 latest_* 、finalization_record.existing_finalization_records、门 queue close)只认轮界之后(记录文件名时刻 ≥ 最新轮界时刻)的本卡记录: 旧轮的交回 / 派审 / 裁决 / 合入 / 结案记录原样留档但不拦新一轮(新一轮从认领起照常走 N1→N6, 复审轮卡号照常演进)。同时把本卡执行体交回报告(若有)原样移到报告落点下 archive_dir(新一轮认领重建骨架, 旧报告不被当成新交回); 移动与轮界记录随 reopen 同一次落账(queue_writers)。已审计提交判定(deployment_authorization.commit_pass_coverage)不受轮界影响: 旧轮门生 PASS 只覆盖它绑定的提交; 发布授权额度按根业务卡计(同卡新一轮认领不另扣); 计划记录按计划哈希逐份复核(旧轮计划不被新提交复用)。",
+          "event_type": "queue_reopen_round",
+          "record_id_prefix": "reopen_round",
+          "archive_dir": "rounds/round-{round}",
+          "record_fields": [
+            "record_type",
+            "event_type",
+            "task_id",
+            "round",
+            "from_state",
+            "reopened_at",
+            "reopened_by",
+            "reason",
+            "archived_report"
+          ]
+        },
+        "advisor_actor": {
+          "description": "AIPOS-F282 件①(11-02 AIPOS-F279 实撞: 交回 outcome=blocked 转 blocked 后续跑出口要 reopen 的 actor = 本卡认领执行实例, 顾问以自身实例 reopen 被搬卡执行器拒 Current actor does not match assigned_to or agent_instance; 顾问用执行体身份敲门动词 = 冒用身份, 只能 Owner 亲手敲, 违反 F252 设计本意与 P6 卡住即有出路): 源队列目录 ∈ from_states 的卡 reopen 时, actor 除本卡认领执行实例(既有判定, 不变)外, 也接受本项目顾问类实例: 实例角色类 = actor_role_class(custom_roles.authorize_instance_class 唯一判定, 读 roles 注册表, 自定义角色按其内建类)且实例名项目段属本项目(naming_profile.instance_project_segment: roles.schema naming.template 的 project 段 ∈ project.json naming_profile 项目段及别名)。判定唯一实现 queue_mutation.reopen_advisor_refusal; 放行时搬卡执行器(mutate_queue_task)不按卡归属判 actor(validator current_actor 置空, 与 withdraw / supersede 同一做法), 卡面 reopened_by 与轮界记录 reopened_by 如实记顾问实例。其余源状态(completed)与其余队列变更(claim / block / complete / withdraw / adopt / supersede)的 actor 判定不变。拒因文案 = config.schema owner_texts.reopen_exit.actor_refused(双语)。推导核续跑出口(owner_texts.reopen_exit.resume)的 actor = 驱动方顾问实例: loop 运行记录 driver(本卡最新一份有 driver 的运行记录; loop 进程内 = 本次 --actor), 不合本判定 = 占位(owner_texts.reopen_exit.advisor_placeholder)。",
+          "from_states": [
+            "blocked"
+          ],
+          "actor_role_class": "advisor"
+        }
+      },
+      "withdraw": {
+        "from_states": [
+          "pending",
+          "claimed",
+          "blocked"
+        ],
+        "to_state": "withdrawn",
+        "owner_ruling_required_from": [
+          "blocked"
+        ],
+        "owner_ruling_note": "AIPOS-F170 件①: blocked 卡可撤, 但须带 Owner 裁决引用(owner_ruling_ref = 治理根内已落的 owner_decision_record 的 decision_id, 记录 task_id 须为本卡、allowed_next_action 须为 lybra_owner_inbox 中 effect=withdraw_card 的选项); 缺 / 对不上 = 拒(预演只核引用形, 记录未落时由 owner decide 先落记录再执行)。唯一读取口 queue_mutation.withdraw_owner_ruling_states; 撤回原因写入卡面 withdrawal_reason(含裁决引用)。"
+      },
+      "adopt": {
+        "from_states": [
+          "claimed"
+        ],
+        "to_state": "claimed",
+        "declaration": "nodes.N1.adoption"
+      },
+      "supersede": {
+        "from_states": [
+          "pending",
+          "claimed",
+          "blocked"
+        ],
+        "to_state": "withdrawn",
+        "actor_role_class": "advisor",
+        "successor_states": [
+          "pending",
+          "claimed",
+          "blocked",
+          "completed"
+        ],
+        "decision_choice": "supersede",
+        "card_fields": {
+          "by": "superseded_by",
+          "at": "superseded_at",
+          "owner_words": "superseded_owner_words",
+          "owner_ref": "superseded_owner_ref",
+          "decision_id": "superseded_decision_id"
+        },
+        "carry_branch": {
+          "card_field": "carried_from",
+          "successor_states": [
+            "pending"
+          ],
+          "amendment_type": "supersede_carry_branch",
+          "note": "AIPOS-F186(gap #190, chris 理想 HBLX-16/17 实撞): `queue supersede --carry-branch` = 撤换时新卡承继原卡卡分支与已做工作(顾问起草的在途卡契约需更正 / Owner 中途改目标同一命令)。预演列原卡分支名 / tip / 工作树路径 / 未提交改动计数; 拒: 原卡工作树有未提交改动(不代提交, 先让执行体在原卡分支提交)/ 原卡无卡分支 / 新卡不在 successor_states 或已认领 / 新卡卡分支已存在 / 新卡与原卡解析到不同产品仓 / 新卡已记不同承继。确认: 决策记录落盘后经既有 pending 卡修订唯一实现 board_adapter.amend_task 写新卡卡面 card_field = {task_id, branch, tip}(修订记录 amendment_type 同本声明)再搬原卡; 原卡分支与工作树保留不删。认领: 全产品唯一建树 next_resolver._ensure_worktree 在卡分支尚不存在时以记录 tip 为起点建卡分支(原卡分支当前 tip ≠ 记录 = 拒认领, 队列与记录零变更), 认领输出写「承继自 <原卡> <分支>@<tip>」; my-tasks 开工面 / card render 显示承继来源并提示先把当前 base_branch 合入(base_sync)。审计 / 交回判据 / 合入: 差异基线仍为 base_branch(三点 diff base...卡分支 含承继提交, 一并审), commit_sha / tree_hash 判据不变; queue_close 结案记录写 carried_from。"
+        },
+        "note": "AIPOS-F184 件③(gap #186): 顾问凭 Owner 裁决撤换在途卡(lybra queue supersede, 唯一实现 board_adapter.supersede_task → queue_mutation.mutate_queue_task 搬卡 + 门侧同一预演 / 执行 board_adapter.record_owner_decision + execute_dry_run 落 owner_decision_record, 与 owner decide --relayed-by 同一记录类型与写路径)。选「withdraw 的带 superseded_by 变体」(终态 = 既有 withdrawn 队列目录)而非新增队列目录 superseded: withdrawn 已是全产品统一的「不再推进」终态(看板 / 收件箱 / loop / lint / 落账判据都按它识别), 新目录须改 enums queue_state 与全部读方 = 第二套终态; 撤换与撤回的差别只在卡面多记 superseded_by 与 Owner 原话, 收件箱该卡事项随卡进 withdrawn 自动消失。actor_role_class = 执行者须为该角色类实例(custom_roles.authorize_instance_class 唯一判定; 不须执行体身份, 不受 withdraw 在途保护(queue_mutations.in_transit_guard, AIPOS-F234)——Owner 裁决即授权); successor_states = 新卡须已在队列的这些状态之一(不存在 / 已撤回 = 拒); card_fields = 卡面写入的键(AIPOS-F213 件⑤: 角色 → 键名, 角色恰为 by / at / owner_words / owner_ref / decision_id, 键名须为 card.schema fields 已声明字段; transition_engine supersede 分支经 queue_mutation.supersede_declaration 读本表写卡面, 不写死键名; card.schema fields 声明); decision_choice = 决策记录 allowed_next_action(verbs.lybra_owner_inbox.options 同名选项)。原卡工作树与卡分支不删, 由结案清理处理。"
+      }
     },
     "linked_audit_withdrawal": {
       "description": "AIPOS-F230 件⑤(10-24 chris supersede HBLX-24BV / 35V / 39V 后, 其审计卡 24BVR / 35VR / 39VR2 被晾在 claimed / pending, 须顾问逐张手工 withdraw): supersede / withdraw 业务卡时, 其在途审计卡(被审卡 = 本卡的审计轮 audit_derivation.audit_round_ids 与补充审计卡 audit_derivation.supplementary_audit_cards 中, 队列状态 ∈ states 者; 查找唯一实现 queue_mutation.in_flight_audit_cards)同一操作内一并撤回: 预演列出(应答 data.linked_audits, texts.preview), 确认在业务卡搬卡成功后逐张撤回(唯一实现 queue_mutation.withdraw_linked_audits, 搬卡执行器 mutate_queue_task withdraw 同一路径), 审计卡卡面 withdrawal_reason = texts.reason(点名业务卡与操作), 结果进应答 data.linked_audits 与写出清单(随业务卡落账); 审计工作树按撤回同一清理(worktree_cleanup.cleanup_after trigger=withdraw)。某张审计卡撤回失败 = 业务卡照撤, 应答该条 ok=false 与拒因 + 补撤命令(fail-loud, 不回滚)。同轮补正(nodes.N4.same_round)撤本轮未认领审计卡同经此。",
@@ -1654,7 +2059,30 @@
         "scan_failed": "孤儿审计卡 {task_id}({state})撤回失败: {reason}; 单张补撤: {command}"
       }
     },
-    "correct": {"description": "AIPOS-F207 件②(gap #216, chris 理想 HBLX-27 实撞: 审计误给 PASS_WITH_NOTES 后自动结案, Owner 批准纠正并重派; owner inbox 不列已结案卡、roadmap verify --result mismatch 只对 owner_check 标准、supersede 只对 pending/claimed/blocked——无「Owner 推翻已结案卡」正门): `lybra queue correct` = Owner 纠正已结案卡的唯一正门(唯一实现 board_adapter.correct_closed_task)。不搬卡、不改原卡面、不改原 closure / 裁决 / 交回记录(指纹不变), 只追加: ① Owner 决策记录(既有 owner_decision_record, 与 owner decide --relayed-by / queue supersede 同一构造 owner_inbox.queue_ruling_payload 与写路径 board_adapter.record_owner_decision + execute_dry_run; allowed_next_action = decision_choice, 即 lybra_owner_inbox.options 同名选项); ② 争议标记记录(records/events/<卡>/<dispute_event_type>_<时刻>.md, 记决策 id / 承接卡 / 被争议的 closure 与裁决记录路径与 sha256 / Owner 原话 / 理由; 唯一读取 task_complexity.closure_disputes); ③ 承接卡(followup: 起草经路线图修复卡同一起草函数 roadmap.followup_draft_payload, 继承 inherit_fields + 原卡 milestone / criteria, rebind_fields 里等于原卡号的路径段改指承接卡, ref_field = 决策 id; 经 draft_writer.create_draft + publish_draft 发布, 签发实例 = 转达顾问)。推导侧把争议标记当新输入(不改历史): 依赖判定(task_complexity.unmet_dependencies, card.schema dependency_gate.disputes)不再认原结案; 路线图标准推导(roadmap_drift._criterion_verification)不认原卡为已验证, 无其他已验证挂接卡 = 「不符」并列承接卡; 收件箱「已定待转达」(owner_inbox relays)在承接卡未开跑时给转达话术。from_states = 原卡须在的队列状态; actor_role_class = 转达人(--relayed-by)须为该角色类实例(custom_roles.authorize_instance_class); 同一卡已有争议标记 = 拒(一次纠正一张承接卡; 承接卡结案后若仍不符, 再纠正承接卡)。", "from_states": ["completed"], "actor_role_class": "advisor", "decision_choice": "closed_card_correction", "dispute_event_type": "closure_disputed", "disputed_record_kinds": ["closures", "audit_verdicts", "returns"], "followup": {"task_id_template": "{task_id}C{round}", "inherit_fields_ref": "transitions.queue_mutations.followup_inherit_fields", "rebind_fields": ["output_target", "lane.paths"], "ref_field": "owner_check_ref", "note": "承继字段 = inherit_fields_ref 所引单基表(AIPOS-F214 件①, 与路线图修复卡同一张表), 外加承继来的 task_class 声明的必填字段(enums.schema task_class required_fields, 与路线图修复卡同一起草函数); milestone / criteria 取原卡(原卡未挂路线图 = 不带); artifacts 只留挂在原卡 criteria 上的项(同修复卡口径)。rebind_fields: 值(或列表元素)按 / 分段, 等于原卡号的段换成承接卡号(只写治理根卡的产物落点 5_tasks/records/returns/<卡>/ 等), 其余原样。"}},
+    "correct": {
+      "description": "AIPOS-F207 件②(gap #216, chris 理想 HBLX-27 实撞: 审计误给 PASS_WITH_NOTES 后自动结案, Owner 批准纠正并重派; owner inbox 不列已结案卡、roadmap verify --result mismatch 只对 owner_check 标准、supersede 只对 pending/claimed/blocked——无「Owner 推翻已结案卡」正门): `lybra queue correct` = Owner 纠正已结案卡的唯一正门(唯一实现 board_adapter.correct_closed_task)。不搬卡、不改原卡面、不改原 closure / 裁决 / 交回记录(指纹不变), 只追加: ① Owner 决策记录(既有 owner_decision_record, 与 owner decide --relayed-by / queue supersede 同一构造 owner_inbox.queue_ruling_payload 与写路径 board_adapter.record_owner_decision + execute_dry_run; allowed_next_action = decision_choice, 即 lybra_owner_inbox.options 同名选项); ② 争议标记记录(records/events/<卡>/<dispute_event_type>_<时刻>.md, 记决策 id / 承接卡 / 被争议的 closure 与裁决记录路径与 sha256 / Owner 原话 / 理由; 唯一读取 task_complexity.closure_disputes); ③ 承接卡(followup: 起草经路线图修复卡同一起草函数 roadmap.followup_draft_payload, 继承 inherit_fields + 原卡 milestone / criteria, rebind_fields 里等于原卡号的路径段改指承接卡, ref_field = 决策 id; 经 draft_writer.create_draft + publish_draft 发布, 签发实例 = 转达顾问)。推导侧把争议标记当新输入(不改历史): 依赖判定(task_complexity.unmet_dependencies, card.schema dependency_gate.disputes)不再认原结案; 路线图标准推导(roadmap_drift._criterion_verification)不认原卡为已验证, 无其他已验证挂接卡 = 「不符」并列承接卡; 收件箱「已定待转达」(owner_inbox relays)在承接卡未开跑时给转达话术。from_states = 原卡须在的队列状态; actor_role_class = 转达人(--relayed-by)须为该角色类实例(custom_roles.authorize_instance_class); 同一卡已有争议标记 = 拒(一次纠正一张承接卡; 承接卡结案后若仍不符, 再纠正承接卡)。",
+      "from_states": [
+        "completed"
+      ],
+      "actor_role_class": "advisor",
+      "decision_choice": "closed_card_correction",
+      "dispute_event_type": "closure_disputed",
+      "disputed_record_kinds": [
+        "closures",
+        "audit_verdicts",
+        "returns"
+      ],
+      "followup": {
+        "task_id_template": "{task_id}C{round}",
+        "inherit_fields_ref": "transitions.queue_mutations.followup_inherit_fields",
+        "rebind_fields": [
+          "output_target",
+          "lane.paths"
+        ],
+        "ref_field": "owner_check_ref",
+        "note": "承继字段 = inherit_fields_ref 所引单基表(AIPOS-F214 件①, 与路线图修复卡同一张表), 外加承继来的 task_class 声明的必填字段(enums.schema task_class required_fields, 与路线图修复卡同一起草函数); milestone / criteria 取原卡(原卡未挂路线图 = 不带); artifacts 只留挂在原卡 criteria 上的项(同修复卡口径)。rebind_fields: 值(或列表元素)按 / 分段, 等于原卡号的段换成承接卡号(只写治理根卡的产物落点 5_tasks/records/returns/<卡>/ 等), 其余原样。"
+      }
+    },
     "worktree_cleanup": {
       "description": "AIPOS-F187 件③④(10-18 顾问实况: 卡结案后卡工作树与审计工作树一直留着, lybra 每卡顾问手工 git worktree remove, chris android-app / ios-app 两仓存约 40 个已结案卡的工作树): 卡工作树与审计工作树的清理判据唯一声明。唯一实现 tools/aipos_cli/worktree_cleanup(judge_worktree 判一棵树; cleanup_card_worktrees = 结案(门生 close / 顾问复核结案 conclude)/ 撤回 / 撤换后自动清理一张卡; cleanup_project_worktrees = `lybra project cleanup-worktrees` 存量批量)。对象 = 卡工作树 + 其审计轮工作树(<卡ID>R、<卡ID>R2…, audit_derivation.audit_round_ids)+ 补审卡工作树(audit_derivation.supplementary_audit_cards)+ 卡面 carried_from 所指原卡的树(承继卡结案时); 落点 = next_resolver.card_worktree_location(与认领建树同一推导, 多仓按卡 lane.repo)。判据(依次): 工作树不在盘 = absent(无事); 所属卡(审计树 = 审计卡或其被审卡任一)不在 terminal_states(投影, 见 projected_states)= in_flight(留); 有卡在 carry_protect_states(投影)且卡面 carried_from.task_id = 所属卡 = carried(留至承继卡认领, AIPOS-F186); 未提交改动(git status --porcelain --untracked-files=all 计数, 与 F186 承继判定同一实现 worktree_cleanup.uncommitted_count)> 0 = dirty(不碰, 报路径与改动计数); 读不出 = unreadable(不碰, 报原因); 否则 = remove(`git worktree remove`, 不加 --force; 分支保留不删)。删失败 = failed(报原因), 绝不影响结案 / 撤回 / 撤换本身(失败只进输出与记录)。自动清理写 records/events/<卡>/worktree_cleanup_<时刻>.md(event_type = event_type; 有任一树在盘才写)并随该卡落账; 结案输出(close 应答 data.worktree_cleanup)与 loop status(结案后取下一张的 detail)报保留的树。批量命令跨 project.json repos.items 全部仓: 列每仓工作树根(next_resolver._resolve_worktree_root)下的卡工作树, 目录名查不到卡 = unknown(留, 只列)。",
       "triggers": {
@@ -1663,15 +2091,33 @@
         "supersede": "board_adapter.supersede_task 原卡进 withdrawn 之后(--carry-branch 时新卡记了 carried_from, 原卡树按 carried 保留)",
         "conclude": "AIPOS-F209 件②: board_adapter.mark_concluded_task(顾问复核结案, CLI `lybra mark-concluded` 与 MCP lybra_mark_concluded 同一写路径)卡移入 completed/ 之后; 应答 data.worktree_cleanup"
       },
-      "closing_triggers": ["close", "conclude"],
+      "closing_triggers": [
+        "close",
+        "conclude"
+      ],
       "closing_triggers_description": "AIPOS-F209: 结案类触发(属 triggers 键)——承继卡结案时一并清卡面 carried_from 所指原卡的树(cleanup_after include_carried_source); 撤回 / 撤换不清原卡树",
       "projected_states": "AIPOS-F214 件③(F208 P2-2: 原 terminal_states / carry_protect_states 两份手写集合与 enums 终态、撤换承继 successor_states 只校验子集): 本段不再另列状态集合, 读取口 worktree_cleanup.cleanup_declaration 投影——terminal_states = enums.schema queue_state 中 terminal=true 的值(task_loader.QUEUE_TERMINAL_STATES); carry_protect_states = queue_mutations.transitions.supersede.carry_branch.successor_states(承继卡未认领 = 新卡仍在撤换承继允许的状态, 原卡树须留到承继卡认领建树)。本段再写这两个键 = SchemaLoadError(防第二份)。",
       "event_type": "worktree_cleanup",
-      "actions": ["absent", "in_flight", "carried", "dirty", "unreadable", "remove", "removed", "failed", "unknown", "claim_residue", "residue_removed"],
+      "actions": [
+        "absent",
+        "in_flight",
+        "carried",
+        "dirty",
+        "unreadable",
+        "remove",
+        "removed",
+        "failed",
+        "unknown",
+        "claim_residue",
+        "residue_removed"
+      ],
       "claim_residue": {
         "description": "AIPOS-F285(11-03 岚图 LANTU-BC3 实撞: 门认领客户端 180s 未应答, 门侧已建卡分支; 重跑认领时 git worktree add 在负载下 30s 超时被杀, 留下半建工作树(管理目录无 index、带「初始化」锁)与 0 提交分支, 卡仍 pending, 清理命令判 dirty 不碰, 只能撤卡重发)。认领半成品的唯一判定 worktree_cleanup.judge_claim_residue(门认领建树 next_resolver._ensure_worktree 与清理 judge_worktree 同读)。适用: 卡无门生认领记录(claims/<卡>/ 无 claim_* 门生记录 = 从未认领成功; 有记录的返工 / 重开走原路径, 行为不变)、非审计取证树、非收编(start_point); 建树侧只在门认领路径(queue_mutation claim 传 claim_attempt=True)判, 修树(queue repair)/ 其他建树入口不判; 清理侧只判 queue_states 内的卡。基线 = 卡面 carried_from.tip(撤换承继)否则 N5.branch_integration.base_branch。判定(依次): 卡分支不在且落点不在 = none; 卡分支有基线之外的提交 = refuse(commits, 可能是他人产物); 卡分支已检出在落点之外的工作树 = refuse(occupied, 分支被他处占用); 落点在盘但不是该仓登记的卡分支工作树 = refuse(foreign); 落点是卡分支工作树但未建完(管理目录无 index: 检出被中断)= rebuild(去锁、强删半建树后在既有分支上重建; 清理 = 可清); 落点登记着但目录已不在 = rebuild(prune 后重建); 落点是建完的卡分支工作树: 有未提交改动 = refuse(dirty), 干净 = reuse(幂等续用, 认领不拒); 只有分支(0 提交、无工作树)= reuse(在既有分支上建树, 原行为)。refuse 一律给出口(texts.refuse_*), 队列与记录零变更。清理: `lybra project cleanup-worktrees [--task-id <卡>]` 预演列 claim_residue(可清), --confirm 删工作树(git worktree remove --force; 带锁先 unlock)并删 0 提交卡分支(删前复核仍 0 提交), 结果 residue_removed; 只清判为认领残留的这一张卡, 不碰他卡与有提交的分支。结案 / 撤回 / 撤换后的自动清理不删残留, 只在保留清单里点名并给清理命令。文案 verbs.schema lybra_project_cleanup_worktrees.claim_residue_texts(中英双语, i18n 唯一读取器)。",
         "incomplete_marker": "index",
-        "queue_states": ["pending", "withdrawn"],
+        "queue_states": [
+          "pending",
+          "withdrawn"
+        ],
         "queue_states_description": "清理判据只对这些队列状态的卡判认领残留(认领未落 = pending; 撤卡 = withdrawn)。已认领 / 在审 / 已结案等状态即使缺门生认领记录(人肉期卡、旧夹具)也不判残留, 走原判据。门认领建树时卡仍在 pending(只由认领路径传 claim_attempt 启用判定, 修树 / 收编 / 其他建树入口不判)。"
       }
     }
@@ -1735,7 +2181,12 @@
         "cli_local": "治理根 .lybra/role instance → connection.json 驱动方 token agent_instance(next_resolver._driver_actor)"
       },
       "field": "submitted_by",
-      "applies_to": ["claim", "return", "audit_verdict", "closure"],
+      "applies_to": [
+        "claim",
+        "return",
+        "audit_verdict",
+        "closure"
+      ],
       "dispatch_exception": "audit_dispatch 的 actor = 驱动方实例(roles.schema driver.role_class 对应的驱动方; 唯一实现 next_resolver._driver_actor: loop --actor → 治理根 .lybra/role instance → connection.json 驱动方 token 绑定实例, 解析不到 = 不可推导点名缺项; AIPOS-F102 件①), 不按 claimer 判(派审时审计卡尚未认领)"
     }
   },
@@ -1799,7 +2250,17 @@
     "report_refusal_clause": "缺任一项或仍为占位, 报告被拒收",
     "report_header_yaml": {
       "description": "AIPOS-F233 件⑥(10-25 AIPOS-F225R / F232R 审计报告头 `model: glm-5.3 (provider: kiwiai)` 未加引号致 YAML 解析失败两次): 报告头 YAML 常见笔误的预防与容错(唯一声明)。预防: 执行 / 审计开工提示与 lybra kickoff 的报告必填行(next_resolver.render_report_field_lines 唯一渲染)末尾附 quote_rule(值含冒号须加引号, 自由文本键示例)。容错: frontmatter 唯一解析口(frontmatter._parse_frontmatter_uncached)解析失败时, 对 free_text_keys 所列顶层键、值为不带引号的单行 plain scalar 且含「: 」者, 按整行值加双引号重解析一次; 成功 = 用重解析结果(报告原文不改), 产物入口(artifact_ingest.validate_task_artifact)对本卡报告附 repair_note(frontmatter.frontmatter_repair_notes 唯一判定); 不成功(另有 YAML 错)/ 非声明键同类错 = 照旧读不出(INGEST_FRONTMATTER_UNREADABLE, 修报告头例行修法)。清单只追加。",
-      "free_text_keys": ["model", "harness", "provider", "runtime", "agent", "title", "summary", "note", "notes"],
+      "free_text_keys": [
+        "model",
+        "harness",
+        "provider",
+        "runtime",
+        "agent",
+        "title",
+        "summary",
+        "note",
+        "notes"
+      ],
       "quote_rule": "- 报告头 YAML: 值含冒号(`: `)须加引号, 自由文本键({keys})同此, 如 `model: \"glm-5.3 (provider: kiwiai)\"`(不加引号 = YAML 读不出, 报告被拒收)",
       "repair_note": "报告头第 {line_no} 行自由文本键 {key} 的值含冒号未加引号(`{line_text}`), 已按整行值加引号读出(AIPOS-F233 件⑥ 容错; 报告原文未改, 下次请加引号)"
     },
@@ -1807,15 +2268,32 @@
     "report_placeholder": {
       "description": "AIPOS-F215 件①(gap #219, AIPOS-F213R 审计 F-1: 执行体在第二次全量未完时先写 RETURN.md, 正文含 RUNALL_TIP2_PLACEHOLDER / RESIDUAL_PLACEHOLDER 占位与预写计数; loop 以文件出现即续推, 产物入口只核 frontmatter, 门交回未拒正文占位): 交回 / 审计报告正文占位的唯一判据声明——与认领骨架的「待填写」占位(record_writer.build_<return|verdict>_skeleton_markdown; frontmatter 值判据 next_resolver._is_placeholder_value 同读 skeleton_prefix)同一判据族, 不另立正则表。判定唯一实现 validation_common.report_body_placeholders: 产物入口 artifact_ingest(交回 return 与审计裁决 verdict 同判, 拒因码 rejection_category, 拒因逐条指出行号与该行原文)与门交回自检 board_adapter._check_return_not_skeleton(经 validation_common.check_placeholder_in_text)同读。loop 等待判据不改(仍以报告文件出现为交回信号), 本判据在入门兜底; 写报告一方按 write_last_rule 最后落盘。",
       "skeleton_prefix": "(待填写",
-      "token_suffixes": ["_PLACEHOLDER"],
-      "slot_markers": ["(待填写)", "(PASS / FAIL", "(无验收清单)", "TODO", "FIXME", "TBD", "PLACEHOLDER"],
-      "slot_separators": [":", "：", "="],
+      "token_suffixes": [
+        "_PLACEHOLDER"
+      ],
+      "slot_markers": [
+        "(待填写)",
+        "(PASS / FAIL",
+        "(无验收清单)",
+        "TODO",
+        "FIXME",
+        "TBD",
+        "PLACEHOLDER"
+      ],
+      "slot_separators": [
+        ":",
+        "：",
+        "="
+      ],
       "slot_strip": ".,;:!?。，；：！？",
       "rule": "逐行判(行号 = 报告文件行号, 含 frontmatter): ① 填空位 = 整行内容(去列表 / 引用 / 强调标记)、首个标签分隔符(slot_separators)之后的值、表格行的各单元格; 某填空位以 skeleton_prefix 起首, 或(表格单元格除外: 表头 / 清单列可正当写 TBD 等字样)去首尾标点(slot_strip)后等于 slot_markers 之一 = 占位(句中引用占位字样不算, AIPOS-F65C 件④); ② 去掉反引号 `…` 与双引号 \"…\" 包住的引用后, 行内出现以 token_suffixes 结尾的大写填空词(如 RUNALL_TIP2_PLACEHOLDER)= 占位; ③ 围栏代码块(``` 起止)内只认整行即占位(以 skeleton_prefix 起首, 或整行为 token_suffixes 填空词), 代码行内出现不算。",
       "rejection_category": "INGEST_REPORT_UNFILLED",
       "rejection": "{category}: {path} 正文仍有占位 {count} 处: {lines}。出口: {writer}在全部证据完成后把这些行填实(先写临时名再改名落盘), 产品重新入门",
       "line_item": "第 {line} 行「{text}」",
-      "writers": {"return": "写该交回报告的执行体", "verdict": "写该审计报告的审计体"},
+      "writers": {
+        "return": "写该交回报告的执行体",
+        "verdict": "写该审计报告的审计体"
+      },
       "temp_suffix": ".tmp",
       "write_last_rule": "全部证据(全量 / 两边基线 / 残留进程原文等)都完成后, 最后才写报告: 先写临时名 `{temp}`(不以 .md 结尾, 产品不认作报告), 写完再改名为 `{report}`(产品以报告文件出现为交回信号, loop 一见即续推); 报告正文仍有占位(认领骨架的待填写行、*_PLACEHOLDER 式填空词、整行 TODO / TBD 等)= 入门即拒并指出行号。",
       "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report=报告路径); 开工稿 verbs lybra_kickoff.texts.return_write_last 与执行 / 审计章程占位 {{return_write_last_rule}} / {{verdict_write_last_rule}} 同读。"
@@ -1823,15 +2301,28 @@
     "return": {
       "root_key": "return_root",
       "location_pattern": "<return_root>/<task_id>/<candidate>",
-      "return_file_candidates": ["RETURN.md", "return-*.md", "return_*.md", "*.md"],
+      "return_file_candidates": [
+        "RETURN.md",
+        "return-*.md",
+        "return_*.md",
+        "*.md"
+      ],
       "candidate_rule": "按候选顺序取首个存在的; 通配候选取 mtime 最新; 骨架(一句话结论为占位)不算",
-      "required_frontmatter": ["commit_sha", "tree_hash", "branch"],
+      "required_frontmatter": [
+        "commit_sha",
+        "tree_hash",
+        "branch"
+      ],
       "field_hints": {
         "commit_sha": "卡分支 {branch} tip 的完整 40 位 sha(git rev-parse {branch})",
         "tree_hash": "该 commit 的 tree(git rev-parse <commit_sha>^{tree})",
         "branch": "卡分支名 {branch}"
       },
-      "optional_frontmatter": ["repo", "model", "outcome"],
+      "optional_frontmatter": [
+        "repo",
+        "model",
+        "outcome"
+      ],
       "outcome": {
         "description": "AIPOS-F252 件②: 交回结果声明(单一声明; 读取口 next_resolver.return_outcome_declaration, 值域读 enums.schema return_outcome)。执行体在交回报告 frontmatter 写 outcome: done | blocked(可选键; 缺 = default, 兼容规则 compat_rule)。产物入口校验值域(不在值域 = reject_category 拒, 零写入); 门交回记录(board_adapter._mcp_return_record_plan)按同一读口把报告声明的值写进记录 record_field(缺 = 不写, 存量记录同形)。推导核(next_resolver)与门侧结案(queue close)只读交回记录上的值(本轮最新交回, 轮界见 queue_mutations.transitions.reopen.round_boundary)——不读交回后可能被改写的报告。",
         "field": "outcome",
@@ -1873,7 +2364,10 @@
       "summary_source": {
         "description": "AIPOS-F148 件②(gap #112): 交回「就绪」判据的摘要来源声明——不再写死 lybra 模板节名。推导核就绪判据 next_resolver._check_return_artifact、推导核交回步 result_summary、artifact ingest 摘要检查同用唯一解析 next_resolver.extract_return_summary_text(content, source); source = 项目声明(project.json return_summary_source, config.schema project_json.schema.return_summary_source, 唯一读取口 workspace_config.return_summary_source)逐键覆盖本节缺省。",
         "frontmatter_keys": [],
-        "section_markers": ["一句话结论", "## 一句话"],
+        "section_markers": [
+          "一句话结论",
+          "## 一句话"
+        ],
         "rule": "先 frontmatter_keys(按列序取首个非占位值; 占位 = 空 / `(待填写` 前缀 / `<` 起首), 再 section_markers(正文中首个含任一标记的行之后首个非空行; 遇 `##` 起首行止; 该行去首尾 `*` 与句末「。」; `(待填写` 前缀 = 骨架占位 → 未就绪)。缺省 frontmatter_keys=[] + section_markers 两标记 = AIPOS-F148 前的写死判据原样(lybra 现行 RETURN 模板与已接入项目格式行为不变)。",
         "not_ready": "Return 已落盘而所有摘要来源都取不到: 若必填 frontmatter(required_frontmatter)也仍为占位 = 执行体还在写(认领骨架), loop 继续等待; 必填 frontmatter 已填实值(执行体已自认交回)而摘要缺 = 推导核判 artifact_invalid(loop exit 4), missing_records 原文列出所查的 frontmatter 键与正文节标记及补法, 不再空等到超时。声明不合(RETURN_SUMMARY_SOURCE_INVALID)= 同判 artifact_invalid 并给出口(fail-closed)。",
         "verdict_reports": "审计报告的 findings_summary 提取同一解析、取本节缺省(审计报告是产品模板, 不读项目覆盖)"
@@ -1882,7 +2376,9 @@
         "description": "AIPOS-F197 件②(gap #178/#201): 只写治理根的执行卡(不建卡工作树 / 卡分支, 判据唯一 next_resolver.card_needs_worktree; 交付主体非固定候选 enums.schema task_mode.candidate_subject)的交回契约分形——无分支三键(commit_sha / tree_hash / branch 不要求), 改为治理根落点证据: Return frontmatter 列产出文件清单, 产品逐个计算 sha256 并核对(存在 / 普通文件 / 非符号链接 / 真实路径在治理根内 / 写权限边界对本卡执行角色放行 mutate), 得产出清单与清单指纹。交回记录(门 queue_return)绑定该清单(next_resolver.return_binding_subject: artifact_subject.kind=governance_outputs), 顾问复核结案(mark-concluded)/ 声明独立审计时的裁决(入口 + 门侧裁决预演)/ N5 无合入 finalize 同核「此刻清单指纹 = 交回绑定指纹」, 交回后产出被改 = 拒(须重交回)。建树卡契约(上两层 required_frontmatter / checks)不变。",
         "applies": "card_needs_worktree == false 且非 subject=candidate 的执行卡(task_mode docs / governance / config 等只写治理根的卡); 其审计卡(声明 audit: required 时)按 verdict.governance_root",
         "single_implementation": "tools/aipos_cli/next_resolver.governance_outputs_manifest(读取口 card_governance_outputs 判适用; 契约渲染 report_frontmatter_contract(governance=True); ingest artifact_ingest._validate_task_artifact; 门交回绑定 return_binding_subject)",
-        "required_frontmatter": ["outputs"],
+        "required_frontmatter": [
+          "outputs"
+        ],
         "field_hints": {
           "outputs": "本卡产出文件清单(YAML 列表, 每项一个文件路径: 治理根相对路径如 {report_dir}artifacts/<文件>, 或绝对路径; 只能是写权限边界对本卡放行之处 = 本卡报告落点 {report_dir} 及其子目录; 产品逐个计算 sha256 并核对, 交回后不得再改)"
         },
@@ -1947,10 +2443,26 @@
         "event_type": "return_rejected",
         "input_copies_event_type": "return_input_copies",
         "id_template": "{event_type}_{task_id}_{seq}",
-        "record_fields": ["record_type", "event_type", "rejection_id", "task_id", "category", "reasons", "return_path", "files", "fingerprint", "recorded_at", "recorded_by"],
+        "record_fields": [
+          "record_type",
+          "event_type",
+          "rejection_id",
+          "task_id",
+          "category",
+          "reasons",
+          "return_path",
+          "files",
+          "fingerprint",
+          "recorded_at",
+          "recorded_by"
+        ],
         "recorded_by": "lybra artifact ingest",
         "reason_chars": 2000,
-        "skip_categories": ["INGEST_RETURN_MISSING", "INGEST_NOT_AT_RETURN_NODE", "INGEST_KIND_MISMATCH"],
+        "skip_categories": [
+          "INGEST_RETURN_MISSING",
+          "INGEST_NOT_AT_RETURN_NODE",
+          "INGEST_KIND_MISMATCH"
+        ],
         "shell_rejected_category": "SHELL_REJECTED",
         "action_type": "return_rejected",
         "legal_exits_state": "return_rejected",
@@ -1970,7 +2482,12 @@
       },
       "header_fix": {
         "description": "AIPOS-F204 件①②(10-21 chris 岚图 LANTU-VALID1 实撞: validation 卡的 pi 开工提示给出「commit_sha / tree_hash / branch = 产品给值照抄」, pi 却写成只写治理根卡的 outputs 契约; 推导核拒因的补法却是「卡分支 card/<本卡> tip」, 对候选主体卡错误, pi 拉起的执行体无出口只能停线): 执行体交回报告头(frontmatter)可纠正错误的唯一判定与补法渲染。契约分形 = 本卡开工提示同一契约(next_resolver.card_report_contract: candidate = 固定候选三键产品给值 / governance = outputs 产出清单 / branch = 卡分支三键)。种类: missing(必填键缺或占位)/ mismatch(候选主体卡三键 ≠ 产品给值 INGEST_CANDIDATE_MISMATCH, 或 tree_hash ≠ 该 commit 的 tree INGEST_TREE_MISMATCH)/ form(卡分支 tip ≠ 自述 commit_sha 且形式诊断 correctable, 唯一实现 tip_mismatch_diagnosis)/ contract_misuse(写了另一契约的键: 非治理根卡写 outputs, 治理根卡写分支三键)。correctable = 种类全在 correctable_kinds 且产品给得出补法(候选声明不合 = 不可更正, 照旧出口)。补法 = 逐键 `键 = 产品给值(说明)`(产品无值的键 = `键 = 说明`, 与改动前逐字相同); 误用另一契约 = 另附 contract_misuse.<分形> 句。推导核交回节点缺键拒因(next_resolver artifact_invalid suggested_action)、artifact ingest 拒因(校验结果另落 header_problem)与 loop 修交回报告头指令(verbs.schema lybra_loop.launch.report_fix.executor)同读, 禁第二份补法。只修 frontmatter, 不改正文与产物。唯一实现 artifact_ingest.return_header_problem。",
-        "correctable_kinds": ["missing", "mismatch", "form", "contract_misuse"],
+        "correctable_kinds": [
+          "missing",
+          "mismatch",
+          "form",
+          "contract_misuse"
+        ],
         "contract_misuse": {
           "candidate": "本卡为验证卡(交付主体 = 来源卡 {source} 的固定候选, 不建卡分支): 交回用 {keys} 三键(产品给值, 照抄), 不用 {misused} 契约(那是只写治理根卡的产出清单契约), 删去 {misused} 键",
           "branch": "本卡为代码卡(交付主体 = 卡分支 {branch}): 交回用 {keys} 三键, 不用 {misused} 契约(那是只写治理根卡的产出清单契约), 删去 {misused} 键",
@@ -1990,14 +2507,23 @@
     "verdict": {
       "root_key": "verdict_root",
       "location_pattern": "<verdict_root>/<audit_task_id>/<candidate>",
-      "verdict_file_candidates": ["RETURN.md", "audit_report.md", "audit-*.md", "verdict-*.md", "*.md"],
+      "verdict_file_candidates": [
+        "RETURN.md",
+        "audit_report.md",
+        "audit-*.md",
+        "verdict-*.md",
+        "*.md"
+      ],
       "candidate_rule": "取首个满足 readiness 的候选(N4.audit_report.location_priority 同序)",
       "readiness": {
         "rule": "AIPOS-F89 件③c: 报告完成 = required_frontmatter(verdict / commit_sha)全部已填且非占位(占位 = 空 / `(待填写` 前缀 / `<` 起首)。唯一实现 next_resolver.missing_verdict_frontmatter(返回空 = 完成; AIPOS-F216 删零调用包装 verdict_report_ready); 推导核 _check_verdict_artifact、loop 等待就绪谓词、artifact ingest、开工核验 kickoff_refusal 同读",
         "skeleton": "审计卡认领时门在 card_report_path(与真实报告同名同位)生成空模板 record_writer.build_verdict_skeleton_markdown: 同一组必填键全为占位, 故「文件存在」≠「审计完成」, 空模板不被当产物",
         "not_ready_meaning": "空模板/占位 = 审计体尚未写完 → 推导核判 await_artifact, loop 继续经 agent watch 等待"
       },
-      "required_frontmatter": ["verdict", "commit_sha"],
+      "required_frontmatter": [
+        "verdict",
+        "commit_sha"
+      ],
       "field_hints": {
         "verdict": "裁决值, {allowed_verdict_values} 之一",
         "commit_sha": "被审分支 {branch} tip 的完整 40 位 sha(用 `git rev-parse {branch}` 的输出原样粘贴, 禁手抄; 审的必须是当前产物)"
@@ -2014,7 +2540,10 @@
       "derived_command": "AIPOS-F90 件②: 推导核对 return/verdict 步给驱动方的命令 = `lybra artifact ingest --task-id <ID> --kind <return|verdict> --workspace-root <治理根>`; 入口内部执行推导核同时给出的 shell_command(唯一构建), 驱动方不再手提 audit-verdict / queue return",
       "governance_root": {
         "description": "AIPOS-F197 件②: 被审卡只写治理根(return.governance_root 适用)时审计报告的契约分形——不核被审卡分支, 改核产出清单指纹: 必填 verdict + outputs_digest(= 被审卡交回记录绑定的指纹, 产品给值, 审计体照抄); 入口(artifact ingest --kind verdict)与门侧裁决预演(board_adapter._build_audit_verdict_preview)同核「报告 outputs_digest = 交回绑定指纹 = 此刻指纹」, 裁决 artifact_subject = 交回绑定的产出清单主体(kind=governance_outputs)。",
-        "required_frontmatter": ["verdict", "outputs_digest"],
+        "required_frontmatter": [
+          "verdict",
+          "outputs_digest"
+        ],
         "field_hints": {
           "verdict": "裁决值, {allowed_verdict_values} 之一",
           "outputs_digest": "被审卡交回时产品计算的产出清单指纹(64 位 sha256; 产品给出, 照抄; 审的必须是交回的那份产出)"
@@ -2031,12 +2560,23 @@
         "card_field": "audit_runtime_evidence",
         "card_field_precedence": "审计卡自身卡面(补充审计 --runtime-evidence-command 写入)优先, 缺省读被审卡卡面; 都无 / required 非 true = 不要求",
         "declaration_shape": "{required: boolean, commands: [非空串, …]}; 形不对 = 拒收 declaration_invalid_category(fail-closed, 不当未声明放行)",
-        "applies_to_verdicts": ["PASS", "PASS_WITH_NOTES"],
+        "applies_to_verdicts": [
+          "PASS",
+          "PASS_WITH_NOTES"
+        ],
         "section_heading": "独立运行证据",
         "block_language": "json",
         "format": "报告正文中以 `## 独立运行证据` 为标题的节, 节内第一个 ```json 代码块 = 运行记录数组, 每条一个对象: command(实际执行的命令行) / worktree(执行所在工作树绝对路径 = 审计卡分配工作树) / exit_code(整数) / 日志二选一: log_excerpt(非空日志摘要)或 log_path(日志绝对路径)+ log_sha256(该文件 sha256, 门核对)",
-        "entry_required_fields": ["command", "worktree", "exit_code"],
-        "log_fields": {"excerpt": "log_excerpt", "path": "log_path", "sha256": "log_sha256"},
+        "entry_required_fields": [
+          "command",
+          "worktree",
+          "exit_code"
+        ],
+        "log_fields": {
+          "excerpt": "log_excerpt",
+          "path": "log_path",
+          "sha256": "log_sha256"
+        },
         "run_long": {
           "description": "AIPOS-F179 件①: 运行记录可直接引用一次 `lybra run-long` 运行(verbs.schema lybra_run_long): 条目给 field = 该运行目录(或其 meta 文件)的绝对路径时, command / worktree / exit_code / log_path / log_sha256 取自该运行记录(command = 记录的命令原文, worktree = 记录的 --cwd, 日志 = 记录的日志文件, sha256 门现算并与记录收尾时写下的值核对); 条目另写了这几个字段则须与记录一致。运行未收尾(无退出码文件)/ 记录读不出 / 日志被改动 = 该条无效并给拒因。解析唯一实现 run_long.evidence_from_record(门 runtime_evidence_check 调用)。",
           "field": "run_long"
@@ -2055,10 +2595,53 @@
             "candidate": "被审卡交付主体为固定候选(enums.schema task_mode.candidate_subject, validation 等): 审计在审计实例自己的验证根 run 运行(AIPOS-F199)"
           },
           "meanings": [
-            {"id": "work_dir", "label": "审计 / 验证分配的源码工作目录", "names": ["worktree", "src_dir"], "canonical": {"branch": "worktree", "candidate": "src_dir"}},
-            {"id": "run_root", "label": "审计运行根目录(固定候选 = 验证根 run 目录; 卡分支 = 审计分配工作树本身)", "names": ["run_dir"], "canonical": {"branch": "worktree", "candidate": "run_dir"}},
-            {"id": "subject_commit", "label": "被审主体提交(卡分支 tip / 固定候选, 40 位 sha)", "names": ["commit_sha", "candidate"], "canonical": {"branch": "commit_sha", "candidate": "candidate"}},
-            {"id": "subject_tree", "label": "被审主体提交的 tree", "names": ["tree_hash", "candidate_tree"], "canonical": {"branch": "tree_hash", "candidate": "candidate_tree"}}
+            {
+              "id": "work_dir",
+              "label": "审计 / 验证分配的源码工作目录",
+              "names": [
+                "worktree",
+                "src_dir"
+              ],
+              "canonical": {
+                "branch": "worktree",
+                "candidate": "src_dir"
+              }
+            },
+            {
+              "id": "run_root",
+              "label": "审计运行根目录(固定候选 = 验证根 run 目录; 卡分支 = 审计分配工作树本身)",
+              "names": [
+                "run_dir"
+              ],
+              "canonical": {
+                "branch": "worktree",
+                "candidate": "run_dir"
+              }
+            },
+            {
+              "id": "subject_commit",
+              "label": "被审主体提交(卡分支 tip / 固定候选, 40 位 sha)",
+              "names": [
+                "commit_sha",
+                "candidate"
+              ],
+              "canonical": {
+                "branch": "commit_sha",
+                "candidate": "candidate"
+              }
+            },
+            {
+              "id": "subject_tree",
+              "label": "被审主体提交的 tree",
+              "names": [
+                "tree_hash",
+                "candidate_tree"
+              ],
+              "canonical": {
+                "branch": "tree_hash",
+                "candidate": "candidate_tree"
+              }
+            }
           ],
           "equivalence": "受限 amend 渲染等价判据(AIPOS-F233 件④, 唯一实现 artifact_ingest.evidence_commands_render_equivalent; queue amend --restricted 与返工自动放行范围判据 queue_mutation.auto_extension_check 同读): 条数相同; 逐条把占位换成同一记号后命令骨架逐字相同; 逐个位置: 改前是已知占位 = 改后须为已知占位且按本卡交付主体的规范名相同(渲染为同一值: 别名规范化 / 同义改名); 改前是字面花括号 = 改后须逐字相同(字面文本的改动属改命令, 不算等价)。不等价 = 照旧(命令属验收, 在途不改)",
           "texts": {
@@ -2073,7 +2656,14 @@
         "worktree_rule": "每条运行记录的 worktree 解析后须 = 审计卡分配工作树; = 被审执行卡工作树单列拒因(执行体原件不算独立核验)",
         "candidate_subject": {
           "description": "AIPOS-F199 件①(10-20 chris OTA HBJOTA-61V 实证, gap #204): 被审卡交付主体为固定候选(enums.schema task_mode.candidate_subject, F196 唯一判据 next_resolver.card_candidate_subject; validation 等)时, 被审卡与其审计卡都不建卡工作树, 执行与审计各在自己声明的验证根 run 里验证固定源码——审计运行证据改为绑定审计实例自己的验证根 run, 不再推导 / 要求审计产品工作树。判据仍在 runtime_evidence_check 唯一实现内分形(其余卡照旧核审计分配工作树, 行为不变); run / 候选 / 源码封签 / 指纹核对复用 validation_root(F190/F191/F194/F197)唯一实现: 运行记录所在 run = validation_root.locate_run(声明 path_template 反查), 归属 = validation_root.task_ownership_problems(审计卡 + 审计实例), 源码封签 = validation_root.src_verify_evidence_check(helper src-verify 写在 run 目录的 .lybra-vr/src-verify.jsonl 末条)。audit_runtime_evidence.required 语义与执行 / 审计隔离(executor_run_dir_refs)保留。",
-          "entry_required_fields": ["command", "run_id", "run_dir", "exit_code", "log_path", "log_sha256"],
+          "entry_required_fields": [
+            "command",
+            "run_id",
+            "run_dir",
+            "exit_code",
+            "log_path",
+            "log_sha256"
+          ],
           "placeholders": {
             "run_dir": "审计实例自己的验证根 run 目录(运行记录 run_dir, 须 = 该声明 path_template 渲染值)",
             "src_dir": "本 run 内送达的候选源码目录 <run_dir>/src(helper SRC_DIR_NAME)",
@@ -2088,7 +2678,7 @@
             "run 目录 .lybra-vr/src-verify.jsonl 末条 = SRC_OK(ok=true)且 tree = 候选 tree、run_dir / 候选 / 主机指纹与声明一致",
             "日志必须是文件: log_path 绝对路径存在且 sha256 = log_sha256(不接受只给 log_excerpt); 运行记录给 worktree(如 run-long 的 --cwd)时须在本 run 目录内",
             "run 在非本机(治理根所在机)主机 = 门读不到 run 内证据 = 拒(fail-closed), 除非经下条 F200 取回副本; AIPOS-F289: 远端 run 的命令只经产品铸的执行行(helper run-cmd)在目标主机本 run 内运行, run-long 引用(工作目录与日志在治理根所在机)对远端 run 直接拒(cross_host.texts.remote_run_long)",
-          "AIPOS-F223: 本审计卡本实例有多个验证根声明时, run 须属卡面 audit_runtime_evidence.host 选定主机的那条声明(host_selection); 未声明 host 而声明多于一个 = 拒(禁任取), 报告 run 属未选中声明 = 拒并点名所选声明",
+            "AIPOS-F223: 本审计卡本实例有多个验证根声明时, run 须属卡面 audit_runtime_evidence.host 选定主机的那条声明(host_selection); 未声明 host 而声明多于一个 = 拒(禁任取), 报告 run 属未选中声明 = 拒并点名所选声明",
             "AIPOS-F200(gap #205): run 在远端主机时改读审计报告落点副本 <verdict_root>/<审计卡>/run_evidence/<run_id>/(由 evidence-manifest → evidence-fetch 产出; 声明 roles.schema write_boundary.validation_root.run_evidence): 副本须经 validation_root.evidence_copy_check(清单形 / 封签 / run 目录 / 候选 / 主机指纹 = 声明, 取回记录与清单 sha256 互证, 无软链 / 清单外文件 / 代码文件, 清单内文件齐全且 sha256 一致)再走与本机 run 同一核对(src-verify 读副本 files/.lybra-vr/src-verify.jsonl; 日志 log_path 须在远端 run 目录内且在取回清单内, 读副本文件核 sha256); 无副本 / 副本不过 = 拒并给清单与取回命令"
           ],
           "remote_steps": [
@@ -2122,22 +2712,172 @@
             }
           },
           "host_selection": {
-          "description": "AIPOS-F223(chris HBLX-42VC2R 实撞: 同审计卡同审计实例有 dev + Mac 两个有效验证根声明, 原 candidate_evidence_values 取 live[-1] 选中 Mac, 把卡面 Linux 工具路径命令渲染到 Mac run 目录): 运行证据 run 的选择唯一实现 validation_root.select_evidence_declaration(开工稿 / 派审步骤经 candidate_evidence_values, 裁决入口经 locate_run → audit_run_selection_problem 同读)。卡面 audit_runtime_evidence.host(field)声明执行主机 = 只在本审计卡本实例该主机的声明里选; 未声明 host: 恰一个声明 = 照旧, 多个 = 禁任取(VR_EVIDENCE_HOST_AMBIGUOUS, 开工稿 / 派审步骤只给拒因一行 refusal_line, 裁决入口同判据拒); 报告 run 属未选中声明 = VR_EVIDENCE_HOST_MISMATCH 点名所选声明。候选池: 开工稿 = 有效声明(active / unbound); 裁决入口 = 未撤销声明(到期声明的 run 照旧可作证据, 与 F199 规则一致)。在途卡补 host = outlet(queue amend, 已认领卡 --restricted, 只改 host; card.schema restricted_amend.claimed_card_subfields)。",
-          "field": "host",
-          "refusal_line": "   ⚠ 运行证据执行主机未定, 本卡验证根步骤不渲染(裁决入口同判据拒收; 审计停线报告顾问): {problem}; {outlet}",
-          "verdict_refusals": {
-            "description": "AIPOS-F232 件④(F223R 备注: 主机不符时拒因前缀原为「验证根声明读不出, 无从核对 run 归属」, 不准确): 裁决入口(board_adapter._candidate_run_problem 经 locate_run)按拒因码分前缀, 键 = config.schema project_json.validation_roots.reject_codes 中的主机选择码; 其余码照旧 unreadable。占位 {host} = 卡面 audit_runtime_evidence.host(未声明 = host_undeclared), {error} = 拒因原文(含所选声明与 run 目录)。",
-            "VR_EVIDENCE_HOST_MISMATCH": "运行证据 run 不属于卡面声明主机 {host} 的验证根(fail-closed): {error}",
-            "VR_EVIDENCE_HOST_AMBIGUOUS": "运行证据执行主机未定(卡面声明主机 {host}), 选不出唯一验证根 run(fail-closed): {error}",
-            "unreadable": "验证根声明读不出, 无从核对 run 归属(fail-closed): {error}",
-            "host_undeclared": "(未声明 host, 按本审计卡本实例唯一未撤销声明)"
+            "description": "AIPOS-F223(chris HBLX-42VC2R 实撞: 同审计卡同审计实例有 dev + Mac 两个有效验证根声明, 原 candidate_evidence_values 取 live[-1] 选中 Mac, 把卡面 Linux 工具路径命令渲染到 Mac run 目录): 运行证据 run 的选择唯一实现 validation_root.select_evidence_declaration(开工稿 / 派审步骤经 candidate_evidence_values, 裁决入口经 locate_run → audit_run_selection_problem 同读)。卡面 audit_runtime_evidence.host(field)声明执行主机 = 只在本审计卡本实例该主机的声明里选; 未声明 host: 恰一个声明 = 照旧, 多个 = 禁任取(VR_EVIDENCE_HOST_AMBIGUOUS, 开工稿 / 派审步骤只给拒因一行 refusal_line, 裁决入口同判据拒); 报告 run 属未选中声明 = VR_EVIDENCE_HOST_MISMATCH 点名所选声明。候选池: 开工稿 = 有效声明(active / unbound); 裁决入口 = 未撤销声明(到期声明的 run 照旧可作证据, 与 F199 规则一致)。在途卡补 host = outlet(queue amend, 已认领卡 --restricted, 只改 host; card.schema restricted_amend.claimed_card_subfields)。",
+            "field": "host",
+            "refusal_line": "   ⚠ 运行证据执行主机未定, 本卡验证根步骤不渲染(裁决入口同判据拒收; 审计停线报告顾问): {problem}; {outlet}",
+            "verdict_refusals": {
+              "description": "AIPOS-F232 件④(F223R 备注: 主机不符时拒因前缀原为「验证根声明读不出, 无从核对 run 归属」, 不准确): 裁决入口(board_adapter._candidate_run_problem 经 locate_run)按拒因码分前缀, 键 = config.schema project_json.validation_roots.reject_codes 中的主机选择码; 其余码照旧 unreadable。占位 {host} = 卡面 audit_runtime_evidence.host(未声明 = host_undeclared), {error} = 拒因原文(含所选声明与 run 目录)。",
+              "VR_EVIDENCE_HOST_MISMATCH": "运行证据 run 不属于卡面声明主机 {host} 的验证根(fail-closed): {error}",
+              "VR_EVIDENCE_HOST_AMBIGUOUS": "运行证据执行主机未定(卡面声明主机 {host}), 选不出唯一验证根 run(fail-closed): {error}",
+              "unreadable": "验证根声明读不出, 无从核对 run 归属(fail-closed): {error}",
+              "host_undeclared": "(未声明 host, 按本审计卡本实例唯一未撤销声明)"
+            },
+            "outlet": "出口: 顾问为卡 {card} 的卡面 {card_field} 声明执行主机 {field}(可选主机: {hosts}; 只改 {field}, 命令与 required 不变)——`{amend}`(预演看清后去掉 --dry-run 确认); 补声明后开工稿 / 派审步骤即按该主机的声明渲染",
+            "note": "   ℹ 多主机验证(AIPOS-F223): 运行证据命令的执行主机 = {host}({basis}); 本步骤只按该主机的声明 {decl} 渲染; 本审计卡本实例其余声明({others})用于其它验证, 其 run 不作本卡运行证据"
           },
-          "outlet": "出口: 顾问为卡 {card} 的卡面 {card_field} 声明执行主机 {field}(可选主机: {hosts}; 只改 {field}, 命令与 required 不变)——`{amend}`(预演看清后去掉 --dry-run 确认); 补声明后开工稿 / 派审步骤即按该主机的声明渲染",
-          "note": "   ℹ 多主机验证(AIPOS-F223): 运行证据命令的执行主机 = {host}({basis}); 本步骤只按该主机的声明 {decl} 渲染; 本审计卡本实例其余声明({others})用于其它验证, 其 run 不作本卡运行证据"
-        },
-        "cross_host": {"description": "AIPOS-F289 件②③④(11-03 chris 理想 HBLX-160 实撞: 固定候选验证卡卡面 audit_runtime_evidence = {host: kiwiai-mac, commands: [`ssh kiwiai-mac '… /Users/…/scratch/HBLX-160/run-1/archive/…'`]}, 审计两轮 PASS——R2 改路径、R3 逐字照抄并以 run-long 在治理根执行——都被裁决入口以 RUNTIME_EVIDENCE_MISSING 拒, 最终 runtime_evidence_exhausted; 声明本身不可满足而出卡预演与派审都没拦): 跨机固定候选卡运行证据的唯一写法与出卡拦截。①写法(开工稿 / 派审步骤 ⑥ 与裁决入口同读): 卡面命令不带 ssh 前缀、路径只用 {run_dir} / {src_dir} 等占位, 执行主机写 host; 审计 run 在治理根所在机 = 每条用 run-long(--cwd = 本 run 目录)脱离运行, 报告条目填 {run_long, run_id, run_dir}; 审计 run 在目标主机 = 每条用产品铸的执行行(validation_root.evidence_exec_command 唯一铸造: helper run-cmd 经声明 ssh 别名在目标主机 cd 进本 run 目录原样执行, 日志落 <run>/logs/cmd-<n>.log, 退出码与日志 sha256 记 <run>/.lybra-vr/evidence-commands.jsonl, 末行 CMD_ENTRY = 报告条目 JSON), 全部跑完 evidence-manifest → evidence-fetch(F200 原步骤 ⑧⑨); 裁决入口对远端 run 的 run-long 引用直接拒(texts.remote_run_long, 出口 = 同一执行行)。②出卡拦截(判据唯一实现 artifact_ingest.cross_host_evidence_problems; 出卡 draft create / publish 与补审派发经 check_runtime_evidence_declaration, 推导核 / 裁决入口经 evidence_declaration_problem 同读): 被审卡交付主体为固定候选时, 命令首段以 ssh_commands 开头且目标(去 user@, 跳过 ssh_options_with_arg 的选项值)= 卡面 host 或任一验证根主机标签 / 其 ssh 别名 = RUNTIME_EVIDENCE_DECLARATION_INVALID(texts.ssh_prefix); 命令含验证根声明 path_template 渲染形的绝对 run 路径(任一声明的 base 下 <卡>/<run>, 不论卡与角色)而非占位 = 同码(texts.foreign_run); 两者都给改写建议(artifact_ingest.cross_host_rewrite 唯一实现: ssh 目标后的远端命令按 ssh 语义以空格拼回原样、run 路径 → {run_dir}、其下 src → {src_dir}; host 缺省补为 ssh 目标对应主机标签)+ 受限 amend 命令 + 撤换命令(texts.outlet)。拒因与出口双语(texts 按 i18n 读取器)。③在途卡出路: card.schema restricted_amend.cross_host_rewrite_subfields 所列子键(commands)改后 = 改前逐条按 cross_host_rewrite 改写的结果(再按占位词表渲染等价)= 已认领卡 --restricted 放行(只去 ssh 前缀 / run 路径换占位, 执行主机由 host 承载; 他人 run 路径本就不构成审计证据, F190); loop 因声明错结束(runtime_evidence_declaration_invalid)给同一出口; 存量以 runtime_evidence_exhausted 结束且声明命中本规则 = loop status 下一动作附 texts.exhausted_hint(owner_inbox.apply_owner_tier 第三档, 声明 verbs.schema tiers.loop_reasons.runtime_evidence_exhausted.declaration_outlet)。换项目 / 换机器: 主机、别名、run 路径全读 project.json validation_roots 声明, 不写死主机名 / 项目 / 卡号。", "ssh_commands": ["ssh"], "ssh_options_with_arg": ["-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-P", "-p", "-Q", "-R", "-S", "-W", "-w"], "run_cmd_name": "cmd-{index}", "run_long_name": "{run_id}-cmd-{index}", "texts": {"zh": {"exec_local": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在治理根所在机({host}); 每条用下列 run-long 执行行脱离运行(--cwd = 本 run 目录, 日志 / 退出码由 run-long 记在本审计卡报告落点 run_long/<名>/), 报告「{heading}」节该条填 {\"run_long\": \"<该运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; 运行名已用 = 换名重起", "exec_remote": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在目标主机 {host}(非治理根所在机); 每条用下列产品铸的执行行(helper run-cmd 在目标主机 cd 进本 run 目录原样执行卡面命令, 日志落 {run_dir}/{log_dir}/<名>.log, 退出码与日志 sha256 记 {run_dir}/{record}), 末行 CMD_ENTRY 之后的 JSON 原样作报告「{heading}」节该条; 不要自己给卡面命令加 ssh 前缀, 不要用 run-long 直接跑卡面命令(run-long 的工作目录与日志在治理根所在机, 远端 run 不认); 执行行耗时长可把整条执行行交本机 run-long 脱离运行(报告仍填 CMD_ENTRY 的 JSON, 不填 run_long 引用); 全部跑完再做下面的证据清单与取回", "exec_line": "     执行: `{exec}`", "exec_pending": "     执行: (run 活动且声明有效后由产品给出执行行)", "remote_run_long": "运行记录引用 run-long {run_long}, 但本条 run {run_id} 在目标主机 {host}(非治理根所在机): run-long 的工作目录与日志在治理根所在机, 不是远端 run 内的运行(远端 run 不认 run-long 引用); 出口: 按开工稿「验证卡运行证据步骤」⑥ 的执行行(helper run-cmd)在目标主机本 run 内重跑卡面命令, 该条填执行行末行 CMD_ENTRY 的 JSON, 再做证据清单与取回", "ssh_prefix": "命令 #{index} `{command}` 以 `ssh {target}` 开头(目标 = {basis} {host}): 固定候选卡的运行证据命令由审计在自己的验证根 run 目录内、在卡面 host 声明的主机上原样执行; 带 ssh 前缀 = 只能在治理根所在机跑、日志落不进目标主机 run, 裁决入口必拒(审计白干)", "foreign_run": "命令 #{index} `{command}` 写死了 run 目录 {path}(验证根声明 {decl}: 卡 {task} 的 run), 不是占位 {{run_dir}} / {{src_dir}}: 审计在自己的验证根 run 里执行, 他卡 / 执行实例的 run 路径不构成审计证据, 裁决入口必拒", "rewrite": "改写建议(去掉 ssh 前缀、声明 host、命令在 run 目录内执行; 写死的 run 路径换成占位): {card_field} = {value}", "outlet": "出口: 顾问按改写建议修正卡 {card} 的卡面声明 `{amend}`(预演看清后去掉 --dry-run 确认; 已认领卡经 --restricted 按跨机改写等价放行: 只去 ssh 前缀 / 补 host / run 路径换占位, AIPOS-F289); 或撤换重发 `{supersede}`", "amend_reason": "跨机运行证据声明改为唯一写法(去 ssh 前缀 / 补 host / run 路径换占位; AIPOS-F289)", "basis_declared": "卡面声明的执行主机", "basis_validation_host": "验证根声明的主机", "exhausted_hint": "运行证据声明命中跨机写法规则(AIPOS-F289), 审计补做必然失败, 先修声明 —— {line}", "rewrite_manual": "(ssh 首段之后还有本机命令, 不能自动改写: 请手工改为不带 ssh 前缀、在 run 目录内执行的命令)"}, "en": {"exec_local": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the governance-root host ({host}); run each command detached with the run-long line below (--cwd = this run directory; log and exit code are recorded by run-long under this audit card's report slot run_long/<name>/), and fill that entry of the report section \"{heading}\" as {\"run_long\": \"<that run-long directory>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; if the run name is taken, start again under another name", "exec_remote": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the target host {host} (not the governance-root host); run each command with the product-minted line below (helper run-cmd cds into this run directory on the target host and runs the declared command verbatim; log at {run_dir}/{log_dir}/<name>.log, exit code and log sha256 recorded in {run_dir}/{record}); the JSON after the last line CMD_ENTRY is that entry of the report section \"{heading}\" as is; do not add an ssh prefix to the declared command yourself and do not run the declared command with run-long directly (run-long works and logs on the governance-root host, which a remote run does not accept); a long line may be handed whole to a local run-long (the report entry is still the CMD_ENTRY JSON, not a run_long reference); when all are done, build the evidence manifest and fetch it as below", "exec_line": "     run: `{exec}`", "exec_pending": "     run: (the product gives the line once the run is active and the declaration valid)", "remote_run_long": "the entry references run-long {run_long}, but run {run_id} is on the target host {host} (not the governance-root host): run-long works and logs on the governance-root host, so it is not a run inside the remote run directory (a remote run does not accept run-long references); way out: rerun the declared command inside this run on the target host with the line from step 6 of the kickoff \"validation card runtime evidence steps\" (helper run-cmd), fill the entry with the JSON after its last line CMD_ENTRY, then build the evidence manifest and fetch it", "ssh_prefix": "command #{index} `{command}` starts with `ssh {target}` (the target is {basis} {host}): a fixed-candidate card's runtime evidence commands are run verbatim by the auditor inside its own validation-root run directory on the host named by the card's host; an ssh prefix can only run on the governance-root host and its logs never land in the target host's run, so the verdict entry is bound to refuse it (wasted audit work)", "foreign_run": "command #{index} `{command}` hard-codes the run directory {path} (validation-root declaration {decl}: a run of card {task}) instead of the placeholders {{run_dir}} / {{src_dir}}: the auditor runs inside its own validation-root run, and another card's or the executor's run path is not audit evidence, so the verdict entry is bound to refuse it", "rewrite": "suggested rewrite (drop the ssh prefix, declare host, run inside the run directory; hard-coded run paths become placeholders): {card_field} = {value}", "outlet": "way out: the advisor corrects card {card}'s declaration as suggested `{amend}` (review the preview, then drop --dry-run; a claimed card passes --restricted as an equivalent cross-host rewrite: only the ssh prefix is dropped / host added / run paths become placeholders, AIPOS-F289); or supersede and reissue `{supersede}`", "amend_reason": "cross-host runtime evidence declaration moved to the single correct form (ssh prefix dropped / host added / run paths as placeholders; AIPOS-F289)", "basis_declared": "the card's declared host", "basis_validation_host": "a validation-root host", "exhausted_hint": "the runtime evidence declaration hits the cross-host rules (AIPOS-F289), so the auditor's retries are bound to fail; fix the declaration first: {line}", "rewrite_manual": "(the ssh segment is followed by local commands and cannot be rewritten automatically: rewrite it by hand into a command without the ssh prefix that runs inside the run directory)"}}},
-        "deliverable_checks": {"description": "AIPOS-F291(Owner 11-03 选①, governance/decision_log/2026-11/2026-11-03-能力卡审计-无签名复现加交付物验签.md): 能力例外卡(card.schema requires_capabilities, AIPOS-F284)的审计证据新增「交付物验证」。卡面 audit_runtime_evidence.<field> = [{artifact: 执行体交付物在其验证根 run 内的相对路径(可写 {exec_run_dir}/<相对路径>), commands: [在审计自己 run 内对取回副本执行的核验命令, 须含 {artifact_path}]}]; 只对带 requires_capabilities 且交付主体为固定候选的卡开放, commands(审计自己的常规运行证据, 如无签名复现)须非空——交付物验证不替代它(出卡 draft create / publish 与补审派发经 artifact_ingest.check_runtime_evidence_declaration, 推导核 / 裁决入口经 evidence_declaration_problem, 判据唯一 artifact_ingest.deliverable_check_problems)。执行开工稿按卡面渲染「交付物哈希」节(helper deliverable-digest, 铸造口 validation_root.deliverable_digest_command), 交回报告须含 return_heading 节 JSON 数组(entry_fields)写每个交付物 sha256, 缺 = 交回入口拒 return_reject_category。审计开工稿 / 派审步骤 ⑥ 为每项渲染: 取回(helper deliverable-pull, 与 run-cmd / evidence-manifest 同族铸造 validation_root.deliverable_pull_command; 同一主机内从执行 run 复制到本 run deliverables/<序号>/, 摘要 = 交回声明才复制, 记 .lybra-vr/deliverables.jsonl)→ 核验命令({artifact_path} 展开为 {run_dir}/deliverables/<序号>/<末段>, 执行行同 F289 唯一铸造口 evidence_exec_command)。裁决入口(board_adapter.runtime_evidence_check): 展开后的核验命令与常规命令同一逐字匹配(须在审计自己 run 内有日志与 sha256), 另核本 run 取回记录 ok 且 expect / source / copy 摘要 = 执行体交回声明、来源 = 交回声明 run 目录、副本路径 = 固定子目录; 远端 run 读 F200 取回副本(.lybra-vr ∈ include_dirs; 交付物副本目录不取回)。件③: F289 跨机改写命中「命令读被审卡执行 run 内产物」时附两段式改写建议(常规命令 → 审计复现 + deliverable_checks), 改变验收含义 = 只给撤换出口(能力卡); 非能力卡照 F289 出口并提示补 requires_capabilities。换项目 / 换机器: 不写死主机 / 项目 / 卡号 / 工具名; 路径全读 project.json validation_roots。文案双语(texts, i18n 读取器)。", "field": "deliverable_checks", "item_keys": ["artifact", "commands"], "artifact_placeholder": "artifact_path", "exec_run_placeholder": "exec_run_dir", "entry_fields": ["artifact", "run_id", "sha256"], "return_reject_category": "INGEST_DELIVERABLE_HASH_MISSING", "texts": {"zh": {"return_heading": "交付物哈希", "form_list": "{card_field}.{field} 须为非空列表(每项 {artifact: <执行体 run 内相对路径>, commands: [核验命令, …]}), 实为 {value}", "form_item": "{card_field}.{field} 第 {item} 项形不合({value}): 每项须恰为 {artifact, commands}; artifact = 执行体 run 内规范相对路径(不含 .. / 不以 / 起止; 也可写 {exec_run}/<相对路径>), 各项不重复; commands = 非空命令串列表, 每条须含 {placeholder}(取回到你 run 内的副本路径)", "capability_required": "卡 {card} 的 {card_field}.{field} 只对带 {cap_field} 的卡开放(AIPOS-F291: 交付物验证 = 审计独立性只在主机能力一点放宽, 由哈希担保); 本卡未声明 {cap_field}: 去掉 {field}, 或确需主机能力(签名 / 钥匙串等)时补 {cap_field} 后重发", "candidate_required": "卡 {card} 的 {card_field}.{field} 只对交付主体为固定候选的卡开放(交付物在执行实例的验证根 run 内, 审计在自己的验证根 run 内取回核验); 本卡 task_mode={mode} 不是", "commands_required": "卡 {card} 的 {card_field}.{field} 不能替代审计自己的常规运行证据: commands 须非空(审计在自己 run 内无签名复现等), 交付物验证只是附加", "return_title": "### 交付物哈希(AIPOS-F291: 本卡声明 {card_field}.{field}, 交回报告须对每个交付物写 sha256; 缺 = 交回入口拒)", "return_item": "   - 交付物 #{item} `{artifact}`(在本卡执行 run 内, run 目录 {run_dir}); 交回前在本 run 内计算: {digest}", "return_pending": "(本卡执行实例的验证根 run 活动后由产品给出计算命令)", "return_format": "   交回报告加「{heading}」节, 节内第一个 ```{block} 块 = 数组, 每个交付物一条 {\"artifact\": \"<同卡面>\", \"run_id\": \"<本 run id>\", \"sha256\": \"<64 位十六进制>\"}(计算命令末行 DELIVERABLE_ENTRY 之后的 JSON 原样填入); 交回后不得再改交付物(审计按此 sha256 取回, 不一致 = 拒)", "return_missing": "{path}: 卡面声明 {card_field}.{field}(交付物验证, AIPOS-F291), 交回报告须含「{heading}」节且每个交付物写 sha256: {problems}。出口: 按开工稿「交付物哈希」节在执行 run 内运行计算命令, 把末行 DELIVERABLE_ENTRY 的 JSON 填进该节后重交", "section_missing": "缺「{heading}」节或节内首个 ```{block} 块不是合法 JSON 数组({detail})", "entry_missing": "交付物 #{item} `{artifact}` 无条目", "entry_invalid": "交付物 #{item} `{artifact}` 条目 {key}={value} 不合(须 {want})", "run_unknown": "交付物 #{item} `{artifact}` 的 run_id={run_id} 不是卡 {card} 执行实例验证根声明里已开启的 run({problem})", "steps_title": "   交付物验证(AIPOS-F291, 只对能力卡: 签名等须主机能力的产物只做「验证」; 上面的常规命令 = 你在本 run 内的复现(如无签名构建), 照旧必需, 交付物验证不能替代它):", "steps_item": "   - 交付物 #{item} `{artifact}`: 执行体交回声明 run {exec_run_id}、sha256 {sha256}; 取回到本 run 固定子目录 {copy_path}(helper deliverable-pull 在本主机复制, 先核摘要 = 交回声明, 不一致 = 不取回并记录, 即 FAIL 线索)", "steps_pull": "     取回: `{exec}`", "steps_pull_pending": "     取回: ({reason})", "steps_verify": "     核验(在本 run 内对取回副本执行, 执行方式同上; 报告「{heading}」节同样逐条填):", "pending_run": "run 活动且声明有效后由产品给出取回命令", "pending_return": "执行体交回报告的交付物哈希读不出: {problems}", "host_mismatch": "本审计 run 在主机 {audit_host}, 执行 run 在主机 {exec_host}; 交付物取回只在同一主机内复制, 出口: 卡面 {card_field}.host 设为 {exec_host}", "verdict_return": "交付物验证: 被审卡 {card} 交回报告的交付物哈希读不出({problems}); 出口: 执行体按「交付物哈希」节补报告(交回入口同判据), 审计照新声明取回", "verdict_unmatched": "交付物 #{item} `{artifact}`: 核验命令没有一条在你自己验证根 run 内的有效运行记录, 无从定位取回记录(须先取回再在本 run 内跑核验命令)", "verdict_record_missing": "交付物 #{item} `{artifact}`: 本审计 run {run_id} 无该交付物的取回记录({record}); 出口: 按开工稿「交付物验证」的取回命令在本 run 取回后重跑核验命令(远端 run 再做证据清单与取回)", "verdict_sha_mismatch": "交付物 #{item} `{artifact}`: 取回记录摘要 {got} ≠ 执行体交回声明 {want}(哈希不一致 = 取回的不是交回声明的那份交付物, FAIL 线索; 不得以别的副本代替)", "verdict_record_bad": "交付物 #{item} `{artifact}`: 取回记录 {key}={got} ≠ 应为 {want}", "two_stage": "两段式改写建议(AIPOS-F291: 命令读执行体 run 内产物): ①常规命令 = 审计在自己 run 内复现后核(须在其前补一条在 {{run_dir}} 内产出同名产物的复现构建命令, 如无签名构建, 由顾问按卡写, 产品不代拟); ②须主机能力的产物只做验证 = {field}(审计按执行体交回声明的 sha256 取回到自己 run 后核): {card_field} = {value}", "two_stage_manual": "(命令只读执行 run 根目录, 定不出交付物相对路径: 请手工写 {field} 的 artifact)", "two_stage_outlet": "出口: 两段式改写改变验收含义(审计须在自己 run 内复现 + 交付物按哈希验证), 不走受限 amend, 只能撤换重发 `{supersede}`(新卡用两段式声明, 卡须带 {cap_field})", "two_stage_nocap": "若该产物须主机能力(签名 / 钥匙串等)才能产出: 卡补 {cap_field} 后按两段式撤换重发 `{supersede}`"}, "en": {"return_heading": "Deliverable hashes", "form_list": "{card_field}.{field} must be a non-empty list (each item {artifact: <path relative to the executor's run>, commands: [check command, ...]}), got {value}", "form_item": "{card_field}.{field} item {item} is malformed ({value}): each item must be exactly {artifact, commands}; artifact = a canonical path relative to the executor's run (no .., not starting or ending with /; {exec_run}/<relative path> also accepted), unique across items; commands = a non-empty list of command strings, each containing {placeholder} (the copy fetched into your run)", "capability_required": "card {card}'s {card_field}.{field} is only open to cards declaring {cap_field} (AIPOS-F291: deliverable verification relaxes audit independence at the host capability only, backed by the hash); this card declares no {cap_field}: drop {field}, or if a host capability (signing, keychain, ...) is really needed, add {cap_field} and reissue", "candidate_required": "card {card}'s {card_field}.{field} is only open to cards whose delivery subject is a fixed candidate (the deliverable lives in the executor's validation-root run; the auditor fetches and checks it in its own validation-root run); this card's task_mode={mode} is not", "commands_required": "card {card}'s {card_field}.{field} cannot replace the auditor's own regular runtime evidence: commands must be non-empty (the auditor's own reproduction in its run, e.g. an unsigned build); deliverable verification is only an addition", "return_title": "### Deliverable hashes (AIPOS-F291: this card declares {card_field}.{field}; the return report must give each deliverable's sha256, or the return entry refuses it)", "return_item": "   - deliverable #{item} `{artifact}` (inside this card's executor run, run directory {run_dir}); compute it in this run before returning: {digest}", "return_pending": "(the product gives the command once this card's executor validation-root run is active)", "return_format": "   add a \"{heading}\" section to the return report; its first ```{block} block is an array with one entry per deliverable {\"artifact\": \"<as on the card>\", \"run_id\": \"<this run id>\", \"sha256\": \"<64 hex digits>\"} (paste the JSON after the command's last line DELIVERABLE_ENTRY as is); do not change the deliverable after returning (the auditor fetches by this sha256; a mismatch is refused)", "return_missing": "{path}: the card declares {card_field}.{field} (deliverable verification, AIPOS-F291), so the return report needs a \"{heading}\" section giving each deliverable's sha256: {problems}. Way out: run the command from the kickoff \"Deliverable hashes\" section inside the executor run, paste the JSON after its last line DELIVERABLE_ENTRY into that section, and return again", "section_missing": "no \"{heading}\" section, or its first ```{block} block is not a valid JSON array ({detail})", "entry_missing": "deliverable #{item} `{artifact}` has no entry", "entry_invalid": "deliverable #{item} `{artifact}` entry {key}={value} is invalid (expected {want})", "run_unknown": "deliverable #{item} `{artifact}` run_id={run_id} is not a started run of card {card}'s executor validation-root declaration ({problem})", "steps_title": "   Deliverable verification (AIPOS-F291, capability cards only: products that need a host capability, such as signing, are only verified; the regular commands above are your own reproduction in this run, e.g. an unsigned build, still required, and deliverable verification cannot replace them):", "steps_item": "   - deliverable #{item} `{artifact}`: the executor's return declares run {exec_run_id}, sha256 {sha256}; fetch it into this run's fixed subdirectory {copy_path} (helper deliverable-pull copies it on this host after checking its digest equals the return declaration; a mismatch is not fetched and is recorded, which is a FAIL lead)", "steps_pull": "     fetch: `{exec}`", "steps_pull_pending": "     fetch: ({reason})", "steps_verify": "     check (run on the fetched copy inside this run, the same way as above; fill the report section \"{heading}\" entry by entry likewise):", "pending_run": "the product gives the fetch command once the run is active and the declaration valid", "pending_return": "the deliverable hashes in the executor's return report cannot be read: {problems}", "host_mismatch": "this audit run is on host {audit_host} and the executor run on host {exec_host}; deliverables are only copied within one host, way out: set the card's {card_field}.host to {exec_host}", "verdict_return": "deliverable verification: the deliverable hashes in reviewed card {card}'s return report cannot be read ({problems}); way out: the executor completes the \"Deliverable hashes\" section (the return entry checks the same rule), then the auditor fetches again", "verdict_unmatched": "deliverable #{item} `{artifact}`: none of its check commands has a valid entry inside your own validation-root run, so the fetch record cannot be located (fetch first, then run the check commands in this run)", "verdict_record_missing": "deliverable #{item} `{artifact}`: audit run {run_id} has no fetch record for it ({record}); way out: fetch it into this run with the command from the kickoff \"Deliverable verification\", then rerun the check commands (for a remote run, build the evidence manifest and fetch again)", "verdict_sha_mismatch": "deliverable #{item} `{artifact}`: the fetch record digest {got} differs from the executor's return declaration {want} (a hash mismatch means the fetched deliverable is not the one returned, a FAIL lead; no other copy may stand in)", "verdict_record_bad": "deliverable #{item} `{artifact}`: fetch record {key}={got}, expected {want}", "two_stage": "two-stage rewrite (AIPOS-F291: the commands read products inside the executor run): 1) regular commands = the auditor's own reproduction in its run, then checks (add before them a reproduction build that produces the same-named product under {{run_dir}}, e.g. an unsigned build; the advisor writes it for the card, the product does not invent it); 2) products that need a host capability are only verified = {field} (the auditor fetches them into its own run by the sha256 in the executor's return, then checks): {card_field} = {value}", "two_stage_manual": "(the commands only read the executor run's root, so no deliverable path can be derived: write {field}'s artifact by hand)", "two_stage_outlet": "way out: the two-stage rewrite changes what is accepted (the auditor reproduces in its own run and verifies deliverables by hash), so it does not go through a restricted amend; supersede and reissue `{supersede}` (the new card uses the two-stage declaration and must declare {cap_field})", "two_stage_nocap": "if this product needs a host capability (signing, keychain, ...) to be made: add {cap_field} to the card and supersede it with the two-stage declaration `{supersede}`"}}},
-        "commands_after_step": 6,
+          "cross_host": {
+            "description": "AIPOS-F289 件②③④(11-03 chris 理想 HBLX-160 实撞: 固定候选验证卡卡面 audit_runtime_evidence = {host: kiwiai-mac, commands: [`ssh kiwiai-mac '… /Users/…/scratch/HBLX-160/run-1/archive/…'`]}, 审计两轮 PASS——R2 改路径、R3 逐字照抄并以 run-long 在治理根执行——都被裁决入口以 RUNTIME_EVIDENCE_MISSING 拒, 最终 runtime_evidence_exhausted; 声明本身不可满足而出卡预演与派审都没拦): 跨机固定候选卡运行证据的唯一写法与出卡拦截。①写法(开工稿 / 派审步骤 ⑥ 与裁决入口同读): 卡面命令不带 ssh 前缀、路径只用 {run_dir} / {src_dir} 等占位, 执行主机写 host; 审计 run 在治理根所在机 = 每条用 run-long(--cwd = 本 run 目录)脱离运行, 报告条目填 {run_long, run_id, run_dir}; 审计 run 在目标主机 = 每条用产品铸的执行行(validation_root.evidence_exec_command 唯一铸造: helper run-cmd 经声明 ssh 别名在目标主机 cd 进本 run 目录原样执行, 日志落 <run>/logs/cmd-<n>.log, 退出码与日志 sha256 记 <run>/.lybra-vr/evidence-commands.jsonl, 末行 CMD_ENTRY = 报告条目 JSON), 全部跑完 evidence-manifest → evidence-fetch(F200 原步骤 ⑧⑨); 裁决入口对远端 run 的 run-long 引用直接拒(texts.remote_run_long, 出口 = 同一执行行)。②出卡拦截(判据唯一实现 artifact_ingest.cross_host_evidence_problems; 出卡 draft create / publish 与补审派发经 check_runtime_evidence_declaration, 推导核 / 裁决入口经 evidence_declaration_problem 同读): 被审卡交付主体为固定候选时, 命令首段以 ssh_commands 开头且目标(去 user@, 跳过 ssh_options_with_arg 的选项值)= 卡面 host 或任一验证根主机标签 / 其 ssh 别名 = RUNTIME_EVIDENCE_DECLARATION_INVALID(texts.ssh_prefix); 命令含验证根声明 path_template 渲染形的绝对 run 路径(任一声明的 base 下 <卡>/<run>, 不论卡与角色)而非占位 = 同码(texts.foreign_run); 两者都给改写建议(artifact_ingest.cross_host_rewrite 唯一实现: ssh 目标后的远端命令按 ssh 语义以空格拼回原样、run 路径 → {run_dir}、其下 src → {src_dir}; host 缺省补为 ssh 目标对应主机标签)+ 受限 amend 命令 + 撤换命令(texts.outlet)。拒因与出口双语(texts 按 i18n 读取器)。③在途卡出路: card.schema restricted_amend.cross_host_rewrite_subfields 所列子键(commands)改后 = 改前逐条按 cross_host_rewrite 改写的结果(再按占位词表渲染等价)= 已认领卡 --restricted 放行(只去 ssh 前缀 / run 路径换占位, 执行主机由 host 承载; 他人 run 路径本就不构成审计证据, F190); loop 因声明错结束(runtime_evidence_declaration_invalid)给同一出口; 存量以 runtime_evidence_exhausted 结束且声明命中本规则 = loop status 下一动作附 texts.exhausted_hint(owner_inbox.apply_owner_tier 第三档, 声明 verbs.schema tiers.loop_reasons.runtime_evidence_exhausted.declaration_outlet)。换项目 / 换机器: 主机、别名、run 路径全读 project.json validation_roots 声明, 不写死主机名 / 项目 / 卡号。",
+            "ssh_commands": [
+              "ssh"
+            ],
+            "ssh_options_with_arg": [
+              "-B",
+              "-b",
+              "-c",
+              "-D",
+              "-E",
+              "-e",
+              "-F",
+              "-I",
+              "-i",
+              "-J",
+              "-L",
+              "-l",
+              "-m",
+              "-O",
+              "-o",
+              "-P",
+              "-p",
+              "-Q",
+              "-R",
+              "-S",
+              "-W",
+              "-w"
+            ],
+            "run_cmd_name": "cmd-{index}",
+            "run_long_name": "{run_id}-cmd-{index}",
+            "texts": {
+              "zh": {
+                "exec_local": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在治理根所在机({host}); 每条用下列 run-long 执行行脱离运行(--cwd = 本 run 目录, 日志 / 退出码由 run-long 记在本审计卡报告落点 run_long/<名>/), 报告「{heading}」节该条填 {\"run_long\": \"<该运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; 运行名已用 = 换名重起",
+                "exec_remote": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在目标主机 {host}(非治理根所在机); 每条用下列产品铸的执行行(helper run-cmd 在目标主机 cd 进本 run 目录原样执行卡面命令, 日志落 {run_dir}/{log_dir}/<名>.log, 退出码与日志 sha256 记 {run_dir}/{record}), 末行 CMD_ENTRY 之后的 JSON 原样作报告「{heading}」节该条; 不要自己给卡面命令加 ssh 前缀, 不要用 run-long 直接跑卡面命令(run-long 的工作目录与日志在治理根所在机, 远端 run 不认); 执行行耗时长可把整条执行行交本机 run-long 脱离运行(报告仍填 CMD_ENTRY 的 JSON, 不填 run_long 引用); 全部跑完再做下面的证据清单与取回",
+                "exec_line": "     执行: `{exec}`",
+                "exec_pending": "     执行: (run 活动且声明有效后由产品给出执行行)",
+                "remote_run_long": "运行记录引用 run-long {run_long}, 但本条 run {run_id} 在目标主机 {host}(非治理根所在机): run-long 的工作目录与日志在治理根所在机, 不是远端 run 内的运行(远端 run 不认 run-long 引用); 出口: 按开工稿「验证卡运行证据步骤」⑥ 的执行行(helper run-cmd)在目标主机本 run 内重跑卡面命令, 该条填执行行末行 CMD_ENTRY 的 JSON, 再做证据清单与取回",
+                "ssh_prefix": "命令 #{index} `{command}` 以 `ssh {target}` 开头(目标 = {basis} {host}): 固定候选卡的运行证据命令由审计在自己的验证根 run 目录内、在卡面 host 声明的主机上原样执行; 带 ssh 前缀 = 只能在治理根所在机跑、日志落不进目标主机 run, 裁决入口必拒(审计白干)",
+                "foreign_run": "命令 #{index} `{command}` 写死了 run 目录 {path}(验证根声明 {decl}: 卡 {task} 的 run), 不是占位 {{run_dir}} / {{src_dir}}: 审计在自己的验证根 run 里执行, 他卡 / 执行实例的 run 路径不构成审计证据, 裁决入口必拒",
+                "rewrite": "改写建议(去掉 ssh 前缀、声明 host、命令在 run 目录内执行; 写死的 run 路径换成占位): {card_field} = {value}",
+                "outlet": "出口: 顾问按改写建议修正卡 {card} 的卡面声明 `{amend}`(预演看清后去掉 --dry-run 确认; 已认领卡经 --restricted 按跨机改写等价放行: 只去 ssh 前缀 / 补 host / run 路径换占位, AIPOS-F289); 或撤换重发 `{supersede}`",
+                "amend_reason": "跨机运行证据声明改为唯一写法(去 ssh 前缀 / 补 host / run 路径换占位; AIPOS-F289)",
+                "basis_declared": "卡面声明的执行主机",
+                "basis_validation_host": "验证根声明的主机",
+                "exhausted_hint": "运行证据声明命中跨机写法规则(AIPOS-F289), 审计补做必然失败, 先修声明 —— {line}",
+                "rewrite_manual": "(ssh 首段之后还有本机命令, 不能自动改写: 请手工改为不带 ssh 前缀、在 run 目录内执行的命令)"
+              },
+              "en": {
+                "exec_local": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the governance-root host ({host}); run each command detached with the run-long line below (--cwd = this run directory; log and exit code are recorded by run-long under this audit card's report slot run_long/<name>/), and fill that entry of the report section \"{heading}\" as {\"run_long\": \"<that run-long directory>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; if the run name is taken, start again under another name",
+                "exec_remote": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the target host {host} (not the governance-root host); run each command with the product-minted line below (helper run-cmd cds into this run directory on the target host and runs the declared command verbatim; log at {run_dir}/{log_dir}/<name>.log, exit code and log sha256 recorded in {run_dir}/{record}); the JSON after the last line CMD_ENTRY is that entry of the report section \"{heading}\" as is; do not add an ssh prefix to the declared command yourself and do not run the declared command with run-long directly (run-long works and logs on the governance-root host, which a remote run does not accept); a long line may be handed whole to a local run-long (the report entry is still the CMD_ENTRY JSON, not a run_long reference); when all are done, build the evidence manifest and fetch it as below",
+                "exec_line": "     run: `{exec}`",
+                "exec_pending": "     run: (the product gives the line once the run is active and the declaration valid)",
+                "remote_run_long": "the entry references run-long {run_long}, but run {run_id} is on the target host {host} (not the governance-root host): run-long works and logs on the governance-root host, so it is not a run inside the remote run directory (a remote run does not accept run-long references); way out: rerun the declared command inside this run on the target host with the line from step 6 of the kickoff \"validation card runtime evidence steps\" (helper run-cmd), fill the entry with the JSON after its last line CMD_ENTRY, then build the evidence manifest and fetch it",
+                "ssh_prefix": "command #{index} `{command}` starts with `ssh {target}` (the target is {basis} {host}): a fixed-candidate card's runtime evidence commands are run verbatim by the auditor inside its own validation-root run directory on the host named by the card's host; an ssh prefix can only run on the governance-root host and its logs never land in the target host's run, so the verdict entry is bound to refuse it (wasted audit work)",
+                "foreign_run": "command #{index} `{command}` hard-codes the run directory {path} (validation-root declaration {decl}: a run of card {task}) instead of the placeholders {{run_dir}} / {{src_dir}}: the auditor runs inside its own validation-root run, and another card's or the executor's run path is not audit evidence, so the verdict entry is bound to refuse it",
+                "rewrite": "suggested rewrite (drop the ssh prefix, declare host, run inside the run directory; hard-coded run paths become placeholders): {card_field} = {value}",
+                "outlet": "way out: the advisor corrects card {card}'s declaration as suggested `{amend}` (review the preview, then drop --dry-run; a claimed card passes --restricted as an equivalent cross-host rewrite: only the ssh prefix is dropped / host added / run paths become placeholders, AIPOS-F289); or supersede and reissue `{supersede}`",
+                "amend_reason": "cross-host runtime evidence declaration moved to the single correct form (ssh prefix dropped / host added / run paths as placeholders; AIPOS-F289)",
+                "basis_declared": "the card's declared host",
+                "basis_validation_host": "a validation-root host",
+                "exhausted_hint": "the runtime evidence declaration hits the cross-host rules (AIPOS-F289), so the auditor's retries are bound to fail; fix the declaration first: {line}",
+                "rewrite_manual": "(the ssh segment is followed by local commands and cannot be rewritten automatically: rewrite it by hand into a command without the ssh prefix that runs inside the run directory)"
+              }
+            }
+          },
+          "deliverable_checks": {
+            "description": "AIPOS-F291(Owner 11-03 选①, governance/decision_log/2026-11/2026-11-03-能力卡审计-无签名复现加交付物验签.md): 能力例外卡(card.schema requires_capabilities, AIPOS-F284)的审计证据新增「交付物验证」。卡面 audit_runtime_evidence.<field> = [{artifact: 执行体交付物在其验证根 run 内的相对路径(可写 {exec_run_dir}/<相对路径>), commands: [在审计自己 run 内对取回副本执行的核验命令, 须含 {artifact_path}]}]; 只对带 requires_capabilities 且交付主体为固定候选的卡开放, commands(审计自己的常规运行证据, 如无签名复现)须非空——交付物验证不替代它(出卡 draft create / publish 与补审派发经 artifact_ingest.check_runtime_evidence_declaration, 推导核 / 裁决入口经 evidence_declaration_problem, 判据唯一 artifact_ingest.deliverable_check_problems)。执行开工稿按卡面渲染「交付物哈希」节(helper deliverable-digest, 铸造口 validation_root.deliverable_digest_command), 交回报告须含 return_heading 节 JSON 数组(entry_fields)写每个交付物 sha256, 缺 = 交回入口拒 return_reject_category。审计开工稿 / 派审步骤 ⑥ 为每项渲染: 取回(helper deliverable-pull, 与 run-cmd / evidence-manifest 同族铸造 validation_root.deliverable_pull_command; 同一主机内从执行 run 复制到本 run deliverables/<序号>/, 摘要 = 交回声明才复制, 记 .lybra-vr/deliverables.jsonl)→ 核验命令({artifact_path} 展开为 {run_dir}/deliverables/<序号>/<末段>, 执行行同 F289 唯一铸造口 evidence_exec_command)。裁决入口(board_adapter.runtime_evidence_check): 展开后的核验命令与常规命令同一逐字匹配(须在审计自己 run 内有日志与 sha256), 另核本 run 取回记录 ok 且 expect / source / copy 摘要 = 执行体交回声明、来源 = 交回声明 run 目录、副本路径 = 固定子目录; 远端 run 读 F200 取回副本(.lybra-vr ∈ include_dirs; 交付物副本目录不取回)。件③: F289 跨机改写命中「命令读被审卡执行 run 内产物」时附两段式改写建议(常规命令 → 审计复现 + deliverable_checks), 改变验收含义 = 只给撤换出口(能力卡); 非能力卡照 F289 出口并提示补 requires_capabilities。换项目 / 换机器: 不写死主机 / 项目 / 卡号 / 工具名; 路径全读 project.json validation_roots。文案双语(texts, i18n 读取器)。",
+            "field": "deliverable_checks",
+            "item_keys": [
+              "artifact",
+              "commands"
+            ],
+            "artifact_placeholder": "artifact_path",
+            "exec_run_placeholder": "exec_run_dir",
+            "entry_fields": [
+              "artifact",
+              "run_id",
+              "sha256"
+            ],
+            "return_reject_category": "INGEST_DELIVERABLE_HASH_MISSING",
+            "texts": {
+              "zh": {
+                "return_heading": "交付物哈希",
+                "form_list": "{card_field}.{field} 须为非空列表(每项 {artifact: <执行体 run 内相对路径>, commands: [核验命令, …]}), 实为 {value}",
+                "form_item": "{card_field}.{field} 第 {item} 项形不合({value}): 每项须恰为 {artifact, commands}; artifact = 执行体 run 内规范相对路径(不含 .. / 不以 / 起止; 也可写 {exec_run}/<相对路径>), 各项不重复; commands = 非空命令串列表, 每条须含 {placeholder}(取回到你 run 内的副本路径)",
+                "capability_required": "卡 {card} 的 {card_field}.{field} 只对带 {cap_field} 的卡开放(AIPOS-F291: 交付物验证 = 审计独立性只在主机能力一点放宽, 由哈希担保); 本卡未声明 {cap_field}: 去掉 {field}, 或确需主机能力(签名 / 钥匙串等)时补 {cap_field} 后重发",
+                "candidate_required": "卡 {card} 的 {card_field}.{field} 只对交付主体为固定候选的卡开放(交付物在执行实例的验证根 run 内, 审计在自己的验证根 run 内取回核验); 本卡 task_mode={mode} 不是",
+                "commands_required": "卡 {card} 的 {card_field}.{field} 不能替代审计自己的常规运行证据: commands 须非空(审计在自己 run 内无签名复现等), 交付物验证只是附加",
+                "return_title": "### 交付物哈希(AIPOS-F291: 本卡声明 {card_field}.{field}, 交回报告须对每个交付物写 sha256; 缺 = 交回入口拒)",
+                "return_item": "   - 交付物 #{item} `{artifact}`(在本卡执行 run 内, run 目录 {run_dir}); 交回前在本 run 内计算: {digest}",
+                "return_pending": "(本卡执行实例的验证根 run 活动后由产品给出计算命令)",
+                "return_format": "   交回报告加「{heading}」节, 节内第一个 ```{block} 块 = 数组, 每个交付物一条 {\"artifact\": \"<同卡面>\", \"run_id\": \"<本 run id>\", \"sha256\": \"<64 位十六进制>\"}(计算命令末行 DELIVERABLE_ENTRY 之后的 JSON 原样填入); 交回后不得再改交付物(审计按此 sha256 取回, 不一致 = 拒)",
+                "return_missing": "{path}: 卡面声明 {card_field}.{field}(交付物验证, AIPOS-F291), 交回报告须含「{heading}」节且每个交付物写 sha256: {problems}。出口: 按开工稿「交付物哈希」节在执行 run 内运行计算命令, 把末行 DELIVERABLE_ENTRY 的 JSON 填进该节后重交",
+                "section_missing": "缺「{heading}」节或节内首个 ```{block} 块不是合法 JSON 数组({detail})",
+                "entry_missing": "交付物 #{item} `{artifact}` 无条目",
+                "entry_invalid": "交付物 #{item} `{artifact}` 条目 {key}={value} 不合(须 {want})",
+                "run_unknown": "交付物 #{item} `{artifact}` 的 run_id={run_id} 不是卡 {card} 执行实例验证根声明里已开启的 run({problem})",
+                "steps_title": "   交付物验证(AIPOS-F291, 只对能力卡: 签名等须主机能力的产物只做「验证」; 上面的常规命令 = 你在本 run 内的复现(如无签名构建), 照旧必需, 交付物验证不能替代它):",
+                "steps_item": "   - 交付物 #{item} `{artifact}`: 执行体交回声明 run {exec_run_id}、sha256 {sha256}; 取回到本 run 固定子目录 {copy_path}(helper deliverable-pull 在本主机复制, 先核摘要 = 交回声明, 不一致 = 不取回并记录, 即 FAIL 线索)",
+                "steps_pull": "     取回: `{exec}`",
+                "steps_pull_pending": "     取回: ({reason})",
+                "steps_verify": "     核验(在本 run 内对取回副本执行, 执行方式同上; 报告「{heading}」节同样逐条填):",
+                "pending_run": "run 活动且声明有效后由产品给出取回命令",
+                "pending_return": "执行体交回报告的交付物哈希读不出: {problems}",
+                "host_mismatch": "本审计 run 在主机 {audit_host}, 执行 run 在主机 {exec_host}; 交付物取回只在同一主机内复制, 出口: 卡面 {card_field}.host 设为 {exec_host}",
+                "verdict_return": "交付物验证: 被审卡 {card} 交回报告的交付物哈希读不出({problems}); 出口: 执行体按「交付物哈希」节补报告(交回入口同判据), 审计照新声明取回",
+                "verdict_unmatched": "交付物 #{item} `{artifact}`: 核验命令没有一条在你自己验证根 run 内的有效运行记录, 无从定位取回记录(须先取回再在本 run 内跑核验命令)",
+                "verdict_record_missing": "交付物 #{item} `{artifact}`: 本审计 run {run_id} 无该交付物的取回记录({record}); 出口: 按开工稿「交付物验证」的取回命令在本 run 取回后重跑核验命令(远端 run 再做证据清单与取回)",
+                "verdict_sha_mismatch": "交付物 #{item} `{artifact}`: 取回记录摘要 {got} ≠ 执行体交回声明 {want}(哈希不一致 = 取回的不是交回声明的那份交付物, FAIL 线索; 不得以别的副本代替)",
+                "verdict_record_bad": "交付物 #{item} `{artifact}`: 取回记录 {key}={got} ≠ 应为 {want}",
+                "two_stage": "两段式改写建议(AIPOS-F291: 命令读执行体 run 内产物): ①常规命令 = 审计在自己 run 内复现后核(须在其前补一条在 {{run_dir}} 内产出同名产物的复现构建命令, 如无签名构建, 由顾问按卡写, 产品不代拟); ②须主机能力的产物只做验证 = {field}(审计按执行体交回声明的 sha256 取回到自己 run 后核): {card_field} = {value}",
+                "two_stage_manual": "(命令只读执行 run 根目录, 定不出交付物相对路径: 请手工写 {field} 的 artifact)",
+                "two_stage_outlet": "出口: 两段式改写改变验收含义(审计须在自己 run 内复现 + 交付物按哈希验证), 不走受限 amend, 只能撤换重发 `{supersede}`(新卡用两段式声明, 卡须带 {cap_field})",
+                "two_stage_nocap": "若该产物须主机能力(签名 / 钥匙串等)才能产出: 卡补 {cap_field} 后按两段式撤换重发 `{supersede}`"
+              },
+              "en": {
+                "return_heading": "Deliverable hashes",
+                "form_list": "{card_field}.{field} must be a non-empty list (each item {artifact: <path relative to the executor's run>, commands: [check command, ...]}), got {value}",
+                "form_item": "{card_field}.{field} item {item} is malformed ({value}): each item must be exactly {artifact, commands}; artifact = a canonical path relative to the executor's run (no .., not starting or ending with /; {exec_run}/<relative path> also accepted), unique across items; commands = a non-empty list of command strings, each containing {placeholder} (the copy fetched into your run)",
+                "capability_required": "card {card}'s {card_field}.{field} is only open to cards declaring {cap_field} (AIPOS-F291: deliverable verification relaxes audit independence at the host capability only, backed by the hash); this card declares no {cap_field}: drop {field}, or if a host capability (signing, keychain, ...) is really needed, add {cap_field} and reissue",
+                "candidate_required": "card {card}'s {card_field}.{field} is only open to cards whose delivery subject is a fixed candidate (the deliverable lives in the executor's validation-root run; the auditor fetches and checks it in its own validation-root run); this card's task_mode={mode} is not",
+                "commands_required": "card {card}'s {card_field}.{field} cannot replace the auditor's own regular runtime evidence: commands must be non-empty (the auditor's own reproduction in its run, e.g. an unsigned build); deliverable verification is only an addition",
+                "return_title": "### Deliverable hashes (AIPOS-F291: this card declares {card_field}.{field}; the return report must give each deliverable's sha256, or the return entry refuses it)",
+                "return_item": "   - deliverable #{item} `{artifact}` (inside this card's executor run, run directory {run_dir}); compute it in this run before returning: {digest}",
+                "return_pending": "(the product gives the command once this card's executor validation-root run is active)",
+                "return_format": "   add a \"{heading}\" section to the return report; its first ```{block} block is an array with one entry per deliverable {\"artifact\": \"<as on the card>\", \"run_id\": \"<this run id>\", \"sha256\": \"<64 hex digits>\"} (paste the JSON after the command's last line DELIVERABLE_ENTRY as is); do not change the deliverable after returning (the auditor fetches by this sha256; a mismatch is refused)",
+                "return_missing": "{path}: the card declares {card_field}.{field} (deliverable verification, AIPOS-F291), so the return report needs a \"{heading}\" section giving each deliverable's sha256: {problems}. Way out: run the command from the kickoff \"Deliverable hashes\" section inside the executor run, paste the JSON after its last line DELIVERABLE_ENTRY into that section, and return again",
+                "section_missing": "no \"{heading}\" section, or its first ```{block} block is not a valid JSON array ({detail})",
+                "entry_missing": "deliverable #{item} `{artifact}` has no entry",
+                "entry_invalid": "deliverable #{item} `{artifact}` entry {key}={value} is invalid (expected {want})",
+                "run_unknown": "deliverable #{item} `{artifact}` run_id={run_id} is not a started run of card {card}'s executor validation-root declaration ({problem})",
+                "steps_title": "   Deliverable verification (AIPOS-F291, capability cards only: products that need a host capability, such as signing, are only verified; the regular commands above are your own reproduction in this run, e.g. an unsigned build, still required, and deliverable verification cannot replace them):",
+                "steps_item": "   - deliverable #{item} `{artifact}`: the executor's return declares run {exec_run_id}, sha256 {sha256}; fetch it into this run's fixed subdirectory {copy_path} (helper deliverable-pull copies it on this host after checking its digest equals the return declaration; a mismatch is not fetched and is recorded, which is a FAIL lead)",
+                "steps_pull": "     fetch: `{exec}`",
+                "steps_pull_pending": "     fetch: ({reason})",
+                "steps_verify": "     check (run on the fetched copy inside this run, the same way as above; fill the report section \"{heading}\" entry by entry likewise):",
+                "pending_run": "the product gives the fetch command once the run is active and the declaration valid",
+                "pending_return": "the deliverable hashes in the executor's return report cannot be read: {problems}",
+                "host_mismatch": "this audit run is on host {audit_host} and the executor run on host {exec_host}; deliverables are only copied within one host, way out: set the card's {card_field}.host to {exec_host}",
+                "verdict_return": "deliverable verification: the deliverable hashes in reviewed card {card}'s return report cannot be read ({problems}); way out: the executor completes the \"Deliverable hashes\" section (the return entry checks the same rule), then the auditor fetches again",
+                "verdict_unmatched": "deliverable #{item} `{artifact}`: none of its check commands has a valid entry inside your own validation-root run, so the fetch record cannot be located (fetch first, then run the check commands in this run)",
+                "verdict_record_missing": "deliverable #{item} `{artifact}`: audit run {run_id} has no fetch record for it ({record}); way out: fetch it into this run with the command from the kickoff \"Deliverable verification\", then rerun the check commands (for a remote run, build the evidence manifest and fetch again)",
+                "verdict_sha_mismatch": "deliverable #{item} `{artifact}`: the fetch record digest {got} differs from the executor's return declaration {want} (a hash mismatch means the fetched deliverable is not the one returned, a FAIL lead; no other copy may stand in)",
+                "verdict_record_bad": "deliverable #{item} `{artifact}`: fetch record {key}={got}, expected {want}",
+                "two_stage": "two-stage rewrite (AIPOS-F291: the commands read products inside the executor run): 1) regular commands = the auditor's own reproduction in its run, then checks (add before them a reproduction build that produces the same-named product under {{run_dir}}, e.g. an unsigned build; the advisor writes it for the card, the product does not invent it); 2) products that need a host capability are only verified = {field} (the auditor fetches them into its own run by the sha256 in the executor's return, then checks): {card_field} = {value}",
+                "two_stage_manual": "(the commands only read the executor run's root, so no deliverable path can be derived: write {field}'s artifact by hand)",
+                "two_stage_outlet": "way out: the two-stage rewrite changes what is accepted (the auditor reproduces in its own run and verifies deliverables by hash), so it does not go through a restricted amend; supersede and reissue `{supersede}` (the new card uses the two-stage declaration and must declare {cap_field})",
+                "two_stage_nocap": "if this product needs a host capability (signing, keychain, ...) to be made: add {cap_field} to the card and supersede it with the two-stage declaration `{supersede}`"
+              }
+            }
+          },
+          "commands_after_step": 6,
           "command_line": "   - `{command}`",
           "pending": "(run-start 后由产品给出: lybra project validation-root init-command --id <声明>)"
         },
@@ -2147,8 +2887,20 @@
           "description": "AIPOS-F165 件①(10-12 chris LANTU-UI3-S1R 实撞: 补审声明 `cd {worktree} && /usr/bin/node …`, 而审计工位主机上 /usr/bin/node 不存在; 不可能的命令被派出, 审计为凑逐字命令 sudo 改了系统): 派发前可执行核查。声明校验唯一处(出卡 draft create/publish 的 draft_validator 与补审派发 audit dispatch --supplementary 同调 artifact_ingest.check_runtime_evidence_declaration)对每条命令按 shell 控制符(&& || ; | &)切段, 每段跳过前导 VAR=值 赋值, 取命令词: cd 段不计(内建); env 段跳过 env_options_with_arg 与无参选项及赋值后取可执行; 命令词在 privilege_commands = 声明含提权拒; 命令词为绝对路径(不含占位)= 须在审计工位主机上存在且可执行。相对路径与 PATH 名不核(审计体按其 PATH 解析)。审计工位 = 卡 audit_by(缺省按项目推导, audit_derivation.resolve_audit_instance)的 land 事件位置: transport=remote = 门机核不到, 标 unverified_note 并提示, 不拒; 本机 / 位置定位不到 = 在本机(治理根所在机)核。不过 = 预演即报 category 并给修法, --confirm 拒。逐字匹配判据(command_match)不变。",
           "category": "RUNTIME_EVIDENCE_COMMAND_NOT_EXECUTABLE",
           "privilege_category": "RUNTIME_EVIDENCE_COMMAND_PRIVILEGED",
-          "privilege_commands": ["sudo", "su", "doas", "pkexec"],
-          "env_options_with_arg": ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"],
+          "privilege_commands": [
+            "sudo",
+            "su",
+            "doas",
+            "pkexec"
+          ],
+          "env_options_with_arg": [
+            "-u",
+            "--unset",
+            "-C",
+            "--chdir",
+            "-S",
+            "--split-string"
+          ],
           "fix_hint": "修法: 在审计工位主机上用 `command -v {name}` 实测路径后改写声明, 或改为 PATH 中的名字 `{name}`(审计体按其 PATH 解析); 严禁指望审计体 sudo 或改系统路径凑命令",
           "unverified_note": "未核: 审计工位 {instance} 在跨机主机 {host}, 门机核不到其可执行 {paths}; 请在该主机 `command -v` 实测后确认声明可执行"
         },
@@ -2172,10 +2924,22 @@
         "location": "audit_verdicts/{reviewed_task_id}/report_snapshots/{verdict_id}.md",
         "location_note": "放在该卡裁决记录目录下的子目录: 记录目录直扫(glob *.md)只见裁决记录本身, 快照不被当作裁决/手写记录",
         "record_type": "audit_report_snapshot",
-        "header_fields": ["record_type", "verdict_id", "reviewed_task_id", "audit_task_id", "report_source_ref", "report_sha256", "report_bytes"],
+        "header_fields": [
+          "record_type",
+          "verdict_id",
+          "reviewed_task_id",
+          "audit_task_id",
+          "report_source_ref",
+          "report_sha256",
+          "report_bytes"
+        ],
         "format": "AIPOS-F89 件③d(2026-10-03 F91 快照被护栏 B④ 拒: New record lacks required field 'record_type'): 快照文件 = 记录头(header_fields, 经单源 record_writer.render_frontmatter_block)+ 换行 + 报告原文逐字节, 满足 config.schema file_declarations.record_file.required_frontmatter(record_type)",
         "source": "审计报告 = 推导核唯一就绪判据 next_resolver._check_verdict_artifact(verdict_root 声明 + verdict_file_candidates)命中的文件",
-        "verdict_record_fields": ["report_snapshot_ref", "report_snapshot_sha256", "report_source_ref"],
+        "verdict_record_fields": [
+          "report_snapshot_ref",
+          "report_snapshot_sha256",
+          "report_source_ref"
+        ],
         "restore": "board_adapter.unwrap_report_snapshot(<治理根>/<report_snapshot_ref> 全文) → 去记录头取原文并以记录头 report_sha256 核对; 写回 <治理根>/<report_source_ref>, 其 sha256 = 裁决记录 report_snapshot_sha256(= 报告原文字节 sha256)",
         "writer": "tools/aipos_cli/board_adapter._audit_report_snapshot_plan → audit_verdict_task 受控写入(唯一实现)",
         "missing_report": "未找到审计报告(如非代码卡顾问自审无报告文件)= 不写快照, 裁决记录不带 report_snapshot_* 字段, 裁决照落(不因无报告而拒)"
@@ -2203,7 +2967,10 @@
       ],
       "record": {
         "writer": "finalization_record.write_finalization_record(同一 writer; task_id=被审卡, actor=被审卡 claim 记录实例, commit=merge_commit, merge_commit, remote_ref, deploy_status, authorization_type=verdict_ref, authorization_ref=裁决 verdict_id, finalize_return_ref=FINALIZE Return 相对路径)",
-        "extra_fields": ["remote_ref", "finalize_return_ref"]
+        "extra_fields": [
+          "remote_ref",
+          "finalize_return_ref"
+        ]
       },
       "derived_command": "lybra artifact ingest --task-id <被审卡ID> --workspace-root <治理根>(action_type=finalize, 信封 allowed_verbs 同 internal finalize)"
     },
@@ -2409,7 +3176,8 @@
         "refusal": "{what} 含明文凭据 {count} 处: {hits}(只列文件 / 行号 / 种类, 命中值不回显; 判据 transitions artifact_ingest.credential_guard)。报告一旦入门即随 N6 收账进治理仓提交历史、撤不回。出口: 把命中处的值换成占位(如 <口令> / [已打码] / ${{变量名}}), 并在报告写明凭据存放处(被 .gitignore 排除的私有运行目录, 如 runtime/private/ 下的文件名); 不删验证结论与其余证据; 改完重写报告(先写 .tmp 再改名)后重交。凭据确属运行所需 = 只放被 git 忽略的私有目录。豁免只经声明表 exempt, 无绕过开关。",
         "hit": "{path} 第 {line} 行({label})",
         "more": "等共 {count} 处",
-        "charter_rule": "报告与产物不写明文凭据(口令 / 令牌 / 私钥 / 带口令的连接串 / 命令行口令参数): 值一律写占位(如 <口令> / [已打码] / ${变量名}), 并注明凭据存放处(被 git 忽略的私有运行目录, 如 runtime/private/ 下的文件名); 交回 / 审计报告、报告落点与产出在入门处(artifact ingest 与门侧交回 / 裁决写入口同核)按判据 transitions artifact_ingest.credential_guard 检查, 命中即拒(拒因只给文件 / 行号 / 种类)——报告入门即随 N6 收账进治理仓提交历史、撤不回, 事前就别写。", "what_return": "交回产物",
+        "charter_rule": "报告与产物不写明文凭据(口令 / 令牌 / 私钥 / 带口令的连接串 / 命令行口令参数): 值一律写占位(如 <口令> / [已打码] / ${变量名}), 并注明凭据存放处(被 git 忽略的私有运行目录, 如 runtime/private/ 下的文件名); 交回 / 审计报告、报告落点与产出在入门处(artifact ingest 与门侧交回 / 裁决写入口同核)按判据 transitions artifact_ingest.credential_guard 检查, 命中即拒(拒因只给文件 / 行号 / 种类)——报告入门即随 N6 收账进治理仓提交历史、撤不回, 事前就别写。",
+        "what_return": "交回产物",
         "what_verdict": "审计报告落点",
         "what_finalization": "FINALIZE 交回产物",
         "stock_title": "存量凭据只读检查(AIPOS-F239 件③; 判据 transitions artifact_ingest.credential_guard; 只读: 不改任何文件 / 不改写已提交历史, 命中值不回显)",
@@ -2423,10 +3191,37 @@
       "progress_redaction": {
         "description": "AIPOS-F289 件①(11-03 chris 理想 HBLX-160 实撞: 运行证据声明命令里只有键名 HBJOTA_TOKEN / ..._PASSWORD, 输出只有 non_empty / EMPTY, loop 运行记录与 loop status 的 RUNTIME_EVIDENCE_MISSING 拒因整行变成「[含凭据字样, 整行已隐去]」, 顾问看不到 F165 逐条差异, 无法自处理): loop 进度 / 日志 / 运行记录 detail / end_message / loop status / 开工稿手工提示的打码口径 = 只遮值不遮键名。唯一实现 harness_launch.redact_progress: ①值先按本节同一命中判定(credential_guard._credential_matches: 键值式 / Bearer / 带口令连接串 / 命令行口令参数 / 前缀令牌 / 私钥块等 patterns)打码为 [已打码], 键名保留; ②长不透明串(≥32 位且同含大写 / 小写 / 数字, 可读编号除外)打码; ③其后仍含凭据字样(token / password / secret / authorization / bearer / api_key 等)的每一处须在「可定位为键名」的语境: 紧跟赋值 / 冒号且其值已打码、为空、为严格占位(placeholder_values: <…> / ${…} / $(…) / $变量 / {…} / [已打码]; 不含产物入口的中文叙述 / 路径 / 标识符等宽松豁免)、或值为 scheme_words 所列认证方案词且其后还有内容(如 Authorization: Bearer [已打码], 方案词那一处另判), 或键是 exempt.key_patterns 豁免键(如 input_tokens: 1234); 或不跟赋值而其后为行尾、terminators 所列标点、严格占位、benign_values 所列状态词(如 non_empty / EMPTY)或另一个形如 key_list_shape(全大写下划线环境变量名)且含凭据字样的键名(键名清单, 如 for k in A_TOKEN B_PASSWORD)——任一处不在此语境(如「password is hunter2」「token 是 …」、宽松豁免的值 password=my_secret_pw、凭据字样后紧跟中文叙述)= 无法定位值 = 整行隐去(旧口径, 安全兜底); always_hide 命中(自包含接入码等值本身即凭据的前缀)= 整行隐去。credential_guard 未声明 / 本段缺 = 含凭据字样即整行隐去(旧行为)。人读字段校验(owner_ref / 工位材料等)不经本节放宽: 经 harness_launch.credential_flagged(含凭据字样或打码改变文本 = 拒, 口径不变)。",
         "always_hide": "(?i)LYBRAENROLL",
-        "placeholder_values": ["<[^<>\\s]*>", "\\$\\{[^}]*\\}", "\\$\\(.*", "\\$[A-Za-z_][A-Za-z0-9_]*", "%[A-Za-z_][A-Za-z0-9_]*%", "\\{\\{?[A-Za-z_][A-Za-z0-9_.]*\\}?\\}?", "\\[已打码\\].*"],
-        "scheme_words": ["bearer", "basic", "token", "digest"],
+        "placeholder_values": [
+          "<[^<>\\s]*>",
+          "\\$\\{[^}]*\\}",
+          "\\$\\(.*",
+          "\\$[A-Za-z_][A-Za-z0-9_]*",
+          "%[A-Za-z_][A-Za-z0-9_]*%",
+          "\\{\\{?[A-Za-z_][A-Za-z0-9_.]*\\}?\\}?",
+          "\\[已打码\\].*"
+        ],
+        "scheme_words": [
+          "bearer",
+          "basic",
+          "token",
+          "digest"
+        ],
         "key_list_shape": "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+",
-        "benign_values": ["non_empty", "nonempty", "non-empty", "empty", "set", "unset", "missing", "present", "absent", "ok", "configured", "not_set", "undefined"],
+        "benign_values": [
+          "non_empty",
+          "nonempty",
+          "non-empty",
+          "empty",
+          "set",
+          "unset",
+          "missing",
+          "present",
+          "absent",
+          "ok",
+          "configured",
+          "not_set",
+          "undefined"
+        ],
         "terminators": ";,)]}|&<>#'\"`"
       }
     },
@@ -2436,11 +3231,26 @@
       "prefix_min_chars": 7,
       "min_resolve_chars": 7,
       "kinds": {
-        "length_invalid": {"correctable": true, "text": "长度 {length} 位 ≠ 40(形式错误)"},
-        "non_hex": {"correctable": true, "text": "含非小写十六进制字符 {chars}(形式错误)"},
-        "prefix_miscopy": {"correctable": true, "text": "与 tip 前 {common} 位相同、第 {diverge} 位起不同(疑似抄错)"},
-        "not_a_commit": {"correctable": true, "text": "在被审仓里不是任何提交(疑似抄错)"},
-        "other_commit": {"correctable": false, "text": "指向被审仓里另一个提交 {resolved}(真审错了产物)"}
+        "length_invalid": {
+          "correctable": true,
+          "text": "长度 {length} 位 ≠ 40(形式错误)"
+        },
+        "non_hex": {
+          "correctable": true,
+          "text": "含非小写十六进制字符 {chars}(形式错误)"
+        },
+        "prefix_miscopy": {
+          "correctable": true,
+          "text": "与 tip 前 {common} 位相同、第 {diverge} 位起不同(疑似抄错)"
+        },
+        "not_a_commit": {
+          "correctable": true,
+          "text": "在被审仓里不是任何提交(疑似抄错)"
+        },
+        "other_commit": {
+          "correctable": false,
+          "text": "指向被审仓里另一个提交 {resolved}(真审错了产物)"
+        }
       },
       "outlets": {
         "correctable": "报告头形式错误, 不是审错了产物: 审计体只把报告头 commit_sha 更正为被审分支 tip(git rev-parse 输出原样), 不改裁决与正文; loop 以同一审计会话自动续接一次(verbs.schema lybra_loop.launch.report_fix), 会话不可续接 = advisor_fix",
@@ -2462,15 +3272,29 @@
     "in_flight_rule": "同一原卡同时只允许一张在途补审卡(在 pending/ 或 claimed/ 的 supplementary_of=原卡 审计卡); 有 = 拒 SUPPLEMENTARY_AUDIT_IN_FLIGHT 点名在途卡",
     "owner_policy_ref": "advisor_supplementary_audit",
     "untouched": "原卡卡面(派审时)、原卡 closure 记录、原卡既有裁决记录、产品仓 main 一律不改; 补审裁决入门时门只在原卡卡面写 supplementary_audit_ref / supplementary_audit_status 两字段",
-    "fail_verdicts": ["FAIL", "BLOCK"],
-    "pass_verdicts": ["PASS", "PASS_WITH_NOTES"],
+    "fail_verdicts": [
+      "FAIL",
+      "BLOCK"
+    ],
+    "pass_verdicts": [
+      "PASS",
+      "PASS_WITH_NOTES"
+    ],
     "status_text": {
       "in_flight": "补审在途·{audit_task_id}",
       "pass": "补审通过·{audit_task_id}",
       "fail": "补审未通过·修复卡 {repair_task_id}",
       "other": "补审裁决 {verdict}·{audit_task_id}"
     },
-    "repair_inherit_fields": ["target_branch", "lane", "harness", "output_target", "audit", "audit_by", "audit_runtime_evidence"],
+    "repair_inherit_fields": [
+      "target_branch",
+      "lane",
+      "harness",
+      "output_target",
+      "audit",
+      "audit_by",
+      "audit_runtime_evidence"
+    ],
     "repair_card": "补审 FAIL/BLOCK = 门同一 writer derive_repair_card_on_fail(supplementary 模式: 不受原卡已结案的级联终局判拦截; 修复卡承继原卡 repair_inherit_fields 所列字段, 卡面 supplementary_of=原卡 + derived_from_verdict_id=补审裁决, 不带 derived_from_audit_task_id 故不触发 fix_card_closure 原卡复审派生), 走常规执行/审计/合入",
     "views": "next(推导核 suggested_action / supplementary_audit 字段)、brief(supplementary_audits 节)、loop status(--task-id 时 supplementary_audit 行)、needs-owner(补审链路节, 只读不升 Owner)同读 audit_derivation.supplementary_audit_chain(唯一实现)",
     "landing": "补审卡自身路径并入原卡落账范围(governance_commit.audit_card_ids 含补审卡), 原卡 loop 结案出口在补审在途时不成立"

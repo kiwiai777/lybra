@@ -1348,6 +1348,10 @@ def _owner_command(args: argparse.Namespace) -> int:
         return declared_exit_code(VERB, "partial" if inbox["errors"] else "ok")
     if action == "decide":
         try:
+            if getattr(args, "owner_intent_ref", None):
+                from tools.aipos_cli.owner_delegation import validate_owner_intent_ref
+
+                validate_owner_intent_ref(args.owner_intent_ref)
             ids = split_item_ids(getattr(args, "item", None), getattr(args, "items", None))
             report = decide(ids, args.choice, note=args.note, home_root=getattr(args, "home_root", None), actor=args.actor,
                             relayed_by=getattr(args, "relayed_by", None), owner_words=getattr(args, "owner_words", None),
@@ -1374,7 +1378,11 @@ def _owner_command(args: argparse.Namespace) -> int:
         from tools.aipos_cli.owner_recommend import run_recommend_cli
 
         return run_recommend_cli(args)
-    print("lybra owner: 须给子命令 inbox | decide | recommend", file=sys.stderr)
+    if action in ("delegate", "confirm", "challenge"):  # AIPOS-F303 件④: 薄壳, 全部逻辑在 owner_delegation
+        from tools.aipos_cli.owner_delegation import run_owner_delegation_cli
+
+        return run_owner_delegation_cli(args)
+    print("lybra owner: 须给子命令 inbox | decide | recommend | delegate | confirm | challenge", file=sys.stderr)
     return 2
 
 
@@ -2019,6 +2027,18 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
                "project_authorization": block, "actor": args.actor, "decided_by_ref": args.actor}
     if args.decision_summary:
         payload["decision_summary"] = args.decision_summary
+    if getattr(args, "owner_intent_ref", None):
+        from tools.aipos_cli.owner_delegation import validate_owner_intent_ref
+
+        try:
+            payload["owner_intent_ref"] = validate_owner_intent_ref(args.owner_intent_ref)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return codes["refused"]
+    if getattr(args, "delegation_id", None):
+        payload["delegation_id"] = str(args.delegation_id).strip()
+    if getattr(args, "challenge_id", None):
+        payload["challenge_id"] = str(args.challenge_id).strip()
     if args.confirm:
         from tools.aipos_cli.envelope_mint import mint_via_gate
 
@@ -3350,6 +3370,9 @@ def build_parser() -> argparse.ArgumentParser:
     roles_enroll_code_parser.add_argument("--token-role", default="advisor", help="Role of the local token used to call the gate verb (default: advisor; falls back to owner if advisor is absent)")
     roles_enroll_code_parser.add_argument("--actor", default=None, help="AIPOS-F157: signing instance — the gate credential is taken from this instance's entry in connection.json (per-instance selection, AIPOS-F134/F154); required when the token role has two or more instances")
     roles_enroll_code_parser.add_argument("--owner-authorization-ref", help="Reference to owner authorization for this enrollment")
+    roles_enroll_code_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
+    roles_enroll_code_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    roles_enroll_code_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     roles_enroll_code_parser.add_argument("--reason", default="", help="Reason for generating this enrollment code")
     roles_enroll_code_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(roles_enroll_code_parser, "enroll-code", family="roles_writers")  # AIPOS-F151 件①: 缺省预演不出码 / --confirm 才出码
@@ -3976,6 +3999,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                          "sends; needed when the Owner credential covers several projects without a default_project, or is "
                                                          "\"*\"); also names the project when the positional name is omitted (both given = must match). "
                                                          "Default: the gate's existing inference")
+        sub.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
+        sub.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+        sub.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
 
     def _auth_scope(sub: argparse.ArgumentParser, *, allow_clear_expiry: bool = False) -> None:
         sub.add_argument("--grant-lane", dest="grant_lane", action="append", default=None, help="Lane repo (name in project.json repos.items, or the code repo path); "
@@ -4051,6 +4077,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                                       "sends; needed when the Owner credential covers several projects without a default_project, or is "
                                                                       "\"*\"); without --workspace-root the envelope lands in that project's governance root "
                                                                       "(<home>/<project>; a conflicting current governance root is refused). Default: the gate's existing inference")
+    envelope_mint_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
+    envelope_mint_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    envelope_mint_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     envelope_mint_mode = envelope_mint_parser.add_mutually_exclusive_group(required=True)
     envelope_mint_mode.add_argument("--dry-run", action="store_true", help="Preview without writing (same writer and same criteria as --confirm)")
     envelope_mint_mode.add_argument("--confirm", action="store_true", help="AIPOS-F92: sign through the gate (lybra_owner_decision_record_dry_run → _confirm with OWNER_CONFIRMED); output = gate-written records")
@@ -4266,6 +4295,9 @@ def build_parser() -> argparse.ArgumentParser:
     owner_decide_parser.add_argument("--relayed-by", default=None, metavar="INSTANCE",
                                      help="AIPOS-F170: 转达裁决的顾问实例(Owner 本人直接敲写 owner); 必填")
     owner_decide_parser.add_argument("--owner-words", default=None, metavar="TEXT", help="AIPOS-F170: Owner 原话摘要(单行); 必填")
+    owner_decide_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
+    owner_decide_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    owner_decide_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     owner_decide_parser.add_argument("--note", default=None, help="裁决备注(顾问侧原样显示)")
     owner_decide_parser.add_argument("--home-root", help="home 根; 缺省 = resolve_home_root 同一优先级梯")
     owner_decide_parser.add_argument("--actor", default="owner", help="裁决人身份(缺省 owner)")
@@ -4285,6 +4317,76 @@ def build_parser() -> argparse.ArgumentParser:
     owner_recommend_mode.add_argument("--dry-run", action="store_true", help="预演, 零写入(缺省)")
     owner_recommend_mode.add_argument("--confirm", action="store_true", help="写入并落账")
     owner_recommend_parser.add_argument("--json", action="store_true", help="JSON 输出")
+
+    # AIPOS-F303 件④: `lybra owner delegate|confirm|challenge` — Owner 分级委托与 Tier3 挑战确认
+    owner_delegate_parser = owner_actions.add_parser("delegate", help="AIPOS-F303: Owner graded delegation management (issue | list | show | revoke)")
+    owner_delegate_actions = owner_delegate_parser.add_subparsers(dest="delegate_action")
+    od_issue = owner_delegate_actions.add_parser("issue", help="Issue (or expand) an Owner delegation to a lybra-advisor instance (default preview; --confirm writes)")
+    od_issue.add_argument("--delegate", required=True, help="Target lybra-advisor instance (e.g. lybra-advisor.<project>.<host>)")
+    od_issue.add_argument("--projects", action="append", required=True, help="Covered projects (comma-separated, repeatable, or '*')")
+    od_issue.add_argument("--ops", action="append", default=None, help="Allowed Tier1/2 ops (comma-separated or repeatable; default all Tier1/2 ops)")
+    od_issue.add_argument("--expires-at", default=None, help="Optional expiry ISO8601 datetime")
+    od_issue.add_argument("--owner-intent-ref", required=True, metavar="TEXT", help="Owner intent summary (checked by credential_guard)")
+    od_issue.add_argument("--delegation-id", default=None, help="Optional existing delegation id (to expand/revise)")
+    od_issue.add_argument("--challenge-id", default=None, help="Optional Owner-confirmed Tier3 challenge id (for delegation_expand)")
+    od_issue.add_argument("--home-root", default=None, help="Home root (default resolve_home_root)")
+    od_issue.add_argument("--workspace-root", default=None, help="Workspace root (used to resolve home root when --home-root is omitted)")
+    od_issue.add_argument("--actor", default="owner", help="Issuer actor (default owner)")
+    od_issue.add_argument("--token-role", default="owner", help="Issuer credential role (default owner)")
+    od_issue_mode = od_issue.add_mutually_exclusive_group()
+    od_issue_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
+    od_issue_mode.add_argument("--confirm", action="store_true", help="Write delegation revision")
+    od_issue.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    od_issue.add_argument("--json", action="store_true", help="Output JSON")
+
+    od_list = owner_delegate_actions.add_parser("list", help="List Owner delegations under home root")
+    od_list.add_argument("--delegate", default=None, help="Filter by delegate instance")
+    od_list.add_argument("--status", default=None, help="Filter by status (active | revoked)")
+    od_list.add_argument("--home-root", default=None, help="Home root")
+    od_list.add_argument("--workspace-root", default=None, help="Workspace root")
+    od_list.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    od_list.add_argument("--json", action="store_true", help="Output JSON")
+
+    od_show = owner_delegate_actions.add_parser("show", help="Show a specific Owner delegation and its revision history")
+    od_show.add_argument("delegation_id", nargs="?", default=None, help="Delegation ID")
+    od_show.add_argument("--id", dest="id", default=None, help="Delegation ID")
+    od_show.add_argument("--home-root", default=None, help="Home root")
+    od_show.add_argument("--workspace-root", default=None, help="Workspace root")
+    od_show.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    od_show.add_argument("--json", action="store_true", help="Output JSON")
+
+    od_revoke = owner_delegate_actions.add_parser("revoke", help="Revoke an Owner delegation locally and immediately (offline, zero gate/network dependency)")
+    od_revoke.add_argument("delegation_id", nargs="?", default=None, help="Delegation ID")
+    od_revoke.add_argument("--id", dest="id", default=None, help="Delegation ID")
+    od_revoke.add_argument("--reason", default="Owner revoked", help="Revocation reason")
+    od_revoke.add_argument("--actor", default="owner", help="Revoking actor (default owner)")
+    od_revoke.add_argument("--home-root", default=None, help="Home root")
+    od_revoke.add_argument("--workspace-root", default=None, help="Workspace root")
+    od_revoke.add_argument("--dry-run", action="store_true", help="Preview without writing")
+    od_revoke.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    od_revoke.add_argument("--json", action="store_true", help="Output JSON")
+
+    owner_confirm_parser = owner_actions.add_parser("confirm", help="AIPOS-F303: Owner-only confirmation of a Tier3 one-time challenge")
+    owner_confirm_parser.add_argument("challenge_id", help="Challenge ID to confirm")
+    owner_confirm_parser.add_argument("--home-root", default=None, help="Home root")
+    owner_confirm_parser.add_argument("--workspace-root", default=None, help="Workspace root")
+    owner_confirm_parser.add_argument("--actor", default="owner", help="Confirming actor (default owner)")
+    owner_confirm_parser.add_argument("--token-role", default="owner", help="Confirming credential role (must be owner)")
+    oc_mode = owner_confirm_parser.add_mutually_exclusive_group()
+    oc_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
+    oc_mode.add_argument("--confirm", action="store_true", help="Confirm and persist challenge state")
+    owner_confirm_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    owner_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
+
+    owner_challenge_parser = owner_actions.add_parser("challenge", help="AIPOS-F303: Inspect Tier3 challenges")
+    owner_challenge_actions = owner_challenge_parser.add_subparsers(dest="challenge_action")
+    och_list = owner_challenge_actions.add_parser("list", help="List Tier3 challenges under home root")
+    och_list.add_argument("--status", default=None, help="Filter by status (pending | confirmed | consumed)")
+    och_list.add_argument("--delegate", default=None, help="Filter by delegate actor")
+    och_list.add_argument("--home-root", default=None, help="Home root")
+    och_list.add_argument("--workspace-root", default=None, help="Workspace root")
+    och_list.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    och_list.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-F138 件①: lybra charter — 拉取式输出实例的渲染后章程(他机会话开局经 ssh 读取; 参数由 verbs.schema lybra_charter 生成)
     from tools.aipos_cli.charter_render import add_charter_arguments as _add_charter_arguments
@@ -5744,6 +5846,17 @@ def main(argv: list[str] | None = None) -> int:
                     "actor": signer or f"cli:roles-enroll-code:{token_role_used}",
                     "project": target_project,
                 }
+                if getattr(args, "owner_intent_ref", None):
+                    from tools.aipos_cli.owner_delegation import validate_owner_intent_ref
+
+                    try:
+                        params["owner_intent_ref"] = validate_owner_intent_ref(args.owner_intent_ref)
+                    except ValueError as exc:
+                        return _enroll_code_fail(str(exc))
+                if getattr(args, "delegation_id", None):
+                    params["delegation_id"] = str(args.delegation_id).strip()
+                if getattr(args, "challenge_id", None):
+                    params["challenge_id"] = str(args.challenge_id).strip()
                 try:
                     issued = gate_enroll_code(client, params, confirm=confirm_phase)
                 except GateVerbRefused as exc:
@@ -7277,6 +7390,22 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 for pid, agent in zip(policy_ids, agents)
             ]
+            if getattr(args, "owner_intent_ref", None):
+                from tools.aipos_cli.owner_delegation import validate_owner_intent_ref
+
+                try:
+                    intent_val = validate_owner_intent_ref(args.owner_intent_ref)
+                except ValueError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
+                    return 1
+                for p in payloads:
+                    p["owner_intent_ref"] = intent_val
+            if getattr(args, "delegation_id", None):
+                for p in payloads:
+                    p["delegation_id"] = str(args.delegation_id).strip()
+            if getattr(args, "challenge_id", None):
+                for p in payloads:
+                    p["challenge_id"] = str(args.challenge_id).strip()
             # AIPOS-F280 件②: --project = 门调用的显式目标项目(看板 F274 同一字段); 目标治理根经 project 族写目标唯一实现
             # workspace_config.resolve_project_write_target(<home>/<项目>, 与 --workspace-root / 所在治理根冲突 = 拒); 不传 = 行为不变
             target_project = str(getattr(args, "project", "") or "").strip() or None
