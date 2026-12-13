@@ -4999,6 +4999,32 @@ def build_parser() -> argparse.ArgumentParser:
     gov_list_decl.add_argument("--workspace-root", help="Product repo root (for schema resolution)")
     gov_list_decl.add_argument("--json", action="store_true", help="Output JSON")
 
+    # AIPOS-F304(P3-2 Agent-first 无头 CLI 契约): `lybra overview` —— 看板只读聚合视图的无头入口(唯一实现 agent_cli_contract;
+    # 视图清单 / 错误码 / 文案 = verbs.schema verbs.lybra_overview)。--view 不设 argparse choices: 非法值由实现拒并给声明码
+    # OVERVIEW_VIEW_INVALID(--json 时也是信封); --workspace-root 只经下方 attach_workspace_root_flags 注册口挂载。
+    from tools.aipos_cli.agent_cli_contract import overview_declaration, overview_views
+
+    overview_decl = overview_declaration()
+    overview_parser = subparsers.add_parser(
+        "overview",
+        help="AIPOS-F304: headless read-only overview of every board page (no board server, no gate, no credentials): "
+             "--view home|projects|onboarding|project|envelopes|setup|parity; --json = unified agent envelope with state_version "
+             "(exact-match guard --expected-state-version); parity = board<->CLI capability matrix verified live")
+    overview_parser.add_argument("--view", dest="view", default="home", metavar="|".join(overview_views()),
+                                 help="View (default home; invalid = OVERVIEW_VIEW_INVALID). " + " | ".join(
+                                     f"{v}: {str(overview_decl['view_sources'][v]['collector']).split('(')[0]}" for v in overview_views()))
+    overview_parser.add_argument("--project", dest="project", default=None,
+                                 help="Project name under the home root (required for --view project; optional for envelopes / setup)")
+    overview_parser.add_argument("--home-root", dest="home_root", default=None,
+                                 help="Home root (default: the resolve_home_root ladder --home-root > LYBRA_HOME_ROOT > global config > ~/.lybra/projects)")
+    overview_parser.add_argument("--show-all", dest="show_all", action="store_true",
+                                 help="Also list board-hidden projects (test / probe status), same as the board show toggle")
+    overview_parser.add_argument("--expected-state-version", dest="expected_state_version", default=None, metavar="SHA16",
+                                 help="Fail closed with STATE_VERSION_MISMATCH (exit 1, no data) unless state_version equals this")
+    overview_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                 help="Text language zh | en (same as the global --lang)")
+    overview_parser.add_argument("--json", action="store_true", help="Unified agent envelope (always, including refusals)")
+
     # AIPOS-F142 件②: [ENVELOPE_TRACE] 的 --verbose 只按声明挂载(verbs.schema envelope_trace.verbose_commands, 唯一挂载口)
     from tools.aipos_cli.autonomy_policy import attach_verbose_flags
 
@@ -6221,6 +6247,12 @@ def main(argv: list[str] | None = None) -> int:
             return _workspace_roots_command(args)
         parser.print_help()
         return 2
+
+    if args.command == "overview":
+        # AIPOS-F304: 薄壳 —— 全部逻辑在 agent_cli_contract.run_overview_cli(纯本地只读; 拒因 / 退出码 = verbs.lybra_overview 声明)
+        from tools.aipos_cli.agent_cli_contract import run_overview_cli
+
+        return run_overview_cli(args)
 
     if args.command == "project" and getattr(args, "project_command", None) == "headline":
         # AIPOS-F246 件①: 薄壳 —— 治理根经 _find_repo_root_for_args(子命令级 --workspace-root); 全部逻辑在 advisor_headline
