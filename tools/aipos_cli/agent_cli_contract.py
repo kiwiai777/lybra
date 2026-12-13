@@ -1,0 +1,453 @@
+"""AIPOS-F304 (P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview` 的唯一实现。
+
+声明单源 = verbs.schema `verbs.lybra_overview`(视图清单 / 错误码 / 退出码 / 看板能力对等矩阵 / 双语文案)。本模块只做三件事,
+不另写任何一份聚合推导(数据一律既有单源收集器原样: board_home.collect_home / board_pages.collect_overview|collect_onboarding|
+collect_project|collect_setup / envelope_board.collect_envelopes → autonomy_policy.envelope_overview + authorization_overview +
+owner_inbox.home_projects):
+
+1. 统一 Agent 信封 build_agent_envelope: contract_version / verb / request / ok / state_version / generated_at / idempotency_key /
+   data / error; state_version = 规范化 data(canonical JSON)的 SHA-256 前 16 位十六进制指纹; verify_expected_state_version =
+   fail-closed 精确相等检查(--expected-state-version)。
+2. collect_headless_overview(home_root, *, view, project, show_all): 纯本地只读(不依赖看板服务进程、不连门、不取凭据值、不写文件),
+   按 view 分派到单源收集器; 声明的错误码以 AgentContractError 抛出(退出码取自声明)。
+3. run_overview_cli(args): aipos_cli 薄壳分派到此(--json = 信封; 文本 = 精炼摘要, --lang en 零 CJK); parity_board() = 对等矩阵
+   + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from tools.aipos_cli import clock
+from tools.schema_loader import SchemaLoadError, load_schema
+
+OVERVIEW_VERB = "lybra_overview"
+WHERE = "verbs.schema verbs.lybra_overview"
+ENVELOPE_FIELDS = ("contract_version", "verb", "request", "ok", "state_version", "generated_at", "idempotency_key", "data", "error")
+_STATE_VERSION_RE = re.compile(r"^[0-9a-f]{16}$")
+_DECL: dict[str, Any] | None = None
+
+
+# ---------------------------------------------------------------------------
+# 声明(fail-closed)
+# ---------------------------------------------------------------------------
+
+def overview_declaration() -> dict[str, Any]:
+    """verbs.lybra_overview 声明(唯一读取口): 缺键 / 结构不符 = SchemaLoadError(不猜缺省)。"""
+    global _DECL
+    if _DECL is not None:
+        return _DECL
+    decl = (load_schema("verbs").get("verbs") or {}).get(OVERVIEW_VERB)
+    if not isinstance(decl, dict):
+        raise SchemaLoadError(f"{WHERE} 未声明")
+    problems = [k for k in ("contract_version", "views", "view_sources", "error_codes", "exit_codes", "board_parity", "texts")
+                if decl.get(k) in (None, {}, [])]
+    views = decl.get("views")
+    if isinstance(views, list) and views and all(isinstance(v, str) for v in views):
+        if isinstance(decl.get("view_sources"), dict) and set(decl["view_sources"]) != set(views):
+            problems.append("view_sources(与 views 不一一对应)")
+        for name, spec in (decl.get("view_sources") or {}).items():
+            if isinstance(spec, dict) and spec.get("project") not in ("none", "optional", "required"):
+                problems.append(f"view_sources.{name}.project")
+    texts = decl.get("texts")
+    if isinstance(texts, dict) and isinstance(texts.get("zh"), dict) and isinstance(texts.get("en"), dict) \
+            and set(texts["zh"]) != set(texts["en"]):
+        problems.append("texts(zh/en 键集不同)")
+    parity = decl.get("board_parity")
+    if isinstance(parity, dict) and not (isinstance(parity.get("write_exceptions"), list) and isinstance(parity.get("readonly_pages"), list)):
+        problems.append("board_parity")
+    for name in ("ok", "refused", "usage", "collect_failed"):
+        if not isinstance((decl.get("exit_codes") or {}).get(name), dict) or not isinstance(decl["exit_codes"][name].get("code"), int):
+            problems.append(f"exit_codes.{name}")
+    if problems:
+        raise SchemaLoadError(f"{WHERE} 未声明齐: {sorted(set(problems))}")
+    _DECL = decl
+    return decl
+
+
+def contract_version() -> str:
+    return str(overview_declaration()["contract_version"])
+
+
+def overview_views() -> list[str]:
+    return [str(v) for v in overview_declaration()["views"]]
+
+
+def _exit_code(bucket: str) -> int:
+    return int(overview_declaration()["exit_codes"][bucket]["code"])
+
+
+def _texts(lang: str | None) -> dict[str, Any]:
+    from tools.aipos_cli.i18n import texts
+
+    return texts(overview_declaration()["texts"], lang, where=f"{WHERE}.texts")
+
+
+_EXIT_BUCKETS = {"STATE_VERSION_MISMATCH": "refused", "OVERVIEW_PROJECT_NOT_FOUND": "refused", "OVERVIEW_COLLECT_FAILED": "collect_failed"}
+
+
+class AgentContractError(Exception):
+    """声明的错误码(verbs.lybra_overview.error_codes)及其填充值; exit_code 按码取自声明的 exit_codes(OVERVIEW_* 用法错 = usage,
+    NOT_FOUND / STATE_VERSION_MISMATCH = refused, COLLECT_FAILED = collect_failed; 治理根解析透传码 GOVERNANCE_ROOT_* = refused)。"""
+
+    def __init__(self, code: str, **values: Any):
+        super().__init__(code)
+        self.code = str(code)
+        self.values = values
+
+    @property
+    def exit_code(self) -> int:
+        return _exit_code(_EXIT_BUCKETS.get(self.code, "usage" if self.code.startswith("OVERVIEW_") else "refused"))
+
+    def error_section(self, lang: str | None) -> dict[str, Any]:
+        """信封 error 段 {code, message, exit_code, hint}: message = 声明文案 texts.error_<code 小写> 填充; 非声明码(治理根解析透传)
+        = values['detail'] 原文(拒因与出口已由 F144 解析器给出)。"""
+        from tools.aipos_cli.i18n import fill
+
+        t = _texts(lang)
+        key = "error_" + self.code.lower().removeprefix("overview_")
+        if key in t:
+            message = fill(t[key], self.values, where=f"{WHERE}.texts.{key}", lang=lang)
+        else:
+            message = str(self.values.get("detail") or self.code)
+        return {"code": self.code, "message": message, "exit_code": self.exit_code, "hint": str(t["error_hint"])}
+
+
+# ---------------------------------------------------------------------------
+# 件①: 统一 Agent 信封
+# ---------------------------------------------------------------------------
+
+def _json_safe(value: Any) -> Any:
+    """非 JSON 类型(Path / datetime / set …)先 str(), 其余原样(round-trip 一次即得可序列化结构)。"""
+    return json.loads(json.dumps(value, default=str, ensure_ascii=False))
+
+
+def canonical_json(data: Any) -> str:
+    """规范化 JSON(声明 state_version.canonical_json): 键排序 + 紧凑分隔 + ensure_ascii=False, 非 JSON 类型 str()。"""
+    return json.dumps(_json_safe(data), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def state_version_of(data: Any) -> str:
+    """state_version = sha256(canonical_json(data)) 前 16 位十六进制(声明 state_version.algorithm)。"""
+    return hashlib.sha256(canonical_json(data).encode("utf-8")).hexdigest()[:16]
+
+
+def build_agent_envelope(verb: str, data: Any, *, ok: bool = True, error: dict[str, Any] | None = None,
+                         idempotency_key: str | None = None, request: dict[str, Any] | None = None) -> dict[str, Any]:
+    """统一 Agent 信封(声明 envelope_fields): contract_version / verb / request / ok / state_version / generated_at / idempotency_key /
+    data / error。ok=False: state_version = None, data = None, error = {code, message, exit_code, hint}。
+    idempotency_key 缺省 = `<verb>:<state_version>`(ok=False = `<verb>:<error.code>`): 同一动词同一真相 = 同一键。"""
+    declared = overview_declaration().get("envelope_fields") or {}
+    if set(declared) != set(ENVELOPE_FIELDS):
+        raise SchemaLoadError(f"{WHERE}.envelope_fields 与信封实现不一({sorted(declared)} ≠ {sorted(ENVELOPE_FIELDS)})")
+    err: dict[str, Any] | None = None
+    if not ok:
+        err = dict(error or {"code": "OVERVIEW_COLLECT_FAILED", "message": "", "exit_code": _exit_code("collect_failed"), "hint": ""})
+    sv = state_version_of(data) if ok else None
+    key = idempotency_key or f"{verb}:{sv if ok else err['code']}"  # type: ignore[index]
+    generated_at = clock.iso_z()  # 时间原语唯一取当前时间(tools/aipos_cli/clock, F109 ②)
+    return {"contract_version": contract_version(), "verb": verb, "request": request, "ok": bool(ok), "state_version": sv,
+            "generated_at": generated_at, "idempotency_key": key, "data": _json_safe(data) if ok else None, "error": err}
+
+
+def verify_expected_state_version(current: str | None, expected: str | None) -> bool:
+    """fail-closed: expected 缺省(None / 空)= 不检查; 给了必须与 current 精确相等(不做时间字段剔除 = 不另写推导),
+    不等 / 形状不是 16 位十六进制 = AgentContractError("STATE_VERSION_MISMATCH")。"""
+    if expected is None or expected == "":
+        return True
+    expected = str(expected).strip()
+    if not _STATE_VERSION_RE.match(expected) or current is None or str(current) != expected:
+        raise AgentContractError("STATE_VERSION_MISMATCH", expected=expected, current=current)
+    return True
+
+
+# ---------------------------------------------------------------------------
+# 件②: 无头总览(纯本地只读; 数据 = 单源收集器原样)
+# ---------------------------------------------------------------------------
+
+def _home(home_root: str | Path | None) -> tuple[Path, str]:
+    """home 根 = workspace_config.resolve_home_root_with_source 同一梯(--home-root > LYBRA_HOME_ROOT > 全局配置 > 缺省)。"""
+    from tools.aipos_cli.workspace_config import resolve_home_root_with_source
+
+    root, source = resolve_home_root_with_source(explicit_root=home_root)
+    return Path(root), source  # source = 双语来源说明(Localized / str), 出声点 i18n.pick 按语言取
+
+
+def _pick_project(root: Path, project: str | None) -> dict[str, Any] | None:
+    """按名选项目(任何注册项目, 含隐藏)= 否则首个可见未暂停 = 否则首个可见 = 否则 None(board_pages._pick_entry 同一规则, 不另写)。"""
+    from tools.aipos_cli.board_pages import _pick_entry, home_entries, visible_entries
+
+    home = home_entries(root)
+    shown, _hidden = visible_entries(home, False)
+    return _pick_entry(home, shown, project)
+
+
+def _command_subparser(root: argparse.ArgumentParser, argv: list[str]) -> argparse.ArgumentParser:
+    """沿 argv 的命令词向下取最末子解析器(子命令组 choices 含该词即下探, 遇参数词即停)。"""
+    current: argparse.ArgumentParser = root
+    for token in argv:
+        if token.startswith("-"):
+            break
+        subs = [a for a in current._actions if isinstance(a, argparse._SubParsersAction)]
+        if not subs or token not in subs[0].choices:
+            break
+        current = subs[0].choices[token]
+    return current
+
+
+def parity_board() -> dict[str, Any]:
+    """看板能力对等矩阵(声明 board_parity)+ 当场核验: 每条 argv 在 aipos_cli.build_parser 真实可解析(parse_ok), 写例外另给
+    delegation_flag(该子命令带 --delegation-id = AIPOS-F303 受托路径可用)。只解析不执行。"""
+    from tools.aipos_cli.aipos_cli import build_parser
+
+    parity = overview_declaration()["board_parity"]
+    parser = build_parser()
+
+    def probe(argv: list[str]) -> bool:
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                parser.parse_args(list(argv))
+        except SystemExit:
+            return False
+        return True
+
+    def delegation_flag(argv: list[str]) -> bool:
+        sub = _command_subparser(parser, list(argv))
+        return any("--delegation-id" in getattr(a, "option_strings", []) for a in sub._actions)
+
+    writes = [{**entry, "parse_ok": all(probe(a) for a in entry["argv"]),
+               "delegation_flag": any(delegation_flag(a) for a in entry["argv"])} for entry in parity["write_exceptions"]]
+    pages = [{**entry, "parse_ok": all(probe(a) for a in entry["argv"])} for entry in parity["readonly_pages"]]
+    return {"description": str(parity["description"]), "write_exceptions": writes, "readonly_pages": pages,
+            "all_parse_ok": all(e["parse_ok"] for e in writes + pages)}
+
+
+def collect_headless_overview(home_root: str | Path | None, *, view: str = "home", project: str | None = None,
+                              show_all: bool = False) -> dict[str, Any]:
+    """无头总览(纯本地只读): 返回 {home_root, home_source, project, data}; data = 该视图的单源收集器输出原样(view_sources)。
+    view 不在清单 / project 视图缺项目 / 不取项目的视图给了项目 = AgentContractError(声明码); 项目未注册 = OVERVIEW_PROJECT_NOT_FOUND
+    (project 视图 = collect_project 自己的 unknown_project 判定原样); 收集器读不出 = OVERVIEW_COLLECT_FAILED。"""
+    decl = overview_declaration()
+    view = str(view or "home")
+    if view not in decl["views"]:
+        raise AgentContractError("OVERVIEW_VIEW_INVALID", view=view, views=" | ".join(decl["views"]))
+    takes = str(decl["view_sources"][view]["project"])
+    if takes == "required" and not project:
+        raise AgentContractError("OVERVIEW_PROJECT_REQUIRED")
+    if takes == "none" and project:
+        raise AgentContractError("OVERVIEW_PROJECT_UNEXPECTED", view=view)
+    root, source = _home(home_root)
+    project = str(project) if project else None
+    try:
+        if view == "home":
+            from tools.aipos_cli.board_home import collect_home
+
+            data = collect_home(root, show_all=show_all)
+        elif view == "projects":
+            from tools.aipos_cli.board_pages import collect_overview
+
+            data = collect_overview(root, show_all=show_all)
+        elif view == "onboarding":
+            from tools.aipos_cli.board_pages import collect_onboarding
+
+            data = collect_onboarding(root, show_all=show_all)
+        elif view == "project":
+            from tools.aipos_cli.board_pages import collect_project
+
+            data = collect_project(root, project=project, show_all=show_all)
+            if data.get("unknown_project"):
+                raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project, home_root=str(root))
+        elif view == "envelopes":
+            from tools.aipos_cli.envelope_board import collect_envelopes
+
+            data = collect_envelopes(root)
+            if project:
+                if _pick_project(root, project) is None:
+                    raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project, home_root=str(root))
+                data = {**data, "requested_project": project,
+                        "projects": [e for e in data["projects"] if str(e["project"]) == project]}
+        elif view == "setup":
+            from tools.aipos_cli.board_pages import collect_setup
+
+            entry = _pick_project(root, project)
+            if entry is None:
+                if project:
+                    raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project, home_root=str(root))
+                raise AgentContractError("OVERVIEW_PROJECT_REQUIRED")
+            project = str(entry["name"])
+            data = collect_setup(Path(entry["root"]), None)
+        elif view == "parity":
+            data = parity_board()
+        else:  # 声明有、实现无 = 声明与实现不符, 不猜
+            raise SchemaLoadError(f"{WHERE}: view {view!r} 声明了但 collect_headless_overview 未分派")
+    except (AgentContractError, SchemaLoadError):
+        raise
+    except (OSError, ValueError, LookupError) as exc:
+        raise AgentContractError("OVERVIEW_COLLECT_FAILED", error=f"{type(exc).__name__}: {exc}") from exc
+    return {"home_root": root, "home_source": source, "project": project, "data": data}
+
+
+# ---------------------------------------------------------------------------
+# 件③: CLI 薄壳(aipos_cli.main 把 `lybra overview` 分派到此)
+# ---------------------------------------------------------------------------
+
+def _resolve_request(args: Any) -> tuple[Path, str, str | None]:
+    """(home 根, 来源说明, 项目名)。--workspace-root(全局与子命令级同义, aipos_cli 已合并到 args.workspace_root)给了 = 其治理根经
+    resolve_governance_root 同一实现解析(F144 拒因原码透传); 其 project.json#project = --project 缺省值(仅 project / envelopes /
+    setup 视图采用; 两处不同 = OVERVIEW_PROJECT_CONFLICT; view=project 而治理根未声明项目 = OVERVIEW_PROJECT_NOT_FOUND);
+    --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析)。跨项目视图只据此定位 home 根。"""
+    from tools.aipos_cli.owner_inbox import home_projects
+    from tools.aipos_cli.workspace_config import ProjectTargetError, declared_project_id, resolve_governance_root
+
+    explicit_ws = getattr(args, "workspace_root", None)
+    home_flag = getattr(args, "home_root", None)
+    project = getattr(args, "project", None) or None
+    view = str(getattr(args, "view", None) or "home")
+    views = overview_views()
+    takes = str(overview_declaration()["view_sources"][view]["project"]) if view in views else None
+    explicit_ws = merge_explicit(explicit_ws, getattr(args, "global_workspace_root", None))
+    if explicit_ws is None:
+        root, source = _home(home_flag)
+        return root, source, project
+    try:
+        resolved = resolve_governance_root(explicit_ws, established=True, declared_sources=False)
+    except ProjectTargetError as exc:
+        raise AgentContractError(str(exc.code), detail=f"{exc.code}: {exc.detail}") from exc
+    gov_root = Path(resolved["project_root"])
+    declared = resolved.get("project") or declared_project_id(gov_root)
+    if takes in ("required", "optional"):
+        if declared:
+            if project and project != declared:
+                raise AgentContractError("OVERVIEW_PROJECT_CONFLICT", project=project, declared=declared)
+            project = declared
+        elif takes == "required" and not project:
+            raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project or "(project.json 未声明 project)", home_root=str(gov_root))
+    if home_flag:
+        root, source = _home(home_flag)
+    else:
+        parent = gov_root.parent
+        enumerated = home_projects(parent)
+        if any(Path(p["root"]).resolve() == gov_root.resolve() for p in enumerated["projects"]):
+            root, source = parent, str(enumerated["home_source"])
+        else:
+            root, source = _home(None)
+    return root, source, project
+
+
+def merge_explicit(sub_value: Any, global_value: Any) -> str | None:
+    """全局 `lybra --workspace-root X overview` 与子命令级同义(workspace_config.merge_workspace_root_flags 唯一实现; 两处不同 = 拒)。"""
+    from tools.aipos_cli.workspace_config import ProjectTargetError, merge_workspace_root_flags
+
+    try:
+        return merge_workspace_root_flags(global_value, sub_value)
+    except ProjectTargetError as exc:
+        raise AgentContractError(str(exc.code), detail=f"{exc.code}: {exc.detail}") from exc
+
+
+def run_overview_cli(args: Any) -> int:
+    """`lybra overview` 主流程: 返回进程退出码(声明 exit_codes)。--json = 始终输出信封(含拒因); 文本 = 精炼摘要(--lang en 零 CJK),
+    拒因走 stderr `CODE: message`。"""
+    import sys
+
+    from tools.aipos_cli.i18n import resolve_language
+    from tools.aipos_cli.renderer import render_json
+
+    lang = resolve_language(args)
+    as_json = bool(getattr(args, "json", False))
+    view = str(getattr(args, "view", None) or "home")
+    show_all = bool(getattr(args, "show_all", False))
+    expected = getattr(args, "expected_state_version", None)
+
+    def fail(err: AgentContractError) -> int:
+        section = err.error_section(lang)
+        if as_json:
+            print(render_json(build_agent_envelope(OVERVIEW_VERB, None, ok=False, error=section,
+                                                   request={"view": view, "project": getattr(args, "project", None), "show_all": show_all,
+                                                            "home_root": getattr(args, "home_root", None)})))
+        else:
+            # 治理根透传码(F144)的 message 本身已以码开头(原文照转), 不重复前缀
+            print(section["message"] if section["message"].startswith(f"{err.code}:") else f"{err.code}: {section['message']}", file=sys.stderr)
+            print(section["hint"], file=sys.stderr)
+        return int(section["exit_code"])
+
+    try:
+        root, source, project = _resolve_request(args)
+        result = collect_headless_overview(root, view=view, project=project, show_all=show_all)
+        envelope = build_agent_envelope(OVERVIEW_VERB, result["data"], request={
+            "view": view, "project": result["project"], "show_all": show_all, "home_root": str(result["home_root"])})
+        verify_expected_state_version(envelope["state_version"], expected)
+    except AgentContractError as err:
+        return fail(err)
+    if as_json:
+        print(render_json(envelope))
+        return 0
+    print(render_overview_text(envelope, lang, home_source=source))
+    return 0
+
+
+def render_overview_text(envelope: dict[str, Any], lang: str | None, *, home_source: str = "") -> str:
+    """文本模式精炼摘要(声明 texts; 只读单源输出的现成字段, 不另算)。"""
+    from tools.aipos_cli.i18n import fill, pick
+
+    t = _texts(lang)
+    req = envelope.get("request") or {}
+    data = envelope.get("data") or {}
+    view = str(req.get("view"))
+
+    def line(key: str, values: dict[str, Any]) -> str:
+        return fill(t[key], values, where=f"{WHERE}.texts.{key}", lang=lang)
+
+    yes, no = str(t["parity_ok"]), str(t["parity_bad"])
+    out = [line("title", {"view": view}),
+           line("home_root_line", {"home_root": req.get("home_root"), "source": pick(home_source, lang)}),
+           line("state_line", {"state_version": envelope["state_version"], "contract_version": envelope["contract_version"]})]
+    projects = data.get("projects")
+    if view == "home":
+        out.append(line("cards_line", {"count": len(data.get("cards") or []), "asks": data.get("asks_total", 0),
+                                       "hidden": len(data.get("hidden") or [])}))
+    elif view == "projects":
+        out.append(line("projects_line", {"count": len(projects or []), "hidden": len(data.get("hidden") or [])}))
+    if isinstance(projects, list) and view in ("home", "projects", "onboarding"):
+        for entry in projects:
+            if isinstance(entry, dict) and (entry.get("project") or entry.get("name")):
+                name = entry.get("project") or entry.get("name")
+                root = entry.get("root") or (Path(str(req.get("home_root"))) / str(name))
+                out.append(line("project_line", {"project": name, "root": root})
+                            + (f" ({t['paused']})" if entry.get("paused") else ""))
+    if view == "project":
+        selected = data.get("selected")
+        if selected:
+            out.append(line("selected_line", {"project": selected["project"], "root": selected.get("root") or (Path(str(req.get("home_root"))) / str(selected["project"]))}))
+            totals = ((selected.get("stats") or {}).get("totals") or {})
+            out.append(line("stats_line", {"inflight": totals.get("inflight", 0), "todo": totals.get("todo", 0), "closed": totals.get("closed", 0)}))
+        if data.get("unknown_subproject"):
+            out.append(line("unknown_subproject", {"subproject": data["unknown_subproject"]}))
+    elif view == "envelopes":
+        for entry in projects or []:
+            if entry.get("error"):
+                out.append(f"- {entry.get('project')}: {line('envelope_error', {'error': entry['error']})}")
+            else:
+                out.append(line("envelopes_line", {"project": entry.get("project"), "envelopes": len(entry.get("envelopes") or []),
+                                                   "authorizations": len(entry.get("authorizations") or [])}))
+    elif view == "setup":
+        summary = data.get("summary") or {}
+        blocking = [str(it.get("id")) for it in (data.get("rows") or []) if it.get("status") == "fail"]
+        out.append(line("setup_line", {"verdict": summary.get("state"), "ok": (summary.get("counts") or {}).get("ok", 0),
+                                       "fail": (summary.get("counts") or {}).get("fail", 0), "warn": (summary.get("counts") or {}).get("warn", 0),
+                                       "blocking": ", ".join(blocking) or "-"}))
+    elif view == "parity":
+        for entry in data.get("write_exceptions") or []:
+            out.append(line("parity_line", {"kind": t["kind_write"], "key": entry["key"], "command": entry["cli_command"],
+                                            "parse_ok": yes if entry["parse_ok"] else no,
+                                            "delegated": entry["delegated_support"] if entry["delegation_flag"] else "owner_only"}))
+        for entry in data.get("readonly_pages") or []:
+            out.append(line("parity_line_page", {"kind": t["kind_page"], "page": entry["page"], "path": entry["path"],
+                                                 "command": entry["cli_command"], "parse_ok": yes if entry["parse_ok"] else no}))
+    out.append(str(t["json_hint"]))
+    return "\n".join(out)

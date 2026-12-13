@@ -389,7 +389,8 @@
       "evidence query",
       "evidence admit",
       "audit classify",
-      "audit triage-defect"
+      "audit triage-defect",
+      "overview"
     ],
     "announce_commands": [
       "next",
@@ -400,7 +401,8 @@
       "queue"
     ],
     "global_view_commands": [
-      "workspace roots"
+      "workspace roots",
+      "overview"
     ],
     "resolved_line": "治理根: 项目 {project}(来源: {source})",
     "unknown_project": "(project.json 未声明 project)",
@@ -8809,6 +8811,158 @@
       "cli_command": "lybra owner confirm",
       "surface": ["mcp"],
       "parameters_source": "tools/mcp_server/tools.py 描述符 inputSchema(本条目只声明工具名/scope/可见性, 参数形状不另写第二份)"
+    },
+    "lybra_overview": {
+      "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写任何文件; 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目 = --project, 缺省 = home 活动项目, 再缺省 = 首个未暂停项目); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes 视图采用), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",
+      "phase": "render",
+      "surface": ["cli"],
+      "cli_command": "lybra overview",
+      "single_implementation": "tools/aipos_cli/agent_cli_contract.py(declaration / build_agent_envelope / verify_expected_state_version / collect_headless_overview / run_overview_cli); 数据只经既有单源收集器原样(board_home.collect_home, board_pages.collect_overview / collect_onboarding / collect_project / collect_setup, envelope_board.collect_envelopes → autonomy_policy.envelope_overview / authorization_overview + owner_inbox.home_projects)",
+      "contract_version": "1.0",
+      "views": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"],
+      "view_sources": {
+        "home": {"collector": "board_home.collect_home(home_root, show_all=)", "board_page": "/owner/home", "project": "none"},
+        "projects": {"collector": "board_pages.collect_overview(home_root, show_all=)", "board_page": "/owner/overview", "project": "none"},
+        "onboarding": {"collector": "board_pages.collect_onboarding(home_root, show_all=)", "board_page": "/owner/onboarding", "project": "none"},
+        "project": {"collector": "board_pages.collect_project(home_root, project=, show_all=)", "board_page": "/owner/project", "project": "required"},
+        "envelopes": {"collector": "envelope_board.collect_envelopes(home_root) → owner_inbox.home_projects + autonomy_policy.envelope_overview / authorization_overview 逐项目; --project 给了 = 只取该项目那条(原样)", "board_page": "/owner/envelopes", "project": "optional"},
+        "setup": {"collector": "board_pages.collect_setup(workspace_root=该项目治理根, None)(setup_check_entry 同步, 不起线程)", "board_page": "/owner/setup", "project": "optional"},
+        "parity": {"collector": "verbs.schema verbs.lybra_overview.board_parity + aipos_cli.build_parser 当场核验", "board_page": "none", "project": "none"}
+      },
+      "envelope_fields": {
+        "contract_version": "本条 contract_version(声明单源)",
+        "verb": "lybra_overview",
+        "request": {"view": "解析后的视图", "project": "解析后的项目名(无 = null)", "show_all": "布尔", "home_root": "实际使用的 home 根"},
+        "ok": "true = data 为单源输出; false = error 点名(code / message / exit_code / hint), data = null",
+        "state_version": "data 的指纹(ok=false 时 null); 算法见 state_version",
+        "generated_at": "UTC ISO 时刻(仅记录, 不参与指纹)",
+        "idempotency_key": "lybra_overview:<view>:<state_version>(ok=false = lybra_overview:<view>:<error.code>); 同一视图同一真相 = 同一键",
+        "data": "单源收集器输出原样(不含任何 token / 凭据)",
+        "error": "null 或 {code, message, exit_code, hint}"
+      },
+      "state_version": {
+        "algorithm": "sha256(canonical_json(data))[:16]",
+        "canonical_json": "非 JSON 类型先 str()(Path / datetime 等), 再 json.dumps(sort_keys=True, ensure_ascii=False, separators=(',', ':'))",
+        "note": "指纹覆盖单源输出的全部字段, 含收集器自带的时刻 / 运行记录字段(home.now / 简报 age_hours / setup.entry 的 checked_at·at·cached 等), 这些字段随时间或调用次序变化 = 指纹随之变化(如实反映数据不同); --expected-state-version 是精确相等检查, 不做时间字段剔除(剔除 = 第二份推导), 适用于无时钟视图(projects / onboarding / project / envelopes / parity), 时钟视图(home / setup)= 快照精确比对。"
+      },
+      "error_codes": {
+        "OVERVIEW_VIEW_INVALID": "--view 不在 views 内(退出码 2)",
+        "OVERVIEW_PROJECT_REQUIRED": "view=project 未给 --project 且 --workspace-root 未声明项目(退出码 2)",
+        "OVERVIEW_PROJECT_UNEXPECTED": "不取项目的视图(home / projects / onboarding / parity)给了 --project(退出码 2)",
+        "OVERVIEW_PROJECT_CONFLICT": "--project 与 --workspace-root 治理根声明的项目不同(退出码 2)",
+        "OVERVIEW_PROJECT_NOT_FOUND": "--project 不在 home 根注册项目内(view=project 时 = collect_project 的 unknown_project 原样判定), 或 --workspace-root 治理根的 project.json 未声明 project 且 view=project 又无 --project(退出码 1)",
+        "STATE_VERSION_MISMATCH": "--expected-state-version 与本次 state_version 不等(fail-closed, 退出码 1, 不输出 data)",
+        "OVERVIEW_COLLECT_FAILED": "单源收集器读不出(OSError / ValueError / LookupError 原文; 退出码 3)"
+      },
+      "exit_codes": {
+        "ok": {"code": 0, "meaning": "已输出(文本摘要或 Agent 信封)"},
+        "refused": {"code": 1, "meaning": "OVERVIEW_PROJECT_NOT_FOUND / STATE_VERSION_MISMATCH / 治理根解析拒(GOVERNANCE_ROOT_UNRESOLVED / GOVERNANCE_ROOT_CONFLICT 原码透传)"},
+        "usage": {"code": 2, "meaning": "OVERVIEW_VIEW_INVALID / OVERVIEW_PROJECT_REQUIRED / OVERVIEW_PROJECT_UNEXPECTED / OVERVIEW_PROJECT_CONFLICT"},
+        "collect_failed": {"code": 3, "meaning": "OVERVIEW_COLLECT_FAILED"}
+      },
+      "board_parity": {
+        "description": "看板能力对等矩阵(AIPOS-F304, 机器可核验): write_exceptions = board_readonly.write_exceptions 全部 7 项(键同名)各自的无头 CLI 入口; readonly_pages = 看板全部只读页(board_readonly_pages.pages 8 页 + 信封页 / 收件箱页 / 升级页 / 工位设置页 + 旧版项目页)各自的 CLI 入口。每条 argv 为可真实解析的探针参数(占位值即可, 只解析不执行); view=parity 输出时逐条附 parse_ok(argv 在 aipos_cli.build_parser 真实可解析)与 delegation_flag(该子命令带 --delegation-id = AIPOS-F303 lybra-advisor 受托路径可用)。delegated_support 为声明值: owner_delegated(受托可行)/ owner_only(仅 Owner 本人)。清单只追加。",
+        "write_exceptions": [
+          {"key": "envelope_mint", "board_surface": "信封页 /owner/envelopes「签发」(board_owner_envelopes.write_path)", "cli_command": "lybra envelope mint --workspace-root <root> --policy-id <policy_id> --agent-or-role <advisor-instance> --max-tasks <N> --expires-at <YYYY-MM-DDTHH:MM:SSZ> --decision-summary <summary> [--dry-run | --confirm]", "argv": [["envelope", "mint", "--workspace-root", "<root>", "--policy-id", "<policy_id>", "--agent-or-role", "<advisor-instance>", "--max-tasks", "1", "--expires-at", "2030-01-01T00:00:00Z", "--decision-summary", "<summary>", "--dry-run"]], "delegated_support": "owner_delegated"},
+          {"key": "project_upgrade", "board_surface": "升级页 /owner/upgrade(verbs.lybra_project_upgrade.board.write_path)", "cli_command": "lybra project upgrade [<name> | --workspace-root <root>] --confirm --actor <identity> (preview = --dry-run; read-only guidance = --guidance)", "argv": [["project", "upgrade", "<name>", "--confirm", "--actor", "owner"]], "delegated_support": "owner_only"},
+          {"key": "owner_inbox_decide", "board_surface": "收件箱页 /owner/inbox 裁决(verbs.lybra_owner_inbox.board.decide.write_path)", "cli_command": "lybra owner decide (--item <OI-id> | --items <id,id,...>) --choice <choice-key> --owner-words <owner-words> [--confirm] (default = preview)", "argv": [["owner", "decide", "--item", "OI-1", "--choice", "approve", "--owner-words", "<owner-words>", "--confirm"]], "delegated_support": "owner_delegated"},
+          {"key": "project_new", "board_surface": "首页 /owner/home「新建项目」(verbs.lybra_project_new.board.write_path)", "cli_command": "lybra project new <name> --home-root <home-root> [--code-repo <repo>] [--actor <identity>] (direct write, no preview)", "argv": [["project", "new", "<name>", "--home-root", "<home-root>"]], "delegated_support": "owner_only"},
+          {"key": "enroll_code", "board_surface": "工位设置页 / 接入页「签注册码」(verbs.lybra_roles_enroll_code.board.write_path)", "cli_command": "lybra roles enroll-code --role <role-class> [--instance <instance>] [--governance-root <project|root>] [--ttl <seconds>] [--confirm]", "argv": [["roles", "enroll-code", "--role", "advisor", "--confirm"]], "delegated_support": "owner_delegated"},
+          {"key": "project_grant", "board_surface": "信封页 / 项目页「首签项目授权」(verbs.lybra_project_authorization.board.write_path)", "cli_command": "lybra project grant sign [<name> | --workspace-root <root>] --actor owner --decision-summary <summary> --confirm (default = local preview)", "argv": [["project", "grant", "sign", "<name>", "--actor", "owner", "--decision-summary", "<summary>", "--confirm"]], "delegated_support": "owner_delegated"},
+          {"key": "project_execution", "board_surface": "工位设置页「执行方式与 pi 模型」(two_phase_protocol.project_json_writers.board.write_path; action 分派)", "cli_command": "lybra project set-execution <name> --subagent-executor <executor-instance> --auditor <auditor-instance> --home-root <home-root> --confirm; lybra project set-model <name> --role executor|auditor --model <provider/id> --owner-ref <owner-ref> --home-root <home-root> --confirm", "argv": [["project", "set-execution", "<name>", "--subagent-executor", "<executor-instance>", "--auditor", "<auditor-instance>", "--home-root", "<home-root>", "--confirm"], ["project", "set-model", "<name>", "--role", "executor", "--model", "<provider/id>", "--owner-ref", "<owner-ref>", "--home-root", "<home-root>", "--confirm"]], "delegated_support": "owner_only"}
+        ],
+        "readonly_pages": [
+          {"page": "home", "path": "/owner/home", "cli_command": "lybra overview --view home [--show-all] [--json]", "argv": [["overview", "--view", "home"]]},
+          {"page": "overview", "path": "/owner/overview", "cli_command": "lybra overview --view projects [--show-all] [--json]", "argv": [["overview", "--view", "projects"]]},
+          {"page": "project", "path": "/owner/project?project=<name>", "cli_command": "lybra overview --view project --project <name> [--show-all] [--json]", "argv": [["overview", "--view", "project", "--project", "<name>"]]},
+          {"page": "roadmap", "path": "/owner/roadmap?project=<name>", "cli_command": "lybra roadmap status [<name> --home-root <home-root>] [--lane <lane>] [--json]", "argv": [["roadmap", "status", "<name>", "--json"]]},
+          {"page": "onboarding", "path": "/owner/onboarding", "cli_command": "lybra overview --view onboarding [--show-all] [--json]", "argv": [["overview", "--view", "onboarding"]]},
+          {"page": "engineering", "path": "/owner/engineering", "cli_command": "lybra overview --view parity [--json]", "note": "导航页无自有数据: 对等 = 本矩阵逐页给出 CLI 入口", "argv": [["overview", "--view", "parity"]]},
+          {"page": "history", "path": "/owner/history", "cli_command": "lybra history search [keywords...] [--project <name>] [--home-root <home-root>] [--json]", "argv": [["history", "search", "--json"]]},
+          {"page": "setup", "path": "/owner/setup", "cli_command": "lybra overview --view setup [--project <name>] [--json]", "also": "lybra setup check", "argv": [["overview", "--view", "setup"]]},
+          {"page": "inbox", "path": "/owner/inbox", "cli_command": "lybra owner inbox [--project <name>] [--home-root <home-root>] [--json]", "argv": [["owner", "inbox", "--json"]]},
+          {"page": "envelopes", "path": "/owner/envelopes", "cli_command": "lybra overview --view envelopes [--project <name>] [--json]", "also": "lybra project grant show <name> (authorization detail)", "argv": [["overview", "--view", "envelopes"]]},
+          {"page": "upgrade", "path": "/owner/upgrade", "cli_command": "lybra project upgrade [<name> | --workspace-root <root>] --dry-run [--guidance] [--json]", "argv": [["project", "upgrade", "<name>", "--dry-run"]]},
+          {"page": "workstation", "path": "/owner/workstation?project=<name>", "cli_command": "lybra project workstation-plan [<name>] [--home-root <home-root>] [--json]", "argv": [["project", "workstation-plan", "<name>", "--json"]]},
+          {"page": "legacy_project", "path": "/workspace/{index}", "cli_command": "lybra overview --view project --project <name> [--json]", "argv": [["overview", "--view", "project", "--project", "<name>"]]}
+        ]
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "view": {"type": "string", "enum": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"], "description": "视图(缺省 home); 不在 views 内 = OVERVIEW_VIEW_INVALID(argparse 不设 choices, 由实现拒并给错误码)"},
+          "project": {"type": "string", "description": "项目名(home 根下目录名); view=project 必填, view=envelopes / setup 可选, 其余视图给了 = OVERVIEW_PROJECT_UNEXPECTED"},
+          "home_root": {"type": "string", "description": "home 根; 缺省 = workspace_config.resolve_home_root 同一优先级梯(--home-root > LYBRA_HOME_ROOT > ~/.lybra/config.json home_root > ~/.lybra/projects)"},
+          "show_all": {"type": "boolean", "description": "与看板 show 开关同义: 也列 board_hidden 状态(测试 / 探针)项目"},
+          "expected_state_version": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "期望的 state_version(SHA16); 与本次不等 = STATE_VERSION_MISMATCH(退出码 1)"},
+          "lang": {"type": "string", "description": "文本语言 zh | en(与全局 --lang 同义; 缺省 = LYBRA_LANG > home 配置 > 看板 locale.default)"},
+          "json": {"type": "boolean", "description": "输出统一 Agent 信封(始终为信封, 含拒因)"},
+          "workspace_root": {"type": "string", "description": "治理根(经 governance_root_resolution 注册; 见 description 的取值规则)"}
+        },
+        "additionalProperties": false
+      },
+      "texts": {
+        "zh": {
+          "title": "Lybra 总览 · {view}",
+          "home_root_line": "home 根: {home_root}(来源: {source})",
+          "state_line": "state_version {state_version} · 契约 {contract_version}",
+          "projects_line": "项目: {count} 个已注册(隐藏 {hidden} 个, --show-all 可列)",
+          "cards_line": "卡片 {count} 张 · 需要你 {asks} 项 · 隐藏项目 {hidden} 个",
+          "project_line": "- {project} · 治理根 {root}",
+          "paused": "已暂停",
+          "selected_line": "选中项目: {project} · 治理根 {root}",
+          "stats_line": "在办 {inflight} · 待办 {todo} · 已关 {closed}",
+          "unknown_subproject": "未知子项目: {subproject}",
+          "envelopes_line": "- {project}: 信封 {envelopes} 条, 授权 {authorizations} 份",
+          "envelope_error": "读不出: {error}",
+          "setup_line": "安装自检: {verdict}(✓ {ok} / ✗ {fail} / ⚠ {warn}) · 阻塞项: {blocking}",
+          "parity_line": "[{kind}] {key} → {command} · 解析 {parse_ok} · 受托 {delegated}",
+          "parity_line_page": "[{kind}] {page} {path} → {command} · 解析 {parse_ok}",
+          "parity_ok": "是",
+          "parity_bad": "否",
+          "kind_write": "写例外",
+          "kind_page": "只读页",
+          "json_hint": "机器读取请加 --json(统一 Agent 信封)",
+          "error_view_invalid": "--view {view} 不在视图清单内; 可选: {views}",
+          "error_project_required": "view=project 须给 --project <项目名>(或 --workspace-root <治理根>)",
+          "error_project_unexpected": "视图 {view} 不取 --project(只有 project / envelopes / setup 视图取); 去掉 --project 或换视图",
+          "error_project_conflict": "--project {project} 与 --workspace-root 治理根声明的项目 {declared} 不同; 只给一处",
+          "error_project_not_found": "项目 {project} 不在 home 根 {home_root} 的注册项目内; 用 lybra overview --view projects 查看已注册项目",
+          "error_state_version_mismatch": "state_version 不匹配: 期望 {expected}, 本次 {current}; 数据已变化, 请重新读取后再决策",
+          "error_collect_failed": "收集器读不出: {error}",
+          "error_hint": "拒因见 --json 信封 error 段"
+        },
+        "en": {
+          "title": "Lybra overview · {view}",
+          "home_root_line": "home root: {home_root} (source: {source})",
+          "state_line": "state_version {state_version} · contract {contract_version}",
+          "projects_line": "projects: {count} registered ({hidden} hidden; --show-all lists them)",
+          "cards_line": "cards: {count} · asks: {asks} · hidden projects: {hidden}",
+          "project_line": "- {project} · governance root {root}",
+          "paused": "paused",
+          "selected_line": "selected project: {project} · governance root {root}",
+          "stats_line": "in-flight {inflight} · to-do {todo} · closed {closed}",
+          "unknown_subproject": "unknown subproject: {subproject}",
+          "envelopes_line": "- {project}: {envelopes} envelopes, {authorizations} authorizations",
+          "envelope_error": "unreadable: {error}",
+          "setup_line": "setup check: {verdict} ({ok} ok / {fail} fail / {warn} warn) · blocking: {blocking}",
+          "parity_line": "[{kind}] {key} -> {command} · parses {parse_ok} · delegated {delegated}",
+          "parity_line_page": "[{kind}] {page} {path} -> {command} · parses {parse_ok}",
+          "parity_ok": "yes",
+          "parity_bad": "no",
+          "kind_write": "write exception",
+          "kind_page": "read-only page",
+          "json_hint": "For machine reading add --json (the unified agent envelope)",
+          "error_view_invalid": "--view {view} is not a known view; choose one of: {views}",
+          "error_project_required": "view=project needs --project <name> (or --workspace-root <governance root>)",
+          "error_project_unexpected": "view {view} takes no --project (only project / envelopes / setup do); drop --project or change the view",
+          "error_project_conflict": "--project {project} differs from the project {declared} declared by the --workspace-root governance root; give only one",
+          "error_project_not_found": "project {project} is not registered under home root {home_root}; run lybra overview --view projects to list registered projects",
+          "error_state_version_mismatch": "state_version mismatch: expected {expected}, got {current}; the data changed, read it again before deciding",
+          "error_collect_failed": "collector failed: {error}",
+          "error_hint": "see the error section of the --json envelope"
+        }
+      }
     }
   }
 }

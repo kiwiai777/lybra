@@ -1,0 +1,392 @@
+"""AIPOS-F304 (P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview` + agent_cli_contract。
+
+件① verbs.schema verbs.lybra_overview 声明(views / 错误码 / 退出码 / 看板对等矩阵 / 双语文案)与注册(governance_root_resolution.commands +
+global_view_commands); 件② agent_cli_contract(统一 Agent 信封 + state_version fail-closed + 纯本地只读 collect_headless_overview,
+数据 = 单源收集器原样, 严禁第二份聚合实现); 件③ aipos_cli 薄壳分派 + 对等矩阵每条 argv 在真实解析器可解析。
+全部在 pytest tmp_path 内(临时 HOME / home 根 / 治理根); 不连门、不读真实凭据。
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]")
+VIEWS = ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"]
+ENVELOPE_FIELDS = {"contract_version", "verb", "request", "ok", "state_version", "generated_at", "idempotency_key", "data", "error"}
+
+
+def _show(line: str) -> None:
+    print(line, flush=True)
+
+
+def _cli(*argv: str) -> tuple[int, str, str]:
+    from tools.aipos_cli.aipos_cli import main
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            rc = main(list(argv))
+        except SystemExit as exc:
+            rc = exc.code if isinstance(exc.code, int) else 1
+    return int(rc or 0), out.getvalue(), err.getvalue()
+
+
+@pytest.fixture()
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """临时 HOME + home 根下两个注册项目(alpha / beta), 与 F144 夹具同一脚手架(workspace_config.scaffold_project)。"""
+    from tools.aipos_cli.workspace_config import scaffold_project, set_project_repos
+
+    userhome = tmp_path / "userhome"
+    (userhome / ".lybra").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(userhome))
+    for var in ("LYBRA_HOME_ROOT", "LYBRA_WORKSPACE_ROOT", "AIPOS_WORKSPACE_ROOT", "LYBRA_CONNECTION_JSON", "LYBRA_ACTIVE_PROJECT", "LYBRA_LANG"):
+        monkeypatch.delenv(var, raising=False)
+    home = userhome / "ai-project-os" / "2_projects"
+    repos = {name: tmp_path / "repos" / name for name in ("alpha-core", "beta-web")}
+    for path in repos.values():
+        path.mkdir(parents=True)
+    alpha = scaffold_project(home, "alpha", registered_by="owner.alpha")
+    beta = scaffold_project(home, "beta", registered_by="owner.beta")
+    set_project_repos(home, "alpha", {"alpha-core": repos["alpha-core"]}, default="alpha-core")
+    set_project_repos(home, "beta", {"beta-web": repos["beta-web"]}, default="beta-web")
+    for root in (alpha, beta):
+        (root / "governance" / "decision_log").mkdir(parents=True, exist_ok=True)
+        (root / "5_tasks" / "queue" / "pending").mkdir(parents=True, exist_ok=True)
+        (root / ".lybra").mkdir(exist_ok=True)
+        # 夹具凭据文件(假地址, 无令牌): 只用来证明总览输出不回显凭据文件内容
+        (root / ".lybra" / "connection.json").write_text(
+            json.dumps({"config_version": 1, "workspace_root": str(root), "mcp": {"rpc_url": "http://127.0.0.1:17118/mcp"}, "tokens": []}),
+            encoding="utf-8")
+    (userhome / ".lybra" / "config.json").write_text(
+        json.dumps({"config_version": 2, "home_root": str(home), "active_project": "alpha"}), encoding="utf-8")
+    return {"home": home, "alpha": alpha, "beta": beta, "userhome": userhome}
+
+
+def _snapshot(root: Path) -> dict[str, tuple[float, int]]:
+    return {str(p.relative_to(root)): (p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file()}
+
+
+# ===========================================================================
+# 件① 声明
+# ===========================================================================
+
+def test_item1_declaration_registered_and_bilingual():
+    from tools.aipos_cli.agent_cli_contract import overview_declaration, overview_views
+
+    decl = overview_declaration()
+    assert decl["contract_version"] == "1.0"
+    assert overview_views() == VIEWS
+    assert set(decl["view_sources"]) == set(VIEWS)
+    assert {k: v["project"] for k, v in decl["view_sources"].items()} == {
+        "home": "none", "projects": "none", "onboarding": "none", "project": "required", "envelopes": "optional", "setup": "optional", "parity": "none"}
+    texts = decl["texts"]
+    assert set(texts) == {"zh", "en"} and set(texts["zh"]) == set(texts["en"]), "zh/en 键集必须相等"
+    cjk = [k for k, v in texts["en"].items() if CJK_RE.search(str(v))]
+    assert not cjk, f"en 文案含 CJK: {cjk}"
+    assert {b: decl["exit_codes"][b]["code"] for b in ("ok", "refused", "usage", "collect_failed")} == {"ok": 0, "refused": 1, "usage": 2, "collect_failed": 3}
+    # 注册: 子命令级 --workspace-root 挂载口 + 全局视图命令(可凭活动项目解析)
+    from tools.aipos_cli.workspace_config import governance_root_declaration
+
+    g = governance_root_declaration()
+    assert "overview" in g["commands"] and "overview" in g["global_view_commands"]
+    # 对等矩阵: 看板声明的每条写例外 / 只读页都有 CLI 入口
+    from tools.schema_loader import load_schema
+
+    board = load_schema("verbs")["board_readonly"]
+    assert [e["key"] for e in decl["board_parity"]["write_exceptions"]] == list(board["write_exceptions"])
+    assert {p["page"] for p in decl["board_parity"]["readonly_pages"]} == set(load_schema("verbs")["board_readonly_pages"]["pages"]) | {"legacy_project", "inbox", "envelopes", "upgrade", "workstation"}
+
+
+def test_item1_view_flag_has_no_argparse_choices():
+    """--view 不设 argparse choices: 非法值由实现以声明码拒(--json 也是信封), 不让 argparse 抢答。"""
+    from tools.aipos_cli.aipos_cli import build_parser
+    from tools.aipos_cli.cli_self_describe import subcommand_parser
+
+    sub = subcommand_parser(build_parser(), "overview", label="overview")
+    view = next(a for a in sub._actions if a.dest == "view")
+    assert view.choices is None and view.default == "home"
+    assert all(VIEWS[i] in view.metavar for i in range(len(VIEWS)))
+    names = {a.dest for a in sub._actions}
+    assert {"project", "home_root", "show_all", "expected_state_version", "global_lang", "json", "workspace_root"} <= names
+
+
+# ===========================================================================
+# 件② 统一 Agent 信封 + state_version
+# ===========================================================================
+
+def test_item2_envelope_fields_and_state_version():
+    from tools.aipos_cli.agent_cli_contract import (build_agent_envelope, canonical_json, contract_version, state_version_of,
+                                                    verify_expected_state_version)
+
+    data = {"b": 1, "a": [1, 2, {"z": "中文", "y": None}], "p": Path("/x/y")}
+    env = build_agent_envelope("lybra_overview", data, request={"view": "parity"})
+    assert set(env) == ENVELOPE_FIELDS
+    assert env["contract_version"] == contract_version() == "1.0" and env["verb"] == "lybra_overview"
+    assert env["ok"] is True and env["error"] is None and env["request"] == {"view": "parity"}
+    assert env["state_version"] == hashlib.sha256(canonical_json(data).encode("utf-8")).hexdigest()[:16]
+    assert re.fullmatch(r"[0-9a-f]{16}", env["state_version"])
+    assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", env["generated_at"])
+    assert env["data"] == {**data, "p": "/x/y"} and isinstance(env["data"], dict)
+    # 同一数据 = 同一指纹(键序无关); 不同数据 = 不同指纹
+    assert state_version_of({"a": 1, "b": 2}) == state_version_of({"b": 2, "a": 1})
+    assert state_version_of({"a": 1}) != state_version_of({"a": 2})
+    assert build_agent_envelope("lybra_overview", data)["idempotency_key"] == env["idempotency_key"]
+    # 失败信封: state_version / data 皆空, 键 = 动词:错误码
+    bad = build_agent_envelope("lybra_overview", data, ok=False, error={"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"})
+    assert bad["ok"] is False and bad["state_version"] is None and bad["data"] is None
+    assert bad["error"] == {"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"}
+    assert bad["idempotency_key"] == "lybra_overview:OVERVIEW_VIEW_INVALID"
+    # verify: 缺省不检查; 相等通过; 不等 / 形状不对 = fail-closed(退出码 1)
+    assert verify_expected_state_version(env["state_version"], None) is True
+    assert verify_expected_state_version(env["state_version"], "") is True
+    assert verify_expected_state_version(env["state_version"], env["state_version"]) is True
+    from tools.aipos_cli.agent_cli_contract import AgentContractError
+
+    for expected in ("0000000000000000", "abc", env["state_version"].upper()):
+        with pytest.raises(AgentContractError) as got:
+            verify_expected_state_version(env["state_version"], expected)
+        assert got.value.code == "STATE_VERSION_MISMATCH" and got.value.exit_code == 1
+    with pytest.raises(AgentContractError):
+        verify_expected_state_version(None, env["state_version"])
+
+
+def test_item2_views_equal_single_source_collectors(rig):
+    """每个视图的 data == 单源收集器输出原样(只剔收集器自带的数据时刻字段 home.now / setup.checked_at 做比较)。"""
+    from tools.aipos_cli import board_pages, envelope_board
+    from tools.aipos_cli.agent_cli_contract import collect_headless_overview
+    from tools.aipos_cli.board_home import collect_home
+
+    home = rig["home"]
+
+    def strip(d):
+        d = json.loads(json.dumps(d, default=str))
+        for k in ("now", "checked_at"):
+            if isinstance(d, dict) and k in d:
+                d.pop(k)
+        for k in ("summary", "entry"):
+            if isinstance(d, dict) and isinstance(d.get(k), dict):
+                d[k] = {kk: vv for kk, vv in d[k].items() if kk not in ("checked_at", "at", "cached")}  # cached = 进程内缓存命中标记, 随调用次序
+        return d
+
+    got = {v: collect_headless_overview(home, view=v, project="alpha" if v in ("project", "envelopes", "setup") else None) for v in VIEWS}
+    assert got["home"]["data"] | {"now": None} and strip(got["home"]["data"]) == strip(collect_home(home, show_all=False))
+    assert strip(got["projects"]["data"]) == strip(board_pages.collect_overview(home, show_all=False))
+    assert strip(got["onboarding"]["data"]) == strip(board_pages.collect_onboarding(home, show_all=False))
+    assert strip(got["project"]["data"]) == strip(board_pages.collect_project(home, project="alpha", show_all=False))
+    assert got["project"]["project"] == "alpha" and got["project"]["home_root"] == home.resolve()
+    # envelopes: --project = 从单源 collect_envelopes 的 projects 选一条(不另算), 带 requested_project
+    env = envelope_board.collect_envelopes(home)
+    assert got["envelopes"]["data"]["requested_project"] == "alpha"
+    assert got["envelopes"]["data"]["projects"] == [e for e in env["projects"] if e["project"] == "alpha"]
+    assert {k: v for k, v in got["envelopes"]["data"].items() if k not in ("projects", "requested_project")} == \
+        {k: v for k, v in env.items() if k != "projects"}
+    assert strip(got["setup"]["data"]) == strip(board_pages.collect_setup(rig["alpha"], None)) and got["setup"]["project"] == "alpha"
+    assert got["parity"]["data"]["all_parse_ok"] is True
+    assert all(r["home_source"] for r in got.values())
+    # --show-all 与 --project 的传递
+    assert collect_headless_overview(home, view="projects", show_all=True)["data"]["show_all"] is True
+    assert collect_headless_overview(home, view="setup", project="beta")["project"] == "beta"
+
+
+def test_item2_pure_read_only_no_credentials_leak(rig):
+    """所有视图跑完 home 根零写入; 信封里不出现凭据文件的任何内容(rpc_url / tokens)。"""
+    from tools.aipos_cli.agent_cli_contract import collect_headless_overview
+
+    home = rig["home"]
+    secret = json.loads((rig["alpha"] / ".lybra" / "connection.json").read_text(encoding="utf-8"))
+    before = _snapshot(home)
+    blob = ""
+    for v in VIEWS:
+        for p in (None, "alpha"):
+            if (v == "project" and p is None) or (v in ("home", "projects", "onboarding", "parity") and p):
+                continue
+            blob += json.dumps(collect_headless_overview(home, view=v, project=p, show_all=True), default=str, ensure_ascii=False)
+    assert _snapshot(home) == before
+    assert "tokens" not in blob, "凭据文件的 tokens 段绝不进总览输出"
+    # 门地址只可能出现在 setup 视图 gate 行的 detail(= `lybra setup check` 单源自己的既有输出: 不可达时点名地址), 其余视图零出现
+    gate_host = secret["mcp"]["rpc_url"].rstrip("/mcp")
+    for v in VIEWS:
+        text = json.dumps(collect_headless_overview(home, view=v, project="alpha" if v in ("project", "envelopes", "setup") else None), default=str)
+        if v != "setup":
+            assert gate_host not in text, v
+    rows = collect_headless_overview(home, view="setup", project="alpha")["data"]["rows"]
+    gate = next(r for r in rows if r["id"] == "gate")
+    assert isinstance(gate["detail"], str)
+    assert all(gate_host not in json.dumps(r, ensure_ascii=False) for r in rows if r["id"] != "gate")
+
+
+# ===========================================================================
+# 件② 错误码 / 退出码
+# ===========================================================================
+
+def test_item2_error_codes_and_exit_codes(rig, monkeypatch):
+    from tools.aipos_cli.agent_cli_contract import AgentContractError, collect_headless_overview
+
+    home = rig["home"]
+    cases = [
+        (dict(view="nope"), "OVERVIEW_VIEW_INVALID", 2),
+        (dict(view="project"), "OVERVIEW_PROJECT_REQUIRED", 2),
+        (dict(view="home", project="alpha"), "OVERVIEW_PROJECT_UNEXPECTED", 2),
+        (dict(view="project", project="gamma"), "OVERVIEW_PROJECT_NOT_FOUND", 1),
+        (dict(view="envelopes", project="gamma"), "OVERVIEW_PROJECT_NOT_FOUND", 1),
+        (dict(view="setup", project="gamma"), "OVERVIEW_PROJECT_NOT_FOUND", 1),
+    ]
+    for kwargs, code, exit_code in cases:
+        with pytest.raises(AgentContractError) as got:
+            collect_headless_overview(home, **kwargs)
+        _show(f"[错误码] {kwargs} -> {got.value.code} exit={got.value.exit_code}")
+        assert got.value.code == code and got.value.exit_code == exit_code
+        section = got.value.error_section("en")
+        assert section["code"] == code and section["exit_code"] == exit_code and not CJK_RE.search(section["message"])
+    # 收集器读不出 = OVERVIEW_COLLECT_FAILED(退出码 3), 原异常链保留
+    from tools.aipos_cli import board_pages
+
+    def boom(*_a, **_k):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(board_pages, "collect_overview", boom)
+    with pytest.raises(AgentContractError) as got:
+        collect_headless_overview(home, view="projects")
+    assert got.value.code == "OVERVIEW_COLLECT_FAILED" and got.value.exit_code == 3
+    assert isinstance(got.value.__cause__, OSError) and "OSError" in got.value.error_section("zh")["message"]
+
+
+def test_item3_cli_json_envelope_and_exit_codes(rig):
+    home = rig["home"]
+    rc, out, err = _cli("overview", "--view", "parity", "--home-root", str(home), "--json")
+    env = json.loads(out)
+    _show(f"[CLI parity] rc={rc} state_version={env['state_version']} all_parse_ok={env['data']['all_parse_ok']}\n{err}")
+    assert rc == 0 and set(env) == ENVELOPE_FIELDS and env["ok"] is True and env["verb"] == "lybra_overview"
+    assert env["request"] == {"view": "parity", "project": None, "show_all": False, "home_root": str(home.resolve())}
+    assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
+    # 非法视图: --json 仍是信封, 退出码 2(argparse 不抢答)
+    rc, out, _ = _cli("overview", "--view", "nope", "--home-root", str(home), "--json")
+    env = json.loads(out)
+    assert rc == 2 and env["ok"] is False and env["data"] is None and env["error"]["code"] == "OVERVIEW_VIEW_INVALID" and env["error"]["exit_code"] == 2
+    assert env["idempotency_key"] == "lybra_overview:OVERVIEW_VIEW_INVALID"
+    # 文本模式: 拒因走 stderr, 退出码同
+    rc, out, err = _cli("overview", "--view", "project", "--home-root", str(home))
+    assert rc == 2 and out == "" and err.startswith("OVERVIEW_PROJECT_REQUIRED:") and "hint" not in err
+    # 每个视图 --json ok + 退出码 0
+    for v in VIEWS:
+        argv = ["overview", "--view", v, "--home-root", str(home), "--json"] + (["--project", "alpha"] if v in ("project", "envelopes", "setup") else [])
+        rc, out, err = _cli(*argv)
+        assert rc == 0, f"{v}: rc={rc} {err}"
+        env = json.loads(out)
+        assert env["ok"] is True and env["request"]["view"] == v and env["error"] is None
+        assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
+    _show("[CLI] 7 视图 --json 全部 ok")
+
+
+def test_item3_expected_state_version_guard(rig):
+    home = rig["home"]
+    rc, out, _ = _cli("overview", "--view", "parity", "--home-root", str(home), "--json")
+    sv = json.loads(out)["state_version"]
+    rc, out, err = _cli("overview", "--view", "parity", "--home-root", str(home), "--expected-state-version", sv, "--json")
+    assert rc == 0 and json.loads(out)["state_version"] == sv
+    rc, out, _ = _cli("overview", "--view", "parity", "--home-root", str(home), "--expected-state-version", "0000000000000000", "--json")
+    env = json.loads(out)
+    _show(f"[state_version 守卫] rc={rc} error={env['error']}")
+    assert rc == 1 and env["ok"] is False and env["data"] is None and env["state_version"] is None
+    assert env["error"]["code"] == "STATE_VERSION_MISMATCH" and env["error"]["exit_code"] == 1
+    assert env["idempotency_key"] == "lybra_overview:STATE_VERSION_MISMATCH"
+    rc, out, err = _cli("overview", "--view", "parity", "--home-root", str(home), "--expected-state-version", "0000000000000000")
+    assert rc == 1 and out == "" and err.startswith("STATE_VERSION_MISMATCH:")
+
+
+def test_item3_workspace_root_derives_project_and_home(rig):
+    """--workspace-root(全局 / 子命令级同义)= 治理根经 F144 解析: 其 project.json#project = --project 缺省; 与 --project 不同 = 冲突;
+    未注册 / 非法根 = F144 拒因原码透传(退出码 1); home 根 = 注册了该治理根的上一级。"""
+    alpha, beta = rig["alpha"], rig["beta"]
+    rc, out, err = _cli("overview", "--view", "project", "--workspace-root", str(alpha), "--json")
+    env = json.loads(out)
+    _show(f"[--workspace-root] rc={rc} request={env.get('request')} error={env.get('error')}")
+    assert rc == 0 and env["request"]["project"] == "alpha" and Path(env["request"]["home_root"]) == rig["home"].resolve()
+    assert env["data"]["selected"]["project"] == "alpha"
+    rc, out, _ = _cli("--workspace-root", str(beta), "overview", "--view", "project", "--json")
+    assert rc == 0 and json.loads(out)["request"]["project"] == "beta"
+    rc, out, _ = _cli("overview", "--view", "project", "--project", "alpha", "--workspace-root", str(beta), "--json")
+    env = json.loads(out)
+    assert rc == 2 and env["error"]["code"] == "OVERVIEW_PROJECT_CONFLICT" and env["error"]["exit_code"] == 2
+    rc, out, _ = _cli("overview", "--view", "project", "--project", "beta", "--workspace-root", str(beta), "--json")
+    assert rc == 0 and json.loads(out)["request"]["project"] == "beta"
+    # 非法治理根: F144 原码透传, 退出码 1, 不回落
+    rc, out, _ = _cli("overview", "--view", "home", "--workspace-root", str(rig["userhome"] / "elsewhere"), "--json")
+    env = json.loads(out)
+    _show(f"[非法治理根] rc={rc} error={env.get('error')}")
+    assert rc == 1 and env["ok"] is False and env["error"]["code"] == "GOVERNANCE_ROOT_UNRESOLVED" and env["error"]["exit_code"] == 1
+    # 不取项目的视图给了 --workspace-root 只定位 home 根
+    rc, out, _ = _cli("overview", "--view", "projects", "--workspace-root", str(beta), "--json")
+    env = json.loads(out)
+    assert rc == 0 and env["request"]["project"] is None and Path(env["request"]["home_root"]) == rig["home"].resolve()
+
+
+def test_item3_parity_matrix_verified_live(rig):
+    from tools.aipos_cli.agent_cli_contract import parity_board
+
+    board = parity_board()
+    assert board["all_parse_ok"] is True, [(e["key"], e["parse_ok"]) for e in board["write_exceptions"]]
+    flags = {e["key"]: (e["delegation_flag"], e["delegated_support"]) for e in board["write_exceptions"]}
+    _show(f"[对等矩阵] {flags}")
+    for key, (flag, support) in flags.items():
+        assert support in ("owner_delegated", "owner_only")
+        assert (support == "owner_delegated") == flag, f"{key}: 声明 {support} 与 CLI 是否挂 --delegation-id({flag})不一致"
+    assert {k for k, (f, _) in flags.items() if f} == {"envelope_mint", "owner_inbox_decide", "enroll_code", "project_grant"}
+    pages = {p["page"] for p in board["readonly_pages"]}
+    assert {"home", "overview", "project", "roadmap", "onboarding", "engineering", "history", "setup", "inbox", "envelopes", "upgrade", "workstation", "legacy_project"} == pages
+    assert all(p["parse_ok"] for p in board["readonly_pages"])
+
+
+def test_item3_text_mode_is_summary_and_en_has_no_cjk(rig):
+    home = rig["home"]
+    rc, out, err = _cli("overview", "--view", "projects", "--home-root", str(home))
+    _show(f"[文本 projects zh] rc={rc}\n{out}{err}")
+    assert rc == 0 and "alpha" in out and "beta" in out and "state_version" in out and "--json" in out and err == ""
+    for v in VIEWS:
+        argv = ["overview", "--view", v, "--home-root", str(home), "--lang", "en"] + (["--project", "alpha"] if v in ("project", "envelopes", "setup") else [])
+        rc, out, err = _cli(*argv)
+        bad = [ln for ln in out.splitlines() if CJK_RE.search(ln)]
+        assert rc == 0 and not bad, f"{v}: {bad}"
+        if v == "projects":
+            assert "projects: 2 registered" in out
+        if v == "project":
+            assert "selected project: alpha" in out and "in-flight" in out
+        if v == "parity":
+            assert "[write exception]" in out and "[read-only page]" in out and "parses yes" in out
+        if v == "setup":
+            assert "setup check:" in out
+    rc, out, err = _cli("overview", "--view", "nope", "--home-root", str(home), "--lang", "en")
+    assert rc == 2 and out == "" and err.startswith("OVERVIEW_VIEW_INVALID: ") and not CJK_RE.search(err)
+    _show("[文本 en] 7 视图 + 拒因 零 CJK")
+
+
+def test_item3_declared_envelope_fields_must_match_implementation(monkeypatch):
+    """声明与实现不符 = SchemaLoadError(不猜)。"""
+    from tools.aipos_cli import agent_cli_contract as acc
+    from tools.schema_loader import SchemaLoadError
+
+    monkeypatch.setattr(acc, "ENVELOPE_FIELDS", ENVELOPE_FIELDS - {"request"})
+    with pytest.raises(SchemaLoadError):
+        acc.build_agent_envelope("lybra_overview", {"a": 1})
+    monkeypatch.setattr(acc, "ENVELOPE_FIELDS", tuple(ENVELOPE_FIELDS))
+    # 声明有、实现无(视图未分派)= SchemaLoadError, 不猜
+    monkeypatch.setattr(acc, "_DECL", {"contract_version": "1.0", "views": ["home", "ghost"],
+                                       "view_sources": {"home": {"project": "none"}, "ghost": {"project": "none"}},
+                                       "error_codes": {"X": 1}, "exit_codes": {"ok": {"code": 0}, "refused": {"code": 1}, "usage": {"code": 2}, "collect_failed": {"code": 3}},
+                                       "board_parity": {"write_exceptions": [], "readonly_pages": []}, "texts": {"zh": {"a": "1"}, "en": {"a": "1"}},
+                                       "envelope_fields": dict.fromkeys(ENVELOPE_FIELDS)})
+    with pytest.raises(SchemaLoadError):
+        acc.collect_headless_overview(Path("/nonexistent-home"), view="ghost")
+    # 声明缺块(无 exit_codes)= fail-closed
+    monkeypatch.setattr(acc, "_DECL", None)
+    monkeypatch.setattr(acc, "load_schema", lambda _name: {"verbs": {acc.OVERVIEW_VERB: {"contract_version": "1.0", "views": ["home"],
+                                                                                       "view_sources": {"home": {"project": "none"}}}}})
+    with pytest.raises(SchemaLoadError):
+        acc.overview_declaration()
