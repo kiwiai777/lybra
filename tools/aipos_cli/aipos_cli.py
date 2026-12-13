@@ -564,10 +564,16 @@ def _serve_resident_cli(args: argparse.Namespace, connection_json: str | None) -
                     start_args += [flag, str(value)]
             if args.reuse_port:
                 start_args.append("--reuse-port")
-            if getattr(args, "no_board", False):
+            # AIPOS-F305: 互斥组二选一; 都不传 = 缺省无看板(单元带 --no-board)。--with-board = 废弃看板显式启用: 先出单源废弃提示(stderr)
+            with_board = bool(getattr(args, "with_board", False))
+            if with_board:
+                start_args.append("--with-board")
+            elif getattr(args, "no_board", False):
                 start_args.append("--no-board")
+            if with_board and not _emit_board_deprecation_notice(args, f"lybra serve {args.serve_command}"):
+                return 2
             result = install(_resolve_workspace_for_command(args), confirm=bool(args.confirm), connection_json=connection_json,
-                             start_args=start_args)
+                             start_args=start_args, no_board=not with_board)
     except (GateResidentError, FileNotFoundError, FileExistsError) as exc:
         print(f"Error: {pick(exc.args[0], lang) if isinstance(exc, GateResidentError) and exc.args else exc}", file=sys.stderr)
         return 1
@@ -2738,6 +2744,31 @@ def _render_enroll_deliver(result: dict[str, Any]) -> None:
         print(f"  下一步: {enrolled['next_step']}")
 
 
+def _add_board_mode_flags(parser: argparse.ArgumentParser, *, passthrough: bool) -> None:
+    """AIPOS-F305 件②: serve start / serve install 的看板模式互斥组: --no-board = 兼容旗标(与缺省同义), --with-board = 显式启用已废弃看板
+    (web.board.app; 向 stderr 输出单源废弃提示 verbs.lybra_overview.board_retirement.deprecation_notice)。同传 = argparse 互斥组
+    fail-closed(退出码 2)。缺省无看板 = service_mode.start_report(no_board=True), 仅 MCP 门, 不占不探看板端口。"""
+    through = "Passed through to " if passthrough else ""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--no-board", action="store_true", default=False,
+                       help=f"{through}serve start --no-board (AIPOS-F295: MCP-only mode without web.board.app; AIPOS-F305: this IS the default, kept for compatibility)")
+    group.add_argument("--with-board", action="store_true", default=False,
+                       help=f"{through}serve start --with-board (AIPOS-F305: DEPRECATED opt-in to the legacy board web.board.app; prints a deprecation notice to stderr pointing at `lybra overview` / `lybra-advisor`; mutually exclusive with --no-board)")
+
+
+def _emit_board_deprecation_notice(args: argparse.Namespace, prog: str) -> bool:
+    """AIPOS-F305 件②: 看板废弃提示 → stderr 一行(单源 verbs.lybra_overview.board_retirement.deprecation_notice, 按用户语言取面;
+    serve start|install --with-board 与 lybra board 顶层子命令共用)。stdout / 退出码不动。声明读不出 = SchemaLoadError 透传
+    (声明与实现不符 = 契约错, 不猜缺省文案)。语言设置非法 = 拒因到 stderr 并返回 False(调用方以用法错退出, 与 Owner 面同处置)。"""
+    from tools.aipos_cli.agent_cli_contract import board_deprecation_notice
+
+    lang = _cli_language(args, prog)
+    if lang is None:
+        return False
+    print(f"{prog}: {board_deprecation_notice(lang)}", file=sys.stderr)
+    return True
+
+
 def build_parser() -> argparse.ArgumentParser:
     from tools.aipos_cli.machine_zone import add_lane_argument  # AIPOS-F133 件②: --lane 声明 verbs.schema lane_view
     from tools.aipos_cli.machine_zone import add_owner_view_argument  # AIPOS-F156 件②: --actor 归属视角(lane_view.owner_view)
@@ -3279,7 +3310,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --connection-json overrides the location.
     serve_parser.add_argument("--connection-json", help="Override the connection.json path (default <workspace>/.lybra/connection.json)")
     serve_subparsers = serve_parser.add_subparsers(dest="serve_command")
-    serve_start_parser = serve_subparsers.add_parser("start", help="Start Board and MCP gate surfaces in foreground")
+    serve_start_parser = serve_subparsers.add_parser("start", help="Start the MCP gate in the foreground (AIPOS-F305: headless by default, MCP only; the deprecated board web.board.app only with --with-board)")
     serve_start_parser.add_argument("--board-host", default=None, help="Board BIND host (AIPOS-258: passed through to web.board.app --host). Default 127.0.0.1; AIPOS-259: when given, overrides a stored connection.json and is written back.")
     serve_start_parser.add_argument("--board-advertise", default=None, help="AIPOS-259: address clients should dial for the Board URL (default = bind host). REQUIRED when --board-host is a wildcard (0.0.0.0), else serve start BLOCKs fail-closed.")
     serve_start_parser.add_argument("--board-port", type=int, default=DEFAULT_BOARD_PORT, help=f"Board port; defaults to {DEFAULT_BOARD_PORT} (config.schema)")
@@ -3287,7 +3318,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_start_parser.add_argument("--mcp-advertise", default=None, help="AIPOS-259: address clients should dial for rpc_url/sse_url (default = bind host). REQUIRED when --mcp-host is a wildcard (0.0.0.0), else serve start BLOCKs fail-closed.")
     serve_start_parser.add_argument("--mcp-port", type=int, default=DEFAULT_MCP_PORT, help=f"MCP port; defaults to {DEFAULT_MCP_PORT} (config.schema)")
     serve_start_parser.add_argument("--reuse-port", action="store_true", default=False, help="AIPOS-356: set SO_REUSEPORT on the MCP listening socket so a new process can bind the same port while the old one drains (graceful deploy handoff)")
-    serve_start_parser.add_argument("--no-board", action="store_true", default=False, help="AIPOS-F295: MCP-only mode; start only the MCP gate service without web.board.app")
+    _add_board_mode_flags(serve_start_parser, passthrough=False)  # AIPOS-F305: --no-board(兼容)/ --with-board(废弃看板显式启用)互斥组
     serve_start_parser.add_argument("--json", action="store_true", help="Output JSON after the supervisor exits")
     serve_status_parser = serve_subparsers.add_parser("status", help="Print redacted service-mode status")
     serve_status_parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -3321,7 +3352,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_install_parser.add_argument("--mcp-advertise", default=None, help="Passed through to `serve start --mcp-advertise`")
     serve_install_parser.add_argument("--mcp-port", type=int, default=None, help="Passed through to `serve start --mcp-port` (omit = serve start default)")
     serve_install_parser.add_argument("--reuse-port", action="store_true", default=False, help="Passed through to `serve start --reuse-port`")
-    serve_install_parser.add_argument("--no-board", action="store_true", default=False, help="Passed through to `serve start --no-board` (MCP-only mode without web.board.app)")
+    _add_board_mode_flags(serve_install_parser, passthrough=True)  # AIPOS-F305: 单元 ExecStart 始终显式带 --no-board 或 --with-board
     serve_install_parser.add_argument("--json", action="store_true", help="Output JSON")
     serve_uninstall_parser = serve_subparsers.add_parser("uninstall", help="AIPOS-F263: stop and remove the resident unit generated by `serve install` (only files carrying the managed marker; hand-written units are never touched); default --dry-run")
     serve_uninstall_phase = serve_uninstall_parser.add_mutually_exclusive_group()
@@ -5318,6 +5349,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "board":
         # AIPOS-271:子命令 start(默认)/open/approve;无子命令 → start(零回归)。
+        # AIPOS-F305 件②: 看板已退役(serve 缺省无看板)——顶层子命令启动时先出单源废弃提示(stderr; stdout / 退出码不动), 指向 lybra overview / lybra-advisor
+        if not _emit_board_deprecation_notice(args, "lybra board"):
+            return 2
         board_cmd = getattr(args, "board_command", None)
         try:
             if board_cmd == "open":
@@ -5523,6 +5557,10 @@ def main(argv: list[str] | None = None) -> int:
                 return _serve_resident_cli(args, conn_override)
             workspace_root = _resolve_workspace_for_command(args)
             if args.serve_command == "start":
+                # AIPOS-F305: 缺省无看板(--no-board 兼容同义); --with-board = 废弃看板显式启用, 起服务前先出单源废弃提示(stderr)
+                with_board = bool(getattr(args, "with_board", False))
+                if with_board and not _emit_board_deprecation_notice(args, "lybra serve start"):
+                    return 2
                 result = start_report(
                     workspace_root,
                     board_host=args.board_host,
@@ -5534,7 +5572,7 @@ def main(argv: list[str] | None = None) -> int:
                     start_processes=True,
                     connection_target=connection_target,
                     reuse_port=bool(getattr(args, "reuse_port", False)),
-                    no_board=bool(getattr(args, "no_board", False)),
+                    no_board=not with_board,
                 )
             elif args.serve_command == "status":
                 result = status_report(workspace_root, connection_target=connection_target)

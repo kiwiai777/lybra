@@ -1027,7 +1027,7 @@ def start_report(
     board_advertise_host: str | None = None,
     mcp_advertise_host: str | None = None,
     reuse_port: bool = False,
-    no_board: bool = False,
+    no_board: bool = True,
 ) -> dict[str, Any]:
     # AIPOS-349: default is workspace path (<workspace>/.lybra/connection.json) via _resolve_connection_target.
     # No fallback to global agent-side credentials.
@@ -1041,6 +1041,9 @@ def start_report(
     #    or the call BLOCKs fail-closed (a 0.0.0.0 URL is unusable by clients).
     # AIPOS-F295: no_board=True (MCP-only mode) skips board bind/advertise blocking checks and board
     # port probes while preserving connection.json format compatibility.
+    # AIPOS-F305: no_board defaults to True (headless default, board retired): serve start / install no longer start
+    # web.board.app and never touch the board port unless the caller explicitly passes no_board=False (--with-board,
+    # deprecated opt-in whose single-source notice lives in verbs.lybra_overview.board_retirement).
     blocking, warnings = check_service_permissions(
         workspace_root, for_secret_use=True, connection_target=connection_target
     )
@@ -1177,7 +1180,7 @@ def _run_supervisor(
     warnings: list[dict[str, Any]],
     connection_target: Path | None = None,
     reuse_port: bool = False,
-    no_board: bool = False,
+    no_board: bool = True,
 ) -> dict[str, Any]:
     board = config.get("board") if isinstance(config.get("board"), dict) else {}
     mcp = config.get("mcp") if isinstance(config.get("mcp"), dict) else {}

@@ -108,11 +108,21 @@ def install_command(workspace_root: str | Path, phase: str) -> str:
     return shlex.join(["lybra", "serve", "--workspace-root", str(workspace_root), "install", f"--{phase}"])
 
 
-def _normalize_start_args(start_args: list[str] | None = None, *, no_board: bool = False) -> list[str]:
-    """透传给 `serve start` 的旗标清单(AIPOS-F295: 汇总 start_args 与 no_board 布尔参数, 不重复追加 `--no-board`)。"""
+NO_BOARD_FLAG = "--no-board"  # AIPOS-F295: 无看板旗标; AIPOS-F305 起 = 兼容旗标(与缺省同义)
+OPT_IN_BOARD_FLAG = "--with-board"  # AIPOS-F305: 显式启用已废弃看板(单源声明 verbs.lybra_overview.board_retirement.legacy_opt_in_flag)
+_BOARD_FLAGS = (NO_BOARD_FLAG, OPT_IN_BOARD_FLAG)
+
+
+def _normalize_start_args(start_args: list[str] | None = None, *, no_board: bool = True) -> list[str]:
+    """透传给 `serve start` 的旗标清单(AIPOS-F295: 汇总 start_args 与 no_board 布尔参数; AIPOS-F305: 缺省无看板, 单元始终显式带
+    `--no-board` 或 `--with-board` 之一。start_args 所含看板旗标与 no_board 布尔参数相悖 / 两旗同传 = GateResidentError fail-closed, 不猜)。"""
     args = [str(a) for a in (start_args or [])]
-    if no_board and "--no-board" not in args:
-        args.append("--no-board")
+    present = [flag for flag in _BOARD_FLAGS if flag in args]
+    expected = NO_BOARD_FLAG if no_board else OPT_IN_BOARD_FLAG
+    if [flag for flag in present if flag != expected]:
+        raise GateResidentError(_t("plan.start_flags_conflict", found=", ".join(present), no_board=no_board))
+    if expected not in args:
+        args.append(expected)
     return args
 
 
@@ -121,7 +131,7 @@ def lybra_exec_argv(
     *,
     connection_json: str | None = None,
     start_args: list[str] | None = None,
-    no_board: bool = False,
+    no_board: bool = True,
 ) -> list[str]:
     """ExecStart / ProgramArguments 指向的当前 lybra: 本进程解释器 + module_argv + serve … start。"""
     decl = gate_resident_declaration()
@@ -329,16 +339,16 @@ def resident_status(*, platform: str | None = None, env: Mapping[str, str] | Non
 
 
 def plan_install(workspace_root: Path, *, connection_json: str | None = None, start_args: list[str] | None = None,
-                 no_board: bool = False, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """预演(零写入): 将写的文件与全文、将执行的命令、拒因(同名 / 手写单元)与提示。"""
+                 no_board: bool = True, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """预演(零写入): 将写的文件与全文、将执行的命令、拒因(同名 / 手写单元)与提示。AIPOS-F305: no_board 缺省 True(单元带 --no-board);
+    start_args 看板旗标与 no_board 相悖 / 两旗同传 = GateResidentError(单元只写一种模式, 不猜)。"""
     from tools.aipos_cli.workspace_config import resolve_home_root_with_source
 
     ws = Path(workspace_root).expanduser().resolve()
     home_root, home_source = resolve_home_root_with_source()
     code_root = current_code_root()
-    normalized_start_args = _normalize_start_args(start_args, no_board=no_board)
     unit = render_unit(workspace_root=ws, home_root=str(home_root), code_root=code_root,
-                       exec_argv=lybra_exec_argv(ws, connection_json=connection_json, start_args=normalized_start_args),
+                       exec_argv=lybra_exec_argv(ws, connection_json=connection_json, start_args=start_args, no_board=no_board),
                        platform=platform, env=env)
     pp = platform_paths(platform=unit["platform"], env=env)
     path = Path(unit["path"])
@@ -389,8 +399,8 @@ def plan_install(workspace_root: Path, *, connection_json: str | None = None, st
 
 
 def install(workspace_root: Path, *, confirm: bool, connection_json: str | None = None, start_args: list[str] | None = None,
-            no_board: bool = False, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """dry-run(缺省)= plan_install; --confirm = 无拒因才写文件 → commands.install → 回读 commands.status。"""
+            no_board: bool = True, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """dry-run(缺省)= plan_install; --confirm = 无拒因才写文件 → commands.install → 回读 commands.status。AIPOS-F305: no_board 缺省 True。"""
     plan = plan_install(workspace_root, connection_json=connection_json, start_args=start_args, no_board=no_board,
                         platform=platform, env=env)
     plan["phase"] = "confirm" if confirm else "dry_run"

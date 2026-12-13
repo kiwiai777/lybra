@@ -93,9 +93,10 @@ def _env() -> dict[str, str]:
 
 
 def _serve(root: Path, conn: Path, board_port: int, mcp_port: int) -> subprocess.Popen:
+    # AIPOS-F305 对齐: 缺省 serve start 已无看板; 本文件的 stop 语义 = supervisor + 看板 + 门整组, 显式 --with-board 拉起废弃看板(断言集不变)
     return fixture_procs.spawn(
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json", str(conn),
-         "start", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],
+         "start", "--with-board", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],
         cwd=str(REPO_ROOT), env=_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
 

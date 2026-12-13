@@ -216,9 +216,57 @@ def _command_subparser(root: argparse.ArgumentParser, argv: list[str]) -> argpar
     return current
 
 
+def board_retirement() -> dict[str, Any]:
+    """AIPOS-F305 件①: 看板退役声明唯一读取口(verbs.lybra_overview.board_retirement): mode / default_no_board / legacy_opt_in_flag /
+    compat_flag / replacement_entry / replacement_agent / deprecation_notice{zh,en}(i18n 标准双语块, 经 texts 读)。缺键 / 形不合 / 英文含 CJK
+    = SchemaLoadError(不猜缺省; Agent 面 --lang en 零 CJK 由单源保证)。serve start|install --with-board 与 lybra board 的废弃提示、parity
+    视图 data.board_retirement 都只从这里取。"""
+    from tools.aipos_cli.i18n import check_block, has_cjk
+
+    block = overview_declaration().get("board_retirement")
+    where = f"{WHERE}.board_retirement"
+    if not isinstance(block, dict):
+        raise SchemaLoadError(f"{where} 未声明")
+    problems: list[str] = []
+    for key in ("mode", "legacy_opt_in_flag", "compat_flag", "replacement_entry", "replacement_agent"):
+        if not (isinstance(block.get(key), str) and block[key].strip()):
+            problems.append(key)
+    for key in ("legacy_opt_in_flag", "compat_flag"):
+        if isinstance(block.get(key), str) and not block[key].startswith("--"):
+            problems.append(f"{key}(须为 -- 旗标)")
+    if not isinstance(block.get("default_no_board"), bool):
+        problems.append("default_no_board(须为布尔)")
+    if block.get("legacy_opt_in_flag") == block.get("compat_flag"):
+        problems.append("legacy_opt_in_flag / compat_flag 须为不同旗标")
+    check_block(block.get("deprecation_notice"), where=f"{where}.deprecation_notice")
+    notice_en = str(block["deprecation_notice"].get("en", {}).get("notice", ""))
+    if not notice_en.strip():
+        problems.append("deprecation_notice.en.notice(空)")
+    if has_cjk(notice_en):
+        problems.append("deprecation_notice.en.notice(含 CJK)")
+    if str(block.get("legacy_opt_in_flag")) not in notice_en or str(block.get("replacement_entry")) not in notice_en \
+            or str(block.get("replacement_agent")) not in notice_en:
+        problems.append("deprecation_notice.en.notice(须点名 legacy_opt_in_flag / replacement_entry / replacement_agent)")
+    if problems:
+        raise SchemaLoadError(f"{where} 声明不合: {sorted(set(problems))}")
+    return dict(block)
+
+
+RETIREMENT_NOTICE_KEY = "notice"  # deprecation_notice 双语块内的唯一叶子键(serve --with-board / lybra board 出声同一句)
+
+
+def board_deprecation_notice(lang: str | None = None) -> str:
+    """看板废弃提示(单源双语, 一句): serve start|install --with-board 与 lybra board 顶层子命令向 stderr 输出的就是这一句; lang 缺省 = 缺省语言。"""
+    from tools.aipos_cli.i18n import texts
+
+    block = board_retirement()
+    return str(texts(block["deprecation_notice"], lang, where=f"{WHERE}.board_retirement.deprecation_notice")[RETIREMENT_NOTICE_KEY])
+
+
 def parity_board() -> dict[str, Any]:
     """看板能力对等矩阵(声明 board_parity)+ 当场核验: 每条 argv 在 aipos_cli.build_parser 真实可解析(parse_ok), 写例外另给
-    delegation_flag(该子命令带 --delegation-id = AIPOS-F303 受托路径可用)。只解析不执行。"""
+    delegation_flag(该子命令带 --delegation-id = AIPOS-F303 受托路径可用)。只解析不执行。AIPOS-F305: 附看板退役声明 board_retirement
+    (原样 + opt_in_flag_parse_ok / compat_flag_parse_ok = 声明旗标在 serve start / serve install 解析器当场可解析)。"""
     from tools.aipos_cli.aipos_cli import build_parser
 
     parity = overview_declaration()["board_parity"]
@@ -239,8 +287,16 @@ def parity_board() -> dict[str, Any]:
     writes = [{**entry, "parse_ok": all(probe(a) for a in entry["argv"]),
                "delegation_flag": any(delegation_flag(a) for a in entry["argv"])} for entry in parity["write_exceptions"]]
     pages = [{**entry, "parse_ok": all(probe(a) for a in entry["argv"])} for entry in parity["readonly_pages"]]
+    retirement = board_retirement()
+    opt_in = str(retirement["legacy_opt_in_flag"])
+    compat = str(retirement["compat_flag"])
+    retirement = {**retirement,
+                  "opt_in_flag_parse_ok": all(probe(a) for a in (["serve", "start", opt_in], ["serve", "install", "--dry-run", opt_in])),
+                  "compat_flag_parse_ok": all(probe(a) for a in (["serve", "start", compat], ["serve", "install", "--dry-run", compat]))}
     return {"description": str(parity["description"]), "write_exceptions": writes, "readonly_pages": pages,
-            "all_parse_ok": all(e["parse_ok"] for e in writes + pages)}
+            "board_retirement": retirement,
+            "all_parse_ok": all(e["parse_ok"] for e in writes + pages) and retirement["opt_in_flag_parse_ok"]
+            and retirement["compat_flag_parse_ok"]}
 
 
 def collect_headless_overview(home_root: str | Path | None, *, view: str = "home", project: str | None = None,
@@ -484,5 +540,10 @@ def render_overview_text(envelope: dict[str, Any], lang: str | None, *, home_sou
         for entry in data.get("readonly_pages") or []:
             out.append(line("parity_line_page", {"kind": t["kind_page"], "page": entry["page"], "path": entry["path"],
                                                  "command": entry["cli_command"], "parse_ok": yes if entry["parse_ok"] else no}))
+        retirement = data.get("board_retirement")
+        if isinstance(retirement, dict):  # AIPOS-F305: 看板退役声明一行(旗标解析核验结果同列)
+            out.append(line("parity_line_retirement", {"kind": t["kind_retirement"], "flag": retirement.get("legacy_opt_in_flag"),
+                                                        "entry": retirement.get("replacement_entry"), "agent": retirement.get("replacement_agent"),
+                                                        "parse_ok": yes if retirement.get("opt_in_flag_parse_ok") else no}))
     out.append(str(t["json_hint"]))
     return "\n".join(out)
