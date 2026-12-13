@@ -190,7 +190,7 @@ def test_item1_real_serve_start_group_reaped_on_failure(tmp_path, failure):
     with pytest.raises(AssertionError):
         with fixture_procs.running(
             [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json", str(conn),
-             "start", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],
+             "start", "--with-board", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],  # AIPOS-F305: 原依赖「缺省拉起看板」
             cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as proc:
             _wait_port(mcp_port, 30)

@@ -7314,7 +7314,11 @@
           },
           "no_board": {
             "type": "boolean",
-            "description": "透传 serve start --no-board(AIPOS-F295: 无看板 MCP-only 模式, 仅拉起 MCP 门服务不启动 web.board.app)"
+            "description": "透传 serve start --no-board(AIPOS-F295: 无看板 MCP-only 模式, 仅拉起 MCP 门服务不启动 web.board.app; AIPOS-F305 起与缺省同义 = 兼容旗标)"
+          },
+          "with_board": {
+            "type": "boolean",
+            "description": "透传 serve start --with-board(AIPOS-F305: 显式启用已废弃看板 web.board.app, 向 stderr 输出单源废弃提示 verbs.lybra_overview.board_retirement.deprecation_notice; 与 --no-board 同传 = 互斥组 fail-closed 退出码 2; 常驻单元 ExecStart 始终显式带 --with-board 或 --no-board)"
           },
           "json": {
             "type": "boolean",
@@ -8828,7 +8832,7 @@
         "project": {"collector": "board_pages.collect_project(home_root, project=, show_all=)", "board_page": "/owner/project", "project": "required"},
         "envelopes": {"collector": "envelope_board.collect_envelopes(home_root) → owner_inbox.home_projects + autonomy_policy.envelope_overview / authorization_overview 逐项目; --project 给了 = 只取该项目那条(原样)", "board_page": "/owner/envelopes", "project": "optional"},
         "setup": {"collector": "board_pages.collect_setup(workspace_root=该项目治理根, None)(setup_check_entry 同步, 不起线程; 项目选取 = board_pages._pick_entry 同一规则: --project > 治理根声明项目 > 首个可见未暂停 > 首个可见, 与 project 视图同梯)", "board_page": "/owner/setup", "project": "optional"},
-        "parity": {"collector": "verbs.schema verbs.lybra_overview.board_parity + aipos_cli.build_parser 当场核验", "board_page": "none", "project": "none"}
+        "parity": {"collector": "verbs.schema verbs.lybra_overview.board_parity + board_retirement(看板退役声明, AIPOS-F305) + aipos_cli.build_parser 当场核验", "board_page": "none", "project": "none"}
       },
       "envelope_fields": {
         "contract_version": "本条 contract_version(声明单源)",
@@ -8889,6 +8893,19 @@
           {"page": "legacy_project", "path": "/workspace/{index}", "cli_command": "lybra overview --view project --project <name> [--json]", "argv": [["overview", "--view", "project", "--project", "<name>"]]}
         ]
       },
+      "board_retirement": {
+        "description": "AIPOS-F305(P3-3 默认无看板 + 看板退役声明, P0-B): 看板 web.board.app 退役的唯一声明单源。lybra serve start / install 缺省无看板(no_board=True, 仅 MCP 门; 不起 web.board.app、不占不探看板端口), --no-board 为兼容旗标(与缺省同义), --with-board 显式启用已废弃看板(向 stderr 输出本条 deprecation_notice, 指向 lybra overview / lybra-advisor); 两旗同传 = argparse 互斥组 fail-closed(退出码 2)。lybra board 顶层子命令启动时同样输出该提示(stderr, 不改退出码与 stdout)。parity 视图 data.board_retirement = 本块原样 + opt_in_flag_parse_ok(声明旗标在 serve start / serve install 解析器当场核验)。",
+        "mode": "headless_default",
+        "default_no_board": true,
+        "legacy_opt_in_flag": "--with-board",
+        "compat_flag": "--no-board",
+        "replacement_entry": "lybra overview",
+        "replacement_agent": "lybra-advisor",
+        "deprecation_notice": {
+          "zh": {"notice": "看板(web.board.app)已废弃(AIPOS-F305): lybra serve start / install 缺省无看板(仅 MCP 门), 本命令经 --with-board 显式启用旧看板仅为过渡。替代入口: lybra overview(无头总览, 全部视图 --json); 顾问侧由 lybra-advisor 承接。"},
+          "en": {"notice": "The board (web.board.app) is deprecated (AIPOS-F305): lybra serve start / install default to headless (MCP gate only); this command opted into the legacy board via --with-board for transition only. Replacement: lybra overview (headless overview, every view with --json); advisor work moves to lybra-advisor."}
+        }
+      },
       "parameters": {
         "type": "object",
         "properties": {
@@ -8922,10 +8939,12 @@
           "setup_project_line": "自检项目: {project}",
           "parity_line": "[{kind}] {key} → {command} · 解析 {parse_ok} · 受托 {delegated}",
           "parity_line_page": "[{kind}] {page} {path} → {command} · 解析 {parse_ok}",
+          "parity_line_retirement": "[{kind}] 缺省无看板({flag} 显式启用已废弃看板) → 替代入口 {entry} / {agent} · 解析 {parse_ok}",
           "parity_ok": "是",
           "parity_bad": "否",
           "kind_write": "写例外",
           "kind_page": "只读页",
+          "kind_retirement": "看板退役",
           "json_hint": "机器读取请加 --json(统一 Agent 信封)",
           "error_view_invalid": "--view {view} 不在视图清单内; 可选: {views}",
           "error_project_required": "view=project 须给 --project <项目名>(或 --workspace-root <治理根>)",
@@ -8958,10 +8977,12 @@
           "setup_project_line": "setup project: {project}",
           "parity_line": "[{kind}] {key} -> {command} · parses {parse_ok} · delegated {delegated}",
           "parity_line_page": "[{kind}] {page} {path} -> {command} · parses {parse_ok}",
+          "parity_line_retirement": "[{kind}] headless by default ({flag} opts into the deprecated board) -> replacement: {entry} / {agent} · parses {parse_ok}",
           "parity_ok": "yes",
           "parity_bad": "no",
           "kind_write": "write exception",
           "kind_page": "read-only page",
+          "kind_retirement": "board retirement",
           "json_hint": "For machine reading add --json (the unified agent envelope)",
           "error_view_invalid": "--view {view} is not a known view; choose one of: {views}",
           "error_project_required": "view=project needs --project <name> (or --workspace-root <governance root>)",

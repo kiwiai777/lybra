@@ -44,7 +44,8 @@ ZH_DIGESTS = {
     "project_new": "49def277f1cc2fb99cdaa93bdc4874a8e8a991e603a54ff682a8e4eb07e76d79",
     "guide_after_new": "bf54f1b749534bb6727336e1359f4a915659ab21590d313dae9aaac1d34d8ba4",
     "onboarding_check": "8f292a54605a675404291be970436a75ba6bfd07eeaae2199202a7eeff6797a1",
-    "serve_install": "ae07452642661b7a10b456b5a4953d4a120c3ccb80e39b05a77842e3e945e899",
+    # AIPOS-F305: serve install 缺省无看板——预演单元 ExecStart 末尾多出显式 `--no-board`(其余逐字不变, F277_RECORD 复核仅此一行差异)
+    "serve_install": "4308e995f39960328bee91306dddd01bfeabcbd3c7f16af9d55cf7b588a0ef13",
     "serve_uninstall": "5bfe047723acb8fb7fe96915db3e37af397a8132c8fbbf4957c705411dc24792",
     # AIPOS-F283 件①: 「卡待 Owner」要定改一句话决定、原文降为「详情」行, 选项行给推荐的选项标【推荐】; 另 _norm 归一裸日期(授权请求缺省到期 =
     # 今天 + N 天, 原摘要次日即不成立); inbox / inbox_decided / inbox_stale 三份摘要随之更新(遗留视图除日期归一外逐字不变)

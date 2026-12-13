@@ -259,7 +259,7 @@ def test_occupied_board_port_allows_no_board_but_blocks_default(tmp_path: Path) 
         holder.bind(("127.0.0.1", board_port))
         holder.listen(1)
 
-        # 1. 默认模式（no_board=False）：board 端口被占即 BLOCK，不拉起任何子进程
+        # 1. 看板模式（no_board=False; AIPOS-F305 起须显式, 缺省已是无看板）：board 端口被占即 BLOCK，不拉起任何子进程
         root_default, conn_default = _workspace(tmp_path, "ws-default")
         blocked = service_mode.start_report(
             root_default,
@@ -392,31 +392,31 @@ def test_serve_install_no_board_dry_run_linux_and_darwin(tmp_path: Path) -> None
     assert "--no-board" in cli_data["unit_text"]
     assert not Path(cli_data["unit_path"]).exists(), "dry-run 必须零写入"
 
-    # 2. Linux systemd 模板渲染：含 --no-board vs 默认无 --no-board
+    # 2. Linux systemd 模板渲染：含 --no-board vs 非 --no-board 模式(AIPOS-F305: 缺省已翻转为无看板, 「非 --no-board 模式」= 显式 no_board=False → 单元带 --with-board)
     linux_nb = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199", "--no-board"], platform="linux", env=env
     )
     linux_nb_kw = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=True, platform="linux", env=env
     )
-    linux_default = gate_resident.install(
-        gov, confirm=False, start_args=["--mcp-port", "7199"], platform="linux", env=env
+    linux_default = gate_resident.install(  # AIPOS-F305: 原依赖「缺省拉起看板」, 改为显式 no_board=False(断言保持: 该模式无 --no-board)
+        gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=False, platform="linux", env=env
     )
     assert linux_nb["ok"] is True and linux_nb["unit_text"] == linux_nb_kw["unit_text"]
     exec_lines = [ln for ln in linux_nb["unit_text"].splitlines() if ln.startswith("ExecStart=")]
     assert len(exec_lines) == 1 and "--no-board" in exec_lines[0] and "--mcp-port 7199" in exec_lines[0]
-    assert "--no-board" not in linux_default["unit_text"]
+    assert "--no-board" not in linux_default["unit_text"] and "--with-board" in linux_default["unit_text"]
     assert not systemd_unit.exists(), "Linux dry-run 必须零写入"
 
-    # 3. macOS launchd plist 渲染：ProgramArguments 含 --no-board vs 默认无 --no-board
+    # 3. macOS launchd plist 渲染：ProgramArguments 含 --no-board vs 非 --no-board 模式(AIPOS-F305: 同上, 显式 no_board=False → --with-board)
     darwin_nb = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199", "--no-board"], platform="darwin", env=env
     )
     darwin_nb_kw = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=True, platform="darwin", env=env
     )
-    darwin_default = gate_resident.install(
-        gov, confirm=False, start_args=["--mcp-port", "7199"], platform="darwin", env=env
+    darwin_default = gate_resident.install(  # AIPOS-F305: 原依赖「缺省拉起看板」, 改为显式 no_board=False(断言保持: 该模式无 --no-board)
+        gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=False, platform="darwin", env=env
     )
     assert darwin_nb["ok"] is True and darwin_nb["unit_text"] == darwin_nb_kw["unit_text"]
     plist_nb = plistlib.loads(darwin_nb["unit_text"].encode("utf-8"))
@@ -425,7 +425,7 @@ def test_serve_install_no_board_dry_run_linux_and_darwin(tmp_path: Path) -> None
     prog_default = " ".join(str(x) for x in plist_default["ProgramArguments"])
     _show(f"[(c) darwin ProgramArguments --no-board] {prog_nb}")
     assert "--no-board" in prog_nb and "--mcp-port 7199" in prog_nb
-    assert "--no-board" not in prog_default
+    assert "--no-board" not in prog_default and "--with-board" in prog_default
     assert not launchd_unit.exists(), "macOS dry-run 必须零写入"
 
     # 4. verbs.schema.json 同步声明 lybra_serve_install.parameters.properties.no_board
@@ -439,10 +439,12 @@ def test_serve_install_no_board_dry_run_linux_and_darwin(tmp_path: Path) -> None
 # ---------------------------------------------------------------------------
 
 def test_default_serve_start_regression_and_legacy_state_and_en_zero_cjk(tmp_path: Path) -> None:
+    """AIPOS-F305 对齐: 缺省 serve start 已翻转为无看板(仅 MCP), 本用例覆盖的「board+mcp 双进程模式」改为显式 --with-board
+    (废弃看板显式启用)——断言集不变(board_enabled True / processes [board, mcp] / web.board.app 子进程 / status 行 / stop PASS)。"""
     root, conn = _workspace(tmp_path)
     env = _clean_env(tmp_path)
     board_port, mcp_port = _free_port(), _free_port()
-    proc = _spawn_serve(root, conn, board_port, mcp_port, env=env)
+    proc = _spawn_serve(root, conn, board_port, mcp_port, extra_args=["--with-board"], env=env)  # AIPOS-F305: 原依赖「缺省拉起看板」
     try:
         _wait_port(mcp_port, 30)
         _wait_port(board_port, 30)
