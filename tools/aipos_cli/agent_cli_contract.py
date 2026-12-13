@@ -154,7 +154,8 @@ def build_agent_envelope(verb: str, data: Any, *, ok: bool = True, error: dict[s
     """统一 Agent 信封(声明 envelope_fields): contract_version / verb / request / ok / state_version / generated_at / idempotency_key /
     data / error。ok=False: state_version = None, data = None, error = {code, message, exit_code, hint}。
     idempotency_key 缺省 = 声明格式 `<verb>:<view>:<state_version>`(ok=False = `<verb>:<view>:<error.code>`): 同一视图同一真相 = 同一键,
-    不同视图同一拒因 = 不同键。view = 显式参数, 缺省 request["view"], 再缺省 = DEFAULT_VIEW(与 --view 缺省同)。"""
+    不同视图同一拒因 = 不同键。view 段 = 显式参数, 未给(None)= request["view"], 再未给 = DEFAULT_VIEW(与 --view 未传同); 显式空串是「给了」,
+    原词进键、不压成缺省 home(返工 r2 F-N2 同一口径)。"""
     declared = overview_declaration().get("envelope_fields") or {}
     if set(declared) != set(ENVELOPE_FIELDS):
         raise SchemaLoadError(f"{WHERE}.envelope_fields 与信封实现不一({sorted(declared)} ≠ {sorted(ENVELOPE_FIELDS)})")
@@ -162,7 +163,8 @@ def build_agent_envelope(verb: str, data: Any, *, ok: bool = True, error: dict[s
     if not ok:
         err = dict(error or {"code": "OVERVIEW_COLLECT_FAILED", "message": "", "exit_code": _exit_code("collect_failed"), "hint": ""})
     sv = state_version_of(data) if ok else None
-    view = str(view or (request or {}).get("view") or DEFAULT_VIEW)
+    picked = view if view is not None else (request or {}).get("view")
+    view = str(DEFAULT_VIEW if picked is None else picked)
     key = idempotency_key or f"{verb}:{view}:{sv if ok else err['code']}"  # type: ignore[index]
     generated_at = clock.iso_z()  # 时间原语唯一取当前时间(tools/aipos_cli/clock, F109 ②)
     return {"contract_version": contract_version(), "verb": verb, "request": request, "ok": bool(ok), "state_version": sv,
@@ -245,9 +247,13 @@ def collect_headless_overview(home_root: str | Path | None, *, view: str = "home
                               show_all: bool = False) -> dict[str, Any]:
     """无头总览(纯本地只读): 返回 {home_root, home_source, project, data}; data = 该视图的单源收集器输出原样(view_sources)。
     view 不在清单 / project 视图缺项目 / 不取项目的视图给了项目 = AgentContractError(声明码); 项目未注册 = OVERVIEW_PROJECT_NOT_FOUND
-    (project 视图 = collect_project 自己的 unknown_project 判定原样); 收集器读不出 = OVERVIEW_COLLECT_FAILED。"""
+    (project 视图 = collect_project 自己的 unknown_project 判定原样); 收集器读不出 = OVERVIEW_COLLECT_FAILED。
+    setup 视图项目选取 = board_pages._pick_entry 同一规则(_pick_project: 显式 --project = 任何已注册项目 > 首个可见未暂停 > 首个可见; 不读活动项目;
+    --workspace-root 治理根声明项目的采用在 _resolve_request), home 根下无可见项目可选 = OVERVIEW_PROJECT_REQUIRED(专用文案
+    error_project_required_setup, 返工 r2 F-N1 / F-N3)。
+    view: 缺省只在签名层(未传 = home); 显式空串 / None 不回落缺省, 照常进 views 清单核验 = OVERVIEW_VIEW_INVALID(返工 r2 F-N2)。"""
     decl = overview_declaration()
-    view = str(view or "home")
+    view = str(view)
     if view not in decl["views"]:
         raise AgentContractError("OVERVIEW_VIEW_INVALID", view=view, views=" | ".join(decl["views"]))
     takes = str(decl["view_sources"][view]["project"])
@@ -292,7 +298,7 @@ def collect_headless_overview(home_root: str | Path | None, *, view: str = "home
             if entry is None:
                 if project:
                     raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project, home_root=str(root))
-                raise AgentContractError("OVERVIEW_PROJECT_REQUIRED")
+                raise AgentContractError("OVERVIEW_PROJECT_REQUIRED", text="error_project_required_setup", home_root=str(root))
             project = str(entry["name"])
             data = collect_setup(Path(entry["root"]), None)
         elif view == "parity":
@@ -331,7 +337,8 @@ def _resolve_request(args: Any) -> tuple[Path, str, str | None]:
     explicit_ws = getattr(args, "workspace_root", None)
     home_flag = getattr(args, "home_root", None)
     project = getattr(args, "project", None) or None
-    view = str(getattr(args, "view", None) or DEFAULT_VIEW)
+    raw_view = getattr(args, "view", None)
+    view = str(DEFAULT_VIEW if raw_view is None else raw_view)  # 只有未传 --view 才取缺省; 显式空串原样往下传(返工 r2 F-N2)
     views = overview_views()
     takes = str(overview_declaration()["view_sources"][view]["project"]) if view in views else None
     explicit_ws = merge_explicit(explicit_ws, getattr(args, "global_workspace_root", None))
@@ -385,7 +392,8 @@ def run_overview_cli(args: Any) -> int:
 
     lang = resolve_language(args)
     as_json = bool(getattr(args, "json", False))
-    view = str(getattr(args, "view", None) or "home")
+    raw_view = getattr(args, "view", None)
+    view = str(DEFAULT_VIEW if raw_view is None else raw_view)  # 未传 --view = 缺省 home; 显式空串 = 非法视图, 不静默当缺省(返工 r2 F-N2)
     show_all = bool(getattr(args, "show_all", False))
     expected = getattr(args, "expected_state_version", None)
 
@@ -462,6 +470,7 @@ def render_overview_text(envelope: dict[str, Any], lang: str | None, *, home_sou
                 out.append(line("envelopes_line", {"project": entry.get("project"), "envelopes": len(entry.get("envelopes") or []),
                                                    "authorizations": len(entry.get("authorizations") or [])}))
     elif view == "setup":
+        out.append(line("setup_project_line", {"project": req.get("project")}))  # 所检查的项目(多项目 home 根下辨别对象, 返工 r2 F-N4)
         summary = data.get("summary") or {}
         blocking = [str(it.get("id")) for it in (data.get("rows") or []) if it.get("status") == "fail"]
         out.append(line("setup_line", {"verdict": summary.get("state"), "ok": (summary.get("counts") or {}).get("ok", 0),

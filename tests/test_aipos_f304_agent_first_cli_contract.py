@@ -522,6 +522,211 @@ def test_rework1_workspace_root_undeclared_project_is_declined_not_crash(rig):
     assert rc == 0 and env["ok"] is True and env["request"]["project"] in {"alpha", "beta"}  # setup 落到首个可见未暂停项目, 不猜成 gamma
 
 
+# ===========================================================================
+# 返工 r2(审计 verdict_AIPOS-F304_20261213_133744): F-N1 setup 项目选取规则 = board_pages._pick_entry 单一实现 / F-N2 空串 --view /
+# F-N3 setup 专用 OVERVIEW_PROJECT_REQUIRED 文案 / F-N4 文本模式 setup 项目行 / F-N5 声明归码单一
+# ===========================================================================
+
+def _set_status(root: Path, status: str) -> None:
+    """夹具项目 project.json#status(唯一读取口 workspace_config.project_status; 值域 active | paused | test, test = 看板隐藏)。"""
+    pj = root / "project.json"
+    doc = json.loads(pj.read_text(encoding="utf-8"))
+    doc["status"] = status
+    pj.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _set_active_project(userhome: Path, name: str) -> None:
+    cfg = userhome / ".lybra" / "config.json"
+    doc = json.loads(cfg.read_text(encoding="utf-8"))
+    doc["active_project"] = name
+    cfg.write_text(json.dumps(doc), encoding="utf-8")
+
+
+def _record_setup_calls(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """记下 collect_setup 实际被叫用的治理根(所检查的项目 = 事实, 不靠信封自述)。"""
+    from tools.aipos_cli import board_pages
+
+    calls: list[Path] = []
+    real = board_pages.collect_setup
+    monkeypatch.setattr(board_pages, "collect_setup", lambda root, params: calls.append(Path(root).resolve()) or real(root, params))
+    return calls
+
+
+def test_rework2_setup_default_project_is_first_visible_unpaused_not_active(rig, monkeypatch):
+    """F-N1(a): 活动项目(beta) ≠ 首个可见未暂停项目(alpha)时, 不带 --project 的 `--view setup` 检查 alpha(= board_pages._pick_entry 同一规则,
+    不读 home 活动项目, 也不读 LYBRA_ACTIVE_PROJECT); 显式 --project 优先。F-N4: 文本模式输出所检查的项目名(zh / en, en 零 CJK)。"""
+    from tools.aipos_cli.agent_cli_contract import collect_headless_overview
+    from tools.aipos_cli.board_pages import _pick_entry, home_entries, visible_entries
+    from tools.aipos_cli.workspace_config import project_status
+
+    home = rig["home"]
+    _set_active_project(rig["userhome"], "beta")
+    assert project_status(rig["alpha"]) == project_status(rig["beta"]) == "active"
+    entries = home_entries(home)
+    shown, _hidden = visible_entries(entries, False)
+    assert _pick_entry(entries, shown, None)["name"] == "alpha", "夹具前提: alpha = 首个可见未暂停项目, 活动项目 = beta"
+    calls = _record_setup_calls(monkeypatch)
+    for env_extra in (None, "beta"):  # 全局配置 active_project=beta; 再加环境变量 LYBRA_ACTIVE_PROJECT=beta —— 两路活动项目都不参与选取
+        monkeypatch.delenv("LYBRA_ACTIVE_PROJECT", raising=False)
+        if env_extra:
+            monkeypatch.setenv("LYBRA_ACTIVE_PROJECT", env_extra)
+        rc, out, err = _cli("overview", "--view", "setup", "--home-root", str(home), "--json")
+        env = json.loads(out)
+        _show(f"[F-N1 setup 缺省 active={env_extra or 'beta(config)'}] rc={rc} request={env.get('request')} checked={calls[-1:]}")
+        assert rc == 0 and env["ok"] is True and env["request"]["view"] == "setup" and env["request"]["project"] == "alpha"
+        assert calls[-1] == rig["alpha"].resolve(), "实际自检的治理根 = alpha(不是活动项目 beta)"
+    assert collect_headless_overview(home, view="setup")["project"] == "alpha" and calls[-1] == rig["alpha"].resolve()
+    rc, out, _ = _cli("overview", "--view", "setup", "--project", "beta", "--home-root", str(home), "--json")
+    env = json.loads(out)
+    assert rc == 0 and env["request"]["project"] == "beta" and calls[-1] == rig["beta"].resolve()
+    # F-N4: 文本模式点名所检查的项目(多项目 home 根下据此辨别检查对象)
+    for lang, needle in ((None, "自检项目: alpha"), ("en", "setup project: alpha")):
+        argv = ["overview", "--view", "setup", "--home-root", str(home)] + (["--lang", "en"] if lang else [])
+        rc, out, err = _cli(*argv)
+        _show(f"[F-N4 setup 文本 {lang or 'zh'}] rc={rc}\n{out}{err}")
+        assert rc == 0 and err == "" and any(ln.startswith(needle) for ln in out.splitlines()), out
+        if lang == "en":
+            assert not _cjk_lines(out)
+
+
+def test_rework2_setup_ladder_and_workspace_root_follow_pick_entry(rig, monkeypatch):
+    """F-N1 梯子其余两级 = _pick_entry 同一规则: 可见项目全暂停 = 首个可见(不是 REQUIRED); 可见为空(全部看板隐藏)= OVERVIEW_PROJECT_REQUIRED
+    (setup 文案); 按名可选中隐藏 / 暂停项目。F-N1(b)(c): --workspace-root 治理根声明项目 = --project 缺省(优先于首个未暂停与活动项目), 与
+    --project 不同 = OVERVIEW_PROJECT_CONFLICT(setup 与 envelopes / project 同等)。"""
+    from tools.aipos_cli.agent_cli_contract import AgentContractError, collect_headless_overview
+
+    home, alpha, beta = rig["home"], rig["alpha"], rig["beta"]
+    calls = _record_setup_calls(monkeypatch)
+    _set_status(alpha, "paused")
+    _set_active_project(rig["userhome"], "alpha")  # 活动项目 = 已暂停的 alpha: 既不读活动项目, 也不选暂停项目
+    rc, out, _ = _cli("overview", "--view", "setup", "--home-root", str(home), "--json")
+    env = json.loads(out)
+    _show(f"[F-N1 setup alpha 暂停] rc={rc} request={env.get('request')} checked={calls[-1:]}")
+    assert rc == 0 and env["request"]["project"] == "beta" and calls[-1] == beta.resolve()
+    # --workspace-root 治理根声明项目 alpha ≠ 活动项目 ≠ 首个未暂停(beta): 声明项目胜出
+    rc, out, _ = _cli("overview", "--view", "setup", "--workspace-root", str(alpha), "--json")
+    env = json.loads(out)
+    _show(f"[F-N1(b) setup --workspace-root alpha] rc={rc} request={env.get('request')} checked={calls[-1:]}")
+    assert rc == 0 and env["request"]["project"] == "alpha" and calls[-1] == alpha.resolve()
+    rc, out, _ = _cli("--workspace-root", str(alpha), "overview", "--view", "setup", "--json")
+    assert rc == 0 and json.loads(out)["request"]["project"] == "alpha" and calls[-1] == alpha.resolve()
+    # 与声明项目不同 = 冲突(三视图同等); 相同 = 放行
+    for v in ("setup", "envelopes", "project"):
+        rc, out, err = _cli("overview", "--view", v, "--workspace-root", str(alpha), "--project", "beta", "--lang", "en", "--json")
+        env = json.loads(out)
+        _show(f"[F-N1(c) {v} 冲突] rc={rc} error={env.get('error')}")
+        assert rc == 2 and env["error"]["code"] == "OVERVIEW_PROJECT_CONFLICT" and env["error"]["exit_code"] == 2
+        assert env["idempotency_key"] == _expected_key(v, code="OVERVIEW_PROJECT_CONFLICT")
+    rc, out, _ = _cli("overview", "--view", "setup", "--workspace-root", str(alpha), "--project", "alpha", "--json")
+    assert rc == 0 and json.loads(out)["request"]["project"] == "alpha" and calls[-1] == alpha.resolve()
+    # 可见项目全暂停 = 首个可见(alpha)
+    _set_status(beta, "paused")
+    got = collect_headless_overview(home, view="setup")
+    assert got["project"] == "alpha" and calls[-1] == alpha.resolve()
+    # 可见为空(全部 test = 看板隐藏)= REQUIRED(setup 专用文案); 按名仍可选
+    _set_status(alpha, "test")
+    _set_status(beta, "test")
+    with pytest.raises(AgentContractError) as got:
+        collect_headless_overview(home, view="setup")
+    _show(f"[F-N1 setup 无可见项目] code={got.value.code} text={got.value.text}")
+    assert got.value.code == "OVERVIEW_PROJECT_REQUIRED" and got.value.exit_code == 2 and got.value.text == "error_project_required_setup"
+    assert collect_headless_overview(home, view="setup", project="beta")["project"] == "beta" and calls[-1] == beta.resolve()
+
+
+def test_rework2_empty_view_string_is_refused_not_defaulted(rig):
+    """F-N2: 显式 `--view ""` = 非法视图, fail-closed 拒 OVERVIEW_VIEW_INVALID(退出码 2; --json 仍是信封, request.view / 键的 <view> 段 = 原词空串,
+    不静默当缺省 home); 只有未传 --view 才取缺省 home; API 层同口径。"""
+    from tools.aipos_cli.agent_cli_contract import AgentContractError, build_agent_envelope, collect_headless_overview
+
+    home, alpha = rig["home"], rig["alpha"]
+    rc, out, _ = _cli("overview", "--view", "", "--home-root", str(home), "--json")
+    env = json.loads(out)
+    _show(f"[F-N2 --view ''] rc={rc} request={env.get('request')} error={env.get('error')}")
+    assert rc == 2 and env["ok"] is False and env["data"] is None and env["state_version"] is None
+    assert env["error"]["code"] == "OVERVIEW_VIEW_INVALID" and env["error"]["exit_code"] == 2 and env["request"]["view"] == ""
+    assert env["idempotency_key"] == _expected_key("", code="OVERVIEW_VIEW_INVALID")
+    rc, out, err = _cli("overview", "--view", "", "--home-root", str(home), "--lang", "en")
+    assert rc == 2 and out == "" and err.startswith("OVERVIEW_VIEW_INVALID: ") and not _cjk_lines(err)
+    # --workspace-root / --project 路径同拒(视图核验先于项目规则)
+    for argv in (["overview", "--view", "", "--workspace-root", str(alpha), "--json"],
+                 ["overview", "--view", "", "--project", "alpha", "--home-root", str(home), "--json"]):
+        rc, out, _ = _cli(*argv)
+        env = json.loads(out)
+        assert rc == 2 and env["error"]["code"] == "OVERVIEW_VIEW_INVALID" and env["idempotency_key"] == _expected_key("", code="OVERVIEW_VIEW_INVALID")
+    # 对照: 未传 --view = 缺省 home; 空格串早已拒
+    rc, out, _ = _cli("overview", "--home-root", str(home), "--json")
+    assert rc == 0 and json.loads(out)["request"]["view"] == "home"
+    rc, out, _ = _cli("overview", "--view", " ", "--home-root", str(home), "--json")
+    assert rc == 2 and json.loads(out)["error"]["code"] == "OVERVIEW_VIEW_INVALID" and json.loads(out)["idempotency_key"] == _expected_key(" ", code="OVERVIEW_VIEW_INVALID")
+    # API 层: 签名缺省 = home; 显式空串 / None 不回落缺省
+    assert collect_headless_overview(home)["project"] is None and collect_headless_overview(home)["data"]
+    for bad in ("", None):
+        with pytest.raises(AgentContractError) as got:
+            collect_headless_overview(home, view=bad)
+        assert got.value.code == "OVERVIEW_VIEW_INVALID" and got.value.exit_code == 2
+    # 信封: 未给视图 = 缺省 home 段; 显式空串 = 原词段(不压成 home)
+    env = build_agent_envelope("lybra_overview", {"a": 1})
+    assert env["idempotency_key"] == _expected_key("home", state_version=env["state_version"])
+    bad = build_agent_envelope("lybra_overview", None, ok=False, error={"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"}, view="")
+    assert bad["idempotency_key"] == _expected_key("", code="OVERVIEW_VIEW_INVALID") != _expected_key("home", code="OVERVIEW_VIEW_INVALID")
+    bad = build_agent_envelope("lybra_overview", None, ok=False, error={"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"}, request={"view": ""})
+    assert bad["idempotency_key"] == _expected_key("", code="OVERVIEW_VIEW_INVALID")
+
+
+def test_rework2_setup_required_text_names_setup_view(rig, tmp_path):
+    """F-N3: 空 home 根下 `--view setup` → OVERVIEW_PROJECT_REQUIRED 用 setup 专用文案(点名 view=setup, 不再说成 view=project), 双语,
+    en 零 CJK; view=project 缺 --project 仍用 project 文案(两键并存, zh/en 键集相等由 test_item1 守)。"""
+    from tools.aipos_cli.agent_cli_contract import overview_declaration
+
+    empty = tmp_path / "empty-home"
+    empty.mkdir()
+    rc, out, err = _cli("overview", "--view", "setup", "--home-root", str(empty), "--lang", "en")
+    _show(f"[F-N3 setup 空 home en] rc={rc}\n{out}{err}")
+    first = err.splitlines()[0]
+    assert rc == 2 and out == "" and err.startswith("OVERVIEW_PROJECT_REQUIRED: ") and not _cjk_lines(err)
+    assert "view=setup" in first and "view=project" not in first and "--project <name>" in first and str(empty.resolve()) in first
+    rc, out, err = _cli("overview", "--view", "setup", "--home-root", str(empty))
+    first = err.splitlines()[0]
+    _show(f"[F-N3 setup 空 home zh] rc={rc}\n{err}")
+    assert rc == 2 and out == "" and err.startswith("OVERVIEW_PROJECT_REQUIRED: ") and "view=setup" in first and "view=project" not in first and "--project" in first
+    rc, out, _ = _cli("overview", "--view", "setup", "--home-root", str(empty), "--json")
+    env = json.loads(out)
+    assert rc == 2 and env["error"]["code"] == "OVERVIEW_PROJECT_REQUIRED" and env["error"]["exit_code"] == 2 and env["request"]["view"] == "setup"
+    assert "view=setup" in env["error"]["message"] and env["idempotency_key"] == _expected_key("setup", code="OVERVIEW_PROJECT_REQUIRED")
+    # 对照: view=project 缺 --project = project 文案(原键不动), 键不同
+    rc, out, err = _cli("overview", "--view", "project", "--home-root", str(empty), "--lang", "en")
+    assert rc == 2 and err.startswith("OVERVIEW_PROJECT_REQUIRED: view=project needs --project")
+    rc, out, _ = _cli("overview", "--view", "project", "--home-root", str(empty), "--json")
+    assert json.loads(out)["idempotency_key"] == _expected_key("project", code="OVERVIEW_PROJECT_REQUIRED")
+    texts = overview_declaration()["texts"]
+    for lang in ("zh", "en"):
+        assert "view=setup" in texts[lang]["error_project_required_setup"] and "view=project" in texts[lang]["error_project_required"]
+    assert not CJK_RE.search(texts["en"]["error_project_required_setup"]) and not CJK_RE.search(texts["en"]["setup_project_line"])
+    assert "{project}" in texts["zh"]["setup_project_line"] and "{project}" in texts["en"]["setup_project_line"]
+
+
+def test_rework2_declaration_aligned_with_pick_entry_and_single_attribution():
+    """F-N1 / F-N5 / F-N2(声明单源): description 与 view_sources.setup 写明 setup 项目选取 = board_pages._pick_entry 同一规则(不读活动项目)、
+    治理根声明项目「仅 project / envelopes / setup 视图采用」且三者适用 OVERVIEW_PROJECT_CONFLICT; OVERVIEW_PROJECT_REQUIRED 单一归码(不再与
+    OVERVIEW_PROJECT_NOT_FOUND 在「治理根未声明项目」上重叠); --view 空串 = OVERVIEW_VIEW_INVALID。"""
+    from tools.aipos_cli.agent_cli_contract import overview_declaration
+
+    decl = overview_declaration()
+    desc = str(decl["description"])
+    assert "home 活动项目" not in desc and "仅 project / envelopes 视图采用" not in desc, "不实文案须删"
+    assert "board_pages._pick_entry" in desc and "首个可见未暂停项目" in desc and "否则首个可见项目" in desc
+    assert "仅 project / envelopes / setup 视图采用" in desc and "OVERVIEW_PROJECT_CONFLICT" in desc
+    assert "board_pages._pick_entry" in str(decl["view_sources"]["setup"]["collector"])
+    codes = decl["error_codes"]
+    required = str(codes["OVERVIEW_PROJECT_REQUIRED"])
+    assert "且 --workspace-root 未声明项目" not in required, "F-N5: 与 NOT_FOUND 重叠的从句须删"
+    assert "OVERVIEW_PROJECT_NOT_FOUND" in required and "view=setup" in required
+    assert "未声明 project" in str(codes["OVERVIEW_PROJECT_NOT_FOUND"])
+    assert "空串" in str(codes["OVERVIEW_VIEW_INVALID"]), "F-N2: 声明写明空串 = OVERVIEW_VIEW_INVALID"
+    view_desc = str(decl["parameters"]["properties"]["view"]["description"])
+    assert "空串" in view_desc and "OVERVIEW_VIEW_INVALID" in view_desc and "未传" in view_desc
+
+
 def test_item3_declared_envelope_fields_must_match_implementation(monkeypatch):
     """声明与实现不符 = SchemaLoadError(不猜)。"""
     from tools.aipos_cli import agent_cli_contract as acc
