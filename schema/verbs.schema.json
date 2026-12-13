@@ -8813,7 +8813,7 @@
       "parameters_source": "tools/mcp_server/tools.py 描述符 inputSchema(本条目只声明工具名/scope/可见性, 参数形状不另写第二份)"
     },
     "lybra_overview": {
-      "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写任何文件; 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目 = --project, 缺省 = home 活动项目, 再缺省 = 首个未暂停项目); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes 视图采用), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",
+      "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写治理根与 home 根; view=setup 经 pi 自检子进程(既有 setup_check 行为)可能在全新 $HOME 下初始化 ~/.pi/agent 的 pi 自身配置文件(非凭据, 非本命令所写); 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目 = --project, 缺省 = home 活动项目, 再缺省 = 首个未暂停项目); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK, 含 --workspace-root 路径与全部拒因分支)。信封例外: argparse 层参数错误(未知选项 / 缺值 / 全局 --lang 非法)= 退出码 2 的纯文本 usage, 无 JSON 信封, Agent 先判 rc 再解析(见 exit_codes.argparse)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes 视图采用), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",
       "phase": "render",
       "surface": ["cli"],
       "cli_command": "lybra overview",
@@ -8837,7 +8837,7 @@
         "ok": "true = data 为单源输出; false = error 点名(code / message / exit_code / hint), data = null",
         "state_version": "data 的指纹(ok=false 时 null); 算法见 state_version",
         "generated_at": "UTC ISO 时刻(仅记录, 不参与指纹)",
-        "idempotency_key": "lybra_overview:<view>:<state_version>(ok=false = lybra_overview:<view>:<error.code>); 同一视图同一真相 = 同一键",
+        "idempotency_key": "lybra_overview:<view>:<state_version>(ok=false = lybra_overview:<view>:<error.code>); 同一视图同一真相 = 同一键, 不同视图(含非法 --view 原词)同一拒因 = 不同键; <view> = request.view",
         "data": "单源收集器输出原样(不含任何 token / 凭据)",
         "error": "null 或 {code, message, exit_code, hint}"
       },
@@ -8859,7 +8859,8 @@
         "ok": {"code": 0, "meaning": "已输出(文本摘要或 Agent 信封)"},
         "refused": {"code": 1, "meaning": "OVERVIEW_PROJECT_NOT_FOUND / STATE_VERSION_MISMATCH / 治理根解析拒(GOVERNANCE_ROOT_UNRESOLVED / GOVERNANCE_ROOT_CONFLICT 原码透传)"},
         "usage": {"code": 2, "meaning": "OVERVIEW_VIEW_INVALID / OVERVIEW_PROJECT_REQUIRED / OVERVIEW_PROJECT_UNEXPECTED / OVERVIEW_PROJECT_CONFLICT"},
-        "collect_failed": {"code": 3, "meaning": "OVERVIEW_COLLECT_FAILED"}
+        "collect_failed": {"code": 3, "meaning": "OVERVIEW_COLLECT_FAILED"},
+        "argparse": {"code": 2, "meaning": "argparse 层参数错误(未知选项 / 缺值 / 全局 --lang 非法; 既有全局参数校验, 非本命令新增路径)= 纯文本 usage / 校验行, 无 JSON 信封(带 --json 亦同); Agent 先判 rc 再解析"}
       },
       "board_parity": {
         "description": "看板能力对等矩阵(AIPOS-F304, 机器可核验): write_exceptions = board_readonly.write_exceptions 全部 7 项(键同名)各自的无头 CLI 入口; readonly_pages = 看板全部只读页(board_readonly_pages.pages 8 页 + 信封页 / 收件箱页 / 升级页 / 工位设置页 + 旧版项目页)各自的 CLI 入口。每条 argv 为可真实解析的探针参数(占位值即可, 只解析不执行); view=parity 输出时逐条附 parse_ok(argv 在 aipos_cli.build_parser 真实可解析)与 delegation_flag(该子命令带 --delegation-id = AIPOS-F303 lybra-advisor 受托路径可用)。delegated_support 为声明值: owner_delegated(受托可行)/ owner_only(仅 Owner 本人)。清单只追加。",
@@ -8906,6 +8907,7 @@
         "zh": {
           "title": "Lybra 总览 · {view}",
           "home_root_line": "home 根: {home_root}(来源: {source})",
+          "home_source_workspace_root": "由 --workspace-root 推导(注册了该治理根的上一级目录)",
           "state_line": "state_version {state_version} · 契约 {contract_version}",
           "projects_line": "项目: {count} 个已注册(隐藏 {hidden} 个, --show-all 可列)",
           "cards_line": "卡片 {count} 张 · 需要你 {asks} 项 · 隐藏项目 {hidden} 个",
@@ -8929,13 +8931,17 @@
           "error_project_unexpected": "视图 {view} 不取 --project(只有 project / envelopes / setup 视图取); 去掉 --project 或换视图",
           "error_project_conflict": "--project {project} 与 --workspace-root 治理根声明的项目 {declared} 不同; 只给一处",
           "error_project_not_found": "项目 {project} 不在 home 根 {home_root} 的注册项目内; 用 lybra overview --view projects 查看已注册项目",
+          "error_project_undeclared": "--workspace-root 治理根 {home_root} 的 project.json 未声明 project, view=project 无从选中; 出口: 加 --project <项目名>, 或在 project.json 的 project 键写入项目 ID",
           "error_state_version_mismatch": "state_version 不匹配: 期望 {expected}, 本次 {current}; 数据已变化, 请重新读取后再决策",
           "error_collect_failed": "收集器读不出: {error}",
+          "error_governance_root_unresolved": "--workspace-root {workspace_root} 不是治理根(无 project.json + 声明的队列根); 不回落 home 级活动项目。出口: 给出已建治理根, 或去掉 --workspace-root 走 home 根梯(--home-root > LYBRA_HOME_ROOT > 全局配置 > 缺省)",
+          "error_governance_root_conflict": "全局 --workspace-root {global_root} 与子命令级 --workspace-root {sub_root} 指向不同治理根。出口: 只给一处, 或两处一致",
           "error_hint": "拒因见 --json 信封 error 段"
         },
         "en": {
           "title": "Lybra overview · {view}",
           "home_root_line": "home root: {home_root} (source: {source})",
+          "home_source_workspace_root": "derived from --workspace-root (the parent directory that registered the governance root)",
           "state_line": "state_version {state_version} · contract {contract_version}",
           "projects_line": "projects: {count} registered ({hidden} hidden; --show-all lists them)",
           "cards_line": "cards: {count} · asks: {asks} · hidden projects: {hidden}",
@@ -8959,8 +8965,11 @@
           "error_project_unexpected": "view {view} takes no --project (only project / envelopes / setup do); drop --project or change the view",
           "error_project_conflict": "--project {project} differs from the project {declared} declared by the --workspace-root governance root; give only one",
           "error_project_not_found": "project {project} is not registered under home root {home_root}; run lybra overview --view projects to list registered projects",
+          "error_project_undeclared": "the --workspace-root governance root {home_root} declares no project in project.json, so view=project has nothing to select; exit: add --project <name>, or write the project ID under the project key of project.json",
           "error_state_version_mismatch": "state_version mismatch: expected {expected}, got {current}; the data changed, read it again before deciding",
           "error_collect_failed": "collector failed: {error}",
+          "error_governance_root_unresolved": "--workspace-root {workspace_root} is not a governance root (no project.json + declared queue root); no fallback to the home-level active project. Exit: give an established governance root, or drop --workspace-root to use the home-root ladder (--home-root > LYBRA_HOME_ROOT > global config > default)",
+          "error_governance_root_conflict": "the global --workspace-root {global_root} and the sub-command --workspace-root {sub_root} point to different governance roots. Exit: give only one, or make them agree",
           "error_hint": "see the error section of the --json envelope"
         }
       }

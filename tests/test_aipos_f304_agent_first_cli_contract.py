@@ -72,6 +72,28 @@ def _snapshot(root: Path) -> dict[str, tuple[float, int]]:
     return {str(p.relative_to(root)): (p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file()}
 
 
+def _declared_key_templates() -> tuple[str, str]:
+    """幂等键两种模板取自声明 envelope_fields.idempotency_key 原文(返工 r1 F-1-1: 不写死实现常量, 声明改了测试跟着改):
+    'lybra_overview:<view>:<state_version>(ok=false = lybra_overview:<view>:<error.code>); …' → (ok 模板, ok=false 模板)。"""
+    from tools.aipos_cli.agent_cli_contract import overview_declaration
+
+    decl = str(overview_declaration()["envelope_fields"]["idempotency_key"])
+    ok_tpl, sep, rest = decl.partition("(ok=false = ")
+    bad_tpl = rest.partition(")")[0]
+    assert sep and "<view>" in ok_tpl and "<state_version>" in ok_tpl and "<view>" in bad_tpl and "<error.code>" in bad_tpl, decl
+    return ok_tpl, bad_tpl
+
+
+def _expected_key(view: str, *, state_version: str | None = None, code: str | None = None) -> str:
+    """按声明模板填出期望键; 并要求 <view> 是独立一段(声明格式 = 动词:视图:指纹|错误码)。"""
+    ok_tpl, bad_tpl = _declared_key_templates()
+    tpl = bad_tpl if code else ok_tpl
+    key = tpl.replace("<view>", view).replace("<state_version>", state_version or "").replace("<error.code>", code or "")
+    parts = key.split(":")
+    assert len(parts) == 3 and parts[1] == view, f"键须含 <view> 段: {key!r}"
+    return key
+
+
 # ===========================================================================
 # 件① 声明
 # ===========================================================================
@@ -131,18 +153,20 @@ def test_item2_envelope_fields_and_state_version():
     assert env["ok"] is True and env["error"] is None and env["request"] == {"view": "parity"}
     assert env["state_version"] == hashlib.sha256(canonical_json(data).encode("utf-8")).hexdigest()[:16]
     assert re.fullmatch(r"[0-9a-f]{16}", env["state_version"])
-    assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
+    assert env["idempotency_key"] == _expected_key("parity", state_version=env["state_version"])
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", env["generated_at"])
     assert env["data"] == {**data, "p": "/x/y"} and isinstance(env["data"], dict)
     # 同一数据 = 同一指纹(键序无关); 不同数据 = 不同指纹
     assert state_version_of({"a": 1, "b": 2}) == state_version_of({"b": 2, "a": 1})
     assert state_version_of({"a": 1}) != state_version_of({"a": 2})
-    assert build_agent_envelope("lybra_overview", data)["idempotency_key"] == env["idempotency_key"]
-    # 失败信封: state_version / data 皆空, 键 = 动词:错误码
-    bad = build_agent_envelope("lybra_overview", data, ok=False, error={"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"})
+    # view 显式参数与 request["view"] 同义; 缺省 = 声明缺省视图 home
+    assert build_agent_envelope("lybra_overview", data, view="parity")["idempotency_key"] == env["idempotency_key"]
+    assert build_agent_envelope("lybra_overview", data)["idempotency_key"] == _expected_key("home", state_version=env["state_version"])
+    # 失败信封: state_version / data 皆空, 键 = 声明失败模板(含视图段)
+    bad = build_agent_envelope("lybra_overview", data, ok=False, error={"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"}, view="nope")
     assert bad["ok"] is False and bad["state_version"] is None and bad["data"] is None
     assert bad["error"] == {"code": "OVERVIEW_VIEW_INVALID", "message": "m", "exit_code": 2, "hint": "h"}
-    assert bad["idempotency_key"] == "lybra_overview:OVERVIEW_VIEW_INVALID"
+    assert bad["idempotency_key"] == _expected_key("nope", code="OVERVIEW_VIEW_INVALID")
     # verify: 缺省不检查; 相等通过; 不等 / 形状不对 = fail-closed(退出码 1)
     assert verify_expected_state_version(env["state_version"], None) is True
     assert verify_expected_state_version(env["state_version"], "") is True
@@ -265,12 +289,12 @@ def test_item3_cli_json_envelope_and_exit_codes(rig):
     _show(f"[CLI parity] rc={rc} state_version={env['state_version']} all_parse_ok={env['data']['all_parse_ok']}\n{err}")
     assert rc == 0 and set(env) == ENVELOPE_FIELDS and env["ok"] is True and env["verb"] == "lybra_overview"
     assert env["request"] == {"view": "parity", "project": None, "show_all": False, "home_root": str(home.resolve())}
-    assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
-    # 非法视图: --json 仍是信封, 退出码 2(argparse 不抢答)
+    assert env["idempotency_key"] == _expected_key("parity", state_version=env["state_version"])
+    # 非法视图: --json 仍是信封, 退出码 2(argparse 不抢答); 键的 <view> 段 = 请求原词
     rc, out, _ = _cli("overview", "--view", "nope", "--home-root", str(home), "--json")
     env = json.loads(out)
     assert rc == 2 and env["ok"] is False and env["data"] is None and env["error"]["code"] == "OVERVIEW_VIEW_INVALID" and env["error"]["exit_code"] == 2
-    assert env["idempotency_key"] == "lybra_overview:OVERVIEW_VIEW_INVALID"
+    assert env["idempotency_key"] == _expected_key("nope", code="OVERVIEW_VIEW_INVALID")
     # 文本模式: 拒因走 stderr, 退出码同
     rc, out, err = _cli("overview", "--view", "project", "--home-root", str(home))
     assert rc == 2 and out == "" and err.startswith("OVERVIEW_PROJECT_REQUIRED:") and "hint" not in err
@@ -281,7 +305,7 @@ def test_item3_cli_json_envelope_and_exit_codes(rig):
         assert rc == 0, f"{v}: rc={rc} {err}"
         env = json.loads(out)
         assert env["ok"] is True and env["request"]["view"] == v and env["error"] is None
-        assert env["idempotency_key"] == f"lybra_overview:{env['state_version']}"
+        assert env["idempotency_key"] == _expected_key(v, state_version=env["state_version"])
     _show("[CLI] 7 视图 --json 全部 ok")
 
 
@@ -296,7 +320,7 @@ def test_item3_expected_state_version_guard(rig):
     _show(f"[state_version 守卫] rc={rc} error={env['error']}")
     assert rc == 1 and env["ok"] is False and env["data"] is None and env["state_version"] is None
     assert env["error"]["code"] == "STATE_VERSION_MISMATCH" and env["error"]["exit_code"] == 1
-    assert env["idempotency_key"] == "lybra_overview:STATE_VERSION_MISMATCH"
+    assert env["idempotency_key"] == _expected_key("parity", code="STATE_VERSION_MISMATCH")
     rc, out, err = _cli("overview", "--view", "parity", "--home-root", str(home), "--expected-state-version", "0000000000000000")
     assert rc == 1 and out == "" and err.startswith("STATE_VERSION_MISMATCH:")
 
@@ -344,6 +368,10 @@ def test_item3_parity_matrix_verified_live(rig):
     assert all(p["parse_ok"] for p in board["readonly_pages"])
 
 
+def _cjk_lines(text: str) -> list[str]:
+    return [ln for ln in text.splitlines() if CJK_RE.search(ln)]
+
+
 def test_item3_text_mode_is_summary_and_en_has_no_cjk(rig):
     home = rig["home"]
     rc, out, err = _cli("overview", "--view", "projects", "--home-root", str(home))
@@ -352,8 +380,8 @@ def test_item3_text_mode_is_summary_and_en_has_no_cjk(rig):
     for v in VIEWS:
         argv = ["overview", "--view", v, "--home-root", str(home), "--lang", "en"] + (["--project", "alpha"] if v in ("project", "envelopes", "setup") else [])
         rc, out, err = _cli(*argv)
-        bad = [ln for ln in out.splitlines() if CJK_RE.search(ln)]
-        assert rc == 0 and not bad, f"{v}: {bad}"
+        bad = _cjk_lines(out)
+        assert rc == 0 and not bad and not _cjk_lines(err), f"{v}: stdout={bad} stderr={_cjk_lines(err)}"
         if v == "projects":
             assert "projects: 2 registered" in out
         if v == "project":
@@ -364,7 +392,134 @@ def test_item3_text_mode_is_summary_and_en_has_no_cjk(rig):
             assert "setup check:" in out
     rc, out, err = _cli("overview", "--view", "nope", "--home-root", str(home), "--lang", "en")
     assert rc == 2 and out == "" and err.startswith("OVERVIEW_VIEW_INVALID: ") and not CJK_RE.search(err)
-    _show("[文本 en] 7 视图 + 拒因 零 CJK")
+    _show("[文本 en] 7 视图 + 拒因 零 CJK(stdout + stderr)")
+
+
+# ===========================================================================
+# 返工 r1(审计 verdict_AIPOS-F304_20261213_103955): F-1-1 幂等键 <view> 段 / F-3-1 --workspace-root 路径 en 零 CJK
+# ===========================================================================
+
+def test_rework1_idempotency_key_carries_view_segment(rig):
+    """F-1-1: 成功与失败信封的 idempotency_key 都含 <view> 段且与声明模板一致; 不同视图同一拒因 = 不同键(含透传码)。"""
+    home = rig["home"]
+    keys = {}
+    for v in VIEWS:
+        argv = ["overview", "--view", v, "--home-root", str(home), "--json"] + (["--project", "alpha"] if v in ("project", "envelopes", "setup") else [])
+        rc, out, _ = _cli(*argv)
+        env = json.loads(out)
+        assert rc == 0 and env["ok"] is True
+        keys[v] = env["idempotency_key"]
+        assert env["idempotency_key"] == _expected_key(v, state_version=env["state_version"])
+    assert len(set(keys.values())) == len(VIEWS)
+    # 同一拒因(OVERVIEW_PROJECT_UNEXPECTED: 不取项目的视图给了 --project)在不同视图下 = 不同键, 每条仍按声明模板填出
+    refused = {}
+    for v in ("home", "projects", "onboarding", "parity"):
+        rc, out, _ = _cli("overview", "--view", v, "--project", "alpha", "--home-root", str(home), "--json")
+        env = json.loads(out)
+        assert rc == 2 and env["error"]["code"] == "OVERVIEW_PROJECT_UNEXPECTED"
+        refused[v] = env["idempotency_key"]
+        assert refused[v] == _expected_key(v, code="OVERVIEW_PROJECT_UNEXPECTED")
+    assert len(set(refused.values())) == 4, f"不同视图同一拒因须不同键: {refused}"
+    # 非法 --view: <view> 段 = 请求原词, 与合法视图的键不同
+    rc, out, _ = _cli("overview", "--view", "nope", "--home-root", str(home), "--json")
+    invalid = json.loads(out)["idempotency_key"]
+    assert invalid == _expected_key("nope", code="OVERVIEW_VIEW_INVALID") and invalid not in refused.values()
+    # STATE_VERSION_MISMATCH 与治理根透传码同样分视图
+    mismatch = {}
+    for v in ("projects", "parity"):
+        rc, out, _ = _cli("overview", "--view", v, "--home-root", str(home), "--expected-state-version", "0000000000000000", "--json")
+        env = json.loads(out)
+        assert rc == 1 and env["error"]["code"] == "STATE_VERSION_MISMATCH"
+        mismatch[v] = env["idempotency_key"]
+        assert mismatch[v] == _expected_key(v, code="STATE_VERSION_MISMATCH")
+    assert mismatch["projects"] != mismatch["parity"]
+    unresolved = set()
+    for v in ("home", "projects"):
+        rc, out, _ = _cli("overview", "--view", v, "--workspace-root", str(rig["userhome"] / "elsewhere"), "--json")
+        env = json.loads(out)
+        assert rc == 1 and env["error"]["code"] == "GOVERNANCE_ROOT_UNRESOLVED"
+        unresolved.add(env["idempotency_key"])
+        assert env["idempotency_key"] == _expected_key(v, code="GOVERNANCE_ROOT_UNRESOLVED")
+    assert len(unresolved) == 2
+    _show(f"[F-1-1] ok={keys}\n[F-1-1] same-reject={refused}\n[F-1-1] pass-through={sorted(unresolved)}")
+
+
+def test_rework1_workspace_root_path_en_has_no_cjk_stdout_and_stderr(rig):
+    """F-3-1: --workspace-root 路径(治理根已注册、未给 --home-root)7/7 视图 + 未注册根 / 两处冲突分支, --lang en 的 stdout 与 stderr 均零 CJK;
+    来源标签与事实相符(不是「显式 --home-root」), 双语。"""
+    alpha, home = rig["alpha"], rig["home"]
+    for v in VIEWS:  # 可选项目视图的 --project 缺省 = 治理根 project.json#project(alpha), 无需显式给
+        argv = ["overview", "--view", v, "--workspace-root", str(alpha), "--lang", "en"]
+        rc, out, err = _cli(*argv)
+        bad_out, bad_err = _cjk_lines(out), _cjk_lines(err)
+        _show(f"[F-3-1 en --workspace-root] view={v} rc={rc} cjk_out={len(bad_out)} cjk_err={len(bad_err)}")
+        assert rc == 0 and not bad_out and not bad_err, f"{v}: stdout={bad_out} stderr={bad_err}"
+        assert not any("--home-root" in ln for ln in out.splitlines() if "source:" in ln), f"{v}: 来源标签谎称显式 --home-root"
+        source_line = next(ln for ln in out.splitlines() if "source:" in ln)
+        assert "derived from --workspace-root" in source_line, source_line
+    # 全局级 --workspace-root 同义
+    rc, out, err = _cli("--workspace-root", str(alpha), "overview", "--view", "projects", "--lang", "en")
+    assert rc == 0 and not _cjk_lines(out) and not _cjk_lines(err)
+    # 未注册治理根: F144 原码透传, 文本与 --json 都是声明 en 文案
+    elsewhere = str(rig["userhome"] / "elsewhere")
+    rc, out, err = _cli("overview", "--view", "home", "--workspace-root", elsewhere, "--lang", "en")
+    _show(f"[F-3-1 en 未注册根 text] rc={rc}\n{err}")
+    assert rc == 1 and out == "" and err.startswith("GOVERNANCE_ROOT_UNRESOLVED: ") and not _cjk_lines(err)
+    rc, out, err = _cli("overview", "--view", "home", "--workspace-root", elsewhere, "--lang", "en", "--json")
+    env = json.loads(out)
+    assert rc == 1 and env["ok"] is False and env["error"]["code"] == "GOVERNANCE_ROOT_UNRESOLVED" and env["error"]["exit_code"] == 1
+    assert not CJK_RE.search(json.dumps(env["error"], ensure_ascii=False)) and not _cjk_lines(err)
+    # 全局与子命令级 --workspace-root 指向不同 = GOVERNANCE_ROOT_CONFLICT, 同样零 CJK
+    rc, out, err = _cli("--workspace-root", str(alpha), "overview", "--view", "home", "--workspace-root", elsewhere, "--lang", "en")
+    assert rc == 1 and out == "" and err.startswith("GOVERNANCE_ROOT_CONFLICT: ") and not _cjk_lines(err)
+    rc, out, _ = _cli("--workspace-root", str(alpha), "overview", "--view", "home", "--workspace-root", elsewhere, "--lang", "en", "--json")
+    env = json.loads(out)
+    assert rc == 1 and env["error"]["code"] == "GOVERNANCE_ROOT_CONFLICT" and not CJK_RE.search(json.dumps(env["error"], ensure_ascii=False))
+    assert env["idempotency_key"] == _expected_key("home", code="GOVERNANCE_ROOT_CONFLICT")
+    # zh 同一路径 = 双语的另一面; 给了 --home-root 则来源如实为显式
+    rc, out, err = _cli("overview", "--view", "projects", "--workspace-root", str(alpha))
+    assert rc == 0 and "由 --workspace-root 推导" in out and "显式 --home-root" not in out and err == ""
+    rc, out, err = _cli("overview", "--view", "projects", "--workspace-root", str(alpha), "--home-root", str(home), "--lang", "en")
+    assert rc == 0 and "(source: explicit --home-root)" in out and not _cjk_lines(err)
+    _show("[F-3-1] --workspace-root 路径 7 视图 + 未注册根 + 冲突, en stdout/stderr 零 CJK")
+
+
+def test_rework1_workspace_root_undeclared_project_is_declined_not_crash(rig):
+    """返工中发现: 治理根 project.json 未声明 project 时 _resolve_request 重读 declared_project_id 抛 ValueError 裸崩(无信封, 连不取项目的
+    视图也崩); 声明 = view=project → OVERVIEW_PROJECT_NOT_FOUND(退出码 1), 其余视图只据治理根定位 home 根。"""
+    from tools.aipos_cli.workspace_config import scaffold_project
+
+    gamma = scaffold_project(rig["home"], "gamma", registered_by="owner.gamma")
+    pj = gamma / "project.json"
+    doc = json.loads(pj.read_text(encoding="utf-8"))
+    doc.pop("project", None)
+    pj.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    rc, out, err = _cli("overview", "--view", "project", "--workspace-root", str(gamma), "--lang", "en", "--json")
+    env = json.loads(out)
+    _show(f"[未声明项目 project 视图] rc={rc} error={env.get('error')}")
+    assert rc == 1 and env["ok"] is False and env["data"] is None
+    assert env["error"]["code"] == "OVERVIEW_PROJECT_NOT_FOUND" and env["error"]["exit_code"] == 1
+    assert env["idempotency_key"] == _expected_key("project", code="OVERVIEW_PROJECT_NOT_FOUND")
+    assert "declares no project" in env["error"]["message"] and str(gamma) in env["error"]["message"] and not CJK_RE.search(json.dumps(env, ensure_ascii=False))
+    # 文本 en: 同一码, stdout 空, stderr 零 CJK
+    rc, out, err = _cli("overview", "--view", "project", "--workspace-root", str(gamma), "--lang", "en")
+    assert rc == 1 and out == "" and err.startswith("OVERVIEW_PROJECT_NOT_FOUND: ") and not _cjk_lines(err)
+    # 文本 zh
+    rc, out, err = _cli("overview", "--view", "project", "--workspace-root", str(gamma))
+    assert rc == 1 and err.startswith("OVERVIEW_PROJECT_NOT_FOUND: --workspace-root 治理根") and "未声明 project" in err
+    # 显式 --project 覆盖缺省(可选)
+    rc, out, _ = _cli("overview", "--view", "project", "--project", "alpha", "--workspace-root", str(gamma), "--json")
+    env = json.loads(out)
+    assert rc == 0 and env["ok"] is True and env["request"]["project"] == "alpha" and Path(env["request"]["home_root"]) == rig["home"].resolve()
+    # 不取项目 / 可选项目的视图: 只据治理根定位 home 根, 不崩
+    for v in ("home", "projects", "onboarding", "parity", "envelopes"):
+        rc, out, err = _cli("overview", "--view", v, "--workspace-root", str(gamma), "--json")
+        env = json.loads(out)
+        assert rc == 0 and env["ok"] is True, f"{v}: rc={rc} {err}"
+        assert env["request"]["project"] is None and Path(env["request"]["home_root"]) == rig["home"].resolve()
+    rc, out, err = _cli("overview", "--view", "setup", "--workspace-root", str(gamma), "--json")
+    env = json.loads(out)
+    assert rc == 0 and env["ok"] is True and env["request"]["project"] in {"alpha", "beta"}  # setup 落到首个可见未暂停项目, 不猜成 gamma
 
 
 def test_item3_declared_envelope_fields_must_match_implementation(monkeypatch):

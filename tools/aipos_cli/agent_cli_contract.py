@@ -8,7 +8,8 @@ owner_inbox.home_projects):
 1. 统一 Agent 信封 build_agent_envelope: contract_version / verb / request / ok / state_version / generated_at / idempotency_key /
    data / error; state_version = 规范化 data(canonical JSON)的 SHA-256 前 16 位十六进制指纹; verify_expected_state_version =
    fail-closed 精确相等检查(--expected-state-version)。
-2. collect_headless_overview(home_root, *, view, project, show_all): 纯本地只读(不依赖看板服务进程、不连门、不取凭据值、不写文件),
+2. collect_headless_overview(home_root, *, view, project, show_all): 纯本地只读(不依赖看板服务进程、不连门、不取凭据值、不写治理根 /
+   home 根; view=setup 经 pi 自检子进程可能在全新 $HOME 下初始化 ~/.pi/agent 的 pi 自身配置文件 = 既有 setup_check 行为, 非本命令所写),
    按 view 分派到单源收集器; 声明的错误码以 AgentContractError 抛出(退出码取自声明)。
 3. run_overview_cli(args): aipos_cli 薄壳分派到此(--json = 信封; 文本 = 精炼摘要, --lang en 零 CJK); parity_board() = 对等矩阵
    + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。
@@ -29,6 +30,7 @@ from tools.schema_loader import SchemaLoadError, load_schema
 
 OVERVIEW_VERB = "lybra_overview"
 WHERE = "verbs.schema verbs.lybra_overview"
+DEFAULT_VIEW = "home"  # = --view 的 argparse 缺省(aipos_cli)与声明 parameters.properties.view「缺省 home」
 ENVELOPE_FIELDS = ("contract_version", "verb", "request", "ok", "state_version", "generated_at", "idempotency_key", "data", "error")
 _STATE_VERSION_RE = re.compile(r"^[0-9a-f]{16}$")
 _DECL: dict[str, Any] | None = None
@@ -97,11 +99,13 @@ _EXIT_BUCKETS = {"STATE_VERSION_MISMATCH": "refused", "OVERVIEW_PROJECT_NOT_FOUN
 
 class AgentContractError(Exception):
     """声明的错误码(verbs.lybra_overview.error_codes)及其填充值; exit_code 按码取自声明的 exit_codes(OVERVIEW_* 用法错 = usage,
-    NOT_FOUND / STATE_VERSION_MISMATCH = refused, COLLECT_FAILED = collect_failed; 治理根解析透传码 GOVERNANCE_ROOT_* = refused)。"""
+    NOT_FOUND / STATE_VERSION_MISMATCH = refused, COLLECT_FAILED = collect_failed; 治理根解析透传码 GOVERNANCE_ROOT_* = refused)。
+    text: 同一码的另一种情形点名另一条声明文案键(缺省 = "error_" + 码); 指定了而声明没有 = SchemaLoadError(不回落)。"""
 
-    def __init__(self, code: str, **values: Any):
+    def __init__(self, code: str, *, text: str | None = None, **values: Any):
         super().__init__(code)
         self.code = str(code)
+        self.text = text
         self.values = values
 
     @property
@@ -109,14 +113,17 @@ class AgentContractError(Exception):
         return _exit_code(_EXIT_BUCKETS.get(self.code, "usage" if self.code.startswith("OVERVIEW_") else "refused"))
 
     def error_section(self, lang: str | None) -> dict[str, Any]:
-        """信封 error 段 {code, message, exit_code, hint}: message = 声明文案 texts.error_<code 小写> 填充; 非声明码(治理根解析透传)
-        = values['detail'] 原文(拒因与出口已由 F144 解析器给出)。"""
+        """信封 error 段 {code, message, exit_code, hint}: message = 声明文案 texts.error_<code 小写>(或 self.text 点名的键)填充—— 治理根
+        解析透传码 GOVERNANCE_ROOT_* 同样取本声明 texts(F144 拒因文案只有缺省语言, 透传其原文会在 --lang en 泄露 CJK; 码与解析仍是 F144
+        唯一实现); 既无声明文案也未点名 = values['detail'] 原文(缺省语言), 再缺 = 码本身。"""
         from tools.aipos_cli.i18n import fill
 
         t = _texts(lang)
-        key = "error_" + self.code.lower().removeprefix("overview_")
+        key = self.text or ("error_" + self.code.lower().removeprefix("overview_"))
         if key in t:
             message = fill(t[key], self.values, where=f"{WHERE}.texts.{key}", lang=lang)
+        elif self.text:
+            raise SchemaLoadError(f"{WHERE}.texts 缺点名文案 {self.text}(码 {self.code})")
         else:
             message = str(self.values.get("detail") or self.code)
         return {"code": self.code, "message": message, "exit_code": self.exit_code, "hint": str(t["error_hint"])}
@@ -142,10 +149,12 @@ def state_version_of(data: Any) -> str:
 
 
 def build_agent_envelope(verb: str, data: Any, *, ok: bool = True, error: dict[str, Any] | None = None,
-                         idempotency_key: str | None = None, request: dict[str, Any] | None = None) -> dict[str, Any]:
+                         idempotency_key: str | None = None, request: dict[str, Any] | None = None,
+                         view: str | None = None) -> dict[str, Any]:
     """统一 Agent 信封(声明 envelope_fields): contract_version / verb / request / ok / state_version / generated_at / idempotency_key /
     data / error。ok=False: state_version = None, data = None, error = {code, message, exit_code, hint}。
-    idempotency_key 缺省 = `<verb>:<state_version>`(ok=False = `<verb>:<error.code>`): 同一动词同一真相 = 同一键。"""
+    idempotency_key 缺省 = 声明格式 `<verb>:<view>:<state_version>`(ok=False = `<verb>:<view>:<error.code>`): 同一视图同一真相 = 同一键,
+    不同视图同一拒因 = 不同键。view = 显式参数, 缺省 request["view"], 再缺省 = DEFAULT_VIEW(与 --view 缺省同)。"""
     declared = overview_declaration().get("envelope_fields") or {}
     if set(declared) != set(ENVELOPE_FIELDS):
         raise SchemaLoadError(f"{WHERE}.envelope_fields 与信封实现不一({sorted(declared)} ≠ {sorted(ENVELOPE_FIELDS)})")
@@ -153,7 +162,8 @@ def build_agent_envelope(verb: str, data: Any, *, ok: bool = True, error: dict[s
     if not ok:
         err = dict(error or {"code": "OVERVIEW_COLLECT_FAILED", "message": "", "exit_code": _exit_code("collect_failed"), "hint": ""})
     sv = state_version_of(data) if ok else None
-    key = idempotency_key or f"{verb}:{sv if ok else err['code']}"  # type: ignore[index]
+    view = str(view or (request or {}).get("view") or DEFAULT_VIEW)
+    key = idempotency_key or f"{verb}:{view}:{sv if ok else err['code']}"  # type: ignore[index]
     generated_at = clock.iso_z()  # 时间原语唯一取当前时间(tools/aipos_cli/clock, F109 ②)
     return {"contract_version": contract_version(), "verb": verb, "request": request, "ok": bool(ok), "state_version": sv,
             "generated_at": generated_at, "idempotency_key": key, "data": _json_safe(data) if ok else None, "error": err}
@@ -300,18 +310,28 @@ def collect_headless_overview(home_root: str | Path | None, *, view: str = "home
 # 件③: CLI 薄壳(aipos_cli.main 把 `lybra overview` 分派到此)
 # ---------------------------------------------------------------------------
 
+def _workspace_root_home_source() -> str:
+    """--workspace-root 推导的 home 根(注册了该治理根的上一级目录)的来源文案 = texts.home_source_workspace_root(双语 Localized,
+    出声点 render_overview_text 经 pick 按 --lang 取面)。不用 home_projects 的 home_source: 它是 explicit 那条(枚举时把上一级当显式根
+    喂入 = 「显式 --home-root」, 既非事实又只有缺省语言一面, F304 返工 F-3-1)。"""
+    from tools.aipos_cli.i18n import block_localize
+
+    return block_localize(overview_declaration()["texts"], "home_source_workspace_root", where=f"{WHERE}.texts")
+
+
 def _resolve_request(args: Any) -> tuple[Path, str, str | None]:
     """(home 根, 来源说明, 项目名)。--workspace-root(全局与子命令级同义, aipos_cli 已合并到 args.workspace_root)给了 = 其治理根经
-    resolve_governance_root 同一实现解析(F144 拒因原码透传); 其 project.json#project = --project 缺省值(仅 project / envelopes /
-    setup 视图采用; 两处不同 = OVERVIEW_PROJECT_CONFLICT; view=project 而治理根未声明项目 = OVERVIEW_PROJECT_NOT_FOUND);
-    --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析)。跨项目视图只据此定位 home 根。"""
+    resolve_governance_root 同一实现解析(F144 拒因原码透传, 文案 = 本声明 texts 双语); 其 project.json#project = --project 缺省值(仅 project /
+    envelopes / setup 视图采用; 两处不同 = OVERVIEW_PROJECT_CONFLICT; view=project 而治理根未声明项目 = OVERVIEW_PROJECT_NOT_FOUND);
+    --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析)。跨项目视图只据此定位 home 根。
+    来源说明 = 双语来源(Localized / str), 出声点按语言取。"""
     from tools.aipos_cli.owner_inbox import home_projects
-    from tools.aipos_cli.workspace_config import ProjectTargetError, declared_project_id, resolve_governance_root
+    from tools.aipos_cli.workspace_config import ProjectTargetError, resolve_governance_root
 
     explicit_ws = getattr(args, "workspace_root", None)
     home_flag = getattr(args, "home_root", None)
     project = getattr(args, "project", None) or None
-    view = str(getattr(args, "view", None) or "home")
+    view = str(getattr(args, "view", None) or DEFAULT_VIEW)
     views = overview_views()
     takes = str(overview_declaration()["view_sources"][view]["project"]) if view in views else None
     explicit_ws = merge_explicit(explicit_ws, getattr(args, "global_workspace_root", None))
@@ -321,23 +341,25 @@ def _resolve_request(args: Any) -> tuple[Path, str, str | None]:
     try:
         resolved = resolve_governance_root(explicit_ws, established=True, declared_sources=False)
     except ProjectTargetError as exc:
-        raise AgentContractError(str(exc.code), detail=f"{exc.code}: {exc.detail}") from exc
+        raise AgentContractError(str(exc.code), workspace_root=str(explicit_ws)) from exc
     gov_root = Path(resolved["project_root"])
-    declared = resolved.get("project") or declared_project_id(gov_root)
+    # 解析器 _hit 已容错读 project(缺文件 / 缺键 / 读不出 = None); 不在此重读——重读对未声明项目的治理根抛 ValueError 裸崩(无信封,
+    # 连不取项目的视图也崩), 声明 = view=project 时 OVERVIEW_PROJECT_NOT_FOUND, 其余视图只用它定位 home 根
+    declared = resolved.get("project")
     if takes in ("required", "optional"):
         if declared:
             if project and project != declared:
                 raise AgentContractError("OVERVIEW_PROJECT_CONFLICT", project=project, declared=declared)
             project = declared
         elif takes == "required" and not project:
-            raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", project=project or "(project.json 未声明 project)", home_root=str(gov_root))
+            raise AgentContractError("OVERVIEW_PROJECT_NOT_FOUND", text="error_project_undeclared", home_root=str(gov_root))
     if home_flag:
         root, source = _home(home_flag)
     else:
         parent = gov_root.parent
         enumerated = home_projects(parent)
         if any(Path(p["root"]).resolve() == gov_root.resolve() for p in enumerated["projects"]):
-            root, source = parent, str(enumerated["home_source"])
+            root, source = parent, _workspace_root_home_source()
         else:
             root, source = _home(None)
     return root, source, project
@@ -350,7 +372,7 @@ def merge_explicit(sub_value: Any, global_value: Any) -> str | None:
     try:
         return merge_workspace_root_flags(global_value, sub_value)
     except ProjectTargetError as exc:
-        raise AgentContractError(str(exc.code), detail=f"{exc.code}: {exc.detail}") from exc
+        raise AgentContractError(str(exc.code), global_root=str(global_value), sub_root=str(sub_value)) from exc
 
 
 def run_overview_cli(args: Any) -> int:
@@ -370,7 +392,7 @@ def run_overview_cli(args: Any) -> int:
     def fail(err: AgentContractError) -> int:
         section = err.error_section(lang)
         if as_json:
-            print(render_json(build_agent_envelope(OVERVIEW_VERB, None, ok=False, error=section,
+            print(render_json(build_agent_envelope(OVERVIEW_VERB, None, ok=False, error=section, view=view,
                                                    request={"view": view, "project": getattr(args, "project", None), "show_all": show_all,
                                                             "home_root": getattr(args, "home_root", None)})))
         else:
@@ -382,7 +404,7 @@ def run_overview_cli(args: Any) -> int:
     try:
         root, source, project = _resolve_request(args)
         result = collect_headless_overview(root, view=view, project=project, show_all=show_all)
-        envelope = build_agent_envelope(OVERVIEW_VERB, result["data"], request={
+        envelope = build_agent_envelope(OVERVIEW_VERB, result["data"], view=view, request={
             "view": view, "project": result["project"], "show_all": show_all, "home_root": str(result["home_root"])})
         verify_expected_state_version(envelope["state_version"], expected)
     except AgentContractError as err:
@@ -395,7 +417,8 @@ def run_overview_cli(args: Any) -> int:
 
 
 def render_overview_text(envelope: dict[str, Any], lang: str | None, *, home_source: str = "") -> str:
-    """文本模式精炼摘要(声明 texts; 只读单源输出的现成字段, 不另算)。"""
+    """文本模式精炼摘要(声明 texts; 只读单源输出的现成字段, 不另算)。home_source = home 根来源说明: 双语 Localized(按 lang 取面)
+    或普通 str; 本函数自己拼的每个字都来自 _texts(lang)。"""
     from tools.aipos_cli.i18n import fill, pick
 
     t = _texts(lang)
