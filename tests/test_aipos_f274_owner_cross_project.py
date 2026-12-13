@@ -147,7 +147,9 @@ def test_enforcer_matrix_only_owner_class_relaxed(home2, monkeypatch):
         if explicit[0]:
             relaxed.append(role)
     _show("[矩阵·凭据 projects=[proj-r2], 目标 proj-b(已注册)]\n" + "\n".join(rows))
-    assert relaxed == ["owner", "ownerx"], relaxed
+    # AIPOS-F303A 件①: lybra-advisor 按卡声明 project_scope=cross_project(跨项目平台顾问), 放宽集合随之 +1;
+    # 其 Owner 类 Tier1/2 操作仍须经有效 Owner 委托(owner_delegation.check_delegated_op), 放宽只解决项目域
+    assert relaxed == ["owner", "lybra-advisor", "ownerx"], relaxed
     owner = {"role": "owner", "projects": [A]}
     cases = {
         "未注册(只有队列根)": ProjectEnforcer.check_project_scope(owner, UNREG, explicit=True, home_root=home2),

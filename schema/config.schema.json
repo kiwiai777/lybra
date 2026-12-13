@@ -1195,6 +1195,16 @@
         "description": "Decision log directory (AIPOS-R6M 大项A②: decision粒度机器触发)",
         "structure": "YYYY-MM/YYYY-MM-DD-<slug>.md",
         "semantics": "决策粒度·事件驱动·当天落 - 只记改变未来行为规则的单点决定"
+      },
+      "owner_delegations_root": {
+        "relative_to": "home_root",
+        "path": "_lybra/delegations",
+        "description": "AIPOS-F303: Owner graded delegation archive root under home_root (<home_root>/_lybra/delegations/<delegation_id>/r<NNNN>.md; append-only revisions; resolved via workspace_config.resolve_home_root)."
+      },
+      "owner_challenges_root": {
+        "relative_to": "home_root",
+        "path": "_lybra/challenges",
+        "description": "AIPOS-F303: Owner Tier3 one-time challenge archive root under home_root (<home_root>/_lybra/challenges/<challenge_id>.md; resolved via workspace_config.resolve_home_root)."
       }
     },
     "file_declarations": {

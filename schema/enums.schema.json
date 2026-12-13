@@ -249,6 +249,14 @@
         {
           "value": "evidence_record",
           "description": "AIPOS-F300 (P2-2, P0-A): 可追溯验证/执行/审计证据账本不可变记录(records/evidence_ledger/<task_id>/ev_<ts>_<short>.md, 只追加不改写; `lybra evidence record|admit --confirm` 写出; 声明 verbs.schema lybra_evidence 与 transitions.schema record_locations.kinds.evidence_ledger; 唯一实现 tools/aipos_cli/evidence_ledger)"
+        },
+        {
+          "value": "owner_delegation",
+          "description": "AIPOS-F303: Owner graded delegation revision (<home_root>/_lybra/delegations/<delegation_id>/r<NNNN>.md; append-only revisions; declared verbs.schema lybra_owner_delegation)"
+        },
+        {
+          "value": "owner_challenge",
+          "description": "AIPOS-F303: Owner Tier3 one-time challenge record (<home_root>/_lybra/challenges/<challenge_id>.md; declared verbs.schema lybra_owner_delegation)"
         }
       ]
     },
@@ -283,6 +291,10 @@
         {
           "value": "advisor",
           "description": "Advisor - drafts/publishes cards, drives the gate, reviews docs/governance tasks (roles.schema advisor)"
+        },
+        {
+          "value": "lybra-advisor",
+          "description": "Lybra platform advisor - cross-project platform ops under Owner delegation, never holds owner_confirm (roles.schema lybra-advisor)"
         }
       ]
     },

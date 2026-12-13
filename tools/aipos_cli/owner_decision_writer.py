@@ -283,6 +283,8 @@ def _render_body(record: dict[str, Any]) -> str:
 
 #: AIPOS-F274 件④: 跨项目签发追溯字段(门算后注入 payload, 客户端自带的被门丢弃; roles.schema project_scope_semantics.owner_explicit_target.trace_fields)
 SCOPE_TRACE_FIELDS = ("credential_project", "target_project")
+#: AIPOS-F303 件③: 委托代理三要素追溯字段(门在 lybra-advisor 委托路径注入, Owner 直签路径不写、逐字节不变)
+DELEGATION_TRACE_FIELDS = ("delegate_actor", "owner_intent_ref", "delegation_id")
 
 
 def _scope_trace_fields(payload: dict[str, Any]) -> dict[str, str]:
@@ -290,11 +292,17 @@ def _scope_trace_fields(payload: dict[str, Any]) -> dict[str, str]:
     return {k: str(payload[k]).strip() for k in SCOPE_TRACE_FIELDS if str(payload.get(k) or "").strip()}
 
 
+def _delegation_trace_fields(payload: dict[str, Any]) -> dict[str, str]:
+    """payload 里的委托代理三要素字段(有才带; Owner 直签缺 = 记录与旧版逐字相同)。"""
+    return {k: str(payload[k]).strip() for k in DELEGATION_TRACE_FIELDS if str(payload.get(k) or "").strip()}
+
+
 def _metadata(record: dict[str, Any]) -> dict[str, Any]:
     applies_to = record["applies_to"]
     approval_scope = record["approval_scope"]
     evidence = record["owner_approval_evidence"]
     trace = {k: record[k] for k in SCOPE_TRACE_FIELDS if record.get(k)}
+    deleg_trace = {k: record[k] for k in DELEGATION_TRACE_FIELDS if record.get(k)}
     return {
         "record_type": RecordType.OWNER_DECISION_RECORD,
         "decision_id": record["decision_id"],
@@ -305,6 +313,7 @@ def _metadata(record: dict[str, Any]) -> dict[str, Any]:
         "captured_by": record["captured_by"],
         "capture_surface": record["capture_surface"],
         **trace,
+        **deleg_trace,
         "project": applies_to.get("project"),
         "task_id": applies_to.get("task_id"),
         "draft_path": applies_to.get("draft_path"),
@@ -545,6 +554,7 @@ def build_owner_decision_record(
             policy_ref_path = ""
         normalized_record = _synthesize_policy_grant_record(payload, autonomy_policy, decision_id, actor, policy_ref_path)
         normalized_record.update(_scope_trace_fields(payload))
+        normalized_record.update(_delegation_trace_fields(payload))
     else:
         for field in REQUIRED_PAYLOAD_FIELDS:
             if _is_missing(payload.get(field)):
@@ -584,6 +594,7 @@ def build_owner_decision_record(
             "capability_scope": capability_scope,
             "recorded_by": actor or str(payload.get("captured_by") or "").strip() or None,
             **_scope_trace_fields(payload),
+            **_delegation_trace_fields(payload),
         }
     # AIPOS-250: round-trip the RAW autonomy_policy block through original_payload so the confirm
     # re-run (which rebuilds from original_payload) re-materializes the policy artifact identically.
@@ -625,6 +636,7 @@ def build_owner_decision_record(
         policy_file = repo_root / policy_path if policy_path else None
         if policy_file is not None and policy_file.exists():
             _add(blocking_reasons, f"Autonomy policy already exists: {policy_path}")
+        deleg_trace = _delegation_trace_fields(payload)
         policy_markdown = build_autonomy_policy_markdown(
             policy_id=autonomy_policy["policy_id"],
             agent_or_role=autonomy_policy["agent_or_role"],
@@ -637,6 +649,7 @@ def build_owner_decision_record(
             task_selector_task_ids=autonomy_policy["task_selector_task_ids"],
             launch_harnesses=autonomy_policy["launch_harnesses"],
             task_selector_lane_repo=autonomy_policy["task_selector_lane_repo"],
+            delegation_trace=deleg_trace or None,
         )
         planned_writes.append(
             {

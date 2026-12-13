@@ -228,6 +228,7 @@ def issue_self_contained_code(
     by: str = "owner",
     reason: str = "",
     scope_trace: dict[str, str] | None = None,
+    delegation_trace: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """F23: 发码的唯一实现(门动词 lybra_enroll_code_* 与 CLI roles enroll-code 共用)。
     AIPOS-F274 件④: scope_trace = 门算的跨项目签码追溯(凭据所属项目 / 目标项目), 进码记录、create 日志行与应答。
@@ -262,6 +263,7 @@ def issue_self_contained_code(
         reason=reason,
         governance_root=(governance_root or "").strip() or None,
         scope_trace=scope_trace,
+        delegation_trace=delegation_trace,
     )
 
     # ② 运输通行凭证(TTL 与码一致; 码即认证 —— 码过期凭证同步失效)
@@ -2420,6 +2422,7 @@ def create_enrollment_code(
     reason: str = "",
     governance_root: str | None = None,
     scope_trace: dict[str, str] | None = None,
+    delegation_trace: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """创建一个注册码。
     AIPOS-F274 件④: scope_trace = 门算的跨项目签码追溯 {credential_project, target_project}(有才写进码记录与 create 日志行; 缺 = 记录不变)。
@@ -2472,12 +2475,15 @@ def create_enrollment_code(
         "reason": reason,
     }
     trace = {k: str(scope_trace[k]) for k in ("credential_project", "target_project") if (scope_trace or {}).get(k)}
+    deleg = {k: str(delegation_trace[k]) for k in ("delegate_actor", "owner_intent_ref", "delegation_id") if (delegation_trace or {}).get(k)}
     record.update(trace)
+    record.update(deleg)
     
     enrollments = _load_enrollments(root)
     enrollments[code_id] = record
     _save_enrollments(root, enrollments)
     
+    all_extra = {**trace, **deleg}
     _append_enrollment_trail(
         root,
         action="create",
@@ -2487,7 +2493,7 @@ def create_enrollment_code(
         by=by,
         reason=reason,
         governance_root=record["governance_root"],
-        extra="  ".join(f"{k}={v}" for k, v in trace.items()),
+        extra="  ".join(f"{k}={v}" for k, v in all_extra.items()),
     )
     
     return {

@@ -318,6 +318,66 @@
       "operation": "copy_tree",
       "version_strategy": "git_commit_hash",
       "notes": "Transitions schema 经 R3分发包下发到工位（生成物不入库）。连接器执行器从此schema读取转移规则，零特判。"
+    },
+    {
+      "distribution_id": "lybra-advisor-charter",
+      "kind": "charter",
+      "description": "AIPOS-F303: Role charter (contract) for lybra-advisor role (pi)",
+      "source": {
+        "repo": "lybra",
+        "path": "agents/roles/lybra-advisor/AGENTS.md"
+      },
+      "target": {
+        "harness": "pi",
+        "relative_path": "AGENTS.md"
+      },
+      "applies_to_roles": [
+        "lybra-advisor"
+      ],
+      "operation": "render_charter",
+      "version_strategy": "git_commit_hash",
+      "gitignore": true,
+      "notes": "AIPOS-F303: Cross-project Lybra platform advisor charter rendered from agents/roles/lybra-advisor/AGENTS.md."
+    },
+    {
+      "distribution_id": "lybra-advisor-charter-claude-code",
+      "kind": "charter",
+      "description": "AIPOS-F303: Role charter for lybra-advisor in a Claude Code session",
+      "source": {
+        "repo": "lybra",
+        "path": "agents/roles/lybra-advisor/AGENTS.md"
+      },
+      "target": {
+        "harness": "claude-code",
+        "relative_path": ".claude/rules/lybra-platform-advisor.md"
+      },
+      "applies_to_roles": [
+        "lybra-advisor"
+      ],
+      "operation": "render_charter",
+      "version_strategy": "git_commit_hash",
+      "gitignore": true,
+      "notes": "AIPOS-F303: Cross-project Lybra platform advisor charter for Claude Code sessions."
+    },
+    {
+      "distribution_id": "lybra-advisor-charter-codex",
+      "kind": "charter",
+      "description": "AIPOS-F303: Role charter for lybra-advisor in a Codex session",
+      "source": {
+        "repo": "lybra",
+        "path": "agents/roles/lybra-advisor/AGENTS.md"
+      },
+      "target": {
+        "harness": "codex",
+        "relative_path": "AGENTS.md"
+      },
+      "applies_to_roles": [
+        "lybra-advisor"
+      ],
+      "operation": "render_charter",
+      "version_strategy": "git_commit_hash",
+      "gitignore": true,
+      "notes": "AIPOS-F303: Cross-project Lybra platform advisor charter for Codex sessions."
     }
   ],
   "version_strategies": {

@@ -259,6 +259,7 @@ def build_autonomy_policy_markdown(
     approved_by_owner: bool = True,
     launch_harnesses: list[str] | None = None,
     task_selector_lane_repo: str | list[str] | None = None,
+    delegation_trace: dict[str, str] | None = None,
 ) -> str:
     """Render an owner_autonomy_policy artifact. Written only through the owner_confirm-gated
     owner_decision_record grant path — the presence of this on-disk artifact IS the Owner's
@@ -285,6 +286,10 @@ def build_autonomy_policy_markdown(
     lane_repos = repo_name_set(task_selector_lane_repo)
     if lane_repos:  # AIPOS-F134 件③: 只在给定时落键
         metadata["task_selector_lane_repo"] = lane_repos
+    if delegation_trace:  # AIPOS-F303 件③: 委托代理路径才写三要素, Owner 直签不写
+        for k in ("delegate_actor", "owner_intent_ref", "delegation_id"):
+            if str(delegation_trace.get(k) or "").strip():
+                metadata[k] = str(delegation_trace[k]).strip()
     lane_text = ", ".join(f"`{name}`" for name in lane_repos)
     body = "\n".join(
         [
@@ -2290,6 +2295,11 @@ def build_authorization_markdown(record: dict[str, Any]) -> str:
     quota_mode = authorization_quota_mode(record)
     metadata = {"record_type": decl["record_type"], **{k: record.get(k) for k in _AUTHORIZATION_RENDER_ORDER if k != "record_type"}}
     metadata["quota_mode"] = quota_mode
+    extra_order: list[str] = []
+    for k in ("delegate_actor", "owner_intent_ref", "delegation_id"):
+        if str(record.get(k) or "").strip():
+            metadata[k] = str(record[k]).strip()
+            extra_order.append(k)
     zones_open = ", ".join(record.get("zones_open") or []) or "none (all forbidden zones closed)"
     if quota_mode == QUOTA_MODE_OBSERVE:
         exp_text = (f"until `{record['expires_at']}` (from `{record['active_from']}`)" if record.get("expires_at")
@@ -2314,7 +2324,7 @@ def build_authorization_markdown(record: dict[str, Any]) -> str:
         "## Boundary", "",
         render_envelope_boundary(record.get("launch_harnesses")), "",
     ])
-    return render_markdown(metadata, body, _AUTHORIZATION_RENDER_ORDER)
+    return render_markdown(metadata, body, list(_AUTHORIZATION_RENDER_ORDER) + extra_order if extra_order else _AUTHORIZATION_RENDER_ORDER)
 
 
 def client_tag(project: str) -> str:
@@ -2372,7 +2382,7 @@ def _synthesize_authorization_decision(payload: dict[str, Any], record: dict[str
         "capability_scope": {"token_ref": "owner_console", "operations": ["owner_decision_record"], "projects": [project],
                              "expires_at": iso_z(revised + timedelta(days=1))},
         # AIPOS-F274 件④: 门注入的跨项目追溯字段原样带给 writer(有才带)
-        **{k: payload[k] for k in ("credential_project", "target_project") if str(payload.get(k) or "").strip()},
+        **{k: payload[k] for k in ("credential_project", "target_project", "delegate_actor", "owner_intent_ref", "delegation_id") if str(payload.get(k) or "").strip()},
     }
 
 
@@ -2410,6 +2420,9 @@ def build_authorization_decision(
     result = dict(backend(root, base_payload, actor=actor, dry_run=True))
     if record is not None:
         record["owner_approval_ref"] = str(result.get("decision_id") or base_payload.get("decision_id") or "")
+        for k in ("delegate_actor", "owner_intent_ref", "delegation_id"):
+            if str(payload.get(k) or "").strip():
+                record[k] = str(payload[k]).strip()
     markdown = ""
     if record is not None and relpath and not blocking:
         try:
