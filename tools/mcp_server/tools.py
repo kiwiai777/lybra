@@ -951,27 +951,20 @@ def _delegation_teaching_error(check_res: dict[str, Any]) -> dict[str, Any]:
 
 
 def _infer_owner_decision_delegated_op(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    # AIPOS-F303A 返工 F-3: op 参数 = 完整 payload(不再只摘 action / authorization_id / zones_open), 摘要由库侧
+    # normalize_challenge_params 规范化后绑定(hosts / lanes / drivers / harnesses / quota_mode 等任一变更 = CHALLENGE_PARAMS_MISMATCH)
     pa = args.get("project_authorization")
     if isinstance(pa, dict):
         action = str(pa.get("action") or "grant").strip().lower()
         zones_open = list(pa.get("zones_open") or [])
+        full_params = {"project_authorization": dict(pa)}
         if zones_open:
-            return "grant_open_forbidden_zone", {
-                "action": action,
-                "authorization_id": pa.get("authorization_id"),
-                "zones_open": sorted(str(z) for z in zones_open),
-            }
+            return "grant_open_forbidden_zone", full_params
         op_map = {"grant": "grant_sign", "extend": "grant_extend", "upgrade": "grant_upgrade"}
-        return op_map.get(action, f"grant_{action}"), {
-            "action": action,
-            "authorization_id": pa.get("authorization_id"),
-        }
+        return op_map.get(action, f"grant_{action}"), full_params
     ap = args.get("autonomy_policy")
     if isinstance(ap, dict):
-        return "envelope_mint", {
-            "policy_id": ap.get("policy_id"),
-            "agent_or_role": ap.get("agent_or_role"),
-        }
+        return "envelope_mint", {"autonomy_policy": dict(ap)}
     if args.get("branch_initialization"):
         return "branch_initialization", {"branch_initialization": True}
     return "inbox_decide", {"decision_type": str(args.get("decision_type") or "").strip()}
@@ -2143,7 +2136,7 @@ def _owner_delegation_issue_gate(verb: str, issue_args: dict[str, Any] | None) -
     """issue 对的凭据闸: Owner 凭据 = 签发 / 修订全量; 持 owner_delegated 的 lybra-advisor 只能就 delegation_id 指向自己名下的
     委托申请扩权(Tier3 delegation_expand 挑战 → Owner 确认 → 带 challenge_id 重跑); 其它 = DELEGATION_ISSUE_REQUIRES_OWNER。
     issue_args=None 为取令牌前的预判(受托顾问留到取回已存入参后再判)。返回 (is_owner, 错误)。"""
-    from tools.aipos_cli.owner_delegation import delegation_text, is_owner_credential
+    from tools.aipos_cli.owner_delegation import delegation_text, is_owner_credential, show_delegation
 
     cap = _owner_delegation_capability()
     if is_owner_credential(capability=cap):
@@ -2158,6 +2151,19 @@ def _owner_delegation_issue_gate(verb: str, issue_args: dict[str, Any] | None) -
         and str((issue_args or {}).get("delegation_id") or "").strip()
         and str((issue_args or {}).get("delegate_instance") or "").strip() == _delegated_actor_id()
     ):
+        # AIPOS-F303A 返工 F-2: delegation_id 指向的既有委托必须属于调用方(禁接管别的顾问名下的委托); 不匹配 = 直接拒, 不建挑战。
+        # 委托不存在 / 已撤销交核心实现按同一真相返回(DELEGATION_NOT_FOUND / DELEGATION_REVOKED)
+        did = str((issue_args or {}).get("delegation_id") or "").strip()
+        existing = show_delegation(resolve_home_root(), did, include_revisions=False)
+        if existing is not None and str(existing.get("delegate_instance") or "") != _delegated_actor_id():
+            return False, _teaching_error(
+                "DELEGATION_EXPAND_SELF_ONLY",
+                delegation_text("DELEGATION_EXPAND_SELF_ONLY", delegation_id=did),
+                "An advisor may only request expansion of a delegation whose delegate_instance is itself; "
+                "the Owner issues / expands other advisors' delegations directly.",
+                doc_ref="AIPOS-F303A verbs.schema lybra_owner_delegation",
+                verb_name=verb,
+            )
         return False, None
     return False, _teaching_error(
         "DELEGATION_ISSUE_REQUIRES_OWNER",
@@ -2392,6 +2398,12 @@ def lybra_owner_challenge_confirm_dry_run(arguments: dict[str, Any] | None = Non
             "home_root": str(resolve_home_root()),
             "challenge_id": challenge_id,
             "challenge": preview.get("challenge"),
+            # 返工 F-2/F-3: 预演顶层直出 delegation_id / 受托人 / 基线修订 / 扩权前后差异(或关键参数), Owner 不必翻 challenge 对象
+            "delegation_id": preview.get("delegation_id"),
+            "delegate_instance": preview.get("delegate_instance"),
+            "base_revision": preview.get("base_revision"),
+            "diff": preview.get("diff"),
+            "params": preview.get("params"),
             "message": preview.get("message"),
             "dry_run_token": token,
             "dry_run_expires_at": expires_at,

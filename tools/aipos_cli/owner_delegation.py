@@ -181,13 +181,71 @@ def _validate_delegate(delegate_instance: str, *, lang: str = "zh") -> dict[str,
     return None
 
 
-def params_digest(op: str, project: str, params: dict[str, Any] | None = None) -> str:
-    canonical = json.dumps(
-        {"op": str(op or "").strip(), "project": str(project or "").strip(), "params": params or {}},
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+# AIPOS-F303A 返工 F-3: 服务端按请求时刻盖的时间戳不进摘要(预演 / 确认后重试各自取 now, 进摘要即把合法重试误拒)
+_CHALLENGE_VOLATILE_PARAM_KEYS = frozenset({"active_from", "revised_at"})
+# 挑战档 / Owner 确认预演展示的关键参数键(按 op; 未声明的 op 回落紧凑 JSON)。摘要始终绑定完整 payload, 此处只决定展示什么
+_CHALLENGE_DISPLAY_KEYS: dict[str, tuple[str, ...]] = {
+    "grant_open_forbidden_zone": (
+        "zones_open", "hosts", "lanes", "launch_harnesses", "quota_mode", "max_tasks", "expires_at", "action", "authorization_id",
+    ),
+    "delegation_expand": ("projects", "allowed_ops", "expires_at"),
+}
+
+
+def _strip_volatile_params(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {str(k): _strip_volatile_params(v) for k, v in obj.items() if str(k) not in _CHALLENGE_VOLATILE_PARAM_KEYS}
+    if isinstance(obj, (list, tuple)):
+        return [_strip_volatile_params(x) for x in obj]
+    return obj
+
+
+def normalize_challenge_params(params: dict[str, Any] | None) -> dict[str, Any]:
+    """规范化完整 payload: 深拷贝成 JSON 纯类型(键序无关) + 剔除服务端时间戳。库侧单一实现, create / verify 同调, 门侧不另写一份。"""
+    try:
+        plain = json.loads(json.dumps(params or {}, sort_keys=True, ensure_ascii=False, default=str))
+    except (TypeError, ValueError):
+        plain = {}
+    return _strip_volatile_params(plain) if isinstance(plain, dict) else {}
+
+
+def grant_block_of(params: dict[str, Any] | None) -> dict[str, Any]:
+    """grant 类 op 的授权块: 门侧形状 {project_authorization: {...}} 或库侧扁平形状, 统一取块本身。"""
+    p = dict(params or {})
+    block = p.get("project_authorization")
+    return dict(block) if isinstance(block, dict) else p
+
+
+def describe_challenge_params(op: str, params: dict[str, Any] | None) -> str:
+    """挑战关键参数的紧凑 JSON(展示用; 非空值才列)。"""
+    block = grant_block_of(normalize_challenge_params(params))
+    keys = _CHALLENGE_DISPLAY_KEYS.get(str(op or "").strip())
+    shown = block if keys is None else {k: block[k] for k in keys if k in block and block[k] not in (None, "", [], {})}
+    return json.dumps(shown, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _rec_base_revision(rec: dict[str, Any] | None) -> int | None:
+    raw = (rec or {}).get("base_revision")
+    if raw in (None, ""):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def params_digest(
+    op: str, project: str, params: dict[str, Any] | None = None, *, base_revision: int | None = None
+) -> str:
+    """AIPOS-F303A 返工 F-1/F-2/F-3: 摘要 = 规范化完整 payload(含 hosts / lanes / drivers / harnesses / quota_mode 等)+ base_revision。"""
+    payload: dict[str, Any] = {
+        "op": str(op or "").strip(),
+        "project": str(project or "").strip(),
+        "params": normalize_challenge_params(params),
+    }
+    if base_revision is not None:
+        payload["base_revision"] = int(base_revision)
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -309,13 +367,23 @@ def _render_challenge_md(record: dict[str, Any]) -> str:
         f"- op: `{meta['op']}`",
         f"- project: `{meta['project']}`",
         f"- delegate_actor: `{meta['delegate_actor']}`",
-        f"- params_sha256: `{meta['params_sha256']}`",
-        f"- expires_at: `{meta['expires_at']}`",
     ]
+    # AIPOS-F303A 返工 F-1/F-2/F-3: 挑战档展示所属委托 / 基线修订 / 关键参数(Owner 确认前看得见扩的是什么)
+    if meta.get("delegation_id"):
+        lines.append(f"- delegation_id: `{meta['delegation_id']}`")
+    if _rec_base_revision(meta) is not None:
+        lines.append(f"- base_revision: `{_rec_base_revision(meta)}`")
+    lines.append(f"- params_sha256: `{meta['params_sha256']}`")
+    lines.append(f"- params: `{describe_challenge_params(str(meta.get('op') or ''), meta.get('params'))}`")
+    lines.append(f"- expires_at: `{meta['expires_at']}`")
     if meta.get("confirmed_by"):
         lines.append(f"- confirmed_by: `{meta['confirmed_by']}`")
     if meta.get("confirmed_at"):
         lines.append(f"- confirmed_at: `{meta['confirmed_at']}`")
+    if meta.get("superseded_at"):
+        lines.append(f"- superseded_at: `{meta['superseded_at']}`")
+    if meta.get("superseded_reason"):
+        lines.append(f"- superseded_reason: `{meta['superseded_reason']}`")
     return render_markdown(meta, "\n".join(lines) + "\n")
 
 
@@ -327,19 +395,27 @@ def create_challenge(
     project: str,
     params: dict[str, Any] | None = None,
     delegation_id: str | None = None,
+    base_revision: int | None = None,
     owner_intent_ref: str | None = None,
     ttl_seconds: int | None = None,
     now: datetime | None = None,
     lang: str = "zh",
     reuse_pending: bool = False,
 ) -> dict[str, Any]:
-    """Create a one-time Tier3 challenge bound to delegate, op, project, params sha256, and TTL.
+    """Create a one-time Tier3 challenge bound to delegate, op, project, normalized full params sha256, base revision, and TTL.
 
-    AIPOS-F303A: reuse_pending=True 时, 若同 (delegate, op, project, params 摘要, delegation) 的待确认挑战
-    仍在有效期内则原样返回(重复预演不再堆叠同义挑战; Owner 确认的仍是同一份参数)。"""
+    AIPOS-F303A: reuse_pending=True 时, 若同 (delegate, op, project, params 摘要, delegation, base_revision) 的待确认挑战
+    仍在有效期内则原样返回(重复预演不再堆叠同义挑战; Owner 确认的仍是同一份参数)。
+    AIPOS-F303A 返工 F-1/F-3: 挑战记录绑定 base_revision(消费时当前最新修订须相等)与完整规范化 params(供 Owner 预演展示)。"""
     leak = _check_credential_guard({"owner_intent_ref": owner_intent_ref, "delegate_actor": delegate_actor}, lang=lang)
     if leak is not None:
         return leak
+    norm_params = normalize_challenge_params(params)
+    # 返工 F-3: 完整 payload 入档供 Owner 预演展示, 同过 credential_guard(命中 = 拒建挑战, 零写入)
+    leak = _check_credential_guard({"params": json.dumps(norm_params, sort_keys=True, ensure_ascii=False)}, lang=lang)
+    if leak is not None:
+        return leak
+    base_rev = int(base_revision) if base_revision is not None else None
     decl = delegation_declaration()
     ttl = int(ttl_seconds) if ttl_seconds is not None else int(decl.get("challenge_ttl_seconds") or 900)
     if ttl <= 0:
@@ -348,7 +424,7 @@ def create_challenge(
     expires_at = iso_z(moment + timedelta(seconds=ttl))
     prefix = str(decl.get("challenge_id_prefix") or "chal_")
     cid = f"{prefix}{secrets.token_hex(6)}"
-    digest = params_digest(op, project, params)
+    digest = params_digest(op, project, norm_params, base_revision=base_rev)
     if reuse_pending:
         for pending in list_challenges(home_root, status="pending", delegate_actor=str(delegate_actor or "").strip()):
             pending_exp = _parse_iso(pending.get("expires_at"))
@@ -357,6 +433,7 @@ def create_challenge(
                 and str(pending.get("project") or "") == str(project or "").strip()
                 and str(pending.get("params_sha256") or "") == digest
                 and str(pending.get("delegation_id") or "") == str(delegation_id or "").strip()
+                and _rec_base_revision(pending) == base_rev
                 and pending_exp is not None
                 and pending_exp > moment
             ):
@@ -377,6 +454,8 @@ def create_challenge(
         "op": str(op or "").strip(),
         "project": str(project or "").strip(),
         "params_sha256": digest,
+        "params": norm_params,
+        "base_revision": base_rev,
         "owner_intent_ref": str(owner_intent_ref or "").strip() or None,
         "created_at": iso_z(moment),
         "expires_at": expires_at,
@@ -437,6 +516,76 @@ def list_challenges(
     return out
 
 
+def _delegation_revision_record(home_root: str | Path | None, delegation_id: str, revision: int) -> dict[str, Any] | None:
+    for rec in _read_delegation_revisions(delegations_root(home_root) / delegation_id):
+        if int(rec.get("revision") or 0) == int(revision):
+            return rec
+    return None
+
+
+def _challenge_delegation_binding(
+    home_root: str | Path | None, rec: dict[str, Any], *, lang: str = "zh"
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """AIPOS-F303A 返工 F-1: 挑战绑定的委托基线修订记录。委托已撤销 / 非 active / 最新修订已前进(base 之后 Owner 又改过或撤销重签)= 挑战已失效,
+    拒确认(零写入, 错误码见返回)。无 delegation_id 的挑战 = (None, None)。"""
+    did = str(rec.get("delegation_id") or "").strip()
+    if not did:
+        return None, None
+    existing = show_delegation(home_root, did, include_revisions=False)
+    if existing is None or str(existing.get("status") or "") != "active":
+        code = "DELEGATION_REVOKED" if existing is not None and str(existing.get("status") or "") == "revoked" else "DELEGATION_NOT_FOUND"
+        kwargs: dict[str, Any] = {"delegation_id": did} if code == "DELEGATION_REVOKED" else {"delegate": did}
+        return None, {
+            "ok": False,
+            "code": code,
+            "delegation_id": did,
+            "message": delegation_text(code, lang=lang, **kwargs),
+        }
+    base_rev = _rec_base_revision(rec)
+    current_rev = int(existing.get("revision") or 0)
+    if base_rev is not None and current_rev != base_rev:
+        return None, {
+            "ok": False,
+            "code": "CHALLENGE_PARAMS_MISMATCH",
+            "delegation_id": did,
+            "message": delegation_text(
+                "CHALLENGE_STALE_BASE",
+                lang=lang,
+                challenge_id=str(rec.get("challenge_id") or ""),
+                delegation_id=did,
+                base_revision=base_rev,
+                current_revision=current_rev,
+            ),
+        }
+    return _delegation_revision_record(home_root, did, base_rev if base_rev is not None else current_rev), None
+
+
+def _describe_expand_diff(base: dict[str, Any] | None, params: dict[str, Any] | None, *, base_revision: int, lang: str = "zh") -> str:
+    """AIPOS-F303A 返工 F-2: 扩权前后差异(基线修订 → 挑战请求), Owner 确认预演必显。"""
+    p = dict(params or {})
+    base_p = dict(base or {})
+
+    def _csv(values: Any) -> str:
+        return ",".join(str(v) for v in (values or [])) or "(none)"
+
+    def _exp(value: Any) -> str:
+        return str(value) if value not in (None, "") else "(none)"
+
+    return delegation_text(
+        "confirm_diff",
+        lang=lang,
+        delegation_id=str(p.get("delegation_id") or base_p.get("delegation_id") or "(unknown)"),
+        base_revision=base_revision,
+        next_revision=base_revision + 1,
+        before_projects=_csv(base_p.get("projects")),
+        after_projects=_csv(p.get("projects")),
+        before_ops=_csv(base_p.get("allowed_ops")),
+        after_ops=_csv(p.get("allowed_ops")),
+        before_expires=_exp(base_p.get("expires_at")),
+        after_expires=_exp(p.get("expires_at")),
+    )
+
+
 def confirm_challenge(
     home_root: str | Path | None,
     *,
@@ -481,10 +630,44 @@ def confirm_challenge(
             "code": "CHALLENGE_EXPIRED",
             "message": delegation_text("CHALLENGE_EXPIRED", lang=lang, challenge_id=challenge_id, expires_at=rec.get("expires_at")),
         }
+    # AIPOS-F303A 返工 F-1: 挑战绑定的委托须仍 active 且最新修订 == base_revision, 否则 Owner 确认的已不是眼前这份扩权(拒, 零写入)
+    binding, bind_err = _challenge_delegation_binding(home_root, rec, lang=lang)
+    if bind_err is not None:
+        return bind_err
     updated = dict(rec)
     updated["status"] = "confirmed"
     updated["confirmed_at"] = iso_z(moment)
     updated["confirmed_by"] = str(confirmer_actor or "owner").strip() or "owner"
+    op_name = str(updated.get("op") or "")
+    did = str(updated.get("delegation_id") or "") or "(none)"
+    base_rev = _rec_base_revision(updated)
+    # 返工 F-2/F-3: 预演消息展示 delegation_id / 受托人 / 基线修订 / 扩权前后差异(或关键参数)
+    diff = _describe_expand_diff(binding, updated.get("params"), base_revision=base_rev, lang=lang) if op_name == "delegation_expand" and base_rev is not None else None
+    message = delegation_text(
+        "confirm_preview",
+        lang=lang,
+        challenge_id=challenge_id,
+        op=op_name,
+        project=updated.get("project"),
+        delegation_id=did,
+        delegate=str(updated.get("delegate_actor") or "(unknown)"),
+        base_revision=base_rev if base_rev is not None else "(none)",
+    )
+    shown_params = describe_challenge_params(op_name, updated.get("params"))
+    if diff:
+        message += " " + diff
+    if op_name != "delegation_expand" and shown_params != "{}":
+        message += " " + delegation_text(
+            "confirm_params", lang=lang, params_sha256=str(updated.get("params_sha256") or ""), params=shown_params
+        )
+    preview_keys = {
+        "delegation_id": updated.get("delegation_id") or None,
+        "delegate_instance": str(updated.get("delegate_actor") or "") or None,
+        "base_revision": base_rev,
+        "diff": diff,
+        "params": updated.get("params") or {},
+        "message": message,
+    }
     if dry_run:
         return {
             "ok": True,
@@ -492,7 +675,7 @@ def confirm_challenge(
             "wrote": False,
             "challenge_id": challenge_id,
             "challenge": updated,
-            "message": delegation_text("confirm_preview", lang=lang, challenge_id=challenge_id, op=updated.get("op"), project=updated.get("project")),
+            **preview_keys,
         }
     _atomic_write(path, _render_challenge_md(updated))
     return {
@@ -502,7 +685,16 @@ def confirm_challenge(
         "challenge_id": challenge_id,
         "challenge": updated,
         "path": str(path),
-        "message": delegation_text("confirm_confirmed", lang=lang, challenge_id=challenge_id, op=updated.get("op"), project=updated.get("project")),
+        **{k: v for k, v in preview_keys.items() if k != "message"},
+        "message": delegation_text(
+            "confirm_confirmed",
+            lang=lang,
+            challenge_id=challenge_id,
+            op=op_name,
+            project=updated.get("project"),
+            delegation_id=did,
+            delegate=str(updated.get("delegate_actor") or "(unknown)"),
+        ),
     }
 
 
@@ -515,10 +707,11 @@ def verify_challenge(
     project: str,
     params: dict[str, Any] | None = None,
     consume: bool = False,
+    base_revision: int | None = None,
     now: datetime | None = None,
     lang: str = "zh",
 ) -> dict[str, Any]:
-    """Verify an Owner-confirmed challenge matches delegate, op, project, params digest, and TTL."""
+    """Verify an Owner-confirmed challenge matches delegate, op, project, normalized full params digest, base revision, and TTL."""
     rec, path = _read_challenge(home_root, challenge_id)
     if rec is None or path is None:
         return {
@@ -550,7 +743,17 @@ def verify_challenge(
             "code": "CHALLENGE_EXPIRED",
             "message": delegation_text("CHALLENGE_EXPIRED", lang=lang, challenge_id=challenge_id, expires_at=rec.get("expires_at")),
         }
-    expected_digest = params_digest(op, project, params)
+    # AIPOS-F303A 返工 F-1: 挑战绑定委托基线修订; 消费时当前最新修订 ≠ base_revision(Owner 其后又改 / 撤销重签)= 摘要不符
+    rec_base = _rec_base_revision(rec)
+    want_base = int(base_revision) if base_revision is not None else None
+    if rec_base != want_base:
+        return {
+            "ok": False,
+            "allowed": False,
+            "code": "CHALLENGE_PARAMS_MISMATCH",
+            "message": delegation_text("CHALLENGE_PARAMS_MISMATCH", lang=lang, challenge_id=challenge_id),
+        }
+    expected_digest = params_digest(op, project, params, base_revision=rec_base)
     if (
         str(rec.get("delegate_actor") or "") != str(delegate_actor or "").strip()
         or str(rec.get("op") or "") != str(op or "").strip()
@@ -654,21 +857,64 @@ def issue_delegation(
         if issuer_capability is not None
         else str(issuer_role or "")
     )
+    widening = existing is not None and _is_widening_delegation(
+        existing, new_projects=proj_list, new_ops=ops_list, new_expires_at=exp_iso
+    )
+    expand_params = {
+        "delegation_id": did,
+        "delegate_instance": str(delegate_instance).strip(),
+        "projects": sorted(proj_list),
+        "allowed_ops": sorted(ops_list),
+        "expires_at": exp_iso,
+    }
+    base_revision = int(existing["revision"]) if existing is not None else None
     if not is_owner:
-        # AIPOS-F303A: 非 Owner 只能扩自己的委托(调用方身份 = 受托实例), 禁替别的顾问扩权
         caller_instance = str(issuer_instance or "").strip()
+        # AIPOS-F303A: 非 Owner 只能扩自己的委托(调用方身份 = 受托实例), 禁替别的顾问扩权
         if not caller_instance or caller_instance != str(delegate_instance).strip():
             return {
                 "ok": False,
                 "code": "DELEGATION_EXPAND_SELF_ONLY",
-                "message": delegation_text(
-                    "DELEGATION_EXPAND_SELF_ONLY", lang=lang, caller=caller_instance or "(unknown)", delegate=str(delegate_instance).strip()
-                ),
+                "message": delegation_text("DELEGATION_EXPAND_SELF_ONLY", lang=lang, delegation_id=did or "(none)"),
             }
-
-    widening = existing is not None and _is_widening_delegation(
-        existing, new_projects=proj_list, new_ops=ops_list, new_expires_at=exp_iso
-    )
+        # AIPOS-F303A 返工 F-1: 非 Owner 只能就既有委托申请扩权(全新签发 = Owner); 以下全部先于挑战校验, 零写入
+        if existing is None:
+            if did:
+                return {
+                    "ok": False,
+                    "code": "DELEGATION_NOT_FOUND",
+                    "message": delegation_text("DELEGATION_NOT_FOUND", lang=lang, delegate=did),
+                }
+            return {
+                "ok": False,
+                "code": "DELEGATION_ISSUE_REQUIRES_OWNER",
+                "message": delegation_text("DELEGATION_ISSUE_REQUIRES_OWNER", lang=lang, role=effective_role or "unknown"),
+            }
+        # 返工 F-2: 既有委托必须属于调用方(禁接管别的顾问名下的委托), 且请求的 delegate_instance == existing.delegate_instance
+        if str(existing.get("delegate_instance") or "") != caller_instance:
+            return {
+                "ok": False,
+                "code": "DELEGATION_EXPAND_SELF_ONLY",
+                "message": delegation_text("DELEGATION_EXPAND_SELF_ONLY", lang=lang, delegation_id=did),
+            }
+        # 返工 F-1: 撤销 / 非 active = 立即拒(带不带挑战都拒), 零写入
+        existing_status = str(existing.get("status") or "")
+        if existing_status == "revoked":
+            return {
+                "ok": False,
+                "allowed": False,
+                "code": "DELEGATION_REVOKED",
+                "delegation_id": did,
+                "message": delegation_text("DELEGATION_REVOKED", lang=lang, delegation_id=did),
+            }
+        if existing_status != "active":
+            return {
+                "ok": False,
+                "allowed": False,
+                "code": "DELEGATION_NOT_FOUND",
+                "delegation_id": did,
+                "message": delegation_text("DELEGATION_NOT_FOUND", lang=lang, delegate=caller_instance),
+            }
     if not is_owner and challenge_id and not widening:
         # AIPOS-F303A: 带了 challenge_id 却不再是扩权请求(典型 = 已消费的重放)→ 先核挑战, 不落到泛化的「须 Owner」
         v = verify_challenge(
@@ -677,14 +923,9 @@ def issue_delegation(
             delegate_actor=str(issuer_instance).strip(),
             op="delegation_expand",
             project=",".join(sorted(proj_list)),
-            params={
-                "delegation_id": did,
-                "delegate_instance": str(delegate_instance).strip(),
-                "projects": sorted(proj_list),
-                "allowed_ops": sorted(ops_list),
-                "expires_at": exp_iso,
-            },
+            params=expand_params,
             consume=False,
+            base_revision=base_revision,
             now=now,
             lang=lang,
         )
@@ -692,13 +933,6 @@ def issue_delegation(
             return v
     if widening:
         if not is_owner:
-            expand_params = {
-                "delegation_id": did,
-                "delegate_instance": str(delegate_instance).strip(),
-                "projects": sorted(proj_list),
-                "allowed_ops": sorted(ops_list),
-                "expires_at": exp_iso,
-            }
             if challenge_id:
                 v = verify_challenge(
                     home_root,
@@ -708,6 +942,7 @@ def issue_delegation(
                     project=",".join(sorted(proj_list)),
                     params=expand_params,
                     consume=not dry_run,
+                    base_revision=base_revision,
                     now=now,
                     lang=lang,
                 )
@@ -732,6 +967,7 @@ def issue_delegation(
                     project=",".join(sorted(proj_list)),
                     params=expand_params,
                     delegation_id=did,
+                    base_revision=base_revision,
                     owner_intent_ref=intent,
                     now=now,
                     lang=lang,
@@ -865,6 +1101,16 @@ def revoke_delegation(
             "supersedes_revision": int(existing["revision"]),
         }
     )
+    # AIPOS-F303A 返工 F-1: 撤销 = 该委托名下全部 pending / confirmed 挑战同步失效(superseded), 已确认未消费的挑战也不能复活委托
+    superseded = sorted(
+        (
+            c
+            for c in list_challenges(home_root)
+            if str(c.get("delegation_id") or "") == did and str(c.get("status") or "") in ("pending", "confirmed")
+        ),
+        key=lambda c: str(c.get("challenge_id") or ""),
+    )
+    superseded_ids = [str(c.get("challenge_id") or "") for c in superseded]
     if dry_run:
         return {
             "ok": True,
@@ -872,6 +1118,7 @@ def revoke_delegation(
             "wrote": False,
             "delegation_id": did,
             "revision": next_rev,
+            "superseded_challenges": superseded_ids,
             "preview": record,
             "message": delegation_text("revoke_preview", lang=lang, delegation_id=did, reason=reason_str),
         }
@@ -880,6 +1127,22 @@ def revoke_delegation(
     path = delegations_root(home_root) / did / rev_tpl.format(revision=next_rev)
     _atomic_write(path, _render_delegation_md(record))
     record["_path"] = str(path)
+    for chal in superseded:
+        updated = dict(chal)
+        updated.update(
+            {
+                "status": "superseded",
+                "superseded_at": iso_z(moment),
+                "superseded_reason": "delegation_revoked",
+                "superseded_by_delegation_revision": next_rev,
+            }
+        )
+        _atomic_write(Path(str(chal.get("_path") or "")), _render_challenge_md(updated))
+    message = delegation_text("revoke_confirmed", lang=lang, delegation_id=did, revision=next_rev)
+    if superseded_ids:
+        message += " " + delegation_text(
+            "revoke_superseded", lang=lang, delegation_id=did, count=len(superseded_ids), challenge_ids=",".join(superseded_ids)
+        )
     return {
         "ok": True,
         "dry_run": False,
@@ -888,7 +1151,8 @@ def revoke_delegation(
         "revision": next_rev,
         "path": str(path),
         "record": record,
-        "message": delegation_text("revoke_confirmed", lang=lang, delegation_id=did, revision=next_rev),
+        "superseded_challenges": superseded_ids,
+        "message": message,
     }
 
 
@@ -1023,12 +1287,14 @@ def check_delegated_op(
 
     # Escalate grant ops that open any zone to Tier3 grant_open_forbidden_zone
     # (project_authorization_declaration zones are all forbidden-class; any non-empty zones_open escalates)
-    zones_open = p_dict.get("zones_open")
+    zones_open = grant_block_of(p_dict).get("zones_open")
     if op_str in ("grant_sign", "grant_extend", "grant_upgrade") and isinstance(zones_open, (list, tuple, set)):
         if any(str(z).strip() for z in zones_open):
             op_str = "grant_open_forbidden_zone"
 
     if op_str in tier3_ops:
+        # AIPOS-F303A 返工 F-1: 挑战绑定当前委托修订(消费时须仍为最新修订; 委托撤销 / 修订后旧挑战一律失效)
+        base_revision = int(rec.get("revision") or 0)
         if challenge_id:
             v = verify_challenge(
                 home_root,
@@ -1038,6 +1304,7 @@ def check_delegated_op(
                 project=proj_str,
                 params=p_dict,
                 consume=consume_challenge,
+                base_revision=base_revision,
                 now=moment,
                 lang=lang,
             )
@@ -1074,6 +1341,7 @@ def check_delegated_op(
                 project=proj_str,
                 params=p_dict,
                 delegation_id=did,
+                base_revision=base_revision,
                 owner_intent_ref=intent,
                 now=moment,
                 lang=lang,
@@ -1523,9 +1791,13 @@ def run_owner_delegation_cli(args: Any) -> int:
                 print(delegation_text("challenges_empty", lang=lang))
             else:
                 for it in items:
+                    # 返工 F-2: challenge list 展示所属委托 / 基线修订 / 受托人
+                    base = _rec_base_revision(it)
                     print(
                         f"{it.get('challenge_id')}  status={it.get('status')}  "
-                        f"op={it.get('op')}  project={it.get('project')}  delegate={it.get('delegate_actor')}"
+                        f"op={it.get('op')}  project={it.get('project')}  delegate={it.get('delegate_actor')}  "
+                        f"delegation={it.get('delegation_id') or '-'}  "
+                        f"base={f'r{base:04d}' if base is not None else '-'}"
                     )
             return codes["ok"]
         print("lybra owner challenge: requires list", file=sys.stderr)

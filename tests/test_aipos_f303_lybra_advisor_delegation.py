@@ -730,7 +730,9 @@ ADVISOR_CAP = {
     "role": "lybra-advisor",
     "role_class": "lybra-advisor",
     "agent_instance": "lybra-advisor.alpha.testbox",
-    "scopes": ["owner_delegated", "owner_decision_record"],
+    # rework F-5: aligned with roles.schema roles[lybra-advisor].scopes — the formal role never holds owner_decision_record;
+    # the delegated decision-record verbs admit it via their declared delegated_scope (owner_delegated)
+    "scopes": ["owner_delegated"],
     "projects": ["alpha"],
     "token_ref": "svc-lybra-advisor",
     "expires_at": "2030-12-31T00:00:00Z",
@@ -1025,3 +1027,311 @@ def test_j_tier3_forbidden_zone_challenge_via_gate(tmp_path: Path, monkeypatch: 
         assert not t3b.get("ok") and t3b["challenge_id"] != cid
         mismatch = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-t3-2", ["credentials"], cid)))
         assert not mismatch.get("ok") and mismatch.get("error_code") == "CHALLENGE_INVALID"
+
+
+# ---------------------------------------------------------------------------
+# rework helpers (AIPOS-F303A round 1)
+# ---------------------------------------------------------------------------
+
+def _challenge_rec(home_root: Path, challenge_id: str) -> dict[str, Any]:
+    from tools.aipos_cli import owner_delegation as od
+
+    return next(c for c in od.list_challenges(home_root) if c.get("challenge_id") == challenge_id)
+
+
+def _md_snapshot(home_root: Path) -> list[str]:
+    return sorted(str(p) for p in (home_root / "_lybra").rglob("*.md"))
+
+
+# ---------------------------------------------------------------------------
+# (e2) rework F-1: revoke supersedes the delegation's challenges; re-issue with that challenge_id
+#      = DELEGATION_REVOKED at library AND gate-handler level, zero writes (no r0003)
+# ---------------------------------------------------------------------------
+
+def test_e2_revoke_blocks_challenge_revival_library_and_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.aipos_cli import owner_delegation as od
+    from tools.mcp_server import tools as gate
+
+    _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(tmp_path / "alpha"))
+    delegate = "lybra-advisor.alpha.testbox"
+    intent = "Owner approved alpha ops"
+    now = datetime(2026, 12, 11, 12, 0, 0, tzinfo=timezone.utc)
+
+    did = od.issue_delegation(
+        tmp_path, delegate_instance=delegate, projects=["alpha"], owner_intent_ref=intent, issuer_role="owner", dry_run=False, now=now
+    )["delegation_id"]
+    expand_kwargs = dict(
+        delegate_instance=delegate, projects=["alpha", "beta"], owner_intent_ref=intent,
+        issuer_role="lybra-advisor", issuer_instance=delegate, delegation_id=did, now=now,
+    )
+    # 1) advisor requests expansion -> challenge bound to r0001; Owner confirms it (confirmed, not yet consumed)
+    req = od.issue_delegation(tmp_path, dry_run=False, **expand_kwargs)
+    assert req["code"] == "TIER3_CHALLENGE_REQUIRED"
+    cid = req["challenge_id"]
+    rec = _challenge_rec(tmp_path, cid)
+    assert (rec["delegation_id"], rec["base_revision"], rec["params"]["delegate_instance"]) == (did, 1, delegate)
+    assert od.confirm_challenge(tmp_path, challenge_id=cid, confirmer_role="owner", dry_run=False, now=now)["ok"]
+    # a second, still-pending challenge (different params) under the same delegation
+    cid2 = od.issue_delegation(tmp_path, dry_run=False, **{**expand_kwargs, "projects": ["alpha", "gamma"]})["challenge_id"]
+    assert _challenge_rec(tmp_path, cid2)["status"] == "pending"
+
+    # 2) Owner revokes: preview lists the challenges that will be superseded and writes nothing
+    prev = od.revoke_delegation(tmp_path, delegation_id=did, reason="Immediate stop", dry_run=True, now=now)
+    assert prev["ok"] and sorted(prev["superseded_challenges"]) == sorted([cid, cid2])
+    assert _challenge_rec(tmp_path, cid)["status"] == "confirmed"
+    rev = od.revoke_delegation(tmp_path, delegation_id=did, reason="Immediate stop", dry_run=False, now=now)
+    assert rev["ok"] and rev["wrote"] and rev["revision"] == 2 and sorted(rev["superseded_challenges"]) == sorted([cid, cid2])
+    assert cid in rev["message"]
+    for c in (cid, cid2):
+        after = _challenge_rec(tmp_path, c)
+        assert after["status"] == "superseded" and after["superseded_reason"] == "delegation_revoked"
+        assert after["superseded_by_delegation_revision"] == 2
+        assert "`superseded`" in (tmp_path / "_lybra" / "challenges" / f"{c}.md").read_text(encoding="utf-8")
+    assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md", "r0002.md"]
+    snapshot = _md_snapshot(tmp_path)
+
+    # 3) library: advisor re-runs issue carrying the superseded challenge_id -> DELEGATION_REVOKED, no r0003, no new challenge
+    again = od.issue_delegation(tmp_path, dry_run=False, challenge_id=cid, **expand_kwargs)
+    assert not again["ok"] and again["code"] == "DELEGATION_REVOKED" and not again.get("challenge_id")
+    again_pending = od.issue_delegation(tmp_path, dry_run=False, challenge_id=cid2, **{**expand_kwargs, "projects": ["alpha", "gamma"]})
+    assert again_pending["code"] == "DELEGATION_REVOKED" and not again_pending.get("challenge_id")
+    # without a challenge_id either (not a generic TIER3 / requires-owner answer)
+    bare = od.issue_delegation(tmp_path, dry_run=True, create_challenge_on_tier3=False, **expand_kwargs)
+    assert bare["code"] == "DELEGATION_REVOKED" and not bare.get("challenge_id")
+    assert len(od.list_challenges(tmp_path)) == 2
+    assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md", "r0002.md"]
+    assert _md_snapshot(tmp_path) == snapshot
+    # a superseded challenge can no longer be confirmed by the Owner
+    assert od.confirm_challenge(tmp_path, challenge_id=cid, confirmer_role="owner", dry_run=False, now=now)["code"] == "CHALLENGE_INVALID"
+    assert _md_snapshot(tmp_path) == snapshot
+
+    # 4) gate handler level: same refusal, zero writes
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        denied = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": delegate, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did, "challenge_id": cid}
+        ))
+        assert not denied.get("ok") and denied.get("error_code") == "DELEGATION_REVOKED" and not denied.get("challenge_id")
+        denied_bare = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": delegate, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did}
+        ))
+        assert not denied_bare.get("ok") and denied_bare.get("error_code") == "DELEGATION_REVOKED"
+        forged = _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm(
+            {"dry_run_token": "forged", "owner_confirmation_token": "OWNER_CONFIRMED"}
+        ))
+        assert not forged.get("ok")
+    assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md", "r0002.md"]
+    assert _md_snapshot(tmp_path) == snapshot
+    # CLI challenge list (en, zero CJK) shows delegation + base revision
+    rc, out = _cli_in_process(["owner", "challenge", "list", "--home-root", str(tmp_path), "--lang", "en"])
+    assert rc == 0 and f"delegation={did}" in out and "base=r0001" in out and "status=superseded" in out
+    assert not CJK_RE.search(out)
+
+
+# ---------------------------------------------------------------------------
+# (f2) rework F-2: advisor B cannot expand advisor A's delegation (library + gate), zero challenge / zero writes;
+#      Owner confirm preview shows delegation_id, delegate_instance and the before/after diff
+# ---------------------------------------------------------------------------
+
+def test_f2_cross_advisor_takeover_refused_and_owner_preview_shows_diff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.aipos_cli import owner_delegation as od
+    from tools.mcp_server import tools as gate
+
+    _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(tmp_path / "alpha"))
+    advisor_a, advisor_b = "lybra-advisor.alpha.testbox", "lybra-advisor.beta.testbox"
+    intent = "Owner approved alpha ops"
+    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 900s)
+    did = od.issue_delegation(
+        tmp_path, delegate_instance=advisor_a, projects=["alpha"], owner_intent_ref=intent, issuer_role="owner", dry_run=False, now=now
+    )["delegation_id"]
+    expand = dict(projects=["alpha", "beta"], owner_intent_ref=intent, delegation_id=did, issuer_role="lybra-advisor", now=now)
+    snapshot = _md_snapshot(tmp_path)
+
+    # 1) library: B under its own name, or impersonating A -> direct reject, no challenge minted, nothing written
+    takeover = od.issue_delegation(tmp_path, delegate_instance=advisor_b, issuer_instance=advisor_b, dry_run=False, **expand)
+    assert not takeover["ok"] and takeover["code"] == "DELEGATION_EXPAND_SELF_ONLY" and not takeover.get("challenge_id")
+    assert did in takeover["message"]
+    impersonate = od.issue_delegation(tmp_path, delegate_instance=advisor_a, issuer_instance=advisor_b, dry_run=False, **expand)
+    assert not impersonate["ok"] and impersonate["code"] == "DELEGATION_EXPAND_SELF_ONLY" and not impersonate.get("challenge_id")
+    assert od.list_challenges(tmp_path) == [] and _md_snapshot(tmp_path) == snapshot
+
+    # 2) gate handlers: B (owner_delegated) -> refused at the gate, no challenge, no dry-run token; forged confirm refuses
+    cap_b = {**ADVISOR_CAP, "agent_instance": advisor_b, "fingerprint": "sha256:adv02"}
+    with gate.request_capability_scope(dict(cap_b)):
+        g_take = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": advisor_b, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did}
+        ))
+        assert not g_take.get("ok") and g_take.get("error_code") == "DELEGATION_EXPAND_SELF_ONLY"
+        assert not g_take.get("challenge_id") and not g_take.get("dry_run_token")
+        g_imp = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": advisor_a, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did}
+        ))
+        assert not g_imp.get("ok") and g_imp.get("error_code") == "DELEGATION_ISSUE_REQUIRES_OWNER"
+        g_cf = _parse_mcp_result(gate.lybra_owner_delegation_issue_confirm(
+            {"dry_run_token": "forged", "owner_confirmation_token": "OWNER_CONFIRMED"}
+        ))
+        assert not g_cf.get("ok")
+    assert od.list_challenges(tmp_path) == [] and _md_snapshot(tmp_path) == snapshot
+
+    # 3) A's own request mints the challenge; the Owner confirm preview names delegation / delegate / base / diff
+    req = od.issue_delegation(tmp_path, delegate_instance=advisor_a, issuer_instance=advisor_a, dry_run=False, **expand)
+    assert req["code"] == "TIER3_CHALLENGE_REQUIRED"
+    cid = req["challenge_id"]
+    rec = _challenge_rec(tmp_path, cid)
+    assert (rec["delegation_id"], rec["delegate_actor"], rec["base_revision"]) == (did, advisor_a, 1)
+    body = (tmp_path / "_lybra" / "challenges" / f"{cid}.md").read_text(encoding="utf-8")
+    assert f"delegation_id: `{did}`" in body and "base_revision: `1`" in body
+    prev = od.confirm_challenge(tmp_path, challenge_id=cid, confirmer_role="owner", dry_run=True, lang="en", now=now)
+    assert prev["ok"] and prev["dry_run"] and not prev["wrote"]
+    assert (prev["delegation_id"], prev["delegate_instance"], prev["base_revision"]) == (did, advisor_a, 1)
+    assert prev["diff"] and "alpha -> alpha,beta" in prev["diff"] and f"{did} r0001 -> r0002" in prev["diff"]
+    assert did in prev["message"] and advisor_a in prev["message"]
+    assert _challenge_rec(tmp_path, cid)["status"] == "pending"
+    with gate.request_capability_scope(dict(OWNER_CAP)):
+        dr = _parse_mcp_result(gate.lybra_owner_challenge_confirm_dry_run({"challenge_id": cid, "lang": "en"}))
+        assert dr.get("ok"), dr
+        assert (dr["delegation_id"], dr["delegate_instance"], dr["base_revision"]) == (did, advisor_a, 1)
+        assert "alpha -> alpha,beta" in dr["diff"] and did in dr["message"] and advisor_a in dr["message"]
+        assert dr["challenge"]["params"]["delegate_instance"] == advisor_a
+        cf = _parse_mcp_result(gate.lybra_owner_challenge_confirm_confirm(
+            {"dry_run_token": dr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED"}
+        ))
+        assert cf.get("ok") and cf["delegation_id"] == did and cf["delegate_instance"] == advisor_a and cf["diff"]
+    assert not CJK_RE.search(prev["message"] + str(prev["diff"])) and not CJK_RE.search(dr["message"])
+    # even with the challenge_id in hand, B still cannot route A's expansion through itself (gate ownership check)
+    with gate.request_capability_scope(dict(cap_b)):
+        b_use = _parse_mcp_result(gate.lybra_owner_delegation_issue_dry_run(
+            {"delegate_instance": advisor_b, "projects": ["alpha", "beta"], "owner_intent_ref": intent, "delegation_id": did, "challenge_id": cid}
+        ))
+        assert not b_use.get("ok") and b_use.get("error_code") == "DELEGATION_EXPAND_SELF_ONLY"
+    assert sorted(p.name for p in (tmp_path / "_lybra" / "delegations" / did).glob("r*.md")) == ["r0001.md"]
+    # A consumes it -> r0002
+    ok = od.issue_delegation(tmp_path, delegate_instance=advisor_a, issuer_instance=advisor_a, dry_run=False, challenge_id=cid, **expand)
+    assert ok["ok"] and ok["revision"] == 2 and ok["record"]["delegate_instance"] == advisor_a
+
+
+# ---------------------------------------------------------------------------
+# (m) rework F-3: Tier3 digest binds the normalized FULL payload (hosts / lanes / harnesses / quota_mode ...);
+#     changing any of them after the Owner confirm = CHALLENGE_PARAMS_MISMATCH; stale base revision = refused
+# ---------------------------------------------------------------------------
+
+def test_m_f3_full_payload_digest_and_stale_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.aipos_cli import autonomy_policy as ap
+    from tools.aipos_cli import owner_delegation as od
+    from tools.mcp_server import tools as gate
+
+    gov = _init_project_root(tmp_path, "alpha")
+    monkeypatch.setenv("LYBRA_HOME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(gov))
+    delegate = "lybra-advisor.alpha.testbox"
+    intent = "Owner wants production zone opened"
+    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 900s)
+    did = od.issue_delegation(
+        tmp_path, delegate_instance=delegate, projects=["alpha"], owner_intent_ref=intent, issuer_role="owner", dry_run=False, now=now
+    )["delegation_id"]
+    auth_root = gov / "5_tasks" / "records" / "authorizations"
+
+    def _payload(decision_id: str, *, challenge_id: str | None = None, **overrides: Any) -> dict[str, Any]:
+        kw: dict[str, Any] = {
+            "lanes": [{"repo": "alpha", "task_modes": ["code"], "drivers": ["advisor.alpha.testbox"]}],
+            "hosts": ["testbox"], "launch_harnesses": ["pi"], "zones_open": ["production"], "quota_mode": ap.QUOTA_MODE_OBSERVE,
+        }
+        kw.update(overrides)
+        block = ap.authorization_block(gov, action="grant", **kw)
+        payload: dict[str, Any] = {
+            "decision_id": decision_id, "workspace_root": str(gov), "owner_intent_ref": intent, "project_authorization": block,
+        }
+        if challenge_id:
+            payload["challenge_id"] = challenge_id
+        return payload
+
+    # 1) Tier3 -> challenge; the record keeps the full normalized payload (server stamps excluded) + base revision
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        t3 = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-f3-1")))
+        assert not t3.get("ok") and t3.get("error_code") == "TIER3_CHALLENGE_REQUIRED"
+        cid = t3["challenge_id"]
+    rec = _challenge_rec(tmp_path, cid)
+    assert (rec["delegation_id"], rec["base_revision"]) == (did, 1)
+    pa = rec["params"]["project_authorization"]
+    assert pa["hosts"] == ["testbox"] and pa["quota_mode"] == ap.QUOTA_MODE_OBSERVE and pa["launch_harnesses"] == ["pi"]
+    assert pa["lanes"] == [{"repo": "alpha", "task_modes": ["code"], "drivers": ["advisor.alpha.testbox"]}]
+    assert "active_from" not in pa and "revised_at" not in pa
+
+    # 2) Owner confirm preview (library + gate) shows the key params before the confirm
+    prev = od.confirm_challenge(tmp_path, challenge_id=cid, confirmer_role="owner", dry_run=True, lang="en", now=now)
+    assert prev["ok"] and prev["base_revision"] == 1 and "hosts" in prev["message"] and "quota_mode" in prev["message"]
+    with gate.request_capability_scope(dict(OWNER_CAP)):
+        dr = _parse_mcp_result(gate.lybra_owner_challenge_confirm_dry_run({"challenge_id": cid, "lang": "en"}))
+        assert dr.get("ok") and dr["base_revision"] == 1 and dr["params"]["project_authorization"]["hosts"] == ["testbox"]
+        assert "testbox" in dr["message"] and "production" in dr["message"] and not CJK_RE.search(dr["message"])
+        cf = _parse_mcp_result(gate.lybra_owner_challenge_confirm_confirm(
+            {"dry_run_token": dr["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED"}
+        ))
+        assert cf.get("ok") and cf["challenge"]["status"] == "confirmed"
+
+    # 3) after the confirm, any other parameter changed -> CHALLENGE_PARAMS_MISMATCH (no dry-run token, nothing written)
+    variants = (
+        {"hosts": ["otherbox"]},
+        {"quota_mode": ap.QUOTA_MODE_HARD_CAP},
+        {"launch_harnesses": ["other-harness"]},
+        {"lanes": [{"repo": "alpha", "task_modes": ["review"], "drivers": ["advisor.alpha.testbox"]}]},
+        {"lanes": [{"repo": "alpha", "task_modes": ["code"], "drivers": ["advisor.other.testbox"]}]},
+    )
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
+        for changed in variants:
+            res = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-f3-1", challenge_id=cid, **changed)))
+            assert not res.get("ok") and res.get("error_code") == "CHALLENGE_PARAMS_MISMATCH", (changed, res)
+            assert not res.get("dry_run_token")
+        assert _challenge_rec(tmp_path, cid)["status"] == "confirmed"
+        assert list(auth_root.rglob("r*.md")) == []  # refused before any record work
+        # the identical payload (fresh server stamps) still passes; the challenge is consumed at the record confirm
+        ok = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run(_payload("grant-f3-1", challenge_id=cid)))
+        assert ok.get("ok"), ok
+        assert _challenge_rec(tmp_path, cid)["status"] == "confirmed"  # dry-run alone does not consume
+        okc = _parse_mcp_result(gate.lybra_owner_decision_record_confirm(
+            {"dry_run_token": ok["dry_run_token"], "owner_confirmation_token": "OWNER_CONFIRMED", "workspace_root": str(gov)}
+        ))
+        assert okc.get("ok"), okc
+    assert _challenge_rec(tmp_path, cid)["status"] == "consumed"
+    assert len(list(auth_root.rglob("r*.md"))) == 1
+
+    # 4) library: stale base — the Owner revises the delegation after a challenge was minted -> confirm AND consume refused
+    did2 = od.issue_delegation(
+        tmp_path, delegate_instance="lybra-advisor.gamma.testbox", projects=["alpha"], owner_intent_ref=intent,
+        issuer_role="owner", dry_run=False, now=now,
+    )["delegation_id"]
+    params_prod = {"action": "grant", "authorization_id": "auth_alpha", "zones_open": ["production"]}
+    gamma = "lybra-advisor.gamma.testbox"
+    cid2 = od.check_delegated_op(tmp_path, gamma, "alpha", "grant_sign", params_prod, owner_intent_ref=intent, now=now)["challenge_id"]
+    assert _challenge_rec(tmp_path, cid2)["base_revision"] == 1
+    revised = od.issue_delegation(
+        tmp_path, delegate_instance=gamma, projects=["alpha", "beta"], owner_intent_ref=intent, issuer_role="owner",
+        delegation_id=did2, dry_run=False, now=now,
+    )
+    assert revised["ok"] and revised["revision"] == 2
+    stale_confirm = od.confirm_challenge(tmp_path, challenge_id=cid2, confirmer_role="owner", dry_run=False, lang="en", now=now)
+    assert not stale_confirm["ok"] and stale_confirm["code"] == "CHALLENGE_PARAMS_MISMATCH" and did2 in stale_confirm["message"]
+    assert _challenge_rec(tmp_path, cid2)["status"] == "pending"
+    # a confirmed challenge from before the revision is refused at consume time as well
+    did3 = od.issue_delegation(
+        tmp_path, delegate_instance="lybra-advisor.delta.testbox", projects=["alpha"], owner_intent_ref=intent,
+        issuer_role="owner", dry_run=False, now=now,
+    )["delegation_id"]
+    delta = "lybra-advisor.delta.testbox"
+    cid3 = od.check_delegated_op(tmp_path, delta, "alpha", "grant_sign", params_prod, owner_intent_ref=intent, now=now)["challenge_id"]
+    assert od.confirm_challenge(tmp_path, challenge_id=cid3, confirmer_role="owner", dry_run=False, now=now)["ok"]
+    assert od.issue_delegation(
+        tmp_path, delegate_instance=delta, projects=["alpha", "beta"], owner_intent_ref=intent, issuer_role="owner",
+        delegation_id=did3, dry_run=False, now=now,
+    )["revision"] == 2
+    stale_consume = od.check_delegated_op(
+        tmp_path, delta, "alpha", "grant_sign", params_prod, owner_intent_ref=intent, challenge_id=cid3, consume_challenge=True, now=now
+    )
+    assert not stale_consume["allowed"] and stale_consume["code"] == "CHALLENGE_PARAMS_MISMATCH"
+    assert _challenge_rec(tmp_path, cid3)["status"] == "confirmed"
+    # revoked delegation: the pending challenge can no longer be confirmed by the Owner
+    od.revoke_delegation(tmp_path, delegation_id=did2, reason="stop", dry_run=False, now=now)
+    assert od.confirm_challenge(tmp_path, challenge_id=cid2, confirmer_role="owner", dry_run=False, now=now)["code"] == "CHALLENGE_INVALID"
