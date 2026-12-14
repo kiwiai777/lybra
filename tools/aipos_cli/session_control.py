@@ -1229,6 +1229,66 @@ def _scan_continue_message(message: str) -> list[dict[str, Any]]:
     return credential_hits(message, guard_decl)
 
 
+def _driver_delegation_verdict(
+    governance_root: Path,
+    actor: str,
+    *,
+    target_harness: str | None,
+    now: datetime,
+) -> dict[str, Any] | None:
+    """AIPOS-F306 件①: 发起方 ∈ roles.schema driver.fallback_driver_roles(lybra-advisor)时按委托档核(唯一判定
+    owner_delegation.resolve_driver_delegation); 其它角色 = None(既有授权路径原样)。
+
+    返回 {allowed, driver_mode, delegation_id, auth_summary | detail_zh, detail_en}: 有效 = 委托即授权(auth_summary 由委托档构成,
+    authorization_ref = 委托 ID; 不扩权: 范围 = 委托档 projects / allowed_ops / expires_at); 无效 = 拒因 zh/en(拒码同 check_delegated_op)。
+    委托档 / 声明读不出 = 不成立(fail-closed)。"""
+    from tools.aipos_cli import owner_delegation as od
+    from tools.aipos_cli.custom_roles import resolve_instance_role_class
+    from tools.aipos_cli.workspace_config import resolve_home_root
+    from tools.schema_loader import SchemaLoadError
+
+    actor_str = str(actor or "").strip()
+    resolved = resolve_instance_role_class(actor_str, project_root=governance_root, required=False) if actor_str else None
+    if not resolved or str(resolved[1]) not in od.fallback_driver_role_classes():
+        return None
+
+    def _verdict(lang_code: str) -> dict[str, Any]:
+        try:
+            return dict(od.resolve_driver_delegation(resolve_home_root(), governance_root, actor_str, now=now, lang=lang_code))
+        except (SchemaLoadError, OSError, ValueError, KeyError, TypeError) as exc:  # 声明 / 委托档读不出 = fail-closed
+            return {"allowed": False, "code": type(exc).__name__, "message": str(exc)}
+
+    verdict = _verdict("zh")
+    if not verdict.get("allowed"):
+        verdict_en = _verdict("en")
+        code = str(verdict.get("code") or "DELEGATION_NOT_FOUND")
+        return {
+            "allowed": False,
+            "detail_zh": f"代位委托不成立 [{code}]: {verdict.get('message')}",
+            "detail_en": f"delegated driver grant invalid [{code}]: {verdict_en.get('message')}",
+        }
+    rec = dict(verdict.get("delegation") or {})
+    driver_mode = str(verdict.get("driver_mode") or "")
+    delegation_id = str(verdict.get("delegation_id") or "")
+    return {
+        "allowed": True,
+        "driver_mode": driver_mode,
+        "delegation_id": delegation_id,
+        "auth_summary": {
+            "policy_id": delegation_id,
+            "grant_kind": "owner_delegation",
+            "revision": rec.get("revision"),
+            "launch_harnesses": [target_harness] if target_harness else [],
+            "driver_mode": driver_mode,
+            "delegation_id": delegation_id,
+            "delegate_instance": rec.get("delegate_instance"),
+            "owner_intent_ref": rec.get("owner_intent_ref"),
+            "projects": list(rec.get("projects") or []),
+            "expires_at": rec.get("expires_at"),
+        },
+    }
+
+
 def _check_continue_authorization(
     governance_root: Path,
     *,
@@ -1610,6 +1670,13 @@ def continue_session(
     record_kind = str(decl["record_kind"])
     actor_str = str(actor or "").strip()
     explicit_req_id = str(request_id or "").strip() or None
+    driver_delegation: dict[str, Any] | None = None  # AIPOS-F306 件①: 受托代位溯源(仅 delegated 模式非 None; 项目顾问直驱 = 不写键)
+
+    def _driver_trace() -> dict[str, Any]:
+        """AIPOS-F306 件①: 受托代位 → 报告 / 回执多出 driver_mode + delegation_id; 直驱 = 空字典(逐字不变)。"""
+        if not driver_delegation:
+            return {}
+        return {"driver_mode": driver_delegation.get("driver_mode"), "delegation_id": driver_delegation.get("delegation_id")}
 
     def blocked(
         code: str,
@@ -1662,6 +1729,7 @@ def continue_session(
             "post_evidence": post_evidence,
             "dispatched_at": dispatched_at,
             "argv_preview": argv_preview,
+            **_driver_trace(),
         }
 
     # 0. Basic parameter validation (mode, wait_seconds, message non-empty, credential_guard)
@@ -1751,18 +1819,42 @@ def continue_session(
         dispatched_prompt = message_text
 
     # 2. Reuse `autonomy_policy` to verify existing authorization scope (zero privilege expansion)
-    auth_summary, auth_err_zh, auth_err_en = _check_continue_authorization(
-        root,
-        actor=actor_str,
-        project_name=project_name,
-        parent_task_id=parent_task_id,
-        card_id=card_id,
-        resolved_role=resolved_role,
-        card_meta=card_meta,
-        target_harness=target_harness,
-        envelope=envelope,
-        now=eval_now,
+    # AIPOS-F306 件①: 发起方 ∈ roles.schema driver.fallback_driver_roles(lybra-advisor)= 按委托档核(唯一判定
+    # owner_delegation.resolve_driver_delegation): 委托有效 = 委托即授权(auth_summary 由委托档构成, authorization_ref = 委托 ID);
+    # 无效 = SESSION_CONTINUE_UNAUTHORIZED 拒(零写入、零拉起)。其它角色 = 既有授权路径原样。
+    delegated_verdict = _driver_delegation_verdict(
+        root, actor_str, target_harness=target_harness, now=eval_now
     )
+    if delegated_verdict is not None and not delegated_verdict.get("allowed"):
+        return blocked(
+            "SESSION_CONTINUE_UNAUTHORIZED",
+            detail_zh=str(delegated_verdict.get("detail_zh") or ""),
+            detail_en=str(delegated_verdict.get("detail_en") or ""),
+            exit_key="unauthorized",
+            binding=binding,
+            evidence=evidence,
+            pre_state=pre_state,
+            boundary_applied=boundary_applied,
+            msg_sha=message_sha256,
+            msg_preview=message_text,
+            prompt_preview=dispatched_prompt,
+        )
+    if delegated_verdict is not None:
+        driver_delegation = {"driver_mode": delegated_verdict.get("driver_mode"), "delegation_id": delegated_verdict.get("delegation_id")}
+        auth_summary, auth_err_zh, auth_err_en = dict(delegated_verdict.get("auth_summary") or {}), "", ""
+    else:
+        auth_summary, auth_err_zh, auth_err_en = _check_continue_authorization(
+            root,
+            actor=actor_str,
+            project_name=project_name,
+            parent_task_id=parent_task_id,
+            card_id=card_id,
+            resolved_role=resolved_role,
+            card_meta=card_meta,
+            target_harness=target_harness,
+            envelope=envelope,
+            now=eval_now,
+        )
     if auth_summary is None:
         return blocked(
             "SESSION_CONTINUE_UNAUTHORIZED",
@@ -1818,6 +1910,7 @@ def continue_session(
             "post_evidence": None,
             "dispatched_at": rmeta.get("dispatched_at"),
             "argv_preview": None,
+            **({"driver_mode": rmeta.get("driver_mode"), "delegation_id": rmeta.get("delegation_id")} if rmeta.get("driver_mode") else {}),
         }
 
     if explicit_req_id and bound_session_id:
@@ -1943,6 +2036,7 @@ def continue_session(
             "binding": binding,
             "evidence": evidence,
             "authorization": auth_summary,
+            **_driver_trace(),
             "boundary_shell_applied": boundary_applied,
             "message_sha256": message_sha256,
             "message_preview": message_text,
@@ -2124,6 +2218,7 @@ def continue_session(
             "post_activity_verified": post_activity_verified,
             "dispatched_at": dispatched_at,
             "error_summary": error_summary,
+            **_driver_trace(),
         }
         body_sections: list[str] = [
             f"# Session Continuation Receipt: {card_id} ({resolved_role})",
@@ -2140,6 +2235,10 @@ def continue_session(
             f"- `boundary_shell_applied`: `{boundary_applied}`",
             f"- `dispatched_at`: `{dispatched_at}`",
         ]
+        if driver_delegation:
+            body_sections.append(
+                f"- `driver_mode`: `{driver_delegation.get('driver_mode')}` (delegation `{driver_delegation.get('delegation_id')}`)"
+            )
         if error_summary:
             body_sections.append(f"- `error_summary`: `{error_summary}`")
         body_sections.extend([
@@ -2218,6 +2317,7 @@ def continue_session(
             "post_evidence": post_evidence,
             "dispatched_at": dispatched_at,
             "argv_preview": argv_preview,
+            **_driver_trace(),
         }
     finally:
         _release_continue_lock(lock_path, lock_token)
@@ -2250,6 +2350,10 @@ def render_session_continue(report: dict[str, Any], lang: str | None = None) -> 
     else:
         auth_text = none_val
     lines.append(str(t["authorization_line"]).format(auth=auth_text))
+    if report.get("driver_mode"):  # AIPOS-F306 件①: 仅受托代位多一行(直驱输出逐字不变)
+        lines.append(
+            str(t["driver_line"]).format(driver_mode=report.get("driver_mode"), delegation_id=report.get("delegation_id") or none_val)
+        )
     lines.append(str(t["boundary_shell_line"]).format(applied=_fmt_bool(bool(report.get("boundary_shell_applied")), t)))
     lines.append(str(t["message_sha_line"]).format(sha=report.get("message_sha256") or none_val))
     lines.append(str(t["receipt_line"]).format(path=report.get("receipt_path") or none_val))

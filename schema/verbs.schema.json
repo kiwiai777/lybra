@@ -390,7 +390,8 @@
       "evidence admit",
       "audit classify",
       "audit triage-defect",
-      "overview"
+      "overview",
+      "owner delegate rebind"
     ],
     "announce_commands": [
       "next",
@@ -3132,6 +3133,7 @@
         "wait_limit": "AIPOS-F237 件②: 本次运行的等交回上限及来历 {seconds, source, mode, full_runs{seconds, runs, full_run_seconds, baseline_status, basis} | null}(loop_driver.loop_wait_limit 唯一产出; 同时写 loop 首行); 无此键的存量记录 = F237 前。",
         "wait_extensions": "AIPOS-F237 件③: 拉起等待到上限仍在干活的续等, 记在该次拉起 launches[].wait_extensions [{at, seconds, count, reason, hard_cap_at}]; 不再续等时 launches[].wait_extension_end {at, kind: hard_cap | idle, reason}(判定 loop_driver.wait_extension_decision; 文案 wait_limits.messages); 同时 loop 输出(即日志)一行 `[轮] extend: …` / `[轮] extend_end: …`。无续等判定的拉起不出现本键(存量记录形不变)。",
         "launch_model": "AIPOS-F169: 每次拉起 launches[] 另记 model {model: 实际传入 --model 的 <provider>/<id> 或 null(未声明, pi 缺省), source: 声明来源(execution.pi_models.by_role.<角色> / execution.pi_models.default / pi 缺省), role: executor | auditor}; 无此键的存量记录 = F169 前(未传 --model)。lybra loop status 拉起行显示「模型 <值或 pi 缺省>」。",
+        "driver_delegation": "AIPOS-F306 件②: 驱动方委托档 {driver_mode, delegation_id}——驱动方实例属 roles.schema driver.fallback_driver_roles(lybra-advisor)且持有效 Owner 委托(覆盖本项目 + op project_advance; 唯一判定 owner_delegation.resolve_driver_delegation)代位驱动时写入(driver_mode=delegated_master_advancer); 项目顾问直驱不写此键, 记录与 F306 前逐字相同。委托不成立 = loop 不起: exit_codes.not_derivable, 未建运行记录(零写入)。字段名单源 lybra_owner_delegation.driver_delegation.trace_fields。",
         "activity_flush_seconds": 5,
         "activity_flush_note": "拉起进程活动写入节流: 每拉起首条活动立即写, 之后每本秒数至多写一次(等待期 sleeper 每轮调 flush, 静默期也把最后一条落盘); 步骤开始/落定、拉起开始/收尾、结束一律立即写",
         "stall_after_seconds": 900,
@@ -7614,6 +7616,17 @@
         "uncertain"
       ],
       "default_wait_seconds": 15,
+      "driver_delegation": {
+        "description": "AIPOS-F306 件①: 发起方 --actor 属 roles.schema driver.fallback_driver_roles(lybra-advisor)时, 授权依据改为有效 Owner 委托(唯一判定 owner_delegation.resolve_driver_delegation: 覆盖本项目 + op project_advance; 委托档自身 owner_intent_ref 即意图来源, 本动词不另设意图参数), 不再按项目授权 / 旧信封与跨项目禁令核——委托即授权; 委托不成立(不存在 / 撤销 / 过期 / 不覆盖本项目 / 缺 op)= SESSION_CONTINUE_UNAUTHORIZED, 零写入零拉起。成立 = 回执 frontmatter 与报告多写 driver_mode=delegated_master_advancer + delegation_id(authorization_ref = 委托 ID); 非抢占并发锁与审计只读边界壳不变。项目顾问(actor 角色类 == driver.role_class)直驱路径不读委托, 行为与记录不变",
+        "single_implementation": "tools/aipos_cli/owner_delegation.resolve_driver_delegation",
+        "trace_fields": [
+          "driver_mode",
+          "delegation_id"
+        ],
+        "delegated_mode": "delegated_master_advancer",
+        "direct_mode": "project_advisor",
+        "grant_kind": "owner_delegation"
+      },
       "auditor_boundary_shell": {
         "zh": "[LYBRA 审计只读边界壳 — 仅原验收范围补充说明/证据指针]\n- 目标卡: {card_id} (主任务: {task_id}, 角色: auditor, 模式: {mode}, 发起方: {actor})\n- 边界限定: 本续接消息仅限提供原验收范围内的事实补充说明或证据路径指针。\n- 严禁事项: 不得更改原验收标准、不得放宽复现要求、不得干预独立判断或要求/暗示 PASS。\n- 独立裁决: 审计结论(PASS/FAIL/BLOCK)必须继续完全基于独立复现与可核验证据。\n--- 顾问原始补充信息 ---\n{message}\n--- 审计只读边界壳结束 ---",
         "en": "[LYBRA AUDITOR READ-ONLY BOUNDARY SHELL - original acceptance scope clarifications/evidence pointers only]\n- Target card: {card_id} (task: {task_id}, role: auditor, mode: {mode}, actor: {actor})\n- Scope restriction: this continuation provides ONLY factual clarifications or evidence path pointers within the original acceptance criteria.\n- Strict prohibitions: DO NOT alter acceptance criteria, DO NOT relax reproduction requirements, and DO NOT interfere with independent judgment or request/imply PASS.\n- Independent verdict: the audit verdict (PASS/FAIL/BLOCK) MUST remain strictly based on independent reproduction and verifiable evidence.\n--- Original Advisor Message ---\n{message}\n--- End Auditor Read-Only Boundary Shell ---"
@@ -7644,7 +7657,7 @@
           },
           "actor": {
             "type": "string",
-            "description": "发起续接的项目顾问实例(须在本项目生效项目授权或旧信封驱动方内)"
+            "description": "发起续接的项目顾问实例(须在本项目生效项目授权或旧信封驱动方内); 属 roles.schema driver.fallback_driver_roles(lybra-advisor)的实例则须持覆盖本项目 + op project_advance 的有效 Owner 委托(见 driver_delegation)"
           },
           "envelope": {
             "type": "string",
@@ -7696,7 +7709,7 @@
         "SESSION_STATE_UNCERTAIN": "原会话真实状态无法证实(uncertain), fail-closed 拒收",
         "SESSION_STALLED_PROCESS_ALIVE": "停滞会话的原进程仍然存活, 须先协作停线并清理进程后再续接",
         "SESSION_ID_MISSING": "目标卡缺少已记录的固定 session_id, 不可原会话续接",
-        "SESSION_CONTINUE_UNAUTHORIZED": "actor 未获本项目生效授权/旧信封覆盖, 跨项目, 授权过期/已撤销, 或未授权拉起目标 harness",
+        "SESSION_CONTINUE_UNAUTHORIZED": "actor 未获本项目生效授权/旧信封覆盖, 跨项目, 授权过期/已撤销, 或未授权拉起目标 harness; AIPOS-F306: 受托代位(lybra-advisor)委托不成立(DELEGATION_NOT_FOUND / DELEGATION_REVOKED / DELEGATION_EXPIRED / DELEGATION_PROJECT_NOT_COVERED / DELEGATION_OP_NOT_ALLOWED, 拒因原文随 detail)",
         "SESSION_MESSAGE_EMPTY": "续接消息为空或仅空白字符",
         "SESSION_MESSAGE_CREDENTIAL_REJECTED": "续接消息命中明文凭据守卫(credential_guard), 拒绝投递与落盘",
         "SESSION_CONTINUE_LOCKED": "目标 (card_id, session_id) 并发续接锁已被存活进程占用",
@@ -7754,6 +7767,7 @@
           "phase_line": "阶段: {phase}",
           "mode_line": "模式: {mode}",
           "actor_line": "发起方: {actor}",
+          "driver_line": "驱动模式: {driver_mode}(委托 {delegation_id})",
           "request_id_line": "幂等键: {request_id}",
           "idempotent_line": "幂等重放: {replayed}",
           "pre_state_line": "续接前状态: {pre_state}",
@@ -7810,6 +7824,7 @@
           "phase_line": "Phase: {phase}",
           "mode_line": "Mode: {mode}",
           "actor_line": "Actor: {actor}",
+          "driver_line": "Driver mode: {driver_mode} (delegation {delegation_id})",
           "request_id_line": "Request ID: {request_id}",
           "idempotent_line": "Idempotent replay: {replayed}",
           "pre_state_line": "Pre-state: {pre_state}",
@@ -8631,7 +8646,8 @@
           "envelope_mint",
           "enroll_code",
           "inbox_decide",
-          "queue_recover"
+          "queue_recover",
+          "project_advance"
         ],
         "tier3": [
           "grant_open_forbidden_zone",
@@ -8645,7 +8661,42 @@
         "lybra_owner_delegation_issue_dry_run": "签发 / 修订(Owner 全量; 受托顾问仅就自己名下委托申请扩权 → Tier3 挑战)",
         "lybra_owner_delegation_issue_confirm": "落追加式修订(单一实现 issue_delegation)",
         "lybra_owner_challenge_confirm_dry_run": "Tier3 挑战 Owner 确认预演(只认 Owner 凭据)",
-        "lybra_owner_challenge_confirm_confirm": "落挑战状态(单一实现 confirm_challenge)"
+        "lybra_owner_challenge_confirm_confirm": "落挑战状态(单一实现 confirm_challenge)",
+        "lybra_owner_delegation_rebind_dry_run": "AIPOS-F306 件③: 委托改绑预演(只认 Owner 凭据; lybra-advisor = REBIND_REQUIRES_OWNER)",
+        "lybra_owner_delegation_rebind_confirm": "AIPOS-F306 件③: 落改绑 = 撤销旧委托 + 签发新委托(rebound_from 记旧 ID; 单一实现 rebind_delegation)"
+      },
+      "driver_delegation": {
+        "description": "AIPOS-F306 件①②: 受托代位驱动判定与追溯的单源声明——驱动方实例属 roles.schema driver.fallback_driver_roles(lybra-advisor)时, 代位驱动(lybra loop / lybra session continue)以有效 Owner 委托(覆盖目标项目 + op project_advance)为授权依据; 委托档自身的 owner_intent_ref 即三要素意图来源(代位路径不另设意图参数); 委托任一不符 = fail-closed 零写入。项目顾问直驱不经本判定(行为与记录不变)。",
+        "single_implementation": "tools/aipos_cli/owner_delegation.resolve_driver_delegation",
+        "op": "project_advance",
+        "modes": [
+          "project_advisor",
+          "delegated_master_advancer"
+        ],
+        "trace_fields": [
+          "driver_mode",
+          "delegation_id"
+        ],
+        "grant_kind": "owner_delegation",
+        "record_kinds": [
+          "session_continuation",
+          "loop_run"
+        ],
+        "direct_mode": "project_advisor",
+        "direct_mode_note": "项目顾问直驱(role_class == driver.role_class): 不读委托, 不写 trace 键, 记录与 F306 前逐字相同",
+        "delegated_mode": "delegated_master_advancer",
+        "delegated_mode_note": "受托代位(lybra-advisor + 有效委托): 记录 / 回执写 driver_mode + delegation_id, session continue 的 authorization_ref = 委托 ID"
+      },
+      "rebind": {
+        "description": "AIPOS-F306 件③: `lybra owner delegate rebind --from-delegation <旧ID> --to-instance <新lybra-advisor实例> --owner-intent-ref <原因>`(缺省预演零写入, --confirm 经门两跳) = 撤销旧委托 + 签发新委托(新档记 rebound_from=旧 ID, 继承旧档 projects / allowed_ops / expires_at, 显式参数可覆盖) + 新受托接入指引。只认 Owner 凭据(门侧 is_owner_credential; 核心实现再核一次, lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER 零写入零撤销); 目标须 lybra-advisor 角色类; 新旧受托同实例 = REBIND_SAME_INSTANCE; --no-revoke-old = 只签新不撤旧。凭据永不落指引(只按名引用)。",
+        "single_implementation": "tools/aipos_cli/owner_delegation.rebind_delegation",
+        "inherits_from_old": [
+          "projects",
+          "allowed_ops",
+          "expires_at"
+        ],
+        "record_link_field": "rebound_from",
+        "revocation_reason": "rebound to {delegation_id}"
       },
       "enforcement": {
         "grant_sign": "门动词 lybra_owner_decision_record_dry_run/_confirm(_is_lybra_advisor_delegated_caller → check_delegated_op; 三要素追溯写进授权修订)",
@@ -8658,6 +8709,7 @@
         "grant_open_forbidden_zone": "门动词 lybra_owner_decision_record_dry_run/_confirm → Tier3 挑战(预演即出 challenge_id, 确认后带 --challenge-id 重跑; 返工 F-3: 摘要绑定规范化完整 payload)",
         "project_new": "声明覆盖、无门执法点: `lybra project new` 为本地脚手架(AIPOS-F216 已删门动词), 委托对它只作意图记录, 不拦截",
         "queue_recover": "声明覆盖、无门执法点: 本版无 queue recover 命令(队列修复走既有 queue repair 路径, 不在委托面)",
+        "project_advance": "AIPOS-F306: 无独立门动词, 执法点 = 代位驱动入口本地核(owner_delegation.resolve_driver_delegation 唯一判定): lybra loop 起跑前(loop_driver.run_loop, 拒 = exit 4 not_derivable 零写入)与 lybra session continue 第 2 步(session_control.continue_session, 拒 = SESSION_CONTINUE_UNAUTHORIZED 零写入零拉起); 通过后下游账务动词仍走各自动词的门侧 scope / 信封执法, 本 op 不绕过任何门检查",
         "owner_credential_rotate": "声明保留位: 挑战机制就绪, 本版无接入动词",
         "owner_credential_revoke": "声明保留位: 挑战机制就绪, 本版无接入动词(撤销委托 = 离线本地, 不在此列)",
         "safety_override": "声明保留位: 挑战机制就绪, 本版无接入动词"
@@ -8679,6 +8731,8 @@
         "DELEGATION_ISSUE_REQUIRES_OWNER",
         "DELEGATION_EXPIRES_AT_INVALID",
         "DELEGATION_EXPAND_SELF_ONLY",
+        "REBIND_REQUIRES_OWNER",
+        "REBIND_SAME_INSTANCE",
         "CREDENTIAL_LEAK_REFUSED"
       ],
       "exit_codes": {
@@ -8719,6 +8773,19 @@
           "challenges_empty": "当前 home 根下无挑战记录。",
           "DELEGATION_EXPIRES_AT_INVALID": "委托到期时间无法解析（ISO 8601，例 2026-12-31T00:00:00Z）：{value}",
           "DELEGATION_EXPAND_SELF_ONLY": "顾问只能申请扩权自己名下的委托（delegation_id={delegation_id} 不属于当前实例）。",
+          "REBIND_REQUIRES_OWNER": "委托改绑只能由 Owner 凭据执行（当前角色：{role} 被拒）；lybra-advisor 不得自改绑。",
+          "REBIND_SAME_INSTANCE": "改绑目标实例 {to_instance} 与原受托实例相同，拒绝改绑。",
+          "rebind_preview": "委托改绑预演（零写入；加 --confirm 经门落盘）：{from_delegation}（受托 {from_delegate}）→ {to_instance}；继承 projects={projects} ops={ops} expires_at={expires_at}{revoke_note}",
+          "rebind_confirmed": "已改绑 Owner 委托：{from_delegation} → 新委托 {delegation_id}（修订 r{revision:04d}）→ {to_instance}，覆盖项目={projects}；原委托{revoked_text}。",
+          "rebind_handoff": "接入指引（新受托实例 {to_instance}）：① Owner 在治理根所在机为其签发接入码 `lybra roles enroll-deliver --role lybra-advisor --instance {to_instance} --governance-root <治理根> --workspace <治理根> --project <项目> --owner-authorization-ref <授权引用>`（先预演再 --confirm，注册码不出进程）；② 新实例在其工位完成接入后，凭委托 {delegation_id} 代位驱动覆盖项目（`lybra loop --actor {to_instance}` / `lybra session continue --actor {to_instance}`，记录写 driver_mode=delegated_master_advancer）；③ 凭据只按名引用，永不回显。",
+          "rebind_cmd_enroll": "lybra roles enroll-deliver --role lybra-advisor --instance {to_instance} --governance-root <治理根> --workspace <治理根> --project <项目> --owner-authorization-ref <授权引用> --dry-run",
+          "rebind_cmd_loop": "lybra loop --actor {to_instance} --task-id <卡ID>(受托覆盖项目内; 记录写 driver_mode=delegated_master_advancer, delegation_id={delegation_id})",
+          "rebind_cmd_continue": "lybra session continue --actor {to_instance} <会话ID>(受托覆盖项目内; 回执写 driver_mode=delegated_master_advancer, delegation_id={delegation_id})",
+          "rebind_cmd_overview": "lybra overview --json(校验: 新委托 {delegation_id} 在列, 旧委托已撤销)",
+          "rebind_revoke_note": "；旧委托 {from_delegation} 同步撤销",
+          "rebind_keep_note": "；旧委托保留（--no-revoke-old）",
+          "rebind_old_revoked": " {from_delegation} 已同步撤销",
+          "rebind_old_kept": "保留未撤销（--no-revoke-old）",
           "gate_connection_missing": "未找到门连接文件 {path}（取 {role} 凭据所需）；请改用 --connection-json 指向工位 .lybra/connection.json。授权写入只经门，不做本地自断。",
           "gate_credential_unreadable": "无法从 {path} 读取 {role} 凭据：{error}",
           "gate_address_unresolved": "门地址未声明，无法触门：{error}",
@@ -8757,6 +8824,19 @@
           "challenges_empty": "No challenges found under home root.",
           "DELEGATION_EXPIRES_AT_INVALID": "Delegation expiry is not parseable (ISO 8601, e.g. 2026-12-31T00:00:00Z): {value}",
           "DELEGATION_EXPAND_SELF_ONLY": "An advisor may only expand a delegation it holds itself (delegation_id={delegation_id} belongs to another instance).",
+          "REBIND_REQUIRES_OWNER": "Rebinding a delegation requires an Owner credential (role {role} refused); a lybra-advisor must never rebind itself.",
+          "REBIND_SAME_INSTANCE": "Rebind target {to_instance} is the same as the current delegate; rebind refused.",
+          "rebind_preview": "Delegation rebind preview (zero writes; pass --confirm to write via the gate): {from_delegation} (delegate {from_delegate}) -> {to_instance}; inherits projects={projects} ops={ops} expires_at={expires_at}{revoke_note}",
+          "rebind_confirmed": "Rebound Owner delegation: {from_delegation} -> new delegation {delegation_id} (rev r{revision:04d}) -> {to_instance}, projects={projects}; old delegation{revoked_text}.",
+          "rebind_handoff": "Onboarding guidance (new delegate {to_instance}): (1) the Owner issues its enrollment code on the governance-root host: `lybra roles enroll-deliver --role lybra-advisor --instance {to_instance} --governance-root <governance root> --workspace <governance root> --project <project> --owner-authorization-ref <authorization ref>` (preview first, then --confirm; the code never leaves the process); (2) once enrolled, the new instance drives the covered projects under delegation {delegation_id} (`lybra loop --actor {to_instance}` / `lybra session continue --actor {to_instance}`, records carry driver_mode=delegated_master_advancer); (3) credentials are referenced by name only and never echoed.",
+          "rebind_cmd_enroll": "lybra roles enroll-deliver --role lybra-advisor --instance {to_instance} --governance-root <governance root> --workspace <governance root> --project <project> --owner-authorization-ref <authorization ref> --dry-run",
+          "rebind_cmd_loop": "lybra loop --actor {to_instance} --task-id <card id> (within the delegated projects; the record carries driver_mode=delegated_master_advancer, delegation_id={delegation_id})",
+          "rebind_cmd_continue": "lybra session continue --actor {to_instance} <session id> (within the delegated projects; the receipt carries driver_mode=delegated_master_advancer, delegation_id={delegation_id})",
+          "rebind_cmd_overview": "lybra overview --json (verification: the new delegation {delegation_id} is listed and the old one is revoked)",
+          "rebind_revoke_note": "; old delegation {from_delegation} revoked in the same step",
+          "rebind_keep_note": "; old delegation kept (--no-revoke-old)",
+          "rebind_old_revoked": " {from_delegation} revoked in the same step",
+          "rebind_old_kept": " kept, not revoked (--no-revoke-old)",
           "gate_connection_missing": "Gate connection file not found: {path} (needed for the {role} credential); pass --connection-json pointing at the station .lybra/connection.json. Authorizing writes go through the gate only; no local self-assertion.",
           "gate_credential_unreadable": "Cannot read the {role} credential from {path}: {error}",
           "gate_address_unresolved": "Gate address is not declared, gate unreachable: {error}",
@@ -8815,6 +8895,33 @@
       "cli_command": "lybra owner confirm",
       "surface": ["mcp"],
       "parameters_source": "tools/mcp_server/tools.py 描述符 inputSchema(本条目只声明工具名/scope/可见性, 参数形状不另写第二份)"
+    },
+    "lybra_owner_delegation_rebind_dry_run": {
+      "description": "AIPOS-F306 件③: 委托改绑预演跳。只认 Owner 凭据(lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER, 不进入 dry_run_token); 预演零写入, 返回改绑预览(继承范围 / 撤销旧委托说明 / 接入指引)与 dry_run_token(TTL 同其它 Owner 预演)。",
+      "phase": "dry_run",
+      "required_scope": "owner_confirm",
+      "visibility": "hidden",
+      "base_verb": "lybra_owner_delegation_rebind",
+      "confirm_verb": "lybra_owner_delegation_rebind_confirm",
+      "confirm_via": "dry_run_token",
+      "cli_command": "lybra owner delegate rebind",
+      "parameters_source": "tools/mcp_server/tools.py 描述符 inputSchema(本条目只声明工具名/scope/可见性, 参数形状不另写第二份)",
+      "surface": [
+        "mcp"
+      ]
+    },
+    "lybra_owner_delegation_rebind_confirm": {
+      "description": "AIPOS-F306 件③: 委托改绑确认跳 = 消费 dry_run_token 后落 rebind_delegation(撤销旧委托 + 签发新委托, 新档 rebound_from=旧 ID; 单次消费, 绑定确认凭据)。只认 Owner 凭据。",
+      "phase": "confirm",
+      "required_scope": "owner_confirm",
+      "visibility": "hidden",
+      "base_verb": "lybra_owner_delegation_rebind",
+      "dry_run_verb": "lybra_owner_delegation_rebind_dry_run",
+      "confirm_via": "dry_run_token",
+      "cli_command": "lybra owner delegate rebind",
+      "surface": [
+        "mcp"
+      ]
     },
     "lybra_overview": {
       "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写治理根与 home 根; view=setup 经 pi 自检子进程(既有 setup_check 行为)可能在全新 $HOME 下初始化 ~/.pi/agent 的 pi 自身配置文件(非凭据, 非本命令所写); 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目选取 = board_pages._pick_entry 同一规则(单一实现, 不读活动项目): 显式 --project → --workspace-root 治理根 project.json#project → 首个可见未暂停项目, 否则首个可见项目; home 根下无可见项目可选 = OVERVIEW_PROJECT_REQUIRED); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK, 含 --workspace-root 路径与全部拒因分支)。信封例外: argparse 层参数错误(未知选项 / 缺值 / 全局 --lang 非法)= 退出码 2 的纯文本 usage, 无 JSON 信封, Agent 先判 rc 再解析(见 exit_codes.argparse)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes / setup 视图采用; 三者均适用 OVERVIEW_PROJECT_CONFLICT), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",

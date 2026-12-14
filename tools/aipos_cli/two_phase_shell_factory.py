@@ -147,11 +147,55 @@ def driver_instance_hint() -> str:
     return str(_scoped_driver().get("actor") or os.environ.get(DRIVER_INSTANCE_ENV) or "").strip()
 
 
-def driver_token_entry(*, connection_json_path: str | Path, agent_instance: str, repo_root: Path | None = None) -> dict[str, Any]:
+def _delegated_driver_allowed(instance: str, *, governance_root: str | Path | None) -> bool:
+    """AIPOS-F306: 受托代位驱动方凭据的放行前提 = 该实例持有效 Owner 委托(覆盖治理根项目 + op project_advance; 唯一判定
+    owner_delegation.resolve_driver_delegation)。治理根解析不到 / 委托档读不到 / 判定抛错 = False(fail-closed, 原拒因不变)。"""
+    import os
+
+    try:
+        from tools.aipos_cli import owner_delegation
+        from tools.aipos_cli.workspace_config import resolve_governance_root, resolve_home_root
+
+        root = governance_root
+        if root is None:
+            root = resolve_governance_root(env=os.environ, established=False).get("project_root")
+        if not root:
+            return False
+        verdict = owner_delegation.resolve_driver_delegation(resolve_home_root(), Path(root), instance)
+        return bool(verdict.get("allowed")) and str(verdict.get("driver_mode") or "") == "delegated_master_advancer"
+    except Exception:
+        return False
+
+
+def _fallback_driver_token_entry(
+    tokens: list[Any], *, agent_instance: str, role_map: dict[str, str], governance_root: str | Path | None, path: str
+) -> dict[str, Any] | None:
+    """AIPOS-F306: 驱动方角色类下无条目时的受托代位候选(roles.schema driver.fallback_driver_roles; 仅在委托已核通过时才参与),
+    挑选仍只经 select_token_entry; 无候选 / 无委托 = None(调用方按原拒因拒)。"""
+    from tools.aipos_cli import owner_delegation
+    from tools.aipos_cli.token_resolver import TokenResolutionError, select_token_entry
+
+    fallback_classes = owner_delegation.fallback_driver_role_classes()
+    if not fallback_classes or not _delegated_driver_allowed(agent_instance, governance_root=governance_root):
+        return None
+    candidates = [t for t in tokens if any(_token_has_role_class(t, cls, role_map) for cls in fallback_classes)]
+    try:
+        return select_token_entry(
+            candidates, agent_instance=agent_instance, source=f"{path}(受托代位角色类 {'/'.join(fallback_classes)} 条目, 委托已核)"
+        )
+    except TokenResolutionError:
+        return None
+
+
+def driver_token_entry(*, connection_json_path: str | Path, agent_instance: str, repo_root: Path | None = None,
+                       governance_root: str | Path | None = None) -> dict[str, Any]:
     """AIPOS-F134 件①: 驱动方实例的 token 条目——挑选唯一实现 token_resolver.select_token_entry(只按 agent_instance, 不给 role:
     该实例无可用条目即拒, 禁回落连接文件里首个驱动方 token)。候选集先按角色类过滤(_token_has_role_class = roles.schema
     driver.role_class): 同一实例可并存多条凭据(如 chris 同实例 planner 在前、advisor 在后), 只在其驱动方角色类条目中挑——
-    挑选本身仍只在 select_token_entry 一处。同实例无驱动方类条目 = 拒(出口: 接入驱动方角色类凭据)。拒 = DriverTokenError(带出口)。"""
+    挑选本身仍只在 select_token_entry 一处。同实例无驱动方类条目 = 拒(出口: 接入驱动方角色类凭据)。
+    AIPOS-F306: 该实例在驱动方角色类下无条目、但持 roles.schema driver.fallback_driver_roles(lybra-advisor)类条目且持有效 Owner
+    委托(governance_root = 目标治理根; 缺省按环境解析, 解析不到 = 不放行)时, 在受托代位类条目中挑(委托即授权); 无委托 = 原拒因不变。
+    拒 = DriverTokenError(带出口)。"""
     from tools.aipos_cli.token_resolver import TokenResolutionError, load_connection_tokens, select_token_entry, token_fingerprint
 
     instance = str(agent_instance or "").strip()
@@ -165,6 +209,11 @@ def driver_token_entry(*, connection_json_path: str | Path, agent_instance: str,
     try:
         return select_token_entry(driver_tokens, agent_instance=instance, source=f"{path}(驱动方角色类 {wanted} 条目)")
     except TokenResolutionError as exc:
+        fallback_entry = _fallback_driver_token_entry(
+            tokens, agent_instance=instance, role_map=role_map, governance_root=governance_root, path=path
+        )
+        if fallback_entry is not None:
+            return fallback_entry
         others = [t for t in tokens if isinstance(t, dict) and t.get("agent_instance") == instance and t not in driver_tokens]
         if others:
             shown = ", ".join(f"role={t.get('role')!r} {token_fingerprint(str(t.get('token') or ''))}" for t in others)

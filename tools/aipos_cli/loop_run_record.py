@@ -474,6 +474,15 @@ class LoopRunRecorder:
         self._dirty = True
         self.flush(force=True)
 
+    def set_driver_delegation(self, driver_mode: str, delegation_id: str | None) -> None:
+        """AIPOS-F306 件②: 受托代位驱动的溯源(verbs.schema lybra_loop.run_record.driver_delegation trace_fields);
+        只在 delegated_master_advancer 模式调用——项目顾问直驱不写(记录与 F306 前逐字相同)。"""
+        self.meta["driver_mode"] = str(driver_mode)
+        if delegation_id:
+            self.meta["delegation_id"] = str(delegation_id)
+        self._dirty = True
+        self.flush(force=True)
+
     # -- AIPOS-F237 件③: 到上限仍在干活的续等(verbs.schema lybra_loop.run_record.wait_extensions) --
     def launch_last_event_at(self) -> str | None:
         """当前拉起最近一行输出的时刻(activity.last_event_at; 无输出 = 拉起时刻 started_at; 无在途拉起 = None)。"""

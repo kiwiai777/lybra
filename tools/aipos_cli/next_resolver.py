@@ -2015,7 +2015,7 @@ def _driver_token_instance(workspace_root: Path, connection_json: str | None = N
     scoped_actor = _scoped_driver().get("actor")
     try:
         if scoped_actor:
-            return str(driver_token_entry(connection_json_path=conn, agent_instance=scoped_actor).get("agent_instance") or "").strip()
+            return str(driver_token_entry(connection_json_path=conn, agent_instance=scoped_actor, governance_root=workspace_root).get("agent_instance") or "").strip()
         bound = driver_token_instances(connection_json_path=conn)
     except ValueError as exc:  # DriverTokenError / 连接文件读不出: 出声, 按「解析不到」交调用方 fail-closed
         print(f"Warning: {conn}: driver instance unresolved: {exc}", file=sys.stderr)
@@ -2100,7 +2100,7 @@ def _driver_role_name(workspace_root: Path, connection_json: str | None = None) 
     if scoped_actor:
         if conn and Path(conn).is_file():
             try:
-                return str(driver_token_entry(connection_json_path=conn, agent_instance=scoped_actor).get("role") or "").strip()
+                return str(driver_token_entry(connection_json_path=conn, agent_instance=scoped_actor, governance_root=workspace_root).get("role") or "").strip()
             except ValueError:
                 return ""
         # 无连接文件(靶场): 治理根 .lybra/role 中该实例的记录(AIPOS-F140 件②: 唯一分槽读口 read_role_record——顶层或
@@ -2141,7 +2141,7 @@ def driver_token_refusal(workspace_root: Path, actor: str, connection_json: str 
     if not conn or not Path(conn).is_file():
         return ""
     try:
-        driver_token_entry(connection_json_path=conn, agent_instance=actor)
+        driver_token_entry(connection_json_path=conn, agent_instance=actor, governance_root=workspace_root)
     except ValueError as exc:
         return str(exc)
     return ""

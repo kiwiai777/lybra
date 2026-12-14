@@ -1943,9 +1943,28 @@ def run_loop(
         return LoopResult(task_id, "not_derivable", exit_code_for(contract, "not_derivable"), msg,
                           missing_records=[f"驱动方实例 {driver_actor} 的凭据条目(connection.json tokens[].agent_instance)"])
 
-    # AIPOS-F131 件①③: 运行记录 + 日志(落点 project.json paths.loop_runs_root)。建不起来 = 拒跑 exit 4(运行须可查, 不裸跑)
+    # AIPOS-F306 件②: 受托代位驱动(roles.schema driver.fallback_driver_roles = lybra-advisor)须持有效 Owner 委托(覆盖本项目 +
+    # op project_advance; 唯一判定 owner_delegation.resolve_driver_delegation)。拒 = 不起 loop、未建运行记录(零写入);
+    # 项目顾问直驱不经此核(driver_mode = project_advisor, 既有路径逐字不变)。
+    from tools.aipos_cli.owner_delegation import resolve_driver_delegation
+    from tools.aipos_cli.workspace_config import resolve_home_root
     from tools.schema_loader import SchemaLoadError
 
+    try:
+        delegation = resolve_driver_delegation(resolve_home_root(), governance_root, driver_actor)
+    except (SchemaLoadError, OSError, ValueError, KeyError, TypeError) as exc:  # 声明读不出 / 委托档读不出 = fail-closed
+        delegation = {"allowed": False, "code": type(exc).__name__, "message": str(exc)}
+    if not delegation.get("allowed"):
+        msg = f"驱动方 {driver_actor} 代位委托不成立, 拒跑(fail-closed): [{delegation.get('code')}] {delegation.get('message')}"
+        say(f"lybra loop {task_id}: exit 4 — {msg}")
+        return LoopResult(task_id, "not_derivable", exit_code_for(contract, "not_derivable"), msg, missing_records=[msg])
+    driver_trace = (
+        {k: delegation.get(k) for k in ("driver_mode", "delegation_id")}
+        if str(delegation.get("driver_mode") or "") == "delegated_master_advancer"
+        else None
+    )
+
+    # AIPOS-F131 件①③: 运行记录 + 日志(落点 project.json paths.loop_runs_root)。建不起来 = 拒跑 exit 4(运行须可查, 不裸跑)
     try:
         recorder = LoopRunRecorder(governance_root, task_id, driver=driver_actor, contract=contract, warn=say)
     except (LoopRunRecordError, SchemaLoadError) as exc:
@@ -1953,6 +1972,8 @@ def run_loop(
         say(f"lybra loop {task_id}: exit 4 — {msg}")
         return LoopResult(task_id, "not_derivable", exit_code_for(contract, "not_derivable"), msg, missing_records=[msg])
     say.recorder = recorder
+    if driver_trace:  # AIPOS-F306 件②: 受托代位 → loop_run 记录写 driver_mode + delegation_id(直驱不写)
+        recorder.set_driver_delegation(driver_trace["driver_mode"], driver_trace["delegation_id"])
     say(f"lybra loop {task_id}: run_record={recorder.path} log={recorder.log_path}(进度: lybra loop status --task-id {task_id})")
     refused = _single_instance_refusal(task_id, governance_root, recorder, contract=contract, say=say)
     if refused is not None:  # AIPOS-F171B 件①: 同卡已有存活 loop = 拒(未推进任何步)

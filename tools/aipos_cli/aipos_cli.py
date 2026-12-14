@@ -1384,7 +1384,7 @@ def _owner_command(args: argparse.Namespace) -> int:
         from tools.aipos_cli.owner_recommend import run_recommend_cli
 
         return run_recommend_cli(args)
-    if action in ("delegate", "confirm", "challenge"):  # AIPOS-F303 件④: 薄壳, 全部逻辑在 owner_delegation
+    if action in ("delegate", "confirm", "challenge"):  # AIPOS-F303 件④ / F306 件③: 薄壳, 全部逻辑在 owner_delegation
         from tools.aipos_cli.owner_delegation import run_owner_delegation_cli
 
         return run_owner_delegation_cli(args)
@@ -4372,7 +4372,7 @@ def build_parser() -> argparse.ArgumentParser:
     owner_recommend_parser.add_argument("--json", action="store_true", help="JSON 输出")
 
     # AIPOS-F303 件④: `lybra owner delegate|confirm|challenge` — Owner 分级委托与 Tier3 挑战确认
-    owner_delegate_parser = owner_actions.add_parser("delegate", help="AIPOS-F303: Owner graded delegation management (issue | list | show | revoke)")
+    owner_delegate_parser = owner_actions.add_parser("delegate", help="AIPOS-F303: Owner graded delegation management (issue | list | show | revoke | rebind)")
     owner_delegate_actions = owner_delegate_parser.add_subparsers(dest="delegate_action")
     od_issue = owner_delegate_actions.add_parser("issue", help="Issue (or expand) an Owner delegation to a lybra-advisor instance (default preview; --confirm writes)")
     od_issue.add_argument("--delegate", required=True, help="Target lybra-advisor instance (e.g. lybra-advisor.<project>.<host>)")
@@ -4419,6 +4419,25 @@ def build_parser() -> argparse.ArgumentParser:
     od_revoke.add_argument("--dry-run", action="store_true", help="Preview without writing")
     od_revoke.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
     od_revoke.add_argument("--json", action="store_true", help="Output JSON")
+
+    # AIPOS-F306 件③: `lybra owner delegate rebind` — 委托改绑(撤旧 + 签新 + 接入指引; Owner-only, 预演缺省, --confirm 经门两跳)
+    # 子命令级 --workspace-root 由 attach_workspace_root_flags 按 verbs.schema governance_root_resolution.commands 统一挂(本处不自带)
+    od_rebind = owner_delegate_actions.add_parser("rebind", help="AIPOS-F306: Rebind an Owner delegation to a new lybra-advisor instance (revoke old + issue new; default preview; --confirm writes)")
+    od_rebind.add_argument("--from-delegation", dest="from_delegation", required=True, help="Existing delegation ID to rebind (old delegate)")
+    od_rebind.add_argument("--to-instance", dest="to_instance", required=True, help="New lybra-advisor instance (e.g. lybra-advisor.<project>.<host>)")
+    od_rebind.add_argument("--projects", action="append", default=None, help="Override covered projects (default: inherit from old delegation)")
+    od_rebind.add_argument("--ops", action="append", default=None, help="Override allowed Tier1/2 ops (default: inherit from old delegation)")
+    od_rebind.add_argument("--expires-at", default=None, help="Override expiry ISO8601 datetime (default: inherit from old delegation)")
+    od_rebind.add_argument("--no-revoke-old", dest="no_revoke_old", action="store_true", help="Issue the new delegation but keep the old one (default: revoke old with reason 'rebound to <new id>')")
+    od_rebind.add_argument("--owner-intent-ref", required=True, metavar="TEXT", help="Owner intent summary for the rebind (checked by credential_guard)")
+    od_rebind.add_argument("--home-root", default=None, help="Home root (default resolve_home_root)")
+    od_rebind.add_argument("--token-role", default="owner", help="Credential role presented to the gate for --confirm (default owner; lybra-advisor is refused: REBIND_REQUIRES_OWNER)")
+    od_rebind.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json); --confirm goes through the gate two-phase")
+    od_rebind_mode = od_rebind.add_mutually_exclusive_group()
+    od_rebind_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
+    od_rebind_mode.add_argument("--confirm", action="store_true", help="Rebind via the gate two-phase (Owner credential verified gate-side)")
+    od_rebind.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, help="Output language (zh | en)")
+    od_rebind.add_argument("--json", action="store_true", help="Output JSON")
 
     owner_confirm_parser = owner_actions.add_parser("confirm", help="AIPOS-F303: Owner-only confirmation of a Tier3 one-time challenge")
     owner_confirm_parser.add_argument("challenge_id", help="Challenge ID to confirm")
