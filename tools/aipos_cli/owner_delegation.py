@@ -29,6 +29,13 @@ from tools.aipos_cli.workspace_config import resolve_home_root
 from tools.schema_loader import SchemaLoadError, load_schema
 
 DELEGATION_TRACE_FIELDS = ("delegate_actor", "owner_intent_ref", "delegation_id")
+_DELEGATION_BASE_KEYS = frozenset(
+    {
+        "record_type", "delegation_id", "revision", "status", "delegate_instance", "delegate_role", "projects", "allowed_ops",
+        "issued_by", "issued_at", "expires_at", "owner_intent_ref", "revoked_at", "revocation_reason", "supersedes_revision",
+        "confirmed_challenge_id",
+    }
+)
 _DELEGATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,95}$")
 _REVISION_FILE_RE = re.compile(r"^r(\d{4})\.md$")
 
@@ -351,6 +358,8 @@ def _render_delegation_md(record: dict[str, Any]) -> str:
     ]
     if meta.get("expires_at"):
         lines.append(f"- expires_at: `{meta['expires_at']}`")
+    if meta.get("rebound_from"):
+        lines.append(f"- rebound_from: `{meta['rebound_from']}`")
     if meta.get("revoked_at"):
         lines.append(f"- revoked_at: `{meta['revoked_at']}`")
     if meta.get("revocation_reason"):
@@ -792,6 +801,7 @@ def issue_delegation(
     dry_run: bool = True,
     now: datetime | None = None,
     lang: str = "zh",
+    extra_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Issue (or expand) an Owner delegation revision.
 
@@ -801,9 +811,19 @@ def issue_delegation(
       AIPOS-F303A: the caller identity (issuer_instance) must equal delegate_instance — an advisor can only
       expand its OWN delegation, never another advisor's.
     - All text fields pass credential_guard; default dry_run=True writes nothing.
+    - AIPOS-F306: extra_fields = extra provenance keys written into the revision frontmatter (e.g. rebind's
+      rebound_from); keys colliding with the base record are refused (fail-closed).
     """
     decl = delegation_declaration()
     tier1_2_ops = list((decl.get("ops") or {}).get("tier1_2") or [])
+    extra = {str(k): v for k, v in dict(extra_fields or {}).items() if not str(k).startswith("_")}
+    clash = sorted(k for k in extra if k in _DELEGATION_BASE_KEYS)
+    if clash:  # 调用方编程错误(仅 rebind_delegation 内部使用), 不得覆盖基础字段
+        raise ValueError(f"extra_fields collides with delegation base keys: {clash}")
+    if extra:
+        leak_extra = _check_credential_guard(extra, lang=lang)
+        if leak_extra is not None:
+            return leak_extra
     delegate_err = _validate_delegate(delegate_instance, lang=lang)
     if delegate_err is not None:
         return delegate_err
@@ -1022,6 +1042,7 @@ def issue_delegation(
         "revocation_reason": None,
         "supersedes_revision": int(existing["revision"]) if existing is not None else None,
         **({"confirmed_challenge_id": challenge_id} if challenge_id else {}),
+        **extra,
     }
 
     if dry_run:
@@ -1154,6 +1175,148 @@ def revoke_delegation(
         "superseded_challenges": superseded_ids,
         "message": message,
     }
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F306 件③: 委托改绑(Owner-only)——唯一实现 rebind_delegation
+# ---------------------------------------------------------------------------
+
+
+def rebind_delegation(
+    home_root: str | Path | None,
+    *,
+    from_delegation: str | None = None,
+    to_instance: str,
+    owner_intent_ref: str,
+    projects: list[str] | tuple[str, ...] | None = None,
+    allowed_ops: list[str] | tuple[str, ...] | None = None,
+    expires_at: str | None = None,
+    no_revoke_old: bool = False,
+    issuer_role: str = "owner",
+    issuer_capability: dict[str, Any] | None = None,
+    dry_run: bool = True,
+    now: datetime | None = None,
+    lang: str = "zh",
+    # 卡面签名的别名(同一实现, 不另开第二份): from_delegation_id / caller_role / caller_instance / revoke_old
+    from_delegation_id: str | None = None,
+    caller_role: str | None = None,
+    caller_instance: str | None = None,
+    revoke_old: bool = True,
+) -> dict[str, Any]:
+    """AIPOS-F306 件③: 委托改绑 = 撤销旧委托 + 签发新委托(继承旧档 projects / allowed_ops / expires_at, 显式参数覆盖;
+    新档 rebound_from = 旧 ID)+ 新受托接入指引(handoff 文本 + handoff_commands 清单, 均出自 verbs.schema texts)。
+
+    只认 Owner 凭据(is_owner_credential; lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER, 零写入零撤销); 目标须 lybra-advisor
+    角色类(_validate_delegate); 新旧受托同实例 = REBIND_SAME_INSTANCE。dry_run=True(缺省)= 零写入预演; False = 先签新再撤旧
+    (签新失败 = 旧委托原样保留; 撤旧同步使其名下 pending / confirmed 挑战失效, 复用 revoke_delegation), revoke_old=False /
+    no_revoke_old=True = 只签新。凭据永不落指引(只按名引用)。"""
+    from_delegation = str(from_delegation or from_delegation_id or "")
+    if caller_role:
+        issuer_role = str(caller_role)
+    if revoke_old is False:
+        no_revoke_old = True
+    revoked_by = str(caller_instance or "").strip() or "owner"
+    decl = delegation_declaration()
+    rebind_decl = decl.get("rebind") or {}
+    effective_role = (
+        str(issuer_capability.get("role_class") or issuer_capability.get("role") or "")
+        if issuer_capability is not None
+        else str(issuer_role or "")
+    )
+    if not is_owner_credential(role=issuer_role, capability=issuer_capability):
+        return {
+            "ok": False, "code": "REBIND_REQUIRES_OWNER",
+            "message": delegation_text("REBIND_REQUIRES_OWNER", lang=lang, role=effective_role or "unknown"),
+        }
+    old_id = str(from_delegation or "").strip()
+    old = show_delegation(home_root, old_id, include_revisions=False) if old_id else None
+    if old is None:
+        return {
+            "ok": False, "code": "DELEGATION_NOT_FOUND",
+            "message": delegation_text("DELEGATION_NOT_FOUND", lang=lang, delegate=old_id or "(empty)"),
+        }
+    old_delegate = str(old.get("delegate_instance") or "").strip()
+    to_str = str(to_instance or "").strip()
+    delegate_err = _validate_delegate(to_str, lang=lang)
+    if delegate_err is not None:
+        return delegate_err
+    if to_str == old_delegate:
+        return {
+            "ok": False, "code": "REBIND_SAME_INSTANCE", "delegation_id": old_id,
+            "message": delegation_text("REBIND_SAME_INSTANCE", lang=lang, to_instance=to_str),
+        }
+    intent = str(owner_intent_ref or "").strip()
+    if not intent:
+        return {"ok": False, "code": "OWNER_INTENT_REF_REQUIRED", "message": delegation_text("OWNER_INTENT_REF_REQUIRED", lang=lang)}
+    leak = _check_credential_guard({"owner_intent_ref": intent, "to_instance": to_str, "from_delegation": old_id}, lang=lang)
+    if leak is not None:
+        return leak
+    proj_list = [str(p).strip() for p in (projects if projects is not None else (old.get("projects") or [])) if str(p).strip()]
+    ops_list = [str(o).strip() for o in (allowed_ops if allowed_ops is not None else (old.get("allowed_ops") or [])) if str(o).strip()]
+    exp_in = expires_at if expires_at is not None else old.get("expires_at")
+    exp_text = str(exp_in or "-")
+
+    if dry_run:
+        revoke_note = delegation_text(
+            "rebind_keep_note" if no_revoke_old else "rebind_revoke_note", lang=lang, from_delegation=old_id
+        )
+        return {
+            "ok": True, "dry_run": True, "wrote": False,
+            "from_delegation": old_id, "to_instance": to_str, "delegation_id": None,
+            "handoff_commands": _rebind_handoff_commands(lang, to_instance=to_str, delegation_id="<new delegation_id>"),
+            "preview": {
+                "rebound_from": old_id, "delegate_instance": to_str, "projects": proj_list, "allowed_ops": ops_list,
+                "expires_at": exp_in or None, "revoke_old": not no_revoke_old,
+                "old_delegate_instance": old_delegate, "old_status": old.get("status"),
+            },
+            "message": delegation_text(
+                "rebind_preview", lang=lang, from_delegation=old_id, from_delegate=old_delegate, to_instance=to_str,
+                projects=",".join(proj_list), ops=",".join(ops_list), expires_at=exp_text, revoke_note=revoke_note,
+            ),
+            "handoff": delegation_text("rebind_handoff", lang=lang, to_instance=to_str, delegation_id="<new delegation_id>"),
+        }
+
+    issued = issue_delegation(
+        home_root, delegate_instance=to_str, projects=proj_list, owner_intent_ref=intent, allowed_ops=ops_list,
+        expires_at=exp_in, issuer_role=issuer_role, issuer_capability=issuer_capability, create_challenge_on_tier3=False,
+        dry_run=False, now=now, lang=lang, extra_fields={"rebound_from": old_id},
+    )
+    if not issued.get("ok") or not issued.get("wrote"):
+        return issued  # 新委托未落 = 旧委托原样保留(零撤销)
+    new_id = str(issued.get("delegation_id") or "")
+    revoked: dict[str, Any] | None = None
+    if not no_revoke_old:
+        reason_tpl = str(rebind_decl.get("revocation_reason") or "rebound to {delegation_id}")
+        revoked = revoke_delegation(
+            home_root, delegation_id=old_id, reason=reason_tpl.format(delegation_id=new_id), revoked_by=revoked_by, now=now, lang=lang
+        )
+        if not revoked.get("ok"):  # 新委托已落; 撤销失败如实带回(不静默)
+            return {
+                **issued, "ok": False, "code": revoked.get("code") or "DELEGATION_NOT_FOUND", "from_delegation": old_id,
+                "to_instance": to_str, "old_revoked": False, "revoke_error": revoked,
+            }
+    revoked_text = delegation_text("rebind_old_kept" if no_revoke_old else "rebind_old_revoked", lang=lang, from_delegation=old_id)
+    return {
+        **issued, "ok": True, "dry_run": False, "wrote": True, "delegation_id": new_id, "from_delegation": old_id,
+        "to_instance": to_str, "old_revoked": bool(revoked and revoked.get("ok")),
+        "old_revision": (revoked or {}).get("revision"),
+        "superseded_challenges": list((revoked or {}).get("superseded_challenges") or []),
+        "handoff_commands": _rebind_handoff_commands(lang, to_instance=to_str, delegation_id=new_id),
+        "message": delegation_text(
+            "rebind_confirmed", lang=lang, from_delegation=old_id, delegation_id=new_id, revision=int(issued.get("revision") or 0),
+            to_instance=to_str, projects=",".join(proj_list), revoked_text=revoked_text,
+        ),
+        "handoff": delegation_text("rebind_handoff", lang=lang, to_instance=to_str, delegation_id=new_id),
+    }
+
+
+def _rebind_handoff_commands(lang: str, *, to_instance: str, delegation_id: str) -> list[str]:
+    """AIPOS-F306 件③: 新受托端接入 / 校验命令清单(每条 = verbs.schema lybra_owner_delegation.texts.rebind_cmd_* 单源渲染,
+    与 rebind_handoff 文本同源; 不含任何凭据值, 注册码只经 enroll-deliver 进程内产出)。"""
+    return [
+        delegation_text(key, lang=lang, to_instance=to_instance, delegation_id=delegation_id)
+        for key in ("rebind_cmd_enroll", "rebind_cmd_loop", "rebind_cmd_continue", "rebind_cmd_overview")
+    ]
 
 
 def _select_delegation(
@@ -1418,6 +1581,101 @@ def check_delegated_op(
             "owner_intent_ref": intent,
             "delegation_id": did,
         },
+    }
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F306 件①②: 受托代位驱动(lybra-advisor + 有效 Owner 委托)——唯一判定 resolve_driver_delegation
+# ---------------------------------------------------------------------------
+
+
+def fallback_driver_role_classes() -> list[str]:
+    """roles.schema.json driver.fallback_driver_roles(可缺省 = 无; 唯一读取口, 代码不写死角色类名)。"""
+    driver = load_schema("roles").get("driver")
+    roles = driver.get("fallback_driver_roles") if isinstance(driver, dict) else None
+    if roles is None:
+        return []
+    if not isinstance(roles, list) or not all(isinstance(r, str) and r.strip() for r in roles):
+        raise SchemaLoadError("roles.schema.json driver.fallback_driver_roles 须为字符串列表")
+    return [r.strip() for r in roles]
+
+
+def driver_delegation_declaration() -> dict[str, Any]:
+    """verbs.schema.json verbs.lybra_owner_delegation.driver_delegation(AIPOS-F306 单源声明; 缺 = SchemaLoadError)。"""
+    dd = delegation_declaration().get("driver_delegation")
+    if not isinstance(dd, dict):
+        raise SchemaLoadError("verbs.schema.json missing verbs.lybra_owner_delegation.driver_delegation")
+    return dd
+
+
+def _governance_project(governance_root: str | Path | None) -> str:
+    """治理根项目名(project.json#project; 读不到 = "", 委托覆盖判定随之 fail-closed)。"""
+    if governance_root is None:
+        return ""
+    try:
+        from tools.aipos_cli.workspace_config import read_project_json
+
+        return str((read_project_json(governance_root) or {}).get("project") or "").strip()
+    except Exception:
+        return ""
+
+
+def resolve_driver_delegation(
+    home_root: str | Path | None,
+    governance_root: str | Path | None,
+    actor: str | None,
+    *,
+    op: str | None = None,
+    delegation_id: str | None = None,
+    now: datetime | None = None,
+    lang: str = "zh",
+) -> dict[str, Any]:
+    """AIPOS-F306 件①②: 驱动方委托档——代位驱动入口(lybra loop / lybra session continue)的唯一判定(只读, 零写入)。
+
+    返回 {allowed, driver_mode, delegation_id, code, message, delegation, trace, role_class}:
+      - actor 角色类 ∉ roles.schema driver.fallback_driver_roles(含解析不到)= project_advisor: 既有授权路径(项目授权 /
+        旧信封)原样处理, 本函数不读委托;
+      - actor ∈ fallback_driver_roles = 必须持有效 Owner 委托(覆盖治理根项目 + op project_advance): 成立 =
+        delegated_master_advancer + delegation_id; 任一不符(不存在 / 撤销 / 过期 / 不覆盖 / 缺 op)= allowed=False + 拒码
+        + 拒因(fail-closed, 调用方零写入)。
+    意图来源 = 委托档自身的 owner_intent_ref(签发时已记; 代位路径不另设意图参数)。
+    """
+    from tools.aipos_cli.custom_roles import resolve_instance_role_class
+
+    dd = driver_delegation_declaration()
+    fallback = fallback_driver_role_classes()
+    actor_str = str(actor or "").strip()
+    resolved = resolve_instance_role_class(actor_str, project_root=governance_root, required=False) if actor_str else None
+    role_class = str(resolved[1]) if resolved else ""
+    direct_mode = str(dd.get("direct_mode") or "project_advisor")
+    if not role_class or role_class not in fallback:
+        return {
+            "ok": True, "allowed": True, "driver_mode": direct_mode, "delegation_id": None, "code": None, "message": None,
+            "role_class": role_class or None,
+        }
+    op_name = str(op or dd.get("op") or "project_advance")
+    project = _governance_project(governance_root)
+    rec, sel_err = _select_delegation(home_root, actor_str, delegation_id=delegation_id, project=project or None)
+    if rec is None:
+        return {
+            "ok": False, "allowed": False, "driver_mode": None, "delegation_id": None, "code": sel_err or "DELEGATION_NOT_FOUND",
+            "message": delegation_text("DELEGATION_NOT_FOUND", lang=lang, delegate=actor_str), "role_class": role_class,
+        }
+    check = check_delegated_op(
+        home_root, actor_str, project, op_name, {},
+        owner_intent_ref=str(rec.get("owner_intent_ref") or "") or None,
+        delegation_id=str(rec.get("delegation_id") or delegation_id or None),
+        create_challenge_on_tier3=False, now=now, lang=lang,
+    )
+    if not check.get("allowed"):
+        return {
+            "ok": False, "allowed": False, "driver_mode": None, "delegation_id": check.get("delegation_id"),
+            "code": check.get("code"), "message": check.get("message"), "role_class": role_class,
+        }
+    return {
+        "ok": True, "allowed": True, "driver_mode": str(dd.get("delegated_mode") or "delegated_master_advancer"),
+        "delegation_id": check.get("delegation_id"), "code": None, "message": None, "role_class": role_class,
+        "delegation": check.get("delegation"), "trace": check.get("trace"),
     }
 
 
@@ -1688,6 +1946,30 @@ def run_owner_delegation_cli(args: Any) -> int:
                 rc = codes["challenge_required"] if res.get("code") == "TIER3_CHALLENGE_REQUIRED" else codes["refused"]
                 return _emit(res, str(res.get("message") or res.get("code")), rc)
             return _emit(res, str(res.get("message") or ""), codes["ok"])
+
+        if sub == "rebind":  # AIPOS-F306 件③: 委托改绑 = 撤旧 + 签新(继承范围)+ 接入指引; Owner-only, 写入只经门两跳
+            confirm = bool(getattr(args, "confirm", False))
+            token_role = str(getattr(args, "token_role", None) or "owner").strip()
+            rebind_args = {
+                "from_delegation": str(getattr(args, "from_delegation", "") or getattr(args, "delegation_id", "") or ""),
+                "to_instance": str(getattr(args, "to_instance", "") or ""),
+                "projects": _parse_csv_or_list(getattr(args, "projects", None)) or None,
+                "allowed_ops": _parse_csv_or_list(getattr(args, "ops", None)) or None,
+                "expires_at": getattr(args, "expires_at", None),
+                "owner_intent_ref": str(getattr(args, "owner_intent_ref", "") or ""),
+                "no_revoke_old": bool(getattr(args, "no_revoke_old", False)),
+            }
+            if confirm:
+                gate_args = {**{k: v for k, v in rebind_args.items() if v not in (None, "", [])}, "lang": lang}
+                report = gate_two_phase(
+                    "lybra_owner_delegation_rebind_dry_run", gate_args, connection_json=connection_json, token_role=token_role, lang=lang
+                )
+                return _emit_gate(report)
+            # 预演 = 本地零写入(非 Owner 一律 REBIND_REQUIRES_OWNER, 预演也不放行: 顾问不得自改绑)
+            res = rebind_delegation(home, issuer_role=token_role, dry_run=True, lang=lang, **rebind_args)
+            rc = codes["ok"] if res.get("ok") else codes["refused"]
+            text = "\n".join(part for part in (str(res.get("message") or res.get("code") or ""), str(res.get("handoff") or "")) if part)
+            return _emit(res, text, rc)
 
         if sub == "list":
             items = list_delegations(

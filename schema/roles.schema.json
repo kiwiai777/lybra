@@ -779,6 +779,10 @@
   "driver": {
     "description": "AIPOS-F78 前置零①: 账务动词的驱动方声明——账务动词(claim/return/dispatch/verdict/close/mark_concluded)一律由驱动方 token 提交, actor/agent_instance=卡实例(执行体/审计体零门, 其 token 无账务 scope)。CLI 薄壳(queue claim/return --confirm, audit-verdict --confirm, artifact ingest)从 connection.json 选 role_class==driver.role_class 的 token; 门侧 PreAuthorized 信封识别驱动方身份(token 绑定实例或 role)而非卡实例。唯一声明, 代码只读。",
     "role_class": "advisor",
+    "fallback_driver_roles": [
+      "lybra-advisor"
+    ],
+    "fallback_driver_roles_note": "AIPOS-F306: 受托代位驱动方角色类(可缺省 = 无)。列在此的角色类实例只有在持有有效 Owner 委托(verbs.schema lybra_owner_delegation: 覆盖目标项目 + op project_advance)时才可代位驱动该项目——`lybra loop`(loop_driver.run_loop 起跑前核, 拒 = exit 4 not_derivable 零写入)与 `lybra session continue`(session_control.continue_session 第 2 步核, 拒 = SESSION_CONTINUE_UNAUTHORIZED 零写入零拉起), 运行记录 / 回执写 driver_mode=delegated_master_advancer + delegation_id; 委托任一不符(撤销 / 过期 / 不覆盖 / 缺 op / 不存在)= fail-closed。凭据层 two_phase_shell_factory.driver_token_entry 对此类实例的凭据条目同样以该委托为前提(无委托 = 原拒因不变)。唯一判定 owner_delegation.resolve_driver_delegation; 项目顾问(role_class==driver.role_class)直驱路径与此表无关, 行为不变。",
     "ledger_verbs": [
       "queue_claim",
       "queue_return",

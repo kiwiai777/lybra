@@ -2075,6 +2075,10 @@ _OWNER_DELEGATION_ISSUE_KNOWN_ARGS = frozenset(
     }
 )
 _OWNER_CHALLENGE_CONFIRM_KNOWN_ARGS = frozenset({"challenge_id", "actor", "lang", "workspace_root"})
+# AIPOS-F306 件③: rebind 对(Owner-only; 顾问自改绑 = REBIND_REQUIRES_OWNER 门侧拒, 不建 dry-run 令牌)
+_OWNER_DELEGATION_REBIND_KNOWN_ARGS = frozenset(
+    {"from_delegation", "to_instance", "projects", "allowed_ops", "expires_at", "owner_intent_ref", "no_revoke_old", "actor", "lang", "workspace_root"}
+)
 
 
 def _owner_delegation_list(value: Any) -> list[str]:
@@ -2442,6 +2446,107 @@ def lybra_owner_challenge_confirm_confirm(arguments: dict[str, Any] | None = Non
     if not result.get("ok"):
         return _delegation_teaching_error(result)
     result.update({"operation": "lybra_owner_challenge_confirm_confirm", "home_root": str(resolve_home_root()), "via": "gate"})
+    return _tool_result(result)
+
+
+def _owner_delegation_rebind_gate(verb: str, _rebind_args: dict[str, Any] | None) -> tuple[bool, dict[str, Any] | None]:
+    """rebind 对的凭据闸: 只认 Owner 凭据(两跳同一凭据), lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER(fail-closed)。"""
+    from tools.aipos_cli.owner_delegation import is_owner_credential
+
+    if is_owner_credential(capability=_owner_delegation_capability()):
+        return True, None
+    return False, _owner_delegation_owner_only(verb, "REBIND_REQUIRES_OWNER", label="Owner delegation rebind tools")
+
+
+def _owner_delegation_rebind_args(args: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "from_delegation": str(args.get("from_delegation") or "").strip(),
+        "to_instance": str(args.get("to_instance") or "").strip(),
+        "projects": _owner_delegation_list(args.get("projects")) or None,
+        "allowed_ops": _owner_delegation_list(args.get("allowed_ops")) or None,
+        "expires_at": str(args.get("expires_at") or "").strip() or None,
+        "owner_intent_ref": str(args.get("owner_intent_ref") or "").strip(),
+        "no_revoke_old": bool(args.get("no_revoke_old", False)),
+    }
+
+
+def lybra_owner_delegation_rebind_dry_run(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    """AIPOS-F306 件③: Owner delegation rebind (gate dry-run; Owner credential verified gate-side; zero writes)."""
+    args = arguments or {}
+    unknown = sorted(set(args) - _OWNER_DELEGATION_REBIND_KNOWN_ARGS)
+    if unknown:
+        return _teaching_error(
+            "UNKNOWN_PARAMETER",
+            f"lybra_owner_delegation_rebind_dry_run received unknown parameter(s): {', '.join(unknown)}. "
+            f"Known: {', '.join(sorted(_OWNER_DELEGATION_REBIND_KNOWN_ARGS))}.",
+            "Retry with only the known parameters (home_root is the gate's own; never client-supplied).",
+        )
+    rebind_args = _owner_delegation_rebind_args(args)
+    _, denied = _owner_delegation_rebind_gate("lybra_owner_delegation_rebind_dry_run", rebind_args)
+    if denied is not None:
+        return denied
+    from tools.aipos_cli.owner_delegation import rebind_delegation
+
+    cap = _owner_delegation_capability()
+    preview = rebind_delegation(
+        resolve_home_root(),
+        issuer_role=str(cap.get("role") or ""),
+        issuer_capability=cap,
+        dry_run=True,
+        lang=_owner_delegation_lang(args),
+        **rebind_args,
+    )
+    if not preview.get("ok"):
+        return _delegation_teaching_error(preview)
+    token, expires_at = _owner_delegation_store("rebind", {**rebind_args, "lang": _owner_delegation_lang(args)})
+    return _tool_result(
+        {
+            "ok": True,
+            "operation": "lybra_owner_delegation_rebind_dry_run",
+            "dry_run": True,
+            "wrote": False,
+            "home_root": str(resolve_home_root()),
+            "from_delegation": preview.get("from_delegation"),
+            "to_instance": preview.get("to_instance"),
+            "preview": preview.get("preview"),
+            "message": preview.get("message"),
+            "handoff": preview.get("handoff"),
+            "dry_run_token": token,
+            "dry_run_expires_at": expires_at,
+            "client_hint": (
+                "AIPOS-F306: the gate verified an Owner credential. confirm = lybra_owner_delegation_rebind_confirm with "
+                "dry_run_token and owner_confirmation_token='OWNER_CONFIRMED' (a literal constant, not a secret)."
+            ),
+        }
+    )
+
+
+def lybra_owner_delegation_rebind_confirm(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+    """AIPOS-F306 件③: confirm Owner delegation rebind — revoke old + issue new (rebound_from) via the single implementation."""
+    args = arguments or {}
+    rec, err = _owner_delegation_confirm_gate(
+        "lybra_owner_delegation_rebind_confirm",
+        args,
+        kind="rebind",
+        known=_OWNER_DELEGATION_CONFIRM_KNOWN_ARGS,
+        gate_fn=_owner_delegation_rebind_gate,
+    )
+    if err is not None:
+        return err
+    from tools.aipos_cli.owner_delegation import rebind_delegation
+
+    cap = _owner_delegation_capability()
+    result = rebind_delegation(
+        resolve_home_root(),
+        issuer_role=str(cap.get("role") or ""),
+        issuer_capability=cap,
+        dry_run=False,
+        lang=_owner_delegation_lang(rec.get("args") or {}),
+        **{k: v for k, v in dict(rec.get("args") or {}).items() if k != "lang"},
+    )
+    if not result.get("ok"):
+        return _delegation_teaching_error(result)
+    result.update({"operation": "lybra_owner_delegation_rebind_confirm", "home_root": str(resolve_home_root()), "via": "gate"})
     return _tool_result(result)
 
 
@@ -6035,6 +6140,8 @@ TOOL_HANDLERS: dict[str, Callable[[dict[str, Any] | None], dict[str, Any]]] = {
     "lybra_owner_delegation_issue_confirm": lybra_owner_delegation_issue_confirm,
     "lybra_owner_challenge_confirm_dry_run": lybra_owner_challenge_confirm_dry_run,
     "lybra_owner_challenge_confirm_confirm": lybra_owner_challenge_confirm_confirm,
+    "lybra_owner_delegation_rebind_dry_run": lybra_owner_delegation_rebind_dry_run,
+    "lybra_owner_delegation_rebind_confirm": lybra_owner_delegation_rebind_confirm,
     "lybra_roles_enroll_revoke": lybra_roles_enroll_revoke,
     "lybra_roles_enroll_list": lybra_roles_enroll_list,
     "lybra_roles_reload": lybra_roles_reload,
@@ -7150,6 +7257,47 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "dry_run_token": {"type": "string", "description": "Token from lybra_owner_challenge_confirm_dry_run."},
+                "owner_confirmation_token": {"type": "string", "description": "Owner confirmation literal (AIPOS-328: 'OWNER_CONFIRMED')."},
+                "workspace_root": {"type": "string", "description": "Accepted for CLI compatibility; ignored."},
+            },
+            "required": ["dry_run_token", "owner_confirmation_token"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "lybra_owner_delegation_rebind_dry_run",
+        "description": (
+            "AIPOS-F306: rebind an Owner delegation to a new lybra-advisor instance (gate dry-run, zero writes; Owner credential only — "
+            "lybra-advisor is refused REBIND_REQUIRES_OWNER). Confirm revokes the old delegation (unless no_revoke_old) and issues a new "
+            "one inheriting projects / allowed_ops / expires_at (explicit values override) with rebound_from = old id."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "from_delegation": {"type": "string", "description": "Existing delegation id to rebind."},
+                "to_instance": {"type": "string", "description": "New lybra-advisor instance (e.g. lybra-advisor.<project>.<host>)."},
+                "projects": {"type": "array", "items": {"type": "string"}, "description": "Override covered projects (default inherit)."},
+                "allowed_ops": {"type": "array", "items": {"type": "string"}, "description": "Override allowed Tier1/2 ops (default inherit)."},
+                "expires_at": {"type": "string", "description": "Override expiry ISO8601 (default inherit)."},
+                "owner_intent_ref": {"type": "string", "description": "Owner intent summary for the rebind."},
+                "no_revoke_old": {"type": "boolean", "description": "Keep the old delegation (default false: revoke with 'rebound to <new id>')."},
+                "lang": {"type": "string", "description": "zh | en (message language only)."},
+                "workspace_root": {"type": "string", "description": "Accepted for CLI compatibility; ignored."},
+            },
+            "required": ["from_delegation", "to_instance", "owner_intent_ref"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "lybra_owner_delegation_rebind_confirm",
+        "description": (
+            "AIPOS-F306: confirm an Owner delegation rebind — Owner credential only; revokes the old delegation and issues the new one "
+            "(rebound_from) via the single implementation. dry_run_token is single-use and bound to the confirming credential."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dry_run_token": {"type": "string", "description": "Token from lybra_owner_delegation_rebind_dry_run."},
                 "owner_confirmation_token": {"type": "string", "description": "Owner confirmation literal (AIPOS-328: 'OWNER_CONFIRMED')."},
                 "workspace_root": {"type": "string", "description": "Accepted for CLI compatibility; ignored."},
             },
