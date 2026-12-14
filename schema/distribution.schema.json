@@ -320,6 +320,30 @@
       "notes": "Transitions schema 经 R3分发包下发到工位（生成物不入库）。连接器执行器从此schema读取转移规则，零特判。"
     },
     {
+      "distribution_id": "lybra-master-advisor-skills",
+      "kind": "skills",
+      "description": "AIPOS-F307: Self-describing entry skill for the Personal Agent (lybra-advisor master advisor)",
+      "source": {
+        "repo": "lybra",
+        "path": "agents/skills"
+      },
+      "target": {
+        "harness": "claude-code",
+        "relative_path": ".claude/skills"
+      },
+      "applies_to_roles": [
+        "lybra-advisor"
+      ],
+      "operation": "copy_tree",
+      "filter": {
+        "include": [
+          "lybra-master-advisor"
+        ]
+      },
+      "version_strategy": "git_commit_hash",
+      "notes": "AIPOS-F307 件①: Personal Agent(如 Dot)接入 Lybra 的总顾问自描述技能(agents/skills/lybra-master-advisor/SKILL.md: 跨项目 24h 进展与诊断 / 代位推进 / 平台配置与项目顾问换绑 / 安全红线四面), 分发给 lybra-advisor 角色的 claude-code 会话(顾问会话 harness 语义同 advisor-skills, AIPOS-F92 件②), 落点 .claude/skills/lybra-master-advisor/。技能正文项目无关、零凭据: 实例/项目/机器/路径一律尖括号占位(以本工位 .lybra/role 与 project.json 为准), bash 示例占位换成合法值后须被 lybra argparse 解析(夹具 tests/test_aipos_f307_personal_agent_entry_contract.py 守); 不教 /claim, 不渲染(copy_tree 原样分发)。自描述入口清单 = `lybra overview --view agent-entry --json`(verbs.schema verbs.lybra_overview.agent_entry 声明单源), 该视图按本声明的 skill_relpath 报 skill_exists。"
+    },
+    {
       "distribution_id": "lybra-advisor-charter",
       "kind": "charter",
       "description": "AIPOS-F303: Role charter (contract) for lybra-advisor role (pi)",

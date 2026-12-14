@@ -18,6 +18,7 @@ import pytest
 
 CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]")
 VIEWS = ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"]
+AGENT_ENTRY_VIEW = "agent-entry"  # AIPOS-F307 件②: Personal Agent 自描述入口视图(清单只追加; 其声明 / 实现由 F307 夹具守)
 ENVELOPE_FIELDS = {"contract_version", "verb", "request", "ok", "state_version", "generated_at", "idempotency_key", "data", "error"}
 
 
@@ -103,10 +104,11 @@ def test_item1_declaration_registered_and_bilingual():
 
     decl = overview_declaration()
     assert decl["contract_version"] == "1.0"
-    assert overview_views() == VIEWS
-    assert set(decl["view_sources"]) == set(VIEWS)
+    assert overview_views() == VIEWS + [AGENT_ENTRY_VIEW]
+    assert set(decl["view_sources"]) == set(VIEWS + [AGENT_ENTRY_VIEW])
     assert {k: v["project"] for k, v in decl["view_sources"].items()} == {
-        "home": "none", "projects": "none", "onboarding": "none", "project": "required", "envelopes": "optional", "setup": "optional", "parity": "none"}
+        "home": "none", "projects": "none", "onboarding": "none", "project": "required", "envelopes": "optional", "setup": "optional", "parity": "none",
+        AGENT_ENTRY_VIEW: "none"}
     texts = decl["texts"]
     assert set(texts) == {"zh", "en"} and set(texts["zh"]) == set(texts["en"]), "zh/en 键集必须相等"
     cjk = [k for k, v in texts["en"].items() if CJK_RE.search(str(v))]

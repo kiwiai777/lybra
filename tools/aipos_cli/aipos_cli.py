@@ -5058,8 +5058,9 @@ def build_parser() -> argparse.ArgumentParser:
     overview_parser = subparsers.add_parser(
         "overview",
         help="AIPOS-F304: headless read-only overview of every board page (no board server, no gate, no credentials): "
-             "--view home|projects|onboarding|project|envelopes|setup|parity; --json = unified agent envelope with state_version "
-             "(exact-match guard --expected-state-version); parity = board<->CLI capability matrix verified live")
+             "--view home|projects|onboarding|project|envelopes|setup|parity|agent-entry; --json = unified agent envelope with state_version "
+             "(exact-match guard --expected-state-version); parity = board<->CLI capability matrix verified live; "
+             "agent-entry = Personal Agent self-describing entry (AIPOS-F307: skill + role + boundaries + verified command templates)")
     overview_parser.add_argument("--view", dest="view", default="home", metavar="|".join(overview_views()),
                                  help="View (default home; invalid = OVERVIEW_VIEW_INVALID). " + " | ".join(
                                      f"{v}: {str(overview_decl['view_sources'][v]['collector']).split('(')[0]}" for v in overview_views()))

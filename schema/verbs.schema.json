@@ -8924,13 +8924,13 @@
       ]
     },
     "lybra_overview": {
-      "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写治理根与 home 根; view=setup 经 pi 自检子进程(既有 setup_check 行为)可能在全新 $HOME 下初始化 ~/.pi/agent 的 pi 自身配置文件(非凭据, 非本命令所写); 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目选取 = board_pages._pick_entry 同一规则(单一实现, 不读活动项目): 显式 --project → --workspace-root 治理根 project.json#project → 首个可见未暂停项目, 否则首个可见项目; home 根下无可见项目可选 = OVERVIEW_PROJECT_REQUIRED); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK, 含 --workspace-root 路径与全部拒因分支)。信封例外: argparse 层参数错误(未知选项 / 缺值 / 全局 --lang 非法)= 退出码 2 的纯文本 usage, 无 JSON 信封, Agent 先判 rc 再解析(见 exit_codes.argparse)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes / setup 视图采用; 三者均适用 OVERVIEW_PROJECT_CONFLICT), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",
+      "description": "AIPOS-F304(P3-2 统一 Agent-first 无头 CLI 契约与跨项目总览): `lybra overview [--view home|projects|onboarding|project|envelopes|setup|parity|agent-entry] [--project <名>] [--home-root <根>] [--show-all] [--expected-state-version <SHA16>] [--lang zh|en] [--json] [--workspace-root <治理根>]` = 看板全部只读聚合视图的无头 CLI 对等入口(纯本地只读: 不依赖看板服务进程、不连门、不取凭据值、不写治理根与 home 根; view=setup 经 pi 自检子进程(既有 setup_check 行为)可能在全新 $HOME 下初始化 ~/.pi/agent 的 pi 自身配置文件(非凭据, 非本命令所写); 为 P3-3 退役 web/board 铺底)。数据 = 既有单源收集器原样输出(view_sources; 严禁第二份聚合实现): home → board_home.collect_home; projects → board_pages.collect_overview(总览页); onboarding → board_pages.collect_onboarding; project → board_pages.collect_project(须 --project); envelopes → envelope_board.collect_envelopes(= owner_inbox.home_projects 枚举 + autonomy_policy.envelope_overview / authorization_overview 逐项目, 与信封页同源; --project 可选, 给了 = 只取该项目那条); setup → board_pages.collect_setup(所选治理根当场同步自检 setup_check_entry, 不起后台线程; 项目选取 = board_pages._pick_entry 同一规则(单一实现, 不读活动项目): 显式 --project → --workspace-root 治理根 project.json#project → 首个可见未暂停项目, 否则首个可见项目; home 根下无可见项目可选 = OVERVIEW_PROJECT_REQUIRED); parity → 本条 board_parity 矩阵 + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。--json 输出统一 Agent 信封(envelope_fields): state_version = 规范化 data 的 SHA-256 前 16 位十六进制指纹(state_version); --expected-state-version 给出且与本次 state_version 不等 = fail-closed 拒 STATE_VERSION_MISMATCH(退出码 1, 不输出 data); 文本模式 = 精炼摘要(texts; --lang en 零 CJK, 含 --workspace-root 路径与全部拒因分支)。信封例外: argparse 层参数错误(未知选项 / 缺值 / 全局 --lang 非法)= 退出码 2 的纯文本 usage, 无 JSON 信封, Agent 先判 rc 再解析(见 exit_codes.argparse)。--workspace-root(子命令级, 经 governance_root_resolution.commands 注册; 全局同义)给出的治理根经 resolve_governance_root 同一实现解析: 其 project.json#project = --project 的缺省值(仅 project / envelopes / setup 视图采用; 三者均适用 OVERVIEW_PROJECT_CONFLICT), --home-root 缺省时 home 根 = 注册了该治理根的上一级目录(未注册 = 照常梯解析); --project 与之不同 = OVERVIEW_PROJECT_CONFLICT; 跨项目视图只据此定位 home 根, 不缩小范围。清单只追加。AIPOS-F307 件②(P4-2 Personal Agent 自描述入口): view=agent-entry = 接入清单(声明 agent_entry: 技能 lybra-master-advisor + 角色 lybra-advisor + 边界 + 规范化命令模板 capabilities, 每条当场在 aipos_cli 解析器核验 parse_ok / delegation_flag), 动态附带 home_root / active_delegation_count(只计数)/ board_retirement 模式 / skill_exists; 文本模式精炼清单(--lang en 零 CJK)。换项目: 按 home 根自动发现任意项目, 零项目名写死; 换机器: 纯本地只读; 配置演进: 纯新增子命令与本模块, 零破坏存量 CLI / 门 / 看板。",
       "phase": "render",
       "surface": ["cli"],
       "cli_command": "lybra overview",
       "single_implementation": "tools/aipos_cli/agent_cli_contract.py(declaration / build_agent_envelope / verify_expected_state_version / collect_headless_overview / run_overview_cli); 数据只经既有单源收集器原样(board_home.collect_home, board_pages.collect_overview / collect_onboarding / collect_project / collect_setup, envelope_board.collect_envelopes → autonomy_policy.envelope_overview / authorization_overview + owner_inbox.home_projects)",
       "contract_version": "1.0",
-      "views": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"],
+      "views": ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity", "agent-entry"],
       "view_project_modes": ["none", "optional", "required"],
       "view_sources": {
         "home": {"collector": "board_home.collect_home(home_root, show_all=)", "board_page": "/owner/home", "project": "none"},
@@ -8939,7 +8939,8 @@
         "project": {"collector": "board_pages.collect_project(home_root, project=, show_all=)", "board_page": "/owner/project", "project": "required"},
         "envelopes": {"collector": "envelope_board.collect_envelopes(home_root) → owner_inbox.home_projects + autonomy_policy.envelope_overview / authorization_overview 逐项目; --project 给了 = 只取该项目那条(原样)", "board_page": "/owner/envelopes", "project": "optional"},
         "setup": {"collector": "board_pages.collect_setup(workspace_root=该项目治理根, None)(setup_check_entry 同步, 不起线程; 项目选取 = board_pages._pick_entry 同一规则: --project > 治理根声明项目 > 首个可见未暂停 > 首个可见, 与 project 视图同梯)", "board_page": "/owner/setup", "project": "optional"},
-        "parity": {"collector": "verbs.schema verbs.lybra_overview.board_parity + board_retirement(看板退役声明, AIPOS-F305) + aipos_cli.build_parser 当场核验", "board_page": "none", "project": "none"}
+        "parity": {"collector": "verbs.schema verbs.lybra_overview.board_parity + board_retirement(看板退役声明, AIPOS-F305) + aipos_cli.build_parser 当场核验", "board_page": "none", "project": "none"},
+        "agent-entry": {"collector": "verbs.schema verbs.lybra_overview.agent_entry(声明原样)+ aipos_cli.build_parser 当场核验 capabilities + owner_delegation.list_delegations(home_root, status=active) 只计数 + 代码仓内 skill_relpath 是否存在(AIPOS-F307)", "board_page": "none", "project": "none"}
       },
       "envelope_fields": {
         "contract_version": "本条 contract_version(声明单源)",
@@ -8960,7 +8961,7 @@
       "error_codes": {
         "OVERVIEW_VIEW_INVALID": "--view 不在 views 内(含显式空串: 只有未传 --view 才取缺省 home; 退出码 2)",
         "OVERVIEW_PROJECT_REQUIRED": "view=project 未给 --project(未给 --workspace-root; 给了 --workspace-root 而其治理根未声明项目且无 --project = 归 OVERVIEW_PROJECT_NOT_FOUND, 单一归码), 或 view=setup 在 home 根下无可见项目可选(文案 error_project_required_setup); 均退出码 2",
-        "OVERVIEW_PROJECT_UNEXPECTED": "不取项目的视图(home / projects / onboarding / parity)给了 --project(退出码 2)",
+        "OVERVIEW_PROJECT_UNEXPECTED": "不取项目的视图(home / projects / onboarding / parity / agent-entry)给了 --project(退出码 2)",
         "OVERVIEW_PROJECT_CONFLICT": "--project 与 --workspace-root 治理根声明的项目不同(退出码 2)",
         "OVERVIEW_PROJECT_NOT_FOUND": "--project 不在 home 根注册项目内(view=project 时 = collect_project 的 unknown_project 原样判定), 或 --workspace-root 治理根的 project.json 未声明 project 且 view=project 又无 --project(退出码 1)",
         "STATE_VERSION_MISMATCH": "--expected-state-version 与本次 state_version 不等(fail-closed, 退出码 1, 不输出 data)",
@@ -9103,6 +9104,166 @@
           "error_governance_root_unresolved": "--workspace-root {workspace_root} is not a governance root (no project.json + declared queue root); no fallback to the home-level active project. Exit: give an established governance root, or drop --workspace-root to use the home-root ladder (--home-root > LYBRA_HOME_ROOT > global config > default)",
           "error_governance_root_conflict": "the global --workspace-root {global_root} and the sub-command --workspace-root {sub_root} point to different governance roots. Exit: give only one, or make them agree",
           "error_hint": "see the error section of the --json envelope"
+        }
+      },
+      "agent_entry": {
+        "description": "AIPOS-F307 件②(P4-2 Personal Agent 自描述入口): `lybra overview --view agent-entry` 的声明单源 = Personal Agent(如 Dot)接入 Lybra 的清单: 技能(skill_name / skill_relpath, 分发声明 distribution.schema distributions[lybra-master-advisor-skills])+ 角色 role + 驱动模式 driver_mode + 边界 boundaries(布尔表, 文案在 texts.boundaries)+ 规范化命令模板 capabilities(按组: cross_project_query 跨项目查询 / delegated_advance 代位推进 / session_continue 会话续接 / route_model 路由与模型 / project_advisor_rebind 项目顾问换绑 / master_rebind_owner_only 总顾问换绑 / tier3_owner_confirm Tier3 确认 / offline_revoke 离线撤销; 每条 argv = 执行形; 写能力另给 preview_argv = 预演形(带 --dry-run 或缺省预演, 先预演后执行; loop 这类本无两跳旗标的子命令以 no_preview_reason 点名); access ∈ access_modes)。视图 data = 本块原样 + capabilities 每条当场在 aipos_cli.build_parser 核验 parse_ok(argv 与 preview_argv 都可解析; 占位按 parse_values 覆以条目 values 替换)/ delegation_flag(该子命令带 --delegation-id = 受托路径可用)+ 动态附带 home_root / active_delegation_count(owner_delegation.list_delegations(home_root, status=active) 只计数, 不含受托内容与凭据)/ board_retirement{mode, default_no_board, replacement_entry, replacement_agent}(board_retirement 声明)/ skill_exists(代码仓内 skill_relpath 是否存在)/ all_parse_ok。只读: 不连门、不取凭据值、不写任何根; 声明缺键 / 结构不合 / 占位未登记 / en 含 CJK = SchemaLoadError(不猜)。",
+        "skill_name": "lybra-master-advisor",
+        "skill_relpath": "agents/skills/lybra-master-advisor/SKILL.md",
+        "distribution_id": "lybra-master-advisor-skills",
+        "role": "lybra-advisor",
+        "driver_mode": "delegated_master_advancer",
+        "boundaries": {
+          "never_hold_svc_owner": true,
+          "tier3_confirm_owner_local_only": true,
+          "advance_settled_routes_only": true,
+          "never_rewrite_deep_planning_or_architecture": true,
+          "project_advisor_rebind_via_enroll_code": true,
+          "master_advisor_rebind_owner_only": true,
+          "stop_on_delegation_revoked": true,
+          "never_read_or_echo_credentials": true
+        },
+        "access_modes": ["read", "delegated", "owner_only"],
+        "capabilities": {
+          "cross_project_query": [
+            {"key": "overview_agent_entry", "argv": ["overview", "--view", "<view>", "--home-root", "<home_root>", "--json"], "access": "read", "values": {"<view>": "agent-entry"}},
+            {"key": "overview_views", "argv": ["overview", "--view", "<view>", "--home-root", "<home_root>", "--json"], "access": "read"},
+            {"key": "owner_inbox", "argv": ["owner", "inbox", "--home-root", "<home_root>", "--json"], "access": "read"},
+            {"key": "delegations_active", "argv": ["owner", "delegate", "list", "--status", "active", "--home-root", "<home_root>", "--json"], "access": "read"},
+            {"key": "brief", "argv": ["brief", "--lane", "<lane>", "--since", "<since>", "--json", "--workspace-root", "<governance_root>"], "access": "read"},
+            {"key": "evidence_query", "argv": ["evidence", "query", "--repo", "<repo>", "--commit-sha", "<commit_sha>", "--tree-hash", "<tree_hash>", "--command", "<command>", "--task-id", "<task_id>", "--json", "--workspace-root", "<governance_root>"], "access": "read"}
+          ],
+          "delegated_advance": [
+            {"key": "loop_status", "argv": ["loop", "status", "--task-id", "<task_id>", "--wait", "<seconds>", "--workspace-root", "<governance_root>"], "access": "read"},
+            {"key": "loop_step", "argv": ["loop", "--task-id", "<task_id>", "--max-steps", "<max_steps>", "--actor", "<advisor_instance>", "--json", "--workspace-root", "<governance_root>"], "access": "delegated", "no_preview_reason": "loop 无 --dry-run / --confirm 两跳: --max-steps 1 = 单步即停(先 loop status 看状态, 推完再看)"},
+            {"key": "queue_rework", "preview_argv": ["queue", "rework", "--task-id", "<task_id>", "--actor", "<advisor_instance>", "--verdict-ref", "<verdict_ref>", "--focus-items", "<focus_items_json>", "--acceptance-criteria", "<acceptance_json>", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["queue", "rework", "--task-id", "<task_id>", "--actor", "<advisor_instance>", "--verdict-ref", "<verdict_ref>", "--focus-items", "<focus_items_json>", "--acceptance-criteria", "<acceptance_json>", "--confirm", "--workspace-root", "<governance_root>"], "access": "delegated"},
+            {"key": "audit_classify", "argv": ["audit", "classify", "--task-id", "<task_id>", "--json", "--workspace-root", "<governance_root>"], "access": "read"},
+            {"key": "loop_note", "preview_argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--json", "--workspace-root", "<governance_root>"], "argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--confirm", "--json", "--workspace-root", "<governance_root>"], "access": "delegated"}
+          ],
+          "session_continue": [
+            {"key": "session_inspect", "argv": ["session", "inspect", "--task-id", "<task_id>", "--json", "--workspace-root", "<governance_root>"], "access": "read"},
+            {"key": "session_continue", "preview_argv": ["session", "continue", "--task-id", "<task_id>", "--message", "<message>", "--mode", "<mode>", "--actor", "<advisor_instance>", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["session", "continue", "--task-id", "<task_id>", "--message", "<message>", "--mode", "<mode>", "--actor", "<advisor_instance>", "--confirm", "--workspace-root", "<governance_root>"], "access": "delegated"}
+          ],
+          "route_model": [
+            {"key": "project_set_execution", "preview_argv": ["project", "set-execution", "<project>", "--route", "<task_mode=class>", "--owner-ref", "<owner_ref>", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["project", "set-execution", "<project>", "--route", "<task_mode=class>", "--owner-ref", "<owner_ref>", "--confirm", "--actor", "<advisor_instance>", "--workspace-root", "<governance_root>"], "access": "delegated"},
+            {"key": "project_set_model", "preview_argv": ["project", "set-model", "<project>", "--model", "<provider/id>", "--owner-ref", "<owner_ref>", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["project", "set-model", "<project>", "--model", "<provider/id>", "--owner-ref", "<owner_ref>", "--confirm", "--actor", "<advisor_instance>", "--workspace-root", "<governance_root>"], "access": "delegated"},
+            {"key": "project_grant_upgrade_continuous", "preview_argv": ["project", "grant", "upgrade", "--project", "<project>", "--continuous", "--max-tasks", "<max_tasks>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["project", "grant", "upgrade", "--project", "<project>", "--continuous", "--max-tasks", "<max_tasks>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--confirm", "--workspace-root", "<governance_root>"], "access": "delegated"}
+          ],
+          "project_advisor_rebind": [
+            {"key": "roles_enroll_code_advisor", "preview_argv": ["roles", "enroll-code", "--role", "advisor", "--instance", "<project_advisor_instance>", "--ttl", "<ttl>", "--governance-root", "<governance_root>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--dry-run"], "argv": ["roles", "enroll-code", "--role", "advisor", "--instance", "<project_advisor_instance>", "--ttl", "<ttl>", "--governance-root", "<governance_root>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--confirm"], "access": "delegated"}
+          ],
+          "master_rebind_owner_only": [
+            {"key": "owner_delegate_rebind", "preview_argv": ["owner", "delegate", "rebind", "--from-delegation", "<delegation_id>", "--to-instance", "<new_master_instance>", "--owner-intent-ref", "<owner_ref>", "--home-root", "<home_root>", "--dry-run"], "argv": ["owner", "delegate", "rebind", "--from-delegation", "<delegation_id>", "--to-instance", "<new_master_instance>", "--owner-intent-ref", "<owner_ref>", "--home-root", "<home_root>", "--confirm"], "access": "owner_only"}
+          ],
+          "tier3_owner_confirm": [
+            {"key": "owner_confirm", "preview_argv": ["owner", "confirm", "<challenge_id>", "--home-root", "<home_root>", "--dry-run"], "argv": ["owner", "confirm", "<challenge_id>", "--home-root", "<home_root>", "--confirm"], "access": "owner_only"}
+          ],
+          "offline_revoke": [
+            {"key": "owner_delegate_revoke", "preview_argv": ["owner", "delegate", "revoke", "--id", "<delegation_id>", "--reason", "<reason>", "--home-root", "<home_root>", "--dry-run"], "argv": ["owner", "delegate", "revoke", "--id", "<delegation_id>", "--reason", "<reason>", "--home-root", "<home_root>"], "access": "owner_only"}
+          ]
+        },
+        "parse_values": {
+          "<view>": "home",
+          "<home_root>": "/tmp/f307-home",
+          "<governance_root>": "/tmp/f307-home/proj",
+          "<lane>": "app",
+          "<since>": "2026-01-01",
+          "<repo>": "app",
+          "<commit_sha>": "0123456789abcdef0123456789abcdef01234567",
+          "<tree_hash>": "0123456789abcdef0123456789abcdef01234567",
+          "<command>": "pytest",
+          "<task_id>": "PROJ-1",
+          "<seconds>": "30",
+          "<max_steps>": "1",
+          "<advisor_instance>": "lybra-advisor.proj.host",
+          "<project_advisor_instance>": "advisor.proj.host",
+          "<new_master_instance>": "lybra-advisor.proj.host2",
+          "<verdict_ref>": "verdict_PROJ-1_x",
+          "<focus_items_json>": "[\"fix a\"]",
+          "<acceptance_json>": "[\"passes\"]",
+          "<ask>": "decide plan a or b",
+          "<tier1_key>": "direction_fork",
+          "<message>": "finish the failing tests and return",
+          "<mode>": "feedback",
+          "<project>": "proj",
+          "<task_mode=class>": "docs=subagent",
+          "<provider/id>": "kiwiai/qwen3.7-plus",
+          "<owner_ref>": "Owner instruction (fixture)",
+          "<max_tasks>": "3",
+          "<delegation_id>": "dlg-fixture-1",
+          "<ttl>": "86400",
+          "<challenge_id>": "chs-fixture-1",
+          "<reason>": "delegate instance retired"
+        },
+        "texts": {
+          "zh": {
+            "skill_line": "Skill: {skill_name}({skill_relpath})· 在位 {exists}",
+            "missing_skill_line": "Skill 文件不在位: 期望 {skill_relpath}(请 Owner 分发 lybra sync 后重读)",
+            "role_line": "角色 {role} · 驱动模式 {driver_mode} · 在册受托 {count} 份 · 看板 {mode}",
+            "boundaries_line": "边界: {boundaries}",
+            "capability_line": "[{group}] {command} · 解析 {parse_ok} · {access}",
+            "yes": "是",
+            "no": "否",
+            "groups": {
+              "cross_project_query": "跨项目查询",
+              "delegated_advance": "代位推进",
+              "session_continue": "会话续接",
+              "route_model": "路由与模型",
+              "project_advisor_rebind": "项目顾问换绑",
+              "master_rebind_owner_only": "总顾问换绑(仅 Owner)",
+              "tier3_owner_confirm": "Tier3 确认(仅 Owner)",
+              "offline_revoke": "离线撤销(仅 Owner)"
+            },
+            "access": {
+              "read": "只读",
+              "delegated": "受托",
+              "owner_only": "仅 Owner"
+            },
+            "boundaries": {
+              "never_hold_svc_owner": "永不持有 svc-owner 凭据",
+              "tier3_confirm_owner_local_only": "Tier3 确认只在 Owner 本机",
+              "advance_settled_routes_only": "只推进已定路线 / 解堵",
+              "never_rewrite_deep_planning_or_architecture": "不改写深度规划与架构",
+              "project_advisor_rebind_via_enroll_code": "项目顾问换绑 = enroll-code",
+              "master_advisor_rebind_owner_only": "总顾问换绑仅 Owner",
+              "stop_on_delegation_revoked": "受托被撤即停",
+              "never_read_or_echo_credentials": "不读取 / 不回显凭据"
+            }
+          },
+          "en": {
+            "skill_line": "Skill: {skill_name} ({skill_relpath}) · present {exists}",
+            "missing_skill_line": "Skill file missing: expected {skill_relpath} (ask Owner to distribute via lybra sync, then read again)",
+            "role_line": "role {role} · driver mode {driver_mode} · active delegations {count} · board {mode}",
+            "boundaries_line": "boundaries: {boundaries}",
+            "capability_line": "[{group}] {command} · parses {parse_ok} · {access}",
+            "yes": "yes",
+            "no": "no",
+            "groups": {
+              "cross_project_query": "cross-project query",
+              "delegated_advance": "delegated advance",
+              "session_continue": "session continuation",
+              "route_model": "routing and model",
+              "project_advisor_rebind": "project-advisor rebind",
+              "master_rebind_owner_only": "master rebind (Owner only)",
+              "tier3_owner_confirm": "Tier3 confirm (Owner only)",
+              "offline_revoke": "offline revocation (Owner only)"
+            },
+            "access": {
+              "read": "read-only",
+              "delegated": "delegated",
+              "owner_only": "Owner only"
+            },
+            "boundaries": {
+              "never_hold_svc_owner": "never hold the svc-owner credential",
+              "tier3_confirm_owner_local_only": "Tier3 confirm only on the Owner's machine",
+              "advance_settled_routes_only": "advance settled routes / unblock only",
+              "never_rewrite_deep_planning_or_architecture": "never rewrite deep planning or architecture",
+              "project_advisor_rebind_via_enroll_code": "project advisor rebind via enroll-code",
+              "master_advisor_rebind_owner_only": "master advisor rebind is Owner-only",
+              "stop_on_delegation_revoked": "stop on DELEGATION_REVOKED",
+              "never_read_or_echo_credentials": "never read or echo credentials"
+            }
+          }
         }
       }
     }
