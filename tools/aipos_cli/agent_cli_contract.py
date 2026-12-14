@@ -13,6 +13,10 @@ owner_inbox.home_projects):
    按 view 分派到单源收集器; 声明的错误码以 AgentContractError 抛出(退出码取自声明)。
 3. run_overview_cli(args): aipos_cli 薄壳分派到此(--json = 信封; 文本 = 精炼摘要, --lang en 零 CJK); parity_board() = 对等矩阵
    + 当场在 aipos_cli 解析器逐条核验 parse_ok / delegation_flag。
+
+AIPOS-F307 件②(P4-2 Personal Agent 自描述入口): view=agent-entry = verbs.lybra_overview.agent_entry 声明原样(技能 / 角色 / 边界 / 规范化
+命令模板)+ 当场核验 capabilities 每条 parse_ok / delegation_flag + 动态附带 home_root / active_delegation_count(只计数)/
+board_retirement 模式 / skill_exists; agent_entry_declaration() fail-closed, agent_entry_board() 唯一实现, 文本模式 = 精炼清单。
 """
 from __future__ import annotations
 
@@ -31,8 +35,10 @@ from tools.schema_loader import SchemaLoadError, load_schema
 OVERVIEW_VERB = "lybra_overview"
 WHERE = "verbs.schema verbs.lybra_overview"
 DEFAULT_VIEW = "home"  # = --view 的 argparse 缺省(aipos_cli)与声明 parameters.properties.view「缺省 home」
+AGENT_ENTRY_VIEW = "agent-entry"  # AIPOS-F307: Personal Agent 自描述入口视图(声明 verbs.lybra_overview.agent_entry)
 ENVELOPE_FIELDS = ("contract_version", "verb", "request", "ok", "state_version", "generated_at", "idempotency_key", "data", "error")
 _STATE_VERSION_RE = re.compile(r"^[0-9a-f]{16}$")
+_ARG_PLACEHOLDER_RE = re.compile(r"<[^<>\s'\"]+>")  # 能力模板里的尖括号占位(与 F84 技能示例同一形态)
 _DECL: dict[str, Any] | None = None
 
 
@@ -263,6 +269,22 @@ def board_deprecation_notice(lang: str | None = None) -> str:
     return str(texts(block["deprecation_notice"], lang, where=f"{WHERE}.board_retirement.deprecation_notice")[RETIREMENT_NOTICE_KEY])
 
 
+def _probe(parser: argparse.ArgumentParser, argv: list[str]) -> bool:
+    """argv 在解析器真实可解析(parse_args 只解析不执行; argparse 层错误 = SystemExit → False)。parity_board 与 agent_entry_board 共用。"""
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            parser.parse_args(list(argv))
+    except SystemExit:
+        return False
+    return True
+
+
+def _has_delegation_flag(parser: argparse.ArgumentParser, argv: list[str]) -> bool:
+    """该子命令带 --delegation-id = AIPOS-F303 受托路径可用(parity_board 与 agent_entry_board 共用)。"""
+    sub = _command_subparser(parser, list(argv))
+    return any("--delegation-id" in getattr(a, "option_strings", []) for a in sub._actions)
+
+
 def parity_board() -> dict[str, Any]:
     """看板能力对等矩阵(声明 board_parity)+ 当场核验: 每条 argv 在 aipos_cli.build_parser 真实可解析(parse_ok), 写例外另给
     delegation_flag(该子命令带 --delegation-id = AIPOS-F303 受托路径可用)。只解析不执行。AIPOS-F305: 附看板退役声明 board_retirement
@@ -273,16 +295,10 @@ def parity_board() -> dict[str, Any]:
     parser = build_parser()
 
     def probe(argv: list[str]) -> bool:
-        try:
-            with contextlib.redirect_stderr(io.StringIO()):
-                parser.parse_args(list(argv))
-        except SystemExit:
-            return False
-        return True
+        return _probe(parser, argv)
 
     def delegation_flag(argv: list[str]) -> bool:
-        sub = _command_subparser(parser, list(argv))
-        return any("--delegation-id" in getattr(a, "option_strings", []) for a in sub._actions)
+        return _has_delegation_flag(parser, argv)
 
     writes = [{**entry, "parse_ok": all(probe(a) for a in entry["argv"]),
                "delegation_flag": any(delegation_flag(a) for a in entry["argv"])} for entry in parity["write_exceptions"]]
@@ -297,6 +313,163 @@ def parity_board() -> dict[str, Any]:
             "board_retirement": retirement,
             "all_parse_ok": all(e["parse_ok"] for e in writes + pages) and retirement["opt_in_flag_parse_ok"]
             and retirement["compat_flag_parse_ok"]}
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F307 件②: Personal Agent 自描述入口(view=agent-entry)
+# ---------------------------------------------------------------------------
+
+AGENT_ENTRY_CAPABILITY_FIELDS = ("key", "argv", "access")  # 每条能力的必备字段(preview_argv / values 可选)
+
+
+def agent_entry_declaration() -> dict[str, Any]:
+    """verbs.lybra_overview.agent_entry 声明唯一读取口(fail-closed, 不猜缺省): 技能(skill_name / skill_relpath / distribution_id)+
+    角色 role + 驱动模式 driver_mode + 边界 boundaries(非空布尔表)+ access_modes(非空)+ capabilities(按组的非空列表; 每条 key / argv 为非空
+    字符串串, access ∈ access_modes; 写能力(access ≠ read)另给 preview_argv = 预演形(不得含 --confirm, 须与 argv 不同), 子命令本无两跳旗标的写能力
+    改以 no_preview_reason 点名; 读能力两者都不带)+ parse_values(模板里出现的
+    每个尖括号占位都登记, 条目 values 可覆盖)+ texts(i18n 标准双语块: zh/en 键集同, en 零 CJK; texts.<lang>.groups 覆盖每个能力组、
+    texts.<lang>.access 覆盖每种 access_modes、texts.<lang>.boundaries 覆盖每条边界键)。任何不合 = SchemaLoadError。"""
+    from tools.aipos_cli.i18n import check_block, has_cjk
+
+    block = overview_declaration().get("agent_entry")
+    where = f"{WHERE}.agent_entry"
+    if not isinstance(block, dict):
+        raise SchemaLoadError(f"{where} 未声明")
+    problems: set[str] = set()
+    for key in ("skill_name", "skill_relpath", "distribution_id", "role", "driver_mode"):
+        if not (isinstance(block.get(key), str) and block[key].strip()):
+            problems.add(key)
+    boundaries = block.get("boundaries")
+    if not (isinstance(boundaries, dict) and boundaries and all(isinstance(v, bool) for v in boundaries.values())):
+        problems.add("boundaries(须为非空布尔表)")
+        boundaries = {}
+    modes = block.get("access_modes")
+    if not (isinstance(modes, list) and modes and all(isinstance(m, str) and m for m in modes)):
+        problems.add("access_modes")
+        modes = []
+    if "read" not in modes:
+        problems.add("access_modes(须含 read)")
+    values = block.get("parse_values")
+    if not (isinstance(values, dict) and values and all(isinstance(k, str) and k and isinstance(v, str) for k, v in values.items())):
+        problems.add("parse_values")
+        values = {}
+    caps = block.get("capabilities")
+    if not (isinstance(caps, dict) and caps and all(isinstance(v, list) for v in caps.values())):
+        problems.add("capabilities(须为非空分组表)")
+        caps = {}
+    for group, entries in caps.items():
+        if not entries:
+            problems.add(f"capabilities.{group}(空组)")
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not (isinstance(entry.get("key"), str) and entry["key"].strip()):
+                problems.add(f"capabilities.{group}[](条目缺 key)")
+                continue
+            tag = f"capabilities.{group}.{entry['key']}"
+            if entry.get("access") not in modes:
+                problems.add(f"{tag}.access")
+            if entry.get("access") != "read" and "preview_argv" not in entry \
+                    and not (isinstance(entry.get("no_preview_reason"), str) and entry["no_preview_reason"].strip()):
+                problems.add(f"{tag}.preview_argv(写能力须给预演形, 或 no_preview_reason 点名子命令无两跳旗标)")
+            if entry.get("access") == "read" and ("preview_argv" in entry or "no_preview_reason" in entry):
+                problems.add(f"{tag}(读能力不带 preview_argv / no_preview_reason)")
+            for field in ("argv", "preview_argv"):
+                if field == "preview_argv" and field not in entry:
+                    continue  # 写能力的预演形 / no_preview_reason 要求已在上方核过
+                argv = entry.get(field)
+                if not (isinstance(argv, list) and argv and all(isinstance(t, str) and t for t in argv)):
+                    problems.add(f"{tag}.{field}")
+                    continue
+                if field == "preview_argv" and ("--confirm" in argv or argv == entry.get("argv")):
+                    problems.add(f"{tag}.preview_argv(不得含 --confirm / 须与 argv 不同)")
+                extra = entry.get("values")
+                if extra is not None and not isinstance(extra, dict):
+                    problems.add(f"{tag}.values")
+                    extra = None
+                extra = extra or {}
+                for token in argv:
+                    for holder in _ARG_PLACEHOLDER_RE.findall(token):
+                        if holder not in values and holder not in extra:
+                            problems.add(f"{tag}.{field}(占位 {holder} 未登记 parse_values)")
+    texts_block = block.get("texts")
+    try:
+        check_block(texts_block, where=f"{where}.texts")
+    except SchemaLoadError as exc:
+        problems.add(f"texts({exc})")
+        texts_block = None
+    for lang in ("zh", "en"):
+        table = texts_block.get(lang) if isinstance(texts_block, dict) else None
+        table = table if isinstance(table, dict) else {}
+        for name, keys in (("groups", caps), ("access", modes), ("boundaries", boundaries)):
+            if not (isinstance(table.get(name), dict) and table[name]) or set(table[name]) != set(keys):
+                problems.add(f"texts.{lang}.{name}(须恰好覆盖声明的 {sorted(keys)})")
+        if lang == "en":
+            if has_cjk(json.dumps(table, ensure_ascii=False)):
+                problems.add("texts.en(含 CJK)")
+        for key in ("skill_line", "missing_skill_line", "role_line", "boundaries_line", "capability_line", "yes", "no"):
+            if not (isinstance(table.get(key), str) and table[key].strip()):
+                problems.add(f"texts.{lang}.{key}")
+    if problems:
+        raise SchemaLoadError(f"{where} 声明不合: {sorted(problems)}")
+    return block
+
+
+def _skill_file_root() -> Path:
+    """技能文件所在的产品树(schema 同根); 单独成函数只为夹具可替换(缺件分支), 实现唯一。"""
+    from tools.schema_loader import code_repo_schema_root
+
+    return code_repo_schema_root()
+
+
+def agent_entry_board(home_root: str | Path) -> dict[str, Any]:
+    """view=agent-entry 的 data(AIPOS-F307 件②): 声明原样(skill_name / skill_relpath / distribution_id / role / driver_mode / boundaries /
+    access_modes)+ capabilities 每条当场在 aipos_cli.build_parser 核验(占位按 parse_values 覆以条目 values 替换; parse_ok = argv 与
+    preview_argv 都可解析; delegation_flag = 该子命令带 --delegation-id; command = 规范化命令串)+ 动态附带 home_root /
+    active_delegation_count(owner_delegation.list_delegations(home_root, status=active) 的条数, 不带任何受托内容)/ board_retirement
+    (mode / default_no_board / replacement_entry / replacement_agent, 取 board_retirement 声明)/ skill_exists(代码仓内 skill_relpath
+    是否存在, 与分发落点无关)/ all_parse_ok。只读: 不连门、不取凭据值、不写任何根。"""
+    from tools.aipos_cli.aipos_cli import build_parser
+    from tools.aipos_cli.owner_delegation import list_delegations
+
+    decl = agent_entry_declaration()
+    parser = build_parser()
+    base_values = dict(decl["parse_values"])
+
+    def substitute(tokens: list[str], values: dict[str, str]) -> list[str]:
+        out: list[str] = []
+        for token in tokens:
+            for holder, value in values.items():
+                token = token.replace(holder, value)
+            out.append(token)
+        return out
+
+    capabilities: dict[str, list[dict[str, Any]]] = {}
+    for group, entries in decl["capabilities"].items():
+        rows: list[dict[str, Any]] = []
+        for entry in entries:
+            values = {**base_values, **(entry.get("values") or {})}
+            argv = substitute(entry["argv"], values)
+            preview = substitute(entry["preview_argv"], values) if "preview_argv" in entry else None
+            row: dict[str, Any] = {"key": entry["key"], "access": entry["access"], "argv": list(entry["argv"]),
+                                   "command": "lybra " + " ".join(substitute(entry["argv"], entry.get("values") or {})),
+                                   "parse_ok": _probe(parser, argv) and (preview is None or _probe(parser, preview)),
+                                   "delegation_flag": _has_delegation_flag(parser, argv)}
+            if preview is not None:
+                row["preview_argv"] = list(entry["preview_argv"])
+                row["preview_command"] = "lybra " + " ".join(substitute(entry["preview_argv"], entry.get("values") or {}))
+            if "no_preview_reason" in entry:
+                row["no_preview_reason"] = entry["no_preview_reason"]
+            rows.append(row)
+        capabilities[group] = rows
+    retirement = board_retirement()
+    root = Path(home_root)
+    return {"skill_name": decl["skill_name"], "skill_relpath": decl["skill_relpath"], "distribution_id": decl["distribution_id"],
+            "role": decl["role"], "driver_mode": decl["driver_mode"], "boundaries": dict(decl["boundaries"]),
+            "access_modes": list(decl["access_modes"]), "capabilities": capabilities,
+            "home_root": str(root), "active_delegation_count": len(list_delegations(root, status="active")),
+            "board_retirement": {k: retirement[k] for k in ("mode", "default_no_board", "replacement_entry", "replacement_agent")},
+            "skill_exists": (_skill_file_root() / str(decl["skill_relpath"])).is_file(),
+            "all_parse_ok": all(row["parse_ok"] for rows in capabilities.values() for row in rows)}
 
 
 def collect_headless_overview(home_root: str | Path | None, *, view: str = "home", project: str | None = None,
@@ -359,6 +532,8 @@ def collect_headless_overview(home_root: str | Path | None, *, view: str = "home
             data = collect_setup(Path(entry["root"]), None)
         elif view == "parity":
             data = parity_board()
+        elif view == AGENT_ENTRY_VIEW:
+            data = agent_entry_board(root)
         else:  # 声明有、实现无 = 声明与实现不符, 不猜
             raise SchemaLoadError(f"{WHERE}: view {view!r} 声明了但 collect_headless_overview 未分派")
     except (AgentContractError, SchemaLoadError):
@@ -545,5 +720,37 @@ def render_overview_text(envelope: dict[str, Any], lang: str | None, *, home_sou
             out.append(line("parity_line_retirement", {"kind": t["kind_retirement"], "flag": retirement.get("legacy_opt_in_flag"),
                                                         "entry": retirement.get("replacement_entry"), "agent": retirement.get("replacement_agent"),
                                                         "parse_ok": yes if retirement.get("opt_in_flag_parse_ok") else no}))
+    elif view == AGENT_ENTRY_VIEW:
+        out.extend(_render_agent_entry_lines(data, lang))
     out.append(str(t["json_hint"]))
     return "\n".join(out)
+
+
+def _render_agent_entry_lines(data: dict[str, Any], lang: str | None) -> list[str]:
+    """view=agent-entry 文本模式(AIPOS-F307): 精炼清单 = Skill 行(不在位点名期望路径)· 角色 / 驱动模式 / 在册受托数 / 看板模式 · 边界一行 ·
+    每条能力一行(组标签 + 规范化命令 + 解析结果 + 访问级别)。每个字都来自 agent_entry.texts(声明单源, --lang en 零 CJK); 边界按声明顺序列。"""
+    from tools.aipos_cli.i18n import fill, texts
+
+    where = f"{WHERE}.agent_entry.texts"
+    t = texts(agent_entry_declaration()["texts"], lang, where=where)
+
+    def line(key: str, values: dict[str, Any]) -> str:
+        return fill(t[key], values, where=f"{where}.{key}", lang=lang)
+
+    yes, no = str(t["yes"]), str(t["no"])
+    exists = bool(data.get("skill_exists"))
+    retirement = data.get("board_retirement") or {}
+    out = [line("skill_line", {"skill_name": data.get("skill_name"), "skill_relpath": data.get("skill_relpath"),
+                               "exists": yes if exists else no})]
+    if not exists:
+        out.append(line("missing_skill_line", {"skill_relpath": data.get("skill_relpath")}))
+    out.append(line("role_line", {"role": data.get("role"), "driver_mode": data.get("driver_mode"),
+                                   "count": int(data.get("active_delegation_count") or 0), "mode": retirement.get("mode")}))
+    out.append(line("boundaries_line", {"boundaries": "; ".join(str(t["boundaries"][k]) for k in (data.get("boundaries") or {})) or "-"}))
+    groups = data.get("capabilities") or {}
+    for group in groups:
+        for row in groups[group]:
+            out.append(line("capability_line", {"group": t["groups"].get(group, group), "command": row.get("command"),
+                                                "parse_ok": yes if row.get("parse_ok") else no,
+                                                "access": t["access"].get(str(row.get("access")), str(row.get("access")))}))
+    return out
