@@ -82,25 +82,11 @@ def bare_role_name(name: Any, governance_root: Path | str | None = None) -> tupl
     return False, ""
 
 
-def claim_instance_applies(governance_root: Path | str) -> bool:
-    """认领入口身份核验的适用性(与 draft_writer.publish_identity_refusals 同一门): 本项目有接入登记(enrollment_log)或声明了 execution;
-    都没有(裸治理根 / 夹具)= 不适用, 历史行为不变。"""
-    from tools.aipos_cli.draft_writer import _execution_or_reasons
-    from tools.aipos_cli.enrollment import has_enrollment_registry
-
-    root = Path(governance_root)
-    execution, reasons = _execution_or_reasons(root)
-    if reasons:
-        return True
-    return execution is not None or has_enrollment_registry(root)
-
-
 def claim_instance_refusal(governance_root: Path | str, instance: Any, *, card_frontmatter: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """认领入口(lybra queue claim 的 agent_instance)身份核验: 裸角色名 → 拒(无条件, 任何项目都不许 `executor` 这种角色名冒充实例);
-    适用项目(claim_instance_applies)上未接入实例 → 拒。返回 {"code", "message"} 或 None(放行)。
-    注册表 / 连接文件读不出 = 拒(fail-closed, 原因入 message)。"""
+    """认领入口(lybra queue claim 的 agent_instance)身份核验: 裸角色名 → 拒(无条件, 任何项目都不许 `executor` 这种角色名冒充实例)。
+    只核裸角色名(本卡件③); 实例是否已接入 = AIPOS-F143 接入门既有判定(enrollment.instance_enrollment), 不在此重复。
+    返回 {"code", "message"} 或 None(放行)。角色注册表读不出 = 拒(fail-closed, 原因入 message)。"""
     from tools.aipos_cli.custom_roles import RoleRegistryReadError
-    from tools.aipos_cli.enrollment import enrolled_instances_line, instance_enrollment
 
     root = Path(governance_root)
     name = str(instance or "").strip()
@@ -108,15 +94,10 @@ def claim_instance_refusal(governance_root: Path | str, instance: Any, *, card_f
         return None
     try:
         is_bare, role_class = bare_role_name(name, root)
-        applies = claim_instance_applies(root)
-        status = instance_enrollment(root, name) if (applies and not is_bare) else None
     except (RoleRegistryReadError, ValueError, OSError) as exc:
-        return {"code": CODE_BARE_ROLE, "message": f"AIPOS-F308 认领实例身份不可判(接入登记 / 连接文件读不出, fail-closed): {exc}"}
+        return {"code": CODE_BARE_ROLE, "message": f"AIPOS-F308 认领实例身份不可判(角色注册表读不出, fail-closed): {exc}"}
     if is_bare:
         return {"code": CODE_BARE_ROLE, "message": bare_role_message(name, role_class)}
-    if status is not None and not status["enrolled"]:
-        return {"code": CODE_BARE_ROLE, "message": f"AIPOS-F308 {CODE_BARE_ROLE}: 认领实例 {name} 不是本项目已接入实例({status['reason']})。"
-                                                    f"{enrolled_instances_line(root)}"}
     return None
 
 
@@ -301,7 +282,9 @@ def _owner_authorization(root: Path, *, actor: str, project: str, connection_jso
         parsed = resolve_instance_role_class(actor, root, required=True)
         if not is_owner_credential(role=parsed[1]):
             return None
-        path = Path(connection_json) if connection_json else root / ".lybra" / "connection.json"
+        from tools.aipos_cli.enrollment import _governance_connection
+
+        path = Path(connection_json) if connection_json else _governance_connection(root)  # 既有原语, 不另拼 .lybra 路径(AIPOS-F106 件④)
         entry = select_token_entry(load_connection_tokens(path), role="owner", agent_instance=actor, project=project or None)
     except (TokenResolutionError, ValueError, OSError):
         return None
@@ -675,8 +658,11 @@ def run_fix_claim_identity_cli(args: Any) -> int:
         return int(payload["exit_code"])
     connection_json = getattr(args, "connection_json", None) or None
     token_role = str(getattr(args, "token_role", "") or "").strip() or None
-    if connection_json is None and (root / ".lybra" / "connection.json").is_file():
-        connection_json = str(root / ".lybra" / "connection.json")
+    if connection_json is None:
+        from tools.aipos_cli.enrollment import _governance_connection
+
+        default_conn = _governance_connection(root)  # 既有原语, 不另拼 .lybra 路径(AIPOS-F106 件④)
+        connection_json = str(default_conn) if default_conn.is_file() else None
     if token_role is None and connection_json:
         # 凭据只按名引用: 按调用方实例挑条目取其 role 字段(不读 token 值上屏); 挑不出 = 不走 Owner 凭据路径
         from tools.aipos_cli.token_resolver import TokenResolutionError, load_connection_tokens, select_token_entry

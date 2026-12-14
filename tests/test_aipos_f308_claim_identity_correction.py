@@ -30,6 +30,7 @@ from tools.aipos_cli.claim_identity import (  # noqa: E402
     RECORD_KIND,
     VERB,
     bare_role_name,
+    claim_instance_refusal,
     compute_correction_seal,
     effective_claim_identity,
     fix_claim_identity,
@@ -370,8 +371,10 @@ def test_item3_claim_gate_refuses_bare_role_but_not_instance(env: dict[str, Any]
     assert any("AIPOS-F308" in r and BARE in r for r in refused["blocking_reasons"])
     assert (gov / "5_tasks" / "queue" / "pending" / "aipos-f308-c1.md").is_file()
     _write_card(gov, "aipos-f308-c2", queue_state="pending")
+    # 未接入但形合的实例名: 不在 F308 裸角色名判据内(接入核验归 AIPOS-F143 接入门, 本处零回归)
     unknown = mutate_queue_task(gov, "claim", task_id="aipos-f308-c2", actor="exec.unknown.devhost", dry_run=False, profiles=profiles, with_records=True)
-    assert unknown.get("wrote") is not True and unknown["error_code"] == "CLAIM_INSTANCE_INVALID", "本项目有接入登记: 未接入实例拒"
+    assert not any("AIPOS-F308" in r and "裸角色名" in r for r in (unknown.get("blocking_reasons") or [])), unknown.get("blocking_reasons")
+    assert claim_instance_refusal(gov, "exec.unknown.devhost") is None
     step = derive_next_step("aipos-f308-c1", gov)
     assert step["derivable"] is False and "CLAIM_INSTANCE_INVALID" in json.dumps(step, ensure_ascii=False), "推导不派生裸角色名认领"
 
