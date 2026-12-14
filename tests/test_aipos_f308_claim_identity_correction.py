@@ -470,7 +470,7 @@ def test_item1_project_authorization_scope_judged_by_driver_identity_and_target_
     _write_gate_claim(gov, "aipos-f308-t1", owner_policy_ref="auth-acmeproj")  # 覆盖夹具 claim(真实记录 submitted_by 为空)
     preview = _fix(gov, dry_run=True)
     assert preview["ok"] and preview["verdict"] == "PASS", preview
-    assert preview["auth_scope"] == {"policy_ref": "auth-acmeproj", "applicable": True, "driver": DRIVER, "authorization_kind": "project_authorization",
+    assert preview["auth_scope"] == {"policy_ref": "auth-acmeproj", "applicable": True, "driver": DRIVER, "ref_kind": "project_authorization",
                                      "judged_by": "driver", "policy_id": "auth-acmeproj", "hosts": ["devhost"], "target_host": "devhost"}
     written = _fix(gov, dry_run=False, request_id="req-auth")
     assert written["ok"] and written["wrote"] is True and written["authorization"]["authorization_kind"] == "project_authorization"
@@ -533,7 +533,7 @@ def test_item1_legacy_envelope_accepts_driver_or_target(env: dict[str, Any]) -> 
     _case(env)
     _write_gate_claim(gov, "aipos-f308-t1", owner_policy_ref="pol_driver")
     preview = _fix(gov, dry_run=True)
-    assert preview["ok"] and preview["auth_scope"]["authorization_kind"] == "owner_autonomy_policy" and preview["auth_scope"]["policy_id"] == "pol_driver"
+    assert preview["ok"] and preview["auth_scope"]["ref_kind"] == "owner_autonomy_policy" and preview["auth_scope"]["policy_id"] == "pol_driver"
     assert _fix(gov, dry_run=False, request_id="req-pol")["wrote"] is True
     _write_card(gov, "aipos-f308-p1")
     _write_gate_claim(gov, "aipos-f308-p1", owner_policy_ref="pol_other")

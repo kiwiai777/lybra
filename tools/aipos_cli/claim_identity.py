@@ -345,14 +345,14 @@ def _original_scope_problem(root: Path, *, claim: dict[str, Any], target: str, r
         except (RoleRegistryReadError, UnknownRoleClass, ValueError, OSError) as exc:
             return f"原认领授权 {ref} 的驱动方 {driver!r} 身份不可判(fail-closed): {exc}", view
     if envelope_file:
-        view["authorization_kind"] = "owner_autonomy_policy"
+        view["ref_kind"] = "owner_autonomy_policy"  # 原认领引用的授权类型(不进记录 / 封印; 封印字段 authorization_kind 取调用方授权 auth)
         policy, reasons = select_envelope(root, identities=target_identities + driver_identities, task=task_obj, policy_id=ref, now=now)
         if policy is None:
             view["reasons"] = [str(r) for r in reasons]
             return "; ".join(str(r) for r in reasons) or "原认领信封不覆盖目标实例", view
         view["policy_id"] = str(policy.get("policy_id") or "")
         return "", view
-    view["authorization_kind"] = "project_authorization"
+    view["ref_kind"] = "project_authorization"
     if not driver_identities:
         return f"原认领依据项目授权 {ref}, 但驱动方身份不可推导(claim 记录无 submitted_by, 卡面无 created_by / draft_created_by)", view
     policy, reasons = select_envelope(root, identities=driver_identities, task=task_obj, policy_id=ref, now=now)
