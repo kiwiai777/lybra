@@ -40,7 +40,7 @@ from tools.aipos_cli.claim_identity import (  # noqa: E402
 )
 from tools.aipos_cli.draft_writer import apply_execution_defaults, publish_identity_refusals  # noqa: E402
 from tools.aipos_cli.frontmatter import require_frontmatter  # noqa: E402
-from tools.aipos_cli.next_resolver import _claimer_instance, _read_task_records, derive_next_step  # noqa: E402
+from tools.aipos_cli.next_resolver import _claimer_instance, _read_task_records, derive_next_step, kickoff_refusal  # noqa: E402
 from tools.aipos_cli.queue_mutation import mutate_queue_task  # noqa: E402
 from tools.aipos_cli.record_writer import record_dir, render_markdown  # noqa: E402
 from tools.aipos_cli.validator import validate_task  # noqa: E402
@@ -118,13 +118,13 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return {"gov": gov, "repo": repo, "home": home}
 
 
-def _land(gov: Path, instance: str, role: str) -> None:
+def _land(gov: Path, instance: str, role: str, *, harness: str = "pi") -> None:
     """接入日志 land 行(产品唯一渲染 _trail_line + 唯一写口 _write_trail_line; 含 workstation= 工位位置)。"""
     from tools.aipos_cli.enrollment import _trail_line, _write_trail_line, enrollment_trail_path
 
     host = instance.rsplit(".", 1)[-1]
     _write_trail_line(enrollment_trail_path(gov), _trail_line(action="land", code_id="enroll_fixture", role=role, instance=instance, project=PROJECT,
-                                                              by="(agent-enroll)", reason=f"fixture land harness=pi host={host} workstation=/workstations/{instance}"))
+                                                              by="(agent-enroll)", reason=f"fixture land harness={harness} host={host} workstation=/workstations/{instance}"))
 
 
 def _write_project_grant(gov: Path, *, drivers: list[str] | None = None, auth_id: str = "auth-acmeproj") -> Path:
@@ -140,6 +140,27 @@ def _write_project_grant(gov: Path, *, drivers: list[str] | None = None, auth_id
     }
     path = adir / "r0001.md"
     path.write_text(render_markdown(fm, "# Fixture Authorization\n"), encoding="utf-8")
+    return path
+
+
+def _grant_fm(*, drivers: list[str] | None = None, auth_id: str = "auth-acmeproj") -> dict[str, Any]:
+    """项目授权 r0001 的 frontmatter(与 _write_project_grant 同一形; 修订夹具据此叠加改动)。"""
+    return {
+        "record_type": "project_authorization", "authorization_id": auth_id, "revision": 1, "project": PROJECT, "status": "active",
+        "approved_by_owner": True, "owner_approval_ref": "Owner-approved-fixture", "action": "grant", "revised_at": "2026-12-10T00:00:00Z",
+        "active_from": "2026-01-01T00:00:00Z", "expires_at": "", "quota_mode": "observe", "max_tasks": 0,
+        "lanes": [{"repo": REPO_NAME, "task_modes": ["code", "validation", "docs", "governance"], "drivers": drivers or [DRIVER]}],
+        "hosts": ["devhost"], "launch_harnesses": ["pi", "claude-code"], "zones_open": [], "supersedes_policies": [], "previous_revision": None,
+        "notes": "fixture project authorization",
+    }
+
+
+def _revise_grant(gov: Path, changes: dict[str, Any], *, revision: int = 2, auth_id: str = "auth-acmeproj") -> Path:
+    """项目授权追加修订 r000N(覆盖 r0001; 维度改动 = changes)。"""
+    fm = {**_grant_fm(auth_id=auth_id), **changes, "revision": revision, "previous_revision": revision - 1, "action": "revise",
+          "revised_at": "2026-12-12T00:00:00Z"}
+    path = gov / "5_tasks" / "authorizations" / auth_id / f"r{revision:04d}.md"
+    path.write_text(render_markdown(fm, f"# Fixture Authorization r{revision}\n"), encoding="utf-8")
     return path
 
 
@@ -164,12 +185,13 @@ def _write_card(gov: Path, task_id: str, *, queue_state: str = "claimed", claime
 
 
 def _write_gate_claim(gov: Path, task_id: str, *, claim_id: str = "claim_20261214_100000_executor", canonical: str = BARE,
-                      actor: str = BARE) -> Path:
-    """实撞形 claim 记录: 只有 canonical_agent_instance(裸角色名), 无 agent_instance。"""
+                      actor: str = BARE, owner_policy_ref: str = "", submitted_by: str = "") -> Path:
+    """实撞形 claim 记录: 只有 canonical_agent_instance(裸角色名), 无 agent_instance; owner_policy_ref / submitted_by 默认同真实记录(空)。"""
     cdir = record_dir(gov, "claims", task_id)
     cdir.mkdir(parents=True, exist_ok=True)
     fm = {"record_type": RecordType.CLAIM_LOG, "claim_id": claim_id, "task_id": task_id, "actor": actor, "canonical_agent_instance": canonical,
-          "claim_policy": "actor_canonical", "owner_policy_ref": "", "claimed_at": "2026-12-14T10:00:00Z", "session_id": f"session_{task_id}_ccccdddd"}
+          "claim_policy": "actor_canonical", "owner_policy_ref": owner_policy_ref, "claimed_at": "2026-12-14T10:00:00Z", "session_id": f"session_{task_id}_ccccdddd",
+          "submitted_by": submitted_by}
     cpath = cdir / f"{claim_id}.md"
     cpath.write_text(render_markdown(fm, f"# Claim {claim_id}\n"), encoding="utf-8")
     return cpath
@@ -434,3 +456,234 @@ def test_schema_declarations() -> None:
     assert en and not any(CJK_RE.search(str(v)) for v in en.values()), "en 文案零 CJK"
     assert load_schema("enums")["claim_identity"]["basis"] == ["correction", "claim_record", "card"]
     assert load_schema("transitions")["record_authenticity"]["submission_identity"]["effective_identity_rule"], "transitions 声明有效身份规则"
+
+
+# ---------------------------------------------------------------------------
+# 件① 原认领授权范围 — AIPOS-F308R P0 回归: 项目授权按驱动方身份判 + 目标主机核验
+# ---------------------------------------------------------------------------
+
+def test_item1_project_authorization_scope_judged_by_driver_identity_and_target_host(env: dict[str, Any]) -> None:
+    """实撞形: claim 记录 owner_policy_ref 指向项目授权(车道 drivers = 派发顾问, hosts = [devhost]), 执行实例不是 drivers。
+    按驱动方身份(claim.submitted_by → 卡面 created_by)判授权有效 + 车道 / 任务类型覆盖, 另核目标实例主机 ∈ hosts。"""
+    gov = env["gov"]
+    _case(env)
+    _write_gate_claim(gov, "aipos-f308-t1", owner_policy_ref="auth-acmeproj")  # 覆盖夹具 claim(真实记录 submitted_by 为空)
+    preview = _fix(gov, dry_run=True)
+    assert preview["ok"] and preview["verdict"] == "PASS", preview
+    assert preview["auth_scope"] == {"policy_ref": "auth-acmeproj", "applicable": True, "driver": DRIVER, "authorization_kind": "project_authorization",
+                                     "judged_by": "driver", "policy_id": "auth-acmeproj", "hosts": ["devhost"], "target_host": "devhost"}
+    written = _fix(gov, dry_run=False, request_id="req-auth")
+    assert written["ok"] and written["wrote"] is True and written["authorization"]["authorization_kind"] == "project_authorization"
+    assert effective_claim_identity(gov, "aipos-f308-t1")["instance"] == EXEC_INST
+    # claim 记录带 submitted_by(门生记录的提交身份)= 驱动方第一来源, 优先于卡面 created_by
+    _write_card(gov, "aipos-f308-a1", extra={"created_by": "advisor.acmeproj.otherhost"})
+    _write_gate_claim(gov, "aipos-f308-a1", owner_policy_ref="auth-acmeproj", submitted_by=DRIVER)
+    assert _fix(gov, task_id="aipos-f308-a1", dry_run=True)["auth_scope"]["driver"] == DRIVER
+    # 目标主机越界: exec.acmeproj.otherhost 不在 hosts=[devhost] → 拒, 零写入, 已落补正记录不变
+    out = _fix(gov, target_instance=EXEC_INST_2, dry_run=False, request_id="req-host")
+    assert out["verdict"] == "BLOCK" and out["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and out["wrote"] is False, out
+    assert "otherhost" in out["reason"] and "devhost" in out["reason"]
+    assert sorted(p.name for p in record_dir(gov, RECORD_KIND, "aipos-f308-t1").iterdir()) == [Path(written["record_path"]).name]
+
+
+def test_item1_project_authorization_revoked_expired_or_uncovered_refused_zero_writes(env: dict[str, Any]) -> None:
+    """授权被撤销 / 到期 / 车道任务类型不覆盖 / 驱动方不在车道 → 全部拒 CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE, 零写入, 原卡与 claim 记录不动。"""
+    gov = env["gov"]
+    card, claim = _case(env)
+    _write_gate_claim(gov, "aipos-f308-t1", owner_policy_ref="auth-acmeproj")
+    shas = (_sha256(card), _sha256(claim))
+    cases = {
+        "revoked": dict(status="revoked"),
+        "expired": dict(expires_at="2026-12-01T00:00:00Z"),
+        "lane_task_mode_uncovered": dict(lanes=[{"repo": REPO_NAME, "task_modes": ["docs"], "drivers": [DRIVER]}]),
+        "driver_not_in_lane": dict(lanes=[{"repo": REPO_NAME, "task_modes": ["code", "docs"], "drivers": [AUDIT_INST]}]),
+    }
+    for label, changes in cases.items():
+        _revise_grant(gov, changes)
+        res = _fix(gov, dry_run=False, request_id=f"req-{label}")
+        assert res["verdict"] == "BLOCK" and res["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and res["wrote"] is False, (label, res)
+        assert res["auth_scope"]["judged_by"] == "driver" and res["auth_scope"]["reasons"], label
+        assert not record_dir(gov, RECORD_KIND, "aipos-f308-t1").exists(), label
+    assert (_sha256(card), _sha256(claim)) == shas
+    # 驱动方身份不可推导(claim 无 submitted_by 且卡面无 created_by / draft_created_by)= 拒(fail-closed)
+    _write_card(gov, "aipos-f308-n1", extra={"created_by": None})
+    _write_gate_claim(gov, "aipos-f308-n1", owner_policy_ref="auth-acmeproj")
+    nodriver = _fix(gov, task_id="aipos-f308-n1", dry_run=True)
+    assert nodriver["verdict"] == "BLOCK" and nodriver["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and "驱动方身份不可推导" in nodriver["reason"]
+    # 驱动方身份不可判(卡面 created_by 不是本项目已登记角色的实例)= 拒(fail-closed)
+    _write_card(gov, "aipos-f308-n2", extra={"created_by": "somebody.example.org"})
+    _write_gate_claim(gov, "aipos-f308-n2", owner_policy_ref="auth-acmeproj")
+    unknown = _fix(gov, task_id="aipos-f308-n2", dry_run=True)
+    assert unknown["verdict"] == "BLOCK" and unknown["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and "身份不可判" in unknown["reason"]
+
+
+def test_item1_legacy_envelope_accepts_driver_or_target(env: dict[str, Any]) -> None:
+    """旧 owner_autonomy_policy 信封(agent_or_role 写驱动方): 目标实例或驱动方被覆盖即可; 两者都不覆盖 = 拒。"""
+    from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
+
+    gov = env["gov"]
+    pol_dir = gov / "5_tasks" / "policies"
+    pol_dir.mkdir(parents=True, exist_ok=True)
+    (pol_dir / "pol_driver.md").write_text(build_autonomy_policy_markdown(
+        policy_id="pol_driver", agent_or_role=DRIVER, active_from="2026-01-01T00:00:00Z", expires_at="2999-01-01T00:00:00Z",
+        max_tasks=20, owner_approval_ref="test-envelope", task_selector_task_mode="code"), encoding="utf-8")
+    (pol_dir / "pol_other.md").write_text(build_autonomy_policy_markdown(
+        policy_id="pol_other", agent_or_role="advisor.acmeproj.otherhost", active_from="2026-01-01T00:00:00Z", expires_at="2999-01-01T00:00:00Z",
+        max_tasks=20, owner_approval_ref="test-envelope", task_selector_task_mode="code"), encoding="utf-8")
+    _case(env)
+    _write_gate_claim(gov, "aipos-f308-t1", owner_policy_ref="pol_driver")
+    preview = _fix(gov, dry_run=True)
+    assert preview["ok"] and preview["auth_scope"]["authorization_kind"] == "owner_autonomy_policy" and preview["auth_scope"]["policy_id"] == "pol_driver"
+    assert _fix(gov, dry_run=False, request_id="req-pol")["wrote"] is True
+    _write_card(gov, "aipos-f308-p1")
+    _write_gate_claim(gov, "aipos-f308-p1", owner_policy_ref="pol_other")
+    other = _fix(gov, task_id="aipos-f308-p1", dry_run=False, request_id="req-pol2")
+    assert other["verdict"] == "BLOCK" and other["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and other["wrote"] is False, other
+    assert not record_dir(gov, RECORD_KIND, "aipos-f308-p1").exists()
+
+
+# ---------------------------------------------------------------------------
+# ★验收 行为: (a) 补正前拒 (b) 原分支 / 工作树完好 (c) 补正后全链指向目标实例 (e) 三门禁负例零写入
+# ---------------------------------------------------------------------------
+
+def _kickoff(gov: Path, task_id: str, actor: str) -> tuple[dict[str, str] | None, dict[str, Any]]:
+    """kickoff_refusal 全参形 + render_kickoff_brief 实跑 → (refusal | None, {ok, instance} | {ok: False, code, message})。"""
+    from tools.aipos_cli.subagent_kickoff import KickoffRefused, render_kickoff_brief
+
+    fm = require_frontmatter(gov / "5_tasks" / "queue" / "claimed" / f"{task_id}.md")[0]
+    refusal = kickoff_refusal(gov, task_id, actor, queue_state="claimed", card_frontmatter=fm)
+    try:
+        brief = render_kickoff_brief(gov, task_id, role="executor")
+        return refusal, {"ok": True, "instance": brief["instance"]}
+    except KickoffRefused as exc:
+        return refusal, {"ok": False, "code": exc.code, "message": str(exc)}
+
+
+def _ownership_blocked(gov: Path, task_id: str, actor: str) -> bool:
+    """门侧账务动词(return / finalize / close)加载卡时的归属核验入口。"""
+    from tools.aipos_cli.board_adapter import _load_validated_task
+
+    return "Task is claimed by another actor" in _load_validated_task(repo_root=gov, task_id=task_id, path=None, actor=actor)[0]["blocking_reasons"]
+
+
+def _n5_records(gov: Path, task_id: str) -> None:
+    """执行卡推到 finalize 之后(N5): return / dispatch / verdict(PASS) / finalization 记录齐(式样同 test_aipos_f73e._n5_records,
+    但不另写 claim 记录——本卡 claim 记录已由夹具给出且补正记录绑定其 claim_id)。"""
+    from test_aipos_f73d_loop_driver import _fm, _ts, _write
+
+    rec = gov / "5_tasks" / "records"
+    _write(rec / "returns" / task_id / f"return_{task_id}_{_ts()}_{EXEC_INST}.md",
+           _fm({"record_type": "return", "task_id": task_id, "return_id": f"return_{task_id}_x", "agent_instance": EXEC_INST,
+                "returned_at": "2026-12-14T13:00:00Z", "return_status": "returned"}))
+    _write(rec / "audit_dispatches" / f"{task_id}R" / "dispatch_x.md",
+           _fm({"record_type": "audit_dispatch", "dispatch_id": "d", "reviewed_task_id": task_id, "dispatched_at": "2026-12-14T13:30:00Z"}))
+    _write(rec / "audit_verdicts" / task_id / "verdict_x.md",
+           _fm({"record_type": "audit_verdict_record", "verdict_id": f"verdict_{task_id}_x", "verdict": "PASS",
+                "reviewed_task_id": task_id, "auditor_instance": AUDIT_INST, "verdict_at": "2026-12-14T14:00:00Z"}))
+    _write(rec / "finalizations" / task_id / "finalization_20261214_150000.md",
+           _fm({"record_type": "finalization_record", "task_id": task_id, "finalized_at": "2026-12-14T15:00:00Z",
+                "deploy_status": "deployed", "commit": "c" * 40, "merge_commit": "c" * 40}))
+
+
+def test_acceptance_a_b_before_correction_kickoff_refused_and_branch_worktree_preserved(env: dict[str, Any]) -> None:
+    gov, repo = env["gov"], env["repo"]
+    card, claim = _case(env)
+    card_sha, claim_sha = _sha256(card), _sha256(claim)
+    # (a) 补正前: 有效身份 = claim 记录里的裸角色名 → 目标实例 kickoff 拒 NOT_MINE; 开工稿以裸角色名拉章程必拒(KICKOFF_CHARTER_REFUSED)
+    refusal, brief = _kickoff(gov, "aipos-f308-t1", EXEC_INST)
+    assert refusal and refusal["code"] == "NOT_MINE" and f"认领实例={BARE}" in refusal["reason"] and f"本实例={EXEC_INST}" in refusal["reason"]
+    assert brief["ok"] is False and brief["code"] == "KICKOFF_CHARTER_REFUSED" and f"实例 {BARE} 的章程不可取" in brief["message"], brief
+    bare_refusal, bare_brief = _kickoff(gov, "aipos-f308-t1", BARE)
+    assert bare_refusal is None and bare_brief["ok"] is False and bare_brief["code"] == "KICKOFF_CHARTER_REFUSED", "裸角色名自己也开不了工"
+    assert _ownership_blocked(gov, "aipos-f308-t1", EXEC_INST), "补正前账务归属核验把目标实例当他人"
+    # (b) 既有 card/<id> 分支 + 干净工作树: 预演 branch_match, 确认后分支 sha / 工作树 HEAD / status --porcelain / worktree 列表一字不动
+    _git(repo, "branch", "card/aipos-f308-t1", "main")
+    wt = repo / ".worktrees" / "aipos-f308-t1"
+    _git(repo, "worktree", "add", str(wt), "card/aipos-f308-t1")
+    before = {"branch": _git(repo, "rev-parse", "card/aipos-f308-t1"), "head": _git(wt, "rev-parse", "HEAD"), "list": _git(repo, "worktree", "list", "--porcelain")}
+    preview = _fix(gov, dry_run=True)
+    assert preview["ok"] and preview["worktree"]["state"] == "branch_match", preview["worktree"]
+    assert Path(preview["worktree"]["path"]) == wt and preview["worktree"]["branch"] == "card/aipos-f308-t1" and preview["worktree"]["head"] == before["head"]
+    assert not record_dir(gov, RECORD_KIND, "aipos-f308-t1").exists()
+    written = _fix(gov, dry_run=False, request_id="req-wt")
+    assert written["ok"] and written["wrote"] is True and written["worktree"]["state"] == "branch_match"
+    assert _git(repo, "rev-parse", "card/aipos-f308-t1") == before["branch"] and _git(wt, "rev-parse", "HEAD") == before["head"]
+    assert subprocess.run(["git", "-C", str(wt), "status", "--porcelain"], capture_output=True, text=True, check=True).stdout == ""
+    assert _git(repo, "worktree", "list", "--porcelain") == before["list"] and (wt / "src" / "app.py").is_file()
+    assert (_sha256(card), _sha256(claim)) == (card_sha, claim_sha)
+    _git(repo, "worktree", "remove", str(wt))
+
+
+def test_acceptance_c_after_correction_kickoff_and_ledger_derivations_point_to_target(env: dict[str, Any]) -> None:
+    from test_aipos_f73d_loop_driver import _substantive_return, _write
+
+    gov = env["gov"]
+    card, _claim = _case(env)
+    assert _fix(gov, dry_run=False, request_id="req-c")["wrote"] is True
+    fm = require_frontmatter(card)[0]
+    # kickoff: 目标实例本人可开工; 他人拒 NOT_MINE 且指名目标实例; 开工稿实例单源 = 目标实例
+    assert kickoff_refusal(gov, "aipos-f308-t1", EXEC_INST, queue_state="claimed", card_frontmatter=fm) is None
+    other = kickoff_refusal(gov, "aipos-f308-t1", EXEC_INST_2, queue_state="claimed", card_frontmatter=fm)
+    assert other and other["code"] == "NOT_MINE" and f"认领实例={EXEC_INST}" in other["reason"] and f"本实例={EXEC_INST_2}" in other["reason"]
+    assert effective_claim_identity(gov, "aipos-f308-t1", fm, allow_card_fallback=True)["instance"] == EXEC_INST
+    _refusal, brief = _kickoff(gov, "aipos-f308-t1", EXEC_INST)
+    assert (brief["ok"] is True and brief["instance"] == EXEC_INST) or \
+           (brief["ok"] is False and brief["code"] == "KICKOFF_CHARTER_REFUSED" and brief["message"].startswith(f"实例 {EXEC_INST} 的章程不可取")), brief
+    assert f"实例 {BARE} 的" not in brief.get("message", "")
+    # 账务归属核验(门侧 return / finalize / close 加载入口): 目标实例本人放行, 他人仍拦; 认领实例单源 = 目标实例
+    assert not _ownership_blocked(gov, "aipos-f308-t1", EXEC_INST) and _ownership_blocked(gov, "aipos-f308-t1", EXEC_INST_2)
+    assert _claimer_instance(_read_task_records(gov, "aipos-f308-t1")) == EXEC_INST
+    # return(N2): 交回薄壳命令 actor / agent_instance = 目标实例
+    _write(gov / "task_cards" / "aipos-f308-t1" / "RETURN.md", _substantive_return("aipos-f308-t1"))
+    ret = derive_next_step("aipos-f308-t1", gov)
+    assert ret["derivable"] and ret["verb"] == "lybra_queue_return_dry_run", ret
+    assert f"--actor {EXEC_INST}" in ret["shell_command"] and f"--agent-instance {EXEC_INST}" in ret["shell_command"], ret["shell_command"]
+    # close(N5→N6) / finalize(N4→N5): actor = 目标实例; 驱动方 / 裸角色名 / 他人都不进账务命令
+    _n5_records(gov, "aipos-f308-t1")
+    close = derive_next_step("aipos-f308-t1", gov)
+    assert close["derivable"] and close["verb"] == "lybra_queue_close_dry_run" and f"--actor {EXEC_INST}" in close["command"], close
+    for path in (gov / "5_tasks" / "records" / "finalizations" / "aipos-f308-t1").glob("*.md"):
+        path.unlink()
+    fin = derive_next_step("aipos-f308-t1", gov)
+    assert fin["derivable"] and fin["verb"] == "lybra_finalize" and f"--actor {EXEC_INST}" in fin["command"], fin
+    for step in (ret, close, fin):
+        cmd = step.get("shell_command") or step["command"]
+        assert all(f"--actor {who}" not in cmd for who in (DRIVER, BARE, EXEC_INST_2, AUDIT_INST)), cmd
+
+
+def test_acceptance_e_loop_active_refused_zero_writes(env: dict[str, Any]) -> None:
+    from test_aipos_f234_in_transit_truth import _run_record
+    from tools.aipos_cli import loop_run_record as lrr
+
+    gov = env["gov"]
+    card, claim = _case(env)
+    shas = (_sha256(card), _sha256(claim))
+    _run_record(gov, "aipos-f308-t1", status="running", pid=os.getpid(), fingerprint=lrr.process_fingerprint(os.getpid()))
+    for dry in (True, False):
+        res = _fix(gov, dry_run=dry, request_id="req-loop")
+        assert res["verdict"] == "BLOCK" and res["error_code"] == "CLAIM_IDENTITY_LOOP_ACTIVE" and res["wrote"] is False, res
+    assert not record_dir(gov, RECORD_KIND, "aipos-f308-t1").exists() and (_sha256(card), _sha256(claim)) == shas
+
+
+def test_acceptance_e_execution_mode_mismatch_refused_zero_writes(env: dict[str, Any]) -> None:
+    gov = env["gov"]
+    sub = "exec.acmeproj.subhost"
+    _land(gov, sub, "executor", harness="claude-code")  # 以子 agent 拉起方式接入 = 子 agent 类
+    card = _write_card(gov, "aipos-f308-m1", extra={"task_mode": "docs", "lane": {"repo": REPO_NAME, "paths": ["docs/"], "roles": ["executor"]}})
+    claim = _write_gate_claim(gov, "aipos-f308-m1")
+    shas = (_sha256(card), _sha256(claim))
+    for dry in (True, False):
+        res = _fix(gov, task_id="aipos-f308-m1", target_instance=sub, dry_run=dry, request_id="req-mode")
+        assert res["verdict"] == "BLOCK" and res["error_code"] == "CLAIM_IDENTITY_EXECUTION_MODE_MISMATCH" and res["wrote"] is False, res
+    assert not record_dir(gov, RECORD_KIND, "aipos-f308-m1").exists() and (_sha256(card), _sha256(claim)) == shas
+
+
+def test_acceptance_e_out_of_auth_scope_refused_zero_writes(env: dict[str, Any]) -> None:
+    gov = env["gov"]
+    card = _write_card(gov, "aipos-f308-o1")
+    claim = _write_gate_claim(gov, "aipos-f308-o1", owner_policy_ref="auth-acmeproj")  # hosts = [devhost]
+    shas = (_sha256(card), _sha256(claim))
+    for dry in (True, False):
+        res = _fix(gov, task_id="aipos-f308-o1", target_instance=EXEC_INST_2, dry_run=dry, request_id="req-scope")
+        assert res["verdict"] == "BLOCK" and res["error_code"] == "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE" and res["wrote"] is False, res
+    assert not record_dir(gov, RECORD_KIND, "aipos-f308-o1").exists() and (_sha256(card), _sha256(claim)) == shas

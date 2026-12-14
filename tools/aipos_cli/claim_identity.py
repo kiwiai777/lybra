@@ -313,22 +313,60 @@ def _caller_authorization(root: Path, *, actor: str, project: str, task_id: str,
 
 def _original_scope_problem(root: Path, *, claim: dict[str, Any], target: str, role_name: str, card_fm: dict[str, Any], task_id: str, project: str,
                             now: Any) -> tuple[str, dict[str, Any]]:
-    """目标实例是否仍在原认领所依据的授权范围内: 原认领 owner_policy_ref 指向本项目一份授权 / 信封时, 目标实例身份须被其覆盖
-    (autonomy_policy.select_envelope 唯一判定); 原认领无授权引用(Owner 逐卡确认 / 人肉期)= 不适用。返回 (问题描述, 视图)。"""
-    from tools.aipos_cli.autonomy_policy import is_authorization_id, policies_dir, select_envelope
+    """目标实例是否仍在原认领所依据的授权范围内(autonomy_policy.select_envelope 唯一判定; 原认领 owner_policy_ref 无授权引用 = 不适用)。
+
+    AIPOS-F308R P0: 原认领引用**项目授权**(project_authorization)时, 执行 / 审计实例不是车道 drivers(车道登记的是驱动方 advisor / audit 派发实例),
+    按目标实例判会让所有真实授权卡误拒 CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE。故:
+      - 授权有效性(撤销 / 未生效 / 到期 / 项目)与车道 + 任务类型覆盖按**驱动方身份**判(驱动方 = claim 记录 submitted_by → 卡面派发顾问
+        card_dispatch_advisor: created_by → draft_created_by; 驱动方身份集合 = autonomy_policy.driver_envelope_identities 唯一构造);
+      - 目标实例主机(实例名 host 段, 与 autonomy_policy.card_host 同一解析)须 ∈ 授权 hosts(hosts 非空且不含 * 时); 越界 = 拒。
+    原认领引用旧信封(owner_autonomy_policy): 目标实例或驱动方身份被覆盖即可(信封 agent_or_role 写驱动方, 原按目标判同样误拒)。
+    驱动方身份不可推导 / 不可判 = 拒(fail-closed)。返回 (问题描述, 视图)。"""
+    from tools.aipos_cli.autonomy_policy import driver_envelope_identities, is_authorization_id, policies_dir, select_envelope
+    from tools.aipos_cli.custom_roles import RoleRegistryReadError, UnknownRoleClass, resolve_instance_role_class
+    from tools.aipos_cli.enrollment import card_dispatch_advisor
+    from tools.aipos_cli.naming_profile import parse_instance_name
 
     ref = str(claim.get("owner_policy_ref") or "").strip()
     view: dict[str, Any] = {"policy_ref": ref or None, "applicable": False}
-    if not ref or not ((policies_dir(root) / f"{ref}.md").is_file() or is_authorization_id(root, ref)):
+    envelope_file = (policies_dir(root) / f"{ref}.md").is_file() if ref else False
+    if not ref or not (envelope_file or is_authorization_id(root, ref)):
         return "", view
     view["applicable"] = True
     task_obj = {"task_id": task_id, "task_mode": str(card_fm.get("task_mode") or ""), "project": project,
                 "reviewed_task_id": str(card_fm.get("reviewed_task_id") or ""), "lane": card_fm.get("lane") if isinstance(card_fm.get("lane"), dict) else {}}
-    policy, reasons = select_envelope(root, identities=[(target, target, role_name)], task=task_obj, policy_id=ref, now=now)
+    target_identities: list[tuple[str, str, str | None]] = [(target, target, role_name)]
+    driver = next((str(value or "").strip() for value in (claim.get("submitted_by"), card_dispatch_advisor(card_fm)) if str(value or "").strip()), "")
+    view["driver"] = driver or None
+    driver_identities: list[tuple[str, str, str | None]] = []
+    if driver:
+        try:
+            driver_identities = driver_envelope_identities(driver, *resolve_instance_role_class(driver, root, required=True))
+        except (RoleRegistryReadError, UnknownRoleClass, ValueError, OSError) as exc:
+            return f"原认领授权 {ref} 的驱动方 {driver!r} 身份不可判(fail-closed): {exc}", view
+    if envelope_file:
+        view["authorization_kind"] = "owner_autonomy_policy"
+        policy, reasons = select_envelope(root, identities=target_identities + driver_identities, task=task_obj, policy_id=ref, now=now)
+        if policy is None:
+            view["reasons"] = [str(r) for r in reasons]
+            return "; ".join(str(r) for r in reasons) or "原认领信封不覆盖目标实例", view
+        view["policy_id"] = str(policy.get("policy_id") or "")
+        return "", view
+    view["authorization_kind"] = "project_authorization"
+    if not driver_identities:
+        return f"原认领依据项目授权 {ref}, 但驱动方身份不可推导(claim 记录无 submitted_by, 卡面无 created_by / draft_created_by)", view
+    policy, reasons = select_envelope(root, identities=driver_identities, task=task_obj, policy_id=ref, now=now)
     if policy is None:
+        view["judged_by"] = "driver"
         view["reasons"] = [str(r) for r in reasons]
-        return "; ".join(str(r) for r in reasons) or "原认领授权不覆盖目标实例", view
+        return "; ".join(str(r) for r in reasons) or "原认领授权已失效或不覆盖本卡车道", view
+    view["judged_by"] = "driver"
     view["policy_id"] = str(policy.get("policy_id") or policy.get("authorization_id") or "")
+    hosts = [str(h).strip() for h in (policy.get("hosts") or []) if str(h).strip()]
+    target_host = str((parse_instance_name(target) or {}).get("host") or "").strip()
+    view["hosts"], view["target_host"] = hosts, target_host
+    if hosts and "*" not in hosts and target_host not in hosts:
+        return f"目标实例 {target} 的主机 {target_host or '(不可解析)'} 不在原认领授权 {ref} 的 hosts {hosts} 内", view
     return "", view
 
 
