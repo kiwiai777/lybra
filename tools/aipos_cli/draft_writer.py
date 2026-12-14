@@ -315,8 +315,22 @@ def apply_execution_defaults(metadata: dict[str, Any], repo_root: Path) -> list[
         enrollment.dispatch_harness; 都没有 = 拒, 出口 = 卡稿显式给 harness 或按向导 --executor-mode subagent 接入)。
       - audit_by 缺且卡要审计(audit ≠ none)→ auditor(审计恒为声明的独立 pi 审计工位)。"""
     execution, reasons = _execution_or_reasons(repo_root)
-    if reasons or execution is None:
+    if reasons:
         return reasons
+    # AIPOS-F308: 起草自动对齐——agent_instance 写成裸角色名(如 executor)而 assigned_to 已是具体实例 = agent_instance 对齐为 assigned_to
+    # (只改 agent_instance; 放在「未声明 execution = 不动」之前: 任何项目都不让裸角色名当实例); 两者皆裸 = 留给 publish_identity_refusals 拒
+    from tools.aipos_cli.claim_identity import bare_role_name
+
+    try:
+        bare_instance, _cls = bare_role_name(metadata.get("agent_instance"), repo_root)
+        bare_assigned, _cls2 = bare_role_name(metadata.get("assigned_to"), repo_root)
+    except (RuntimeError, ValueError) as exc:  # RoleRegistryReadError / 角色解析失败: fail-closed
+        return [f"AIPOS-F308: 角色注册表读不出, 起草缺省不可判(fail-closed): {exc}"]
+    assigned_now = str(metadata.get("assigned_to") or "").strip()
+    if bare_instance and assigned_now and not bare_assigned:
+        metadata["agent_instance"] = assigned_now
+    if execution is None:
+        return []
     from tools.aipos_cli.enrollment import card_dispatch_advisor, dispatch_harness
     from tools.aipos_cli.execution_division import pi_undeclared_refusal
     from tools.aipos_cli.workspace_config import EXECUTION_MODE_PI, execution_wants_pi, project_execution_routing
@@ -518,6 +532,24 @@ def publish_identity_refusals(repo_root: Path, metadata: dict[str, Any], *,
 
     lane_refusal = multi_repo_lane_refusal(repo_root, draft_metadata if draft_metadata is not None else metadata)
     lane_refusals = [lane_refusal] if lane_refusal else []
+    # AIPOS-F308 件③: 裸角色名(如 executor)冒充实例 = 任何项目无条件拒(不受适用性门限制); 判据唯一实现 claim_identity.bare_role_name,
+    # 错误码 PUBLISH_AGENT_INSTANCE_INVALID(与认领入口 CLAIM_INSTANCE_INVALID 同判据); 注册表读不出 = 拒(fail-closed)
+    from tools.aipos_cli.claim_identity import bare_role_message, bare_role_name
+
+    bare_refusals: list[str] = []
+    for key in ("assigned_to", "audit_by", "agent_instance"):
+        name = str(metadata.get(key) or "").strip()
+        if not name:
+            continue
+        try:
+            is_bare, role_class = bare_role_name(name, repo_root)
+        except (RuntimeError, ValueError) as exc:
+            bare_refusals.append(f"AIPOS-F308 PUBLISH_AGENT_INSTANCE_INVALID: {key}={name} 角色注册表读不出, 身份不可判(fail-closed): {exc}")
+            continue
+        if is_bare:
+            bare_refusals.append(f"AIPOS-F308 PUBLISH_AGENT_INSTANCE_INVALID: {key}={name}: {bare_role_message(name, role_class)}")
+    if bare_refusals:
+        return [*lane_refusals, *bare_refusals], {"applied": True, "bare_role_name": True}
     execution, reasons = _execution_or_reasons(repo_root)
     if reasons:
         return [*lane_refusals, *reasons], {"applied": True}
@@ -527,7 +559,15 @@ def publish_identity_refusals(repo_root: Path, metadata: dict[str, Any], *,
     task_mode = str(metadata.get("task_mode") or "").strip()
     # AIPOS-F256 件②: 发卡核分工(与起草 / 认领 / 开工稿 / 交回同一判定; 卡面执行方属子 agent 类而 task_mode 为非代码 = 拒并给出口)
     refusals: list[str] = _division_refusals(repo_root, metadata, stage="publish", execution=execution)
-    checks: list[tuple[str, str, bool]] = [("assigned_to", str(metadata.get("assigned_to") or "").strip(), harness == "pi")]
+    assigned_name = str(metadata.get("assigned_to") or "").strip()
+    checks: list[tuple[str, str, bool]] = [("assigned_to", assigned_name, harness == "pi")]
+    # AIPOS-F308 件③: agent_instance 与具体 assigned_to 矛盾(两者都给且不同)= 拒; 只给 agent_instance = 按已接入实例核(与 assigned_to 同判)
+    agent_instance = str(metadata.get("agent_instance") or "").strip()
+    if agent_instance and assigned_name and agent_instance != assigned_name:
+        refusals.append(f"AIPOS-F308 PUBLISH_AGENT_INSTANCE_INVALID: agent_instance={agent_instance} 与 assigned_to={assigned_name} 矛盾(发卡只写一个执行者, "
+                        "agent_instance 缺省 = assigned_to)")
+    elif agent_instance and not assigned_name:
+        checks.append(("agent_instance", agent_instance, harness == "pi"))
     auditor = str(metadata.get("audit_by") or "").strip()
     from tools.aipos_cli.next_resolver import task_mode_independent_audit
 

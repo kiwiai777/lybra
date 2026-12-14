@@ -270,7 +270,17 @@ def _load_validated_task(
     else:
         assert path is not None
         task = load_task_by_path(path, repo_root)
-    validated = validate_single_task(task, tasks=tasks, current_actor=actor, records=records, profiles=profiles)
+    # AIPOS-F308: 归属比对身份 = 该卡有效认领身份(本轮补正 > 本轮 claim 记录; 禁回落卡面)——无记录 = None(历史行为: 比对卡面 claimed_by)
+    claim_identity: str | None = None
+    if actor and task_id and str(task.get("queue_state") or task.get("metadata", {}).get("status") or "") == "claimed":
+        from tools.aipos_cli.claim_identity import effective_claim_identity
+        from tools.aipos_cli.frontmatter import FrontmatterReadError
+
+        try:
+            claim_identity = str(effective_claim_identity(repo_root, task_id, task.get("metadata"))["instance"] or "").strip() or None
+        except (FrontmatterReadError, ValueError, OSError):
+            claim_identity = None  # 记录读不出: 本处不判(下游账务动词 _claimer_instance 同源 fail-closed)
+    validated = validate_single_task(task, tasks=tasks, current_actor=actor, records=records, profiles=profiles, claim_identity=claim_identity)
     return validated, tasks, records, profiles, task
 
 
@@ -3417,6 +3427,12 @@ def _build_return_preview(
         blocking_reasons.append("For the first Supervised MCP return slice, actor must equal canonical agent_instance")
 
     claimed_by = str(source_metadata.get("claimed_by") or "")
+    # AIPOS-F308: 归属比对 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by)——卡面错名经补正后以补正为准
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    effective_instance = str(effective_claim_identity(repo_root, selected_task_id, source_metadata)["instance"] or "").strip()
+    if effective_instance:
+        claimed_by = effective_instance
     task_agent_instance = str(source_metadata.get("agent_instance") or "")
     if claimed_by:
         if not actor_matches_task_actor(canonical_agent_instance, claimed_by, profiles):

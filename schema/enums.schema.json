@@ -257,9 +257,14 @@
         {
           "value": "owner_challenge",
           "description": "AIPOS-F303: Owner Tier3 one-time challenge record (<home_root>/_lybra/challenges/<challenge_id>.md; declared verbs.schema lybra_owner_delegation)"
+        },
+        {
+          "value": "claim_identity_correction",
+          "description": "AIPOS-F308: 已认领任务认领身份补正的不可变追加记录(records/claim_identity_corrections/<task_id>/corr_<ts>_<short>.md, 只追加不改史, 原卡 / 原认领记录 / 分支 / 工作树一律保留; `lybra queue fix-claim-identity --confirm` 写出; 声明 verbs.schema lybra_queue_fix_claim_identity 与 transitions.schema record_locations.kinds.claim_identity_corrections; 唯一实现 claim_identity.fix_claim_identity; 唯一有效身份推导 claim_identity.effective_claim_identity)"
         }
       ]
     },
+
     "role_category": {
       "description": "Agent role categories。AIPOS-F104 件③: 本枚举是 schema/roles.schema.json roles[].role 的投影(角色类唯一定义在 roles.schema; 供 $enum 引用, 如 config.schema role.json role), 值集必须与 roles.schema 一致——新角色先加 roles.schema 再补本列表, 不变量夹具 tests/test_aipos_f104_enum_projection_invariant.py 锁一致。",
       "projection_of": "roles.schema.json roles[].role",
@@ -986,5 +991,28 @@
         }
       ]
     }
+  },
+  "claim_identity": {
+  "description": "AIPOS-F308: 已认领任务的有效认领身份(effective claim identity)与认领身份补正的单源声明。有效身份优先级 basis(前者优先): correction = 本轮最新 claim_identity_correction 的 target_instance(claim_id 须等于本轮最新认领记录) > claim_record = 本轮最新门生 claim 记录的 agent_instance / canonical_agent_instance / actor > card = 卡面 claimed_by / agent_instance / assigned_to(只读派生 kickoff 允许回落; 账务动词 return / finalize / close / verdict 禁回落卡面)。裸角色名(bare_role_name)= 无点且解析到角色类(内建角色或门注册表自定义角色)的名字, 绝不是实例名。唯一实现 tools/aipos_cli/claim_identity.py。",
+  "single_implementation": "tools/aipos_cli/claim_identity.py",
+  "basis": [
+    "correction",
+    "claim_record",
+    "card"
+  ],
+  "record": {
+    "record_type": "claim_identity_correction",
+    "id_key": "correction_id",
+    "seal_domain": "lybra.claim_identity_correction.v1"
+  },
+  "bare_role_name": {
+    "description": "裸角色名判据: 名字无点(不是 roles.schema naming.template 三段实例名)且 custom_roles.resolve_instance_role_class 解析到角色类(内建角色 executor / auditor / advisor / owner … 或门注册表自定义角色)。",
+    "reject_code": "CLAIM_INSTANCE_INVALID",
+    "publish_reject_code": "PUBLISH_AGENT_INSTANCE_INVALID"
+  },
+  "reject_codes": {
+    "CLAIM_INSTANCE_INVALID": "认领入口: 裸角色名或未接入实例冒充认领实例(项目已有接入登记或 execution 声明时 fail-closed; verbs lybra_queue_claim / lybra_queue_fix_claim_identity 共用)",
+    "PUBLISH_AGENT_INSTANCE_INVALID": "发卡入口: agent_instance 为裸角色名, 或在已接入项目上未接入 / 与具体 assigned_to 矛盾(draft_writer.publish_identity_refusals)"
   }
+}
 }

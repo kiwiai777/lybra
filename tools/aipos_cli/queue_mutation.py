@@ -1164,6 +1164,17 @@ def mutate_queue_task(
         if rejection is not None:
             result["blocking_reasons"].append(rejection["message"])
             result["error_code"] = rejection["code"]
+        # AIPOS-F308: 认领实例身份核验(唯一判据 claim_identity.claim_instance_refusal): 裸角色名(如 executor)冒充实例 = 无条件拒;
+        # 本项目有接入登记 / execution 声明时未接入实例 = 拒; 读不出 = 拒(fail-closed)。先于分工核, 错名码优先
+        from tools.aipos_cli.claim_identity import claim_instance_refusal
+
+        try:
+            refusal = claim_instance_refusal(repo_root, actor, card_frontmatter=source_metadata)
+        except (ValueError, OSError) as exc:  # 声明 / 注册表坏: 不猜, 拒
+            refusal = {"code": "CLAIM_INSTANCE_INVALID", "message": f"AIPOS-F308 认领实例身份不可判(fail-closed), 拒 claim: {exc}"}
+        if refusal is not None:
+            result["blocking_reasons"].append(refusal["message"])
+            result.setdefault("error_code", refusal["code"])
         # AIPOS-F256 件②: 认领核分工(门 MCP / 信封自动放行 / CLI 预览同经本执行器; 唯一判定 execution_division.division_refusal):
         # 认领者属子 agent 类而 task_mode 为非代码 = 拒并给改派出口; 执行方类别 / 声明读不出 = 拒(fail-closed)
         from tools.aipos_cli.execution_division import division_refusal
@@ -1209,7 +1220,14 @@ def mutate_queue_task(
                 f"Directory/status mismatch blocks reopen: queue_state={actual_state} but frontmatter status={fm_status}"
             )
 
-    claimed_by = str(source_metadata.get("claimed_by") or "")
+    # AIPOS-F308: block / complete 的归属比对 = 有效认领身份(本轮补正 > 本轮 claim 记录; 无记录 = 卡面 claimed_by 历史行为)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    try:
+        claimed_by = str(effective_claim_identity(repo_root, str(source_metadata.get("task_id") or ""), source_metadata)["instance"] or "").strip() \
+            or str(source_metadata.get("claimed_by") or "")
+    except (ValueError, OSError):
+        claimed_by = str(source_metadata.get("claimed_by") or "")
     claimed_actor_matches = (
         actor_matches_task_actor(actor, claimed_by, profiles)
         if profiles
