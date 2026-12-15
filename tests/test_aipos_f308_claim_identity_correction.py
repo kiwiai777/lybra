@@ -340,7 +340,14 @@ def test_item2_effective_identity_priorities_and_kickoff_single_source(env: dict
     # 交回归属比对按有效身份: 卡面 claimed_by=executor(历史错名), 有效身份=EXEC_INST → 本人交回不拦, 他人仍拦
     task = {"task_id": "aipos-f308-t1", "queue_state": "claimed", "metadata": {**fm}, "parse_errors": [], "frontmatter_status": "ok",
             "verdict": None, "authority_findings": [], "authority_verdict": None, "effective_truth": {}, "recommended_action": None, "repo_root": str(gov)}
-    assert "Task is claimed by another actor" in validate_task(task, current_actor=EXEC_INST)["blocking_reasons"], "历史行为保留(未传有效身份)"
+    # AIPOS-F311 件①: 带 repo_root 的真实卡未显式传入时自动解析有效认领身份(本轮补正 → EXEC_INST): 本人放行、他人仍拦(根治 queue close 误拒)
+    auto = validate_task(task, current_actor=EXEC_INST)
+    assert "Task is claimed by another actor" not in auto["blocking_reasons"] and auto["claimed_identity"] == EXEC_INST \
+        and auto["claimed_identity_basis"] == "correction"
+    assert "Task is claimed by another actor" in validate_task(task, current_actor=EXEC_INST_2)["blocking_reasons"]
+    # 无 repo_root 的内存单测 = 历史行为保留(比对卡面 claimed_by)
+    in_memory = {**task, "repo_root": None}
+    assert "Task is claimed by another actor" in validate_task(in_memory, current_actor=EXEC_INST)["blocking_reasons"], "历史行为保留(无 repo_root 未传有效身份)"
     assert "Task is claimed by another actor" not in validate_task(task, current_actor=EXEC_INST, claim_identity=EXEC_INST)["blocking_reasons"]
     assert "Task is claimed by another actor" in validate_task(task, current_actor=EXEC_INST_2, claim_identity=EXEC_INST)["blocking_reasons"]
 

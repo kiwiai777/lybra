@@ -3630,6 +3630,30 @@ def _shlex_quote(value: str) -> str:
     return _shlex.quote(str(value))
 
 
+def _finalize_publish_flags(*, task_id: str, governance_root: Path, code_repo_root: Path) -> tuple[bool, bool]:
+    """AIPOS-F310 / F311 件③: finalize 的 --push / --deploy 授权 = finalize.finalize_publish_policy 单源(与 finalize 自身拦截同一判定, 禁第二实现)。
+    返回 (push_allowed, deploy_allowed); 声明读不出 / 不合 = (False, False) fail-closed(本地合入)。"""
+    target_path, _ = _find_task_in_queue(governance_root, task_id)
+    target_fm = _read_frontmatter(target_path) if target_path else {}
+    try:
+        from tools.aipos_cli.finalize import finalize_publish_policy
+        from tools.schema_loader import SchemaLoadError
+
+        policy = finalize_publish_policy(governance_root, task_id, target_fm, code_repo_root)
+        return bool(policy["push_allowed"]), bool(policy["deploy_allowed"])
+    except (ValueError, OSError, SchemaLoadError):
+        return False, False
+
+
+def _finalize_suggested_action(*, push_allowed: bool, deploy_allowed: bool) -> str:
+    """AIPOS-F311 件③: N4→N5 派生的 suggested_action 与 finalize_publish_policy 对齐——仅本地授权仓不再提示「finalize 并部署」。"""
+    if deploy_allowed:
+        return "finalize 并部署"
+    if push_allowed:
+        return "finalize 并推送"
+    return "finalize(本地合入)"
+
+
 def _build_finalize_command(
     *,
     task_id: str,
@@ -3641,7 +3665,8 @@ def _build_finalize_command(
     --governance-root=治理根(裁决记录地)——两根永不混用(F75/F73C2 实撞同病)。
     AIPOS-F310 件②: --push / --deploy 只按单源发布授权 finalize.finalize_publish_policy 派生(与 finalize 自身拦截同一判定, 禁第二实现):
     push_allowed 才带 --push, deploy_allowed 才带 --deploy; 仅本地授权仓(无远端 / repos.no_push / no_deploy / 无部署机制)只派生纯本地合入命令。
-    声明读不出 / 不合 = fail-closed 不带这两个旗标(本地合入; finalize 自身会按同一判定给出带出口的 BLOCK)。"""
+    声明读不出 / 不合 = fail-closed 不带这两个旗标(本地合入; finalize 自身会按同一判定给出带出口的 BLOCK)。
+    AIPOS-F311 件③: N4→N5 派生处的 suggested_action 文案与这里的旗标取同一判定(_finalize_publish_flags 同一单源函数), 文案不再硬编码「finalize 并部署」。"""
     parts = ["lybra finalize"]
     parts.append(f"--task-id {task_id}")
     parts.append(f"--actor {actor}")
@@ -6251,6 +6276,8 @@ def _derive_next_step(
                         code_repo_root=code_repo_root,
                         governance_root=workspace_root,
                     )
+                    # AIPOS-F311 件③: suggested_action 与 finalize_publish_policy 对齐(本地合入时不再提示「finalize 并部署」), 与命令旗标同源
+                    push_allowed, deploy_allowed = _finalize_publish_flags(task_id=task_id, governance_root=workspace_root, code_repo_root=code_repo_root)
                     return {
                         "task_id": task_id,
                         "derivable": True,
@@ -6260,7 +6287,7 @@ def _derive_next_step(
                         "command": cmd,
                         "verb": "lybra_finalize",
                         "missing_records": [],
-                        "suggested_action": "finalize 并部署",
+                        "suggested_action": _finalize_suggested_action(push_allowed=push_allowed, deploy_allowed=deploy_allowed),
                         "notes": f"N4→N5: 裁决 {verdict_result},需 finalize",
                     }
                 else:

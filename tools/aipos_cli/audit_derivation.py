@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from tools.aipos_cli.clock import iso_z
 from pathlib import Path
 from typing import Any
@@ -233,8 +234,20 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
     try:
         candidate = card_candidate_subject(source_metadata)
         if candidate is not None and repo_root is not None:
-            instance = next((str((audit_metadata or {}).get(k) or "").strip() for k in ("claimed_by", "agent_instance", "assigned_to")
-                             if str((audit_metadata or {}).get(k) or "").strip()), "") or resolve_audit_instance(source_metadata or {}, repo_root)
+            # AIPOS-F311 件②: 审计实例 = 审计卡有效认领身份(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by / agent_instance / assigned_to; 只读派生允许卡面回落),
+            # 与开工 / 交回 / 裁决同一单源; 推不出再按 audit_by 派生
+            from tools.aipos_cli.claim_identity import effective_claim_identity
+            from tools.schema_loader import SchemaLoadError
+
+            try:
+                audit_effective = effective_claim_identity(repo_root, audit_task_id, audit_metadata or {}, allow_card_fallback=True)
+            except (ValueError, OSError, SchemaLoadError) as exc:
+                print(f"AIPOS-F311: audit instance derivation fell back to card face for {audit_task_id}: {exc}", file=sys.stderr)
+                audit_effective = {}
+            instance = str(audit_effective.get("instance") or "").strip() \
+                or next((str((audit_metadata or {}).get(k) or "").strip() for k in ("claimed_by", "agent_instance", "assigned_to")
+                         if str((audit_metadata or {}).get(k) or "").strip()), "") \
+                or resolve_audit_instance(source_metadata or {}, repo_root)
             steps = render_candidate_evidence_steps(repo_root, audit_task_id=audit_task_id, audit_instance=instance,
                                                     reviewed_task_id=source_task_id, reviewed_fm=source_metadata, requirement=requirement)
         elif candidate is not None:
@@ -1102,7 +1115,17 @@ def derive_audit_task_on_return(
         }
     
     _expected_instance = resolve_audit_instance(source_metadata, repo_root)  # AIPOS-F102 件①: 同一解析(audit_by 优先)
-    _reviewed_executor = str(source_metadata.get("agent_instance") or source_metadata.get("claimed_by") or "").strip()
+    # AIPOS-F311 件②: 被审执行实例 = 被审卡有效认领身份(本轮补正 > 本轮 claim 记录 > 卡面; 只读派生允许卡面回落)——
+    # 卡面 claimed_by 历史错名经补正后, 独立性判定与派审记录均以补正实例为准
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        _reviewed_executor = str(effective_claim_identity(repo_root, source_task_id, source_metadata, allow_card_fallback=True).get("instance") or "").strip()
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        print(f"AIPOS-F311: reviewed executor derivation fell back to card face for {source_task_id}: {exc}", file=sys.stderr)
+        _reviewed_executor = ""
+    _reviewed_executor = _reviewed_executor or str(source_metadata.get("agent_instance") or source_metadata.get("claimed_by") or "").strip()
     if _reviewed_executor and _expected_instance == _reviewed_executor:
         return {
             "derived": False,
@@ -1170,12 +1193,23 @@ def derive_audit_task_on_return(
     # AIPOS-F109 件①: 派审记录 id = 落盘名, 与声明 N3 record.location 同式样(build_runtime_id, compact 时间; 原手写 compact_t 压缩法退役,
     # 存量旧名照读——读侧按目录扫描)
     dispatch_id = build_runtime_id("dispatch", audit_task_id, published_at, "gate-derivation")
+    # AIPOS-F311 件②: 派审记录 reviewed_executor_instance = 被审卡有效认领身份(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by; 只读派生允许卡面回落),
+    # 与审计入口(board_adapter.reviewed_executor_instance)同一单源; 推不出 = 原口径(executor_completed_by / claimed_by)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        _reviewed_executor_effective = str(
+            effective_claim_identity(repo_root, source_task_id, source_metadata, allow_card_fallback=True).get("instance") or "").strip()
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        print(f"AIPOS-F311: dispatch reviewed-executor derivation fell back to card face for {source_task_id}: {exc}", file=sys.stderr)
+        _reviewed_executor_effective = ""
     dispatch_record_markdown = build_mcp_audit_dispatch_record_markdown(
         dispatch_id=dispatch_id,
         reviewed_task_id=source_task_id,
         reviewed_task_path=source_path,
         reviewed_return_record_ref=return_record_ref,
-        reviewed_executor_instance=str(source_metadata.get("executor_completed_by") or source_metadata.get("claimed_by") or ""),
+        reviewed_executor_instance=_reviewed_executor_effective or str(source_metadata.get("executor_completed_by") or source_metadata.get("claimed_by") or ""),
         reviewed_executor_claim_id=str(source_metadata.get("claim_id") or ""),
         reviewed_executor_session_id=str(source_metadata.get("active_session_id") or source_metadata.get("last_session_id") or ""),
         audit_task_id=audit_task_id,
