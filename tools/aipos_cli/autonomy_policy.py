@@ -2523,6 +2523,25 @@ def render_authorization_command(governance_root: Path | str, subcommand: str, f
                      "--confirm --connection-json <Owner 凭据 connection.json>"])
 
 
+def launch_grant_fix_hint(policy: Any, harness: str) -> str:
+    """AIPOS-F309 件②: 项目授权缺拉起授权、loop 拒绝拉起时手工提示附的精确补授出口(唯一渲染; 规则声明 verbs.schema lybra_loop.launch.launch_grant_fix)。
+    命令 = render_authorization_command(extend, --launch-harness <harness> --decision-summary ...)同一路径(loop 越界出口 / 收件箱 / 看板同读);
+    文案 = owner_texts.project_grant_launch.loop_fix_hint 双语, 无 args 出声点按 resolve_language 取(i18n.voice)。只读、不触门。
+    非项目授权(旧信封 / None)/ 无 harness / 授权无治理根 = ""(调用方不附)。"""
+    if not is_authorization(policy) or not str(harness or "").strip():
+        return ""
+    root = str(policy.get("governance_root") or "").strip()
+    if not root:
+        return ""
+    from tools.aipos_cli.i18n import owner_text, voice
+
+    hs = str(harness).strip()
+    project = str(policy.get("project") or "").strip()
+    summary = f"add launch_harness {hs} for {project}" if project else f"add launch_harness {hs}"
+    command = render_authorization_command(root, "extend", [f"--launch-harness {hs}", f'--decision-summary "{summary}"'])
+    return voice(owner_text("project_grant_launch", "loop_fix_hint", harness=hs, command=command), where="loop_driver.plan_launch")
+
+
 def authorization_refusal_message(governance_root: Path | str, refusal: dict[str, Any], *, what: str,
                                   now: datetime | None = None) -> dict[str, Any]:
     """越界出口文案与扩大授权命令(唯一渲染; 声明 messages.out_of_bound / extend / no_extend): {message, command, extension, state}。

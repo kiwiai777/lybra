@@ -1916,6 +1916,7 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
     from tools.aipos_cli import autonomy_policy as ap
     from tools.aipos_cli.board_adapter import record_owner_decision
     from tools.aipos_cli.verb_contract import declared_exit_codes
+    from tools.aipos_cli.i18n import pick  # AIPOS-F309: 注记出声按用户语言(普通 str 原样)
 
     codes = declared_exit_codes("lybra_project_authorization")
     # AIPOS-F280 件②: --project = 门调用的显式目标项目(看板 F274 同一字段); 未给项目名时即目标项目; 两者不一致 = 用法错(零写入、不调门)
@@ -1951,6 +1952,7 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
         print("Error: --dry-run 与 --confirm 互斥，不能同时给出", file=sys.stderr)
         return codes["usage"]
     notes: list[str] = []
+    lang: str | None = None  # AIPOS-F309: sign 推导注记的出声语言(只在推导出值时解析; 其余路径 = 缺省语言)
     if cmd == "draft":
         from tools.aipos_cli.envelope_board import authorization_draft_from_envelopes
 
@@ -2025,8 +2027,40 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
                 print("Error: hard_cap 模式 sign 须同时给正整数额度(--max-tasks / --hard-budget)与 --expires-at; "
                       "持续观测模式可省略额度与到期(或显式给 --quota-mode observe)", file=sys.stderr)
                 return codes["usage"]
+            # AIPOS-F309 件①: sign 的 launch_harnesses 缺省推导(唯一实现 envelope_mint.derive_sign_launch_harnesses; extend 不经此, 保留既有值)。
+            # 推导出值 = 预演 / --confirm 输出注明(owner_texts.project_grant_launch, 按用户语言); 授权记录本身只存结果。
+            from tools.aipos_cli.envelope_mint import derive_sign_launch_harnesses
+            from tools.aipos_cli.i18n import LanguageError, owner_text, pick, resolve_language
+
+            manual_only = bool(getattr(args, "manual_launch_only", False))
+            sign_launch = list(args.launch_harness or [])
+
+            def _launch_text(key: str, **values: Any) -> str:  # 出声才解析用户语言(语言设置非法 = LanguageError, 下方按用法错拒)
+                return pick(owner_text("project_grant_launch", key, **values), resolve_language(args))
+
+            try:
+                if manual_only and sign_launch:
+                    print(f"Error: {_launch_text('sign_manual_mutex')}", file=sys.stderr)
+                    return codes["usage"]
+                sign_launch, auto_derived = derive_sign_launch_harnesses(root, explicit=args.launch_harness, manual_only=manual_only)
+                if auto_derived:
+                    notes.append(owner_text("project_grant_launch", "sign_auto_derived", harnesses=", ".join(sign_launch)))
+                    lang = resolve_language(args)  # 注记按用户语言出声(预演 / 确认输出同取)
+            except LanguageError as exc:  # 语言设置非法 = 用法错(与 show 同)
+                print(f"Error: {exc}", file=sys.stderr)
+                return codes["usage"]
+            except (ValueError, OSError) as exc:  # execution 声明不合 / project.json 读不出 = 拒, 不猜(fail-closed; 显式给旗标则不经推导)
+                try:
+                    detail = _launch_text("sign_execution_invalid", error=exc)
+                except LanguageError as err:  # 双重不合: 语言设置也非法 = 用法错
+                    print(f"Error: {err}", file=sys.stderr)
+                    return codes["usage"]
+                print(f"Error: {detail}", file=sys.stderr)
+                return codes["refused"]
+        else:
+            sign_launch = list(args.launch_harness or [])
         block = ap.authorization_block(root, action="grant" if cmd == "sign" else "extend", lanes=lanes,
-                                       hosts=list(args.host or []), launch_harnesses=list(args.launch_harness or []),
+                                       hosts=list(args.host or []), launch_harnesses=sign_launch,
                                        zones_open=list(args.open_zone or []), max_tasks=eff_max, expires_at=args.expires_at,
                                        quota_mode=eff_mode, clear_expiry=clear_expiry)
     payload = {"decision_id": f"grant-{block['authorization_id']}-r{int(block['base_revision']) + 1:04d}",
@@ -2054,7 +2088,7 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
             print(f"Error: {report['error']}", file=sys.stderr)
             return codes["refused"]
         if json_out:
-            print(render_json({k: v for k, v in report.items() if k not in ("early", "landing_line")}))
+            print(render_json({**{k: v for k, v in report.items() if k not in ("early", "landing_line")}, "notes": [pick(n, lang) for n in notes]}))
         else:
             print(f"project grant {cmd} --confirm via {report['gate_url']} (credential {args.token_role} "
                   f"{report['credential_fingerprint']}) → {root}")
@@ -2062,6 +2096,8 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
                 print(f"  signed {item['policy_id']} ({item['agent_or_role']}): decision={item['decision_id']}")
                 for path in item["written"]:
                     print(f"    wrote {path}")
+            for note in notes:
+                print(f"  {pick(note, lang)}")
             if report["landing_line"] is not None:
                 print(report["landing_line"], file=sys.stdout if (report["landing"] or {}).get("landed") else sys.stderr)
             if report["error"]:
@@ -2076,7 +2112,7 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
         gp = mint_preview_via_gate([payload], governance_root=root, connection_json=getattr(args, "connection_json", None),
                                    token_role=args.token_role, project=target["project"] if explicit_project else None)
         if json_out:
-            print(render_json(gp))
+            print(render_json({**gp, "notes": [pick(n, lang) for n in notes]}))
         else:
             print(f"project grant {cmd} 预演 via {gp['gate_url']} (credential {args.token_role} {gp['credential_fingerprint']}) → {root}")
             for pv in gp["previews"]:
@@ -2088,6 +2124,8 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
             ch = gp.get("challenge") or {}
             if ch.get("challenge_id"):
                 print(f"  Tier3 挑战: {ch['challenge_id']} → 请 Owner 执行 `{ch.get('confirm_command')}`, 确认后带 --challenge-id {ch['challenge_id']} --confirm 重跑")
+            for note in notes:
+                print(f"  {pick(note, lang)}")
             if gp["error"]:
                 print(f"Error: {gp['error']}", file=sys.stderr)
         return codes["ok"] if gp["exit_code"] == 0 else codes["refused"]
@@ -2095,13 +2133,13 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
     data = preview.get("data") or {}
     reasons = list(preview.get("blocking_reasons") or [])
     if json_out:
-        print(render_json({"stage": "preview", "verdict": preview.get("verdict"), "blocking_reasons": reasons, "notes": notes,
+        print(render_json({"stage": "preview", "verdict": preview.get("verdict"), "blocking_reasons": reasons, "notes": [pick(n, lang) for n in notes],
                            "block": block, "authorization_record": data.get("authorization_record"),
                            "planned_writes": preview.get("planned_writes")}))
     else:
         print(f"lybra project grant {cmd} 预演(零写入; 加 --confirm 经门签发并落账): verdict={preview.get('verdict')}")
         for note in notes:
-            print(f"  {note}")
+            print(f"  {pick(note, lang)}")
         for item in preview.get("planned_writes") or []:
             print(f"  将写 {item.get('path')}")
         for reason in reasons:
@@ -4111,6 +4149,10 @@ def build_parser() -> argparse.ArgumentParser:
     auth_sign = project_auth_sub.add_parser("sign", help="Sign a project grant (defaults to continuous observe mode when --max-tasks/--hard-budget/--quota-mode are omitted)")
     _auth_common(auth_sign, write=True)
     _auth_scope(auth_sign)
+    auth_sign.add_argument("--manual-launch-only", action="store_true", default=False,
+                           help="AIPOS-F309: sign with launch_harnesses = [] (manual /go only; mutually exclusive with --launch-harness). "
+                                "Default when neither flag is given: auto-derived [pi] when the project declares pi workstations "
+                                "(project.json execution auditor / pi_executor), otherwise [] (unchanged)")
     auth_extend = project_auth_sub.add_parser("extend", help="Extend the current project grant (lanes / modes / drivers / hosts / harnesses / "
                                                              "zones are merged in; --quota-mode / --hard-budget / --max-tasks / --expires-at / --clear-expiry update)")
     _auth_common(auth_extend, write=True)

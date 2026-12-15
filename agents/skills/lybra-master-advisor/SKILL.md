@@ -81,6 +81,7 @@ lybra roles enroll-code --role advisor --instance <项目顾问实例> --ttl <�
 - `set-execution --route <任务模式=角色类>`(如 `docs=subagent` / `code=pi`): 必带 `--owner-ref`(Owner 指示摘要一行); audit 禁止改路由。
 - `set-model --model <provider/id>`: 模型 ID 以 `pi --list-models` 为准。
 - `grant upgrade --continuous`: 连续执行授权(非审计 task_mode), 受托身份 = `--delegation-id`; 到期 / 张数按 Owner 原话。
+- 拉起授权(AIPOS-F309): `lybra project grant sign` 不给 `--launch-harness` 时由 sign 自行推导——项目已声明 pi 工位 = 自动 `launch_harnesses: [pi]`(预演 / 确认输出注明), 只手工 /go 须显式 `--manual-launch-only`。存量授权缺拉起授权时 loop 不拉起, 手工提示里附精确补授命令 `lybra project grant extend --workspace-root <治理根> --launch-harness pi --decision-summary "..." --confirm`(Owner 敲); 补授后重跑 `lybra loop` 即自动拉起。
 - `roles enroll-code --role advisor`: 给**项目顾问**发注册码换绑 = 你能做的「项目顾问换绑」; **总顾问换绑不在你的权限内**(见第四节)。
 
 ## 四、安全红线(背下来, 不是给你敲的)

@@ -406,7 +406,8 @@ def grant_plan(governance_root: Path, project: str, *, inst: dict[str, str], rep
     """AIPOS-F262 件①: 第 3 步项目常设授权的取值(一份授权覆盖接入的全部实例)。授权 ID = autonomy_policy.authorization_id_for(声明 id_template);
     车道 = 第 2 步仓名; 任务类型 = grant_task_modes; 驱动方 = 顾问实例; 主机 = 各实例名主机段(naming_profile.parse_instance_name; 授权按卡的
     assigned_to 主机段与工位实例主机段判覆盖, autonomy_policy.card_host / judge_project_authorization); 拉起 = pi 工位 harness(distribution 声明
-    缺省 kind, 授权 loop 在工位拉起 pi; Owner 删去 = 只手工 /go)。existing = existing_authorization(已有授权 / 旧信封时第 3 步提示)。"""
+    缺省 kind, 授权 loop 在工位拉起 pi; 向导显式给 --launch-harness——Owner 删去它时由 sign 自行推导: 项目已声明 pi 工位 = 自动 [pi],
+    只手工 /go 须显式 --manual-launch-only, AIPOS-F309)。existing = existing_authorization(已有授权 / 旧信封时第 3 步提示)。"""
     from tools.aipos_cli.autonomy_policy import authorization_id_for
     from tools.aipos_cli.distribution_sync import default_harness_kind
     from tools.aipos_cli.naming_profile import parse_instance_name

@@ -946,6 +946,13 @@ def plan_launch(governance_root: Path, card: str, *, policy: dict[str, Any] | No
         return refuse(f"harness {plan.harness} 无 launch 模板(enums.schema harness.launch=null, 只支持手工)")
     authorized, why = envelope_authorizes_launch(policy, plan.harness)
     if not authorized:
+        # AIPOS-F309 件②: 项目授权缺拉起授权 = 手工提示附精确补授出口(grant extend --launch-harness, 渲染唯一 autonomy_policy.launch_grant_fix_hint);
+        # 拒因原文不变(F95 口径), 出口经 manual_hint 进 loop 输出 / 运行记录 hint / loop status 下一动作。旧信封不附(出口仍是信封续签)。
+        from tools.aipos_cli.autonomy_policy import launch_grant_fix_hint
+
+        fix = launch_grant_fix_hint(policy, plan.harness)
+        if fix:
+            plan.manual_hint = f"{plan.manual_hint}; {fix}" if plan.manual_hint else fix
         return refuse(why)
     if not plan.location.get("found"):
         return refuse(f"工位位置定位不到: {plan.location.get('reason')}")
