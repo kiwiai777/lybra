@@ -482,7 +482,8 @@ def test_item4_record_exists_push_pending_resume_pushes_and_appends(tmp_path: Pa
     task = "RNG-141"
     tip = _card_branch(repo, task)
     _verdict(gov, task, tip)
-    r1 = fz.finalize_task(task, EXEC, repo, governance_root=gov, push=True, deploy=True)
+    # AIPOS-F310 件②: 仅本地仓(无远端)显式 --push = 发布授权拒收(FINALIZE_PUSH_NOT_ALLOWED, 零合并); 首跑不带 --push(push_status 同为 not_applicable)
+    r1 = fz.finalize_task(task, EXEC, repo, governance_root=gov, push=False, deploy=True)
     assert r1["verdict"] == "PASS", r1["message"]
     merge = _git(repo, "rev-parse", "HEAD")
     # 之后接上远端, 远端只有合并前的 main(本地 main 领先远端)

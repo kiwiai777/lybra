@@ -356,11 +356,33 @@ def test_f73b_pre0_n4_to_n5_finalize(temp_workspace):
     assert result["current_node"] == "audit_verdict"
     assert result["verb"] == "lybra_finalize"
     assert "lybra finalize" in result["command"]
-    assert "--push --deploy" in result["command"]
+    # AIPOS-F310 件②: --push / --deploy 只按单源发布授权 finalize.finalize_publish_policy 派生——空目录(非 git 仓, 无远端、无部署机制)
+    # = 仅本地授权, 命令不带这两个旗标(不再无条件追加)。
+    assert "--push" not in result["command"] and "--deploy" not in result["command"]
     assert "--actor " in result["command"]
     assert f"--workspace-root {code_repo}" in result["command"]
     assert f"--governance-root {temp_workspace}" in result["command"]
     assert "N4→N5" in result["notes"]
+    # 已授权仓(有 origin 远端 + 有部署机制 tools/lybra-deploy)= 派生 --push --deploy(与显式 finalize 同一判定)
+    import subprocess as _sp
+
+    def _git(*args):
+        return _sp.run(["git", *args], cwd=code_repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    origin = temp_workspace.parent / "origin.git"
+    _sp.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    _git("init", "-q", "-b", "main")
+    for key, value in (("user.name", "range"), ("user.email", "range@range.local")):
+        _git("config", key, value)
+    (code_repo / "tools").mkdir(exist_ok=True)
+    (code_repo / "tools" / "lybra-deploy").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (code_repo / "tools" / "lybra-deploy").chmod(0o755)
+    _git("add", "-A")
+    _git("commit", "-q", "-m", "init")
+    _git("remote", "add", "origin", str(origin))
+    _git("push", "-q", "-u", "origin", "main")
+    result_auth = derive_next_step(task_id, temp_workspace)
+    assert result_auth["derivable"] is True and "--push --deploy" in result_auth["command"], result_auth["command"]
 
 
 # ============================================================================

@@ -191,8 +191,8 @@ def test_f120_item1_merge_rewrites_code_source_finalize_completes_without_mixing
     if mode == "deploy":
         assert "deploy_status: deployed" in text
         assert f"git_commit: {head}" in (product / ".deploy" / "current" / "VERSION").read_text(encoding="utf-8")
-    else:
-        assert "deploy_status: skipped" in text
+    else:  # no-deploy-mechanism: 部署不适用(AIPOS-F310 件② 起 not_applicable, 原 skipped)
+        assert "deploy_status: not_applicable" in text
     assert _git(product, "rev-parse", "origin/main") == head  # 推送完成
 
 

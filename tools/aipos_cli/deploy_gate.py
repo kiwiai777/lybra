@@ -121,7 +121,7 @@ def deploy_script_path(repo_root: Path) -> Path:
 
 def deploy_mechanism_present(repo_root: Path, governance_root: Path | None = None) -> dict[str, Any]:
     """部署适用性唯一判定(finalize 主路径与续做路径共用)。返回 {applicable, deploy_status, reason}:
-    applicable=True 时 deploy_status=None(由部署结果决定); False 时 deploy_status ∈ {not_applicable, skipped}
+    applicable=True 时 deploy_status=None(由部署结果决定); False 时 deploy_status=not_applicable(无机制 / 声明不部署)
     (值域声明 transitions N5.record.deploy_status.values), reason 写进 finalization 记录 deploy_status_reason 与输出。
 
     AIPOS-F135 件③: 先读项目「本仓不部署」声明——project.json repos.no_deploy(config.schema project_json.repos.no_deploy;
@@ -129,7 +129,9 @@ def deploy_mechanism_present(repo_root: Path, governance_root: Path | None = Non
     未声明 = 行为不变。governance_root=None = 不读声明(只判机制)。project.json 读不出 / 声明不合 = 原样抛
     (CardRepoUnresolved / OSError / ValueError, 调用方 fail-closed)。
     AIPOS-F92 件③: 再判部署机制 = 部署脚本在标准位置, 或已有部署快照(.deploy/)。两者皆无 = 部署不适用(新项目普通产品仓:
-    finalize 合并即完成, deploy_status=skipped, 不判部署失败); 有 .deploy/ 而无脚本 = 部署机制残缺, 仍走部署并如实失败
+    finalize 合并即完成, deploy_status=not_applicable, 不判部署失败——AIPOS-F310 件②: 无机制与声明不部署同为「部署不适用」, 同记
+    not_applicable(原 F92 记 skipped; skipped 自此只表「门无漂移不需部署」F152), 依据均写 deploy_status_reason); 有 .deploy/ 而无脚本 =
+    部署机制残缺, 仍走部署并如实失败
     (fail-closed, 不静默跳过)。"""
     root = Path(repo_root)
     if governance_root is not None:
@@ -142,7 +144,7 @@ def deploy_mechanism_present(repo_root: Path, governance_root: Path | None = Non
                         "reason": f"project.json repos.no_deploy 声明仓 {name}({root})不部署"}
     if deploy_script_path(root).exists() or (root / ".deploy").exists():
         return {"applicable": True, "deploy_status": None, "reason": f"产品仓 {root} 有部署机制(tools/lybra-deploy 或 .deploy/)"}
-    return {"applicable": False, "deploy_status": "skipped",
+    return {"applicable": False, "deploy_status": "not_applicable",
             "reason": f"产品仓 {root} 无部署机制(无 tools/lybra-deploy 与 .deploy/), 合并即完成"}
 
 

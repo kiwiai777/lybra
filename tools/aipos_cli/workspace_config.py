@@ -936,8 +936,9 @@ def project_repos(governance_root: str | Path, *, project: dict[str, Any] | None
 def _project_repos(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-F78C 件①: 解析项目仓清单(唯一读取口)。
 
-    返回 {declared: bool, default: str|None, items: {仓名: Path}, no_deploy: [仓名], code_repo: Path|None, project_json_exists: bool}。
+    返回 {declared: bool, default: str|None, items: {仓名: Path}, no_deploy: [仓名], no_push: [仓名], code_repo: Path|None, project_json_exists: bool}。
     - AIPOS-F135 件③: repos.no_deploy = 「本仓不部署」仓名列表(缺省 []); 须为 items 内仓名的字符串列表, 否则 REPOS_CONFLICT。
+    - AIPOS-F310 件②: repos.no_push = 「本仓只本地合入、不推送」仓名列表(缺省 [], 与 no_deploy 同构); 同样须为 items 内仓名的字符串列表, 否则 REPOS_CONFLICT。
     - repos 段缺 = declared False, items 为空; code_repo 单独给出(单仓项目零感知)。
     - repos 段在: default 必在 items 内, items 值必须是非空绝对路径, code_repo(若写)必须 = items[default],
       否则 CardRepoUnresolved(REPOS_CONFLICT)。project.json 读失败 = OSError/ValueError 原样抛(不吞)。
@@ -952,7 +953,7 @@ def _project_repos(governance_root: str | Path, *, project: dict[str, Any] | Non
     code_repo = Path(code_repo_raw).expanduser() if code_repo_raw else None
     raw = project.get("repos")
     if raw in (None, {}):
-        return {"declared": False, "default": None, "items": {}, "no_deploy": [], "code_repo": code_repo, "project_json_exists": exists}
+        return {"declared": False, "default": None, "items": {}, "no_deploy": [], "no_push": [], "code_repo": code_repo, "project_json_exists": exists}
     where = f"{project_json_path(root)} repos"
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), dict) or not raw.get("items"):
         raise CardRepoUnresolved("REPOS_CONFLICT", f"{where} 须为 {{default: <仓名>, items: {{<仓名>: <绝对路径>}}}}(config.schema project_json.repos)")
@@ -977,7 +978,15 @@ def _project_repos(governance_root: str | Path, *, project: dict[str, Any] | Non
             f"{where}.no_deploy={raw_no_deploy!r} 须为 items {sorted(items)} 内仓名的列表(config.schema project_json.repos.no_deploy)",
         )
     no_deploy = sorted({n.strip() for n in raw_no_deploy})
-    return {"declared": True, "default": default, "items": items, "no_deploy": no_deploy, "code_repo": code_repo,
+    # AIPOS-F310 件②: repos.no_push(与 no_deploy 同构: items 内仓名列表, 缺省 [])
+    raw_no_push = raw.get("no_push", [])
+    if not isinstance(raw_no_push, list) or any(not isinstance(n, str) or n.strip() not in items for n in raw_no_push):
+        raise CardRepoUnresolved(
+            "REPOS_CONFLICT",
+            f"{where}.no_push={raw_no_push!r} 须为 items {sorted(items)} 内仓名的列表(config.schema project_json.repos.no_push)",
+        )
+    no_push = sorted({n.strip() for n in raw_no_push})
+    return {"declared": True, "default": default, "items": items, "no_deploy": no_deploy, "no_push": no_push, "code_repo": code_repo,
             "project_json_exists": exists}
 
 
@@ -2021,10 +2030,12 @@ def set_project_repos(
     *,
     default: str,
     no_deploy: list[str] | tuple[str, ...] = (),
+    no_push: list[str] | tuple[str, ...] = (),
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """AIPOS-F92 件②: 声明项目产品仓 —— project.json `repos {default, items}` + `code_repo`(= items[default] 兼容别名)。
     AIPOS-F135 件③: no_deploy = 「本仓不部署」仓名(须在 items 内; 整段声明: 未给 = 不写该键, 即缺省 [])。
+    AIPOS-F310 件②: no_push = 「本仓只本地合入、不推送」仓名(与 no_deploy 同构: 须在 items 内; 整段声明: 未给 = 不写该键, 即缺省 [])。
 
     项目须已建(resolve_project_root, 无 lazy-create)。其余 project.json 键原样保留(只改 repos / code_repo)。
     校验 = 唯一读取口 project_repos()(config.schema project_json.repos 声明: 绝对路径 / default ∈ items / code_repo 一致);
@@ -2040,6 +2051,8 @@ def set_project_repos(
         data["repos"] = {"default": str(default).strip(), "items": clean_items}
         if no_deploy:
             data["repos"]["no_deploy"] = sorted({str(n).strip() for n in no_deploy})
+        if no_push:
+            data["repos"]["no_push"] = sorted({str(n).strip() for n in no_push})
         data["code_repo"] = clean_items.get(str(default).strip())
         staged["project"] = data
 

@@ -241,10 +241,16 @@
            "required": false,
            "default": [],
            "description": "AIPOS-F135 件③: 按仓「本仓不部署」声明 = items 内仓名列表(缺省 [] = 行为不变: 部署适用性仍按部署机制判定)。列入的仓 finalize 不调部署脚本, finalization 记录 deploy_status=not_applicable 并写明依据(deploy_status_reason)。只在 deploy_gate.deploy_mechanism_present 读取(经唯一读取口 project_repos); 仓名不在 items / 非字符串列表 = 拒 REPOS_CONFLICT。写入口 = `lybra project set-repos --no-deploy <仓名>`(可重复; set-repos 为整段声明, 未给即清空, 预演 diff 可见)。单仓项目先用 set-repos 声明 repos 段再列入。"
+          },
+          "no_push": {
+           "type": "array",
+           "required": false,
+           "default": [],
+           "description": "AIPOS-F310 件②: 按仓「本仓只本地合入、不推送」声明 = items 内仓名列表(与 no_deploy 同构; 缺省 [] = 行为不变)。列入的仓 finalize 不推送(与无 git 远端同口径: finalization 记录 push_status=not_applicable 并写明依据 push_status_reason), next / loop 派生的 finalize 命令不带 --push, 显式 --push 在任何合并副作用前拒收 FINALIZE_PUSH_NOT_ALLOWED。判定唯一实现 finalize.finalize_publish_policy(next_resolver._build_finalize_command 与 finalize 自身同读, 经唯一读取口 project_repos); 仓名不在 items / 非字符串列表 = 拒 REPOS_CONFLICT。写入口 = `lybra project set-repos --no-push <仓名>`(可重复; set-repos 为整段声明, 未给即清空)。"
           }
          },
          "reject_codes": {
-          "REPOS_CONFLICT": "repos 段自身不一致(default 不在 items / items 非绝对路径 / code_repo ≠ default 路径 / no_deploy 仓名不在 items)",
+          "REPOS_CONFLICT": "repos 段自身不一致(default 不在 items / items 非绝对路径 / code_repo ≠ default 路径 / no_deploy 或 no_push 仓名不在 items)",
           "LANE_REPO_UNDECLARED": "卡 lane.repo 解析不到清单内一项(或无清单时 ≠ code_repo), 或卡/项目均未声明仓且治理根不是 git 仓",
           "INGEST_REPO_MISMATCH": "Return frontmatter 自述 repo 与卡 lane.repo 解析仓不符(transitions artifact_ingest.return.optional_frontmatter)",
           "LANE_REPO_REQUIRED": "AIPOS-F148 件①(gap #123): 项目声明了多个仓(repos.items ≥ 2)而卡稿未写 lane.repo——不按 repos.default 缺省派生(同一默认仓可能同属多个 lane, 卡归属含糊), 发卡拒并列出仓名; 单仓项目(无 repos 段或 items 仅 1 项)不适用, 缺 lane.repo 仍按 default 派生(行为不变)。判据唯一实现 draft_writer.multi_repo_lane_refusal, 只在发卡核身份同一校验入口 draft_writer.publish_identity_refusals 判拒; 起草(create)与存量重生成(regen)遇此情形不替卡写 lane.repo(只出声)"

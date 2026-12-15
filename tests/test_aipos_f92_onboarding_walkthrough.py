@@ -9,7 +9,7 @@
     `lybra project set-repos` 声明产品仓(project.json repos/code_repo, 经声明校验)。
 件③ 新项目首次 finalize 不被拦: `lybra project new` 经 governance add stage 写首份阶段快照「项目创建」(阶段门判据不变);
     finalize 阶段门 / 分支整合声明读 Lybra 自身 schema(不读项目产品仓); 产品仓内工作树根登记进 .git/info/exclude;
-    无部署机制的产品仓部署不适用(deploy_status=skipped)。另: state lint 审计卡终态 = 门生裁决(不报「无 closure」断层)。
+    无部署机制的产品仓部署不适用(deploy_status=not_applicable, AIPOS-F310 件② 起; 原 skipped)。另: state lint 审计卡终态 = 门生裁决(不报「无 closure」断层)。
 
 test_walkthrough_* = 隔离靶场(临时 HOME / 临时 home 根 / 两个临时产品仓 / 自起临时门 `lybra serve`)按 guide 原样走到一张卡结案。
 AIPOS-F262 起向导为现行流程(十一步): 第 3 步 Owner 签项目常设授权(取代三信封), 第 6 / 7 / 8 步按执行分工接入审计工位 / pi 执行工位 /
@@ -119,8 +119,8 @@ def test_item3_worktree_root_excluded_and_deploy_applicability(tmp_path: Path):
     assert status == ""
     assert _exclude_worktree_root(repo, tmp_path / "elsewhere" / "PROBE-1") is None  # 仓外 = 无需登记
     assert "/.worktrees/" in (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-    # AIPOS-F135 件③: 判定结果带 deploy_status 与依据(无机制 = skipped)
-    assert deploy_mechanism_present(repo)["applicable"] is False and deploy_mechanism_present(repo)["deploy_status"] == "skipped"
+    # AIPOS-F135 件③: 判定结果带 deploy_status 与依据(无机制 = not_applicable, AIPOS-F310 件② 起与声明不部署同值)
+    assert deploy_mechanism_present(repo)["applicable"] is False and deploy_mechanism_present(repo)["deploy_status"] == "not_applicable"
     (repo / ".deploy").mkdir()
     assert deploy_mechanism_present(repo)["applicable"] is True
 
@@ -409,9 +409,9 @@ def test_walkthrough_guide_onboards_new_project_to_first_card_completed(probe_ra
     assert _git(r.hroot, "status", "--porcelain", "-uall", "--", "lybra-probe/5_tasks/queue", "lybra-probe/5_tasks/records/claims/PROBE-1",
                 "lybra-probe/project.json") == ""
 
-    # 件③: 首次 finalize 通过(阶段门有快照; 无部署机制 = skipped), 产品仓 main 已合并, 主检出干净
+    # 件③: 首次 finalize 通过(阶段门有快照; 无部署机制 = not_applicable, AIPOS-F310 件②), 产品仓 main 已合并, 主检出干净
     fin = next((gov / "5_tasks" / "records" / "finalizations" / "PROBE-1").glob("finalization_*.md")).read_text(encoding="utf-8")
-    assert "deploy_status: skipped" in fin
+    assert "deploy_status: not_applicable" in fin
     assert "Merge card/PROBE-1" in _git(r.session / "app", "log", "--oneline", "-1", "main")
     assert _git(r.session / "app", "status", "--porcelain") == ""
     assert (gov / "5_tasks" / "queue" / "completed" / "probe-1.md").is_file()

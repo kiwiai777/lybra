@@ -3638,14 +3638,26 @@ def _build_finalize_command(
     governance_root: Path,
 ) -> str:
     """AIPOS-F73D 前置一②: finalize 命令模板(唯一)。必带 --actor; --workspace-root=产品仓根(git 操作地),
-    --governance-root=治理根(裁决记录地)——两根永不混用(F75/F73C2 实撞同病)。"""
+    --governance-root=治理根(裁决记录地)——两根永不混用(F75/F73C2 实撞同病)。
+    AIPOS-F310 件②: --push / --deploy 只按单源发布授权 finalize.finalize_publish_policy 派生(与 finalize 自身拦截同一判定, 禁第二实现):
+    push_allowed 才带 --push, deploy_allowed 才带 --deploy; 仅本地授权仓(无远端 / repos.no_push / no_deploy / 无部署机制)只派生纯本地合入命令。
+    声明读不出 / 不合 = fail-closed 不带这两个旗标(本地合入; finalize 自身会按同一判定给出带出口的 BLOCK)。"""
     parts = ["lybra finalize"]
     parts.append(f"--task-id {task_id}")
     parts.append(f"--actor {actor}")
-    parts.append("--push")
     target_path, _ = _find_task_in_queue(governance_root, task_id)
     target_fm = _read_frontmatter(target_path) if target_path else {}
-    if card_target_branch(target_fm) == card_base_branch():
+    try:
+        from tools.aipos_cli.finalize import finalize_publish_policy
+        from tools.schema_loader import SchemaLoadError
+
+        policy = finalize_publish_policy(governance_root, task_id, target_fm, code_repo_root)
+        push_allowed, deploy_allowed = bool(policy["push_allowed"]), bool(policy["deploy_allowed"])
+    except (ValueError, OSError, SchemaLoadError):
+        push_allowed, deploy_allowed = False, False
+    if push_allowed:
+        parts.append("--push")
+    if deploy_allowed:
         parts.append("--deploy")
     parts.append(f"--workspace-root {code_repo_root}")
     parts.append(f"--governance-root {governance_root}")
