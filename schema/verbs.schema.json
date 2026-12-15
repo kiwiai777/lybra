@@ -356,6 +356,7 @@
       "queue return",
       "queue close",
       "queue rework",
+      "queue fix-claim-identity",
       "draft create",
       "draft validate",
       "draft list",
@@ -6364,7 +6365,7 @@
           },
           "queue_writers": {
             "cli": "lybra queue <subcommand>",
-            "subcommands": ["block", "reopen", "withdraw", "supersede", "correct", "amend", "return-repair", "pause", "resume", "orphan-audits"],
+            "subcommands": ["block", "reopen", "withdraw", "supersede", "correct", "amend", "return-repair", "pause", "resume", "orphan-audits", "fix-claim-identity"],
             "mcp_tools": ["lybra_queue_withdraw_confirm", "lybra_queue_amend_confirm"],
             "scope": "AIPOS-F184 件②(gap #165): 队列写命令写入成功后的写出文件(治理根相对): 卡文件迁移前后两个路径(源路径的删除 + 目标路径的新卡面) + 本次新增 / 更新的记录(--with-records 的会话记录; supersede = 本次落的 owner_decision_record 与 decision_log 自动指针; AIPOS-F207 correct = 决策记录与指针 + 争议标记事件记录 + 承接卡草稿 / 发布后的 pending 卡与发布记录)。block / reopen / withdraw = 不带 --dry-run 即写入(既有语义), supersede / correct = --confirm 写入; 预演零写入、不落账。提交身份 = 该命令 --actor。落账失败不回滚已写入的队列状态(写入已生效, 勿重复执行写命令): 出拒因 + 补账命令, 以 landing_failed_exit_code 退出。AIPOS-F213 件①(F208 P1-6): 唯一落账点 = 写后落账唯一薄壳 board_adapter.land_after_write(写出清单 board_adapter.queue_write_paths; → land_written_paths), CLI(经 aipos_cli._land_queue_entry)/ 门确认分支 / owner decide 共用; 补登 amend(CLI queue amend 与门 lybra_queue_amend_confirm: 卡面 + 修订记录)、return-repair(block → reopen → 带会话记录重认领三步写出一次落账; 某步被拒 = 已写的前几步照落)、门 lybra_queue_withdraw_confirm(mcp_tools: 门侧应答带 landing, 落账未完成 = 落账行进 warnings, 应答 ok 不变)。--decision-id 引用收件箱已有裁决的 supersede / correct 不再写决策记录(写出 = 卡迁移 / 争议标记 / 承接卡)。每个队列写出口调用点的落账方式逐个登记于 queue_write_sites(棘轮 R5 对表)。",
             "message_template": "chore(governance): 队列写落账 {subcommand} {task_id}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra queue {subcommand}"
@@ -7999,6 +8000,216 @@
           "err_outputs_recheck_failed": "governance outputs recheck failed for reviewed card {reviewed} ({code}); cannot auto-bind outputs_digest",
           "err_outputs_digest_conflict": "reported 64-hex outputs_digest={reported} conflicts with bound digest {expected}; refusing to overwrite",
           "err_config_invalid": "invalid project.json auto_bind_report_headers setting (must be a boolean)"
+        }
+      }
+    },
+    "lybra_queue_fix_claim_identity": {
+      "description": "AIPOS-F308: `lybra queue fix-claim-identity --task-id <ID> --target-instance <已接入实例> --reason <原因> --actor <调用方实例> [--request-id <ID>] [--owner-authorization-ref <授权ID>] [--token-role owner] [--connection-json <路径>] [--workspace-root <治理根>] [--dry-run|--confirm] [--lang zh|en] [--json]` —— 已认领任务历史认领身份错误的官方只追加补正入口: 全部 fail-closed 校验(卡存在且 claimed 且 project == 治理根 project.json#project / 无运行中 loop 与存活拉起进程 / Owner 凭据或经门 Owner 授权流程 / 目标实例为本项目已接入且角色类与执行模式匹配本卡且在原认领授权范围内 / 原工作树路径与分支只读核验如实展示)后, 仅追加不可变 claim_identity_correction 记录(5_tasks/records/claim_identity_corrections/<task_id>/corr_<ts>_<short>.md, 带门生标记与封印)并经 governance_commit 落账; 原认领记录字节不变、原卡需求/编号/验收标准不改、原分支与工作树不动。--dry-run(缺省)零写入完整展示原认领/当前与拟补正实例/授权检查/工作树绑定/预计写入; 同 request_id 同目标重放 = idempotent_replay, 同 request_id 不同目标 = CLAIM_IDENTITY_REQUEST_CONFLICT; 目标已是当前有效身份 = already_effective 零写入。补正后 kickoff / return / finalize / close / verdict 的有效认领身份全部经唯一实现 effective_claim_identity 指向补正实例。",
+      "phase": "owner",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra queue fix-claim-identity",
+      "single_implementation": "tools/aipos_cli/claim_identity.fix_claim_identity",
+      "record_kind": "claim_identity_corrections",
+      "record_type": "claim_identity_correction",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "待补正的已认领业务卡 ID"
+          },
+          "target_instance": {
+            "type": "string",
+            "description": "补正后的认领实例(本项目已接入实例, 角色类与执行模式匹配本卡)"
+          },
+          "reason": {
+            "type": "string",
+            "description": "补正原因(单行, 禁凭据; 原样记入记录)"
+          },
+          "actor": {
+            "type": "string",
+            "description": "调用方实例名(Owner 实例或持本项目授权的驱动方实例)"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "可选幂等键: 同 request_id 同目标重放 = idempotent_replay, 同 request_id 不同目标 = CLAIM_IDENTITY_REQUEST_CONFLICT"
+          },
+          "owner_authorization_ref": {
+            "type": "string",
+            "description": "可选: 经门 Owner 授权流程登记的项目授权 ID(autonomy_policy.is_authorization), 调用方非 Owner 时必给其一"
+          },
+          "token_role": {
+            "type": "string",
+            "description": "可选: 调用方在门注册表的角色类(owner = 持 Owner 凭据; 仍须 actor 解析为 Owner 类实例)"
+          },
+          "connection_json": {
+            "type": "string",
+            "description": "可选: 工位 connection.json 路径(只按名引用解析 token 角色, 不读不回显凭据)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "预演模式(缺省): 完整校验并展示原认领 / 当前与拟补正实例 / 授权检查 / 工作树绑定 / 预计写入, 零写入"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "确认模式: 追加不可变 claim_identity_correction 记录并经 governance_commit 落账(已落盘同 request_id 同目标 = 幂等重放)"
+          },
+          "workspace_root": {
+            "type": "string",
+            "description": "治理根; 缺省按 governance_root_resolution 解析"
+          },
+          "lang": {
+            "type": "string",
+            "description": "输出语言(同全局 --lang: zh | en)"
+          },
+          "json": {
+            "type": "boolean",
+            "description": "JSON 输出(含原认领 / 当前与目标实例 / 授权 / 工作树绑定 / 记录路径 / idempotent_replay / already_effective)"
+          }
+        },
+        "required": [
+          "task_id",
+          "target_instance",
+          "reason",
+          "actor"
+        ],
+        "additionalProperties": false
+      },
+      "error_codes": {
+        "CLAIM_IDENTITY_GOVERNANCE_UNRESOLVED": "治理根不可解析",
+        "CLAIM_IDENTITY_CARD_NOT_CLAIMED": "卡不存在或状态不是 claimed: 无从补正",
+        "CLAIM_IDENTITY_LOOP_ACTIVE": "该卡有运行中的 lybra loop 或存活拉起进程: 运行中不改身份",
+        "CLAIM_IDENTITY_INSTANCE_NOT_ENROLLED": "目标实例不是本项目已接入实例(enrollment.instance_enrollment)",
+        "CLAIM_IDENTITY_ROLE_MISMATCH": "目标实例角色类与本卡执行角色不匹配",
+        "CLAIM_IDENTITY_EXECUTION_MODE_MISMATCH": "目标实例执行模式 / harness 与本卡 execution 声明不匹配(execution_division.division_refusal)",
+        "CLAIM_IDENTITY_OUT_OF_AUTH_SCOPE": "目标实例不在原认领所依据的授权范围内(autonomy_policy 复核原认领 owner_policy_ref)",
+        "CLAIM_IDENTITY_CROSS_PROJECT": "卡 project 与治理根 project.json#project 不一致(防跨项目)",
+        "CLAIM_IDENTITY_UNAUTHORIZED": "调用方既非 Owner 持凭据也未经门 Owner 授权流程(零写入)",
+        "CLAIM_IDENTITY_REASON_REQUIRED": "补正原因缺失或不是单行(禁凭据)",
+        "CLAIM_IDENTITY_REQUEST_CONFLICT": "同 request_id 已落盘但目标实例不同(fail-closed)",
+        "CLAIM_IDENTITY_TARGET_INVALID": "目标实例为空或不是合模板的完整实例名",
+        "CLAIM_IDENTITY_FORGED_RECORD": "补正记录目录存在无门生标记 / 封印不符的文件: 视同伪造, 不参与判定且拒写",
+        "CLAIM_INSTANCE_INVALID": "裸角色名或未接入实例冒充认领实例(与 lybra_queue_claim 认领入口同一判据 enums.claim_identity.bare_role_name)",
+        "PUBLISH_AGENT_INSTANCE_INVALID": "发卡入口 agent_instance 为裸角色名或与具体 assigned_to 矛盾(与 lybra_draft_publish 同一判据)"
+      },
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "预演核验 PASS, 或已追加不可变 claim_identity_correction 记录, 或幂等重放 / 目标已生效零写入"
+        },
+        "not_found": {
+          "code": 1,
+          "meaning": "任务卡不存在或治理根不可解析"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数不合或 --lang 非法"
+        },
+        "landing_failed": {
+          "code": 3,
+          "meaning": "记录已追加但 governance_commit 落账未完成(写入已生效, 勿重复执行; 按补账命令补账)"
+        },
+        "rejected": {
+          "code": 4,
+          "meaning": "卡非 claimed / loop 运行中 / 目标未接入 / 角色或执行模式不匹配 / 超原授权范围 / 跨项目 / request_id 冲突 / 伪造记录(fail-closed, 零写入)"
+        },
+        "unauthorized": {
+          "code": 6,
+          "meaning": "调用方未获 Owner 凭据或门 Owner 授权流程覆盖(CLAIM_IDENTITY_UNAUTHORIZED)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "header": "认领身份补正",
+          "phase_dry_run": "预演(零写入)",
+          "phase_confirm": "确认(只追加)",
+          "status_preview": "预演通过: 核对无误后按 Owner 流程加 --confirm 落盘",
+          "status_written": "已追加补正记录",
+          "status_replayed": "幂等重放: 同 request_id 同目标已落盘, 零写入",
+          "status_already_effective": "目标已是当前有效认领身份, 零写入",
+          "status_rejected": "拒绝(零写入)",
+          "line_card": "卡: {task_id}(状态 {status}, 项目 {project})",
+          "line_original": "原认领: claim_id={claim_id} 实例={instance}(来源 {source})",
+          "line_effective": "当前有效身份: {instance}(依据 {basis})",
+          "line_target": "目标实例: {instance}(角色 {role} / 类 {role_class}, 接入 {enrolled_via})",
+          "line_auth": "授权: {kind} {ref}",
+          "line_worktree": "工作树绑定: 分支 {branch} 路径 {path}(只读核验: {state})",
+          "line_record": "补正记录: {path}",
+          "line_reason": "原因: {reason}",
+          "line_landing": "落账: {landing}",
+          "err_governance_unresolved": "治理根不可解析: {detail}",
+          "err_card_not_claimed": "卡 {task_id} 不存在或状态不是 claimed({status}): 无从补正",
+          "err_loop_active": "卡 {task_id} 有运行中的 loop / 存活拉起进程({detail}): 运行中不改身份, 等其结束",
+          "err_instance_not_enrolled": "目标实例 {instance} 不是本项目已接入实例",
+          "err_role_mismatch": "目标实例 {instance} 角色类 {role_class} 与本卡执行角色({card_class})不匹配",
+          "err_execution_mode_mismatch": "目标实例 {instance} 与本卡执行模式不匹配: {detail}",
+          "err_out_of_auth_scope": "目标实例 {instance} 不在原认领所依据的授权范围内: {detail}",
+          "err_cross_project": "卡 {task_id} 属项目 {card_project}, 治理根为 {project}: 不跨项目补正",
+          "err_unauthorized": "{actor} 既非 Owner 持凭据也未经门 Owner 授权流程: 拒(零写入)",
+          "err_reason_required": "--reason 须为单行非空原因(禁凭据)",
+          "err_request_conflict": "request_id {request_id} 已落盘且目标实例为 {existing}, 与本次 {instance} 不同: 拒",
+          "err_target_invalid": "目标实例 {instance} 为空或不是合模板的完整实例名",
+          "err_actor_required": "--actor 须为调用方实例名",
+          "err_forged_record": "补正记录目录存在无门生标记 / 封印不符的文件: {paths}: 视同伪造, 拒写",
+          "err_actor_cross_project": "{actor}({actor_project}) 与治理根项目 {project} 不一致: 不跨项目补正",
+          "lbl_original": "  原认领: {instance}  claim_id={claim_id}  记录={path}",
+          "lbl_effective": "  当前有效身份: {instance}  依据={basis}",
+          "lbl_target": "  目标实例: {instance}",
+          "lbl_role": "  角色: {name} → {class}  卡要求={card_class}",
+          "lbl_auth": "  授权: {kind}  {ref}",
+          "lbl_worktree": "  工作树(只读核验, 不动): {path}  分支={branch}  状态={state}",
+          "lbl_record": "  记录: {path}  correction_id={correction_id}",
+          "lbl_landing": "  落账: {status}  {line}",
+          "lbl_landed": "已落",
+          "lbl_landing_pending": "未完成",
+          "lbl_none": "(无)"
+        },
+        "en": {
+          "header": "Claim identity correction",
+          "phase_dry_run": "dry-run (zero writes)",
+          "phase_confirm": "confirm (append-only)",
+          "status_preview": "Preview passed: verify, then add --confirm to write",
+          "status_written": "Correction record appended",
+          "status_replayed": "Idempotent replay: same request_id and target already on record, zero writes",
+          "status_already_effective": "Target is already the effective claim identity, zero writes",
+          "status_rejected": "Rejected (zero writes)",
+          "line_card": "Card: {task_id} (status {status}, project {project})",
+          "line_original": "Original claim: claim_id={claim_id} instance={instance} (source {source})",
+          "line_effective": "Effective identity now: {instance} (basis {basis})",
+          "line_target": "Target instance: {instance} (role {role} / class {role_class}, enrolled via {enrolled_via})",
+          "line_auth": "Authorization: {kind} {ref}",
+          "line_worktree": "Worktree binding: branch {branch} path {path} (read-only check: {state})",
+          "line_record": "Correction record: {path}",
+          "line_reason": "Reason: {reason}",
+          "line_landing": "Landing: {landing}",
+          "err_governance_unresolved": "Governance root unresolved: {detail}",
+          "err_card_not_claimed": "Card {task_id} is missing or not in claimed state ({status}): nothing to correct",
+          "err_loop_active": "Card {task_id} has a running loop or live launch process ({detail}): identity cannot change while running",
+          "err_instance_not_enrolled": "Target instance {instance} is not enrolled in this project",
+          "err_role_mismatch": "Target instance {instance} has role class {role_class}, which does not match the card executor class ({card_class})",
+          "err_execution_mode_mismatch": "Target instance {instance} does not match the card execution mode: {detail}",
+          "err_out_of_auth_scope": "Target instance {instance} is outside the authorization the original claim relied on: {detail}",
+          "err_cross_project": "Card {task_id} belongs to project {card_project} while the governance root is {project}: no cross-project correction",
+          "err_unauthorized": "{actor} holds neither an Owner credential nor a gate Owner authorization: refused (zero writes)",
+          "err_reason_required": "--reason must be a single non-empty line (no credentials)",
+          "err_request_conflict": "request_id {request_id} is already on record with target {existing}, which differs from {instance}: refused",
+          "err_target_invalid": "Target instance {instance} is empty or not a full template-shaped instance name",
+          "err_actor_required": "--actor must be the caller instance name",
+          "err_forged_record": "Correction record directory holds files without gate-born markers or with a broken seal: {paths}: treated as forged, write refused",
+          "err_actor_cross_project": "{actor} ({actor_project}) does not belong to governance root project {project}: no cross-project correction",
+          "lbl_original": "  Original claim: {instance}  claim_id={claim_id}  record={path}",
+          "lbl_effective": "  Effective identity: {instance}  basis={basis}",
+          "lbl_target": "  Target instance: {instance}",
+          "lbl_role": "  Role: {name} -> {class}  card requires={card_class}",
+          "lbl_auth": "  Authorization: {kind}  {ref}",
+          "lbl_worktree": "  Worktree (read-only check, untouched): {path}  branch={branch}  state={state}",
+          "lbl_record": "  Record: {path}  correction_id={correction_id}",
+          "lbl_landing": "  Landing: {status}  {line}",
+          "lbl_landed": "landed",
+          "lbl_landing_pending": "incomplete",
+          "lbl_none": "(none)"
         }
       }
     },

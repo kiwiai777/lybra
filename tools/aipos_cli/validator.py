@@ -276,12 +276,16 @@ def validate_task(
     current_actor: str | None = None,
     records: dict[str, Any] | None = None,
     profiles: dict[str, Any] | None = None,
+    claim_identity: str | None = None,
 ) -> dict[str, Any]:
     metadata = task["metadata"]
     queue_state = task["queue_state"]
     blocking_reasons: list[str] = []
     warnings: list[str] = []
     needs_owner_reasons: list[str] = []
+    # AIPOS-F308: claim_identity = 该卡有效认领身份(claim_identity.effective_claim_identity 唯一推导: 本轮补正 > 本轮 claim 记录);
+    # 非空 = 开工 / 交回归属比对以其为准(卡面 claimed_by 可能是历史错名, 只留档); 空 / 未传 = 历史行为(比对卡面 claimed_by)
+    claimed_identity = str(claim_identity or "").strip() or metadata.get("claimed_by")
     match_details = {
         "matched": False,
         "reason": "not_checked",
@@ -367,11 +371,13 @@ def validate_task(
         else:
             actor_matches = (
                 actor_matches_task(task, current_actor, profiles or {})
+                or actor_matches_task_actor(current_actor, claimed_identity, profiles or {})
                 if profiles is not None
                 else current_actor in {
                     metadata.get("assigned_to"),
                     metadata.get("agent_instance"),
                     metadata.get("claimed_by"),
+                    claimed_identity,
                 }
             )
         if profiles is not None:
@@ -427,10 +433,10 @@ def validate_task(
             _add(needs_owner_reasons, "claimed_by does not match assigned_to or agent_instance")
         if metadata.get("last_session_id") and metadata.get("active_session_id"):
             _add(warnings, "Claimed task has both last_session_id and active_session_id")
-        if current_actor and metadata.get("claimed_by") and not (
-            actor_matches_task_actor(current_actor, metadata.get("claimed_by"), profiles or {})
+        if current_actor and claimed_identity and not (
+            actor_matches_task_actor(current_actor, claimed_identity, profiles or {})
             if profiles is not None
-            else metadata.get("claimed_by") == current_actor
+            else claimed_identity == current_actor
         ):
             _add(blocking_reasons, "Task is claimed by another actor")
 
@@ -556,11 +562,12 @@ def validate_single_task(
     current_actor: str | None = None,
     records: dict[str, Any] | None = None,
     profiles: dict[str, Any] | None = None,
+    claim_identity: str | None = None,
 ) -> dict[str, Any]:
     comparison_tasks = tasks or [task]
     counts = Counter(item["task_id"] for item in comparison_tasks if item.get("task_id"))
     duplicate_task_ids = {task_id for task_id, count in counts.items() if count > 1}
-    return validate_task(task, duplicate_task_ids, current_actor=current_actor, records=records, profiles=profiles)
+    return validate_task(task, duplicate_task_ids, current_actor=current_actor, records=records, profiles=profiles, claim_identity=claim_identity)
 # AIPOS-316: Guard against direct invocation
 from tools.aipos_cli._cli_entry_guard import check_direct_invocation
 check_direct_invocation(__name__)

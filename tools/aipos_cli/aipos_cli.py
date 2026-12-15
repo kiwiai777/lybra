@@ -3147,6 +3147,31 @@ def build_parser() -> argparse.ArgumentParser:
     _project_json_two_phase_flags(queue_rework_parser, "rework", family="queue_writers")  # AIPOS-F155 件④: 缺省预演 / --confirm 才经门写
     queue_rework_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    # AIPOS-F308: lybra queue fix-claim-identity — 已认领任务历史认领身份错误的只追加补正(动词 lybra_queue_fix_claim_identity; 参数与声明同名)
+    queue_fix_claim_identity_parser = queue_subparsers.add_parser(
+        "fix-claim-identity",
+        help="AIPOS-F308: append-only claim identity correction for an already-claimed card (original claim record / card / branch untouched)",
+    )
+    queue_fix_claim_identity_parser.add_argument("--task-id", required=True, help="Claimed business card ID to correct")
+    queue_fix_claim_identity_parser.add_argument("--target-instance", required=True, dest="target_instance",
+                                                 help="Corrected claiming instance (enrolled in this project, role class / execution mode matching the card)")
+    queue_fix_claim_identity_parser.add_argument("--reason", required=True, help="Single-line reason (no credentials; recorded verbatim)")
+    queue_fix_claim_identity_parser.add_argument("--actor", required=True, help="Calling instance (enrolled Owner, or driver covered by a project authorization)")
+    queue_fix_claim_identity_parser.add_argument("--request-id", default=None, dest="request_id", help="Optional idempotency key")
+    queue_fix_claim_identity_parser.add_argument("--owner-authorization-ref", default=None, dest="owner_authorization_ref",
+                                                 help="Optional project authorization / envelope ID registered via the gate (required unless --actor is an enrolled Owner)")
+    queue_fix_claim_identity_parser.add_argument("--token-role", default=None, dest="token_role", help="Caller role class in the gate registry (owner = Owner credential holder)")
+    queue_fix_claim_identity_parser.add_argument("--connection-json", default=None,
+                                                 help="Workstation connection.json path (token role resolved by name only; never printed)")
+    queue_fix_claim_identity_phase = queue_fix_claim_identity_parser.add_mutually_exclusive_group()
+    queue_fix_claim_identity_phase.add_argument("--dry-run", action="store_true",
+                                                help="Full fail-closed verification with zero writes (default)")
+    queue_fix_claim_identity_phase.add_argument("--confirm", action="store_true",
+                                                help="Append the immutable claim_identity_correction record and land it via governance_commit")
+    queue_fix_claim_identity_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                                help="User language for bilingual output (same as global --lang: zh | en)")
+    queue_fix_claim_identity_parser.add_argument("--json", action="store_true", help="JSON output")
+
     my_tasks_parser = subparsers.add_parser("my-tasks", help="Render tasks for an actor")
     my_tasks_parser.add_argument("--actor", default=None, help="Role instance or agent instance(与 --workstation 二选一)")
     my_tasks_parser.add_argument(
@@ -8459,6 +8484,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(render_json(result))
         return 1 if result.get("verdict") == Verdict.BLOCK else 0
+
+    # AIPOS-F308: queue fix-claim-identity — 只追加补正薄壳(唯一实现 claim_identity.fix_claim_identity; 落账经 _land_queue_entry)
+    if args.command == "queue" and getattr(args, "queue_command", None) == "fix-claim-identity":
+        from tools.aipos_cli.claim_identity import run_fix_claim_identity_cli
+
+        return run_fix_claim_identity_cli(args)
 
     # AIPOS-F73C件⑤: queue rework — two-phase shell (复用 two_phase_shell_factory)
     if args.command == "queue" and getattr(args, "queue_command", None) == "rework":

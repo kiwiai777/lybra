@@ -713,12 +713,11 @@ def card_harness(task_fm: dict[str, Any], governance_root: Path | None = None, *
 
 
 def _wait_instance(governance_root: Path, card: str, task_fm: dict[str, Any]) -> str:
-    """等待目标卡该由哪个实例干活: 审计卡 = 其认领实例(claim 记录, 推导核 _claimer_instance 唯一实现); 执行卡 = assigned_to。"""
-    from tools.aipos_cli.next_resolver import _claimer_instance, forensic_subject
+    """等待目标卡该由哪个实例干活(AIPOS-F308: 唯一推导 = claim_identity.effective_claim_identity——本轮补正 > 本轮 claim 记录 > 卡面
+    claimed_by / agent_instance / assigned_to; 审计卡 / 执行卡同一口径, 无可推导 = "")。"""
+    from tools.aipos_cli.claim_identity import effective_claim_identity
 
-    if forensic_subject(task_fm) is not None:
-        return _claimer_instance(_read_task_records(governance_root, card)) or str(task_fm.get("claimed_by") or "").strip()
-    return str(task_fm.get("assigned_to") or "").strip()
+    return str(effective_claim_identity(governance_root, card, task_fm, allow_card_fallback=True)["instance"] or "").strip()
 
 
 def wait_instance_is_subagent(governance_root: Path, card: str, task_fm: dict[str, Any]) -> bool:

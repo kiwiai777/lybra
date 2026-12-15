@@ -299,6 +299,7 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
     拒 = KickoffRefused(code, 原文); 声明 / 治理根坏 = SchemaLoadError / ValueError / OSError 上抛(fail-closed)。"""
     from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
     from tools.aipos_cli.charter_render import CharterRefused, charter_pull_command, instance_charter, runall_context
+    from tools.aipos_cli.claim_identity import effective_claim_identity
     from tools.aipos_cli.frontmatter import require_frontmatter
     from tools.aipos_cli.hard_rules_extractor import gate_hard_rules
     from tools.aipos_cli.i18n import resolve_language, user_language_line
@@ -327,7 +328,8 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
     labels = contract["role_labels"]
     if role and role != card_role:
         raise _refuse(contract, "KICKOFF_ROLE_MISMATCH", task_id=task_id, card_role_label=labels[card_role], role=role, card_role=card_role)
-    instance = str(fm.get("claimed_by") or fm.get("assigned_to") or "").strip()
+    # AIPOS-F308: 开工稿实例 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by / agent_instance / assigned_to)
+    instance = str(effective_claim_identity(gov, task_id, fm, allow_card_fallback=True)["instance"] or "").strip() if card_path is not None else ""
     if card_path is not None and not instance:
         raise _refuse(contract, "KICKOFF_INSTANCE_MISSING", task_id=task_id)
     refusal = kickoff_refusal(gov, task_id, instance, queue_state=state, card_frontmatter=fm)

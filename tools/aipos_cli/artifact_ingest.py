@@ -1380,8 +1380,12 @@ def _validate_task_artifact(
         from tools.aipos_cli.workspace_config import ExecutionDeclarationError
 
         try:
-            division = division_refusal(workspace_root, {**card_fm, "task_id": str(card_fm.get("task_id") or task_id)}, stage="return",
-                                        actor=str(card_fm.get("claimed_by") or "").strip() or None)
+            # AIPOS-F308: 交回者 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by), 卡面错名经补正后以补正为准
+            from tools.aipos_cli.claim_identity import effective_claim_identity
+
+            returner = str(effective_claim_identity(workspace_root, task_id, card_fm, allow_card_fallback=True)["instance"] or "").strip() \
+                or str(card_fm.get("claimed_by") or "").strip() or None
+            division = division_refusal(workspace_root, {**card_fm, "task_id": str(card_fm.get("task_id") or task_id)}, stage="return", actor=returner)
         except (ExecutionDeclarationError, ValueError, OSError) as exc:
             division = {"code": "EXECUTOR_DIVISION_REFUSED", "message": f"AIPOS-F256: 执行方类别不可判(fail-closed): {exc}"}
         if division is not None:
@@ -2665,7 +2669,11 @@ def render_deliverable_return_lines(governance_root: Path | str, *, task_id: str
     if not checks:
         return []
     decl = deliverable_checks_declaration()
-    found = executor_active_run(governance_root, task_id, str((fm or {}).get("claimed_by") or (fm or {}).get("assigned_to") or ""))
+    # AIPOS-F308: 本卡执行者 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by / assigned_to)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    executor = str(effective_claim_identity(governance_root, task_id, fm, allow_card_fallback=True)["instance"] or "").strip()
+    found = executor_active_run(governance_root, task_id, executor)
     lines = [deliverable_text("return_title", card_field=str(runtime_evidence_declaration()["card_field"]), field=str(decl["field"]))]
     for check in checks:
         if found is None:

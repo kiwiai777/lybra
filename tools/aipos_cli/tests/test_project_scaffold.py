@@ -242,7 +242,7 @@ class ProjectScaffoldTests(unittest.TestCase):
             "task_id": "AIPOS-RT-1",
             "title": "round trip",
             "project": "rt",
-            "assigned_to": "executor",
+            "assigned_to": "exec.rt.devhost",  # AIPOS-F308: 裸角色名 executor 发卡即拒(PUBLISH_AGENT_INSTANCE_INVALID), 夹具改写为完整实例名
             "context_bundle": "none",
             # AIPOS-F117 随登记 run-all 校正: 取值改为 card.schema 现行值域(原 single / P2 / ephemeral 已不在声明内)
             "task_mode": "docs",

@@ -1214,7 +1214,14 @@ def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: 
     # 沙箱列举按卡 harness 唯一推导 loop_driver.card_harness(卡面值, 缺省由本卡执行方式推出), 不再读卡面原值
     view["validation_root_lines"] = []
     view.update(_card_harness_view(workspace_root, task_id, fm))
-    instance = str(fm.get("claimed_by") or fm.get("assigned_to") or "").strip()
+    # AIPOS-F308: 本节实例 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by / agent_instance / assigned_to)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    try:
+        effective_instance = str(effective_claim_identity(workspace_root, task_id, fm, allow_card_fallback=True)["instance"] or "").strip()
+    except (ValueError, OSError):  # 记录读不出: 本节按卡面(下游账务动词同源 fail-closed)
+        effective_instance = ""
+    instance = effective_instance or str(fm.get("claimed_by") or fm.get("assigned_to") or "").strip()
     if instance:
         from tools.aipos_cli.validation_root import ValidationRootError, render_section_lines
 
@@ -1477,7 +1484,10 @@ def kickoff_refusal(workspace_root: Path, task_id: str, actor: str, *, queue_sta
                       + (f"(结案口径 {closure['kind']}{'; 结论 ' + closure['outcome'] if closure['outcome'] else ''})" if closure["kind"] else ""))
     if queue_state != "claimed":
         return refuse("NOT_CLAIMED", f"{task_id} queue_state={queue_state}")
-    claimer = _claimer_instance(records) or str(fm.get("claimed_by") or "").strip()
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    # AIPOS-F308: 开工归属 = 有效认领身份单源(本轮补正 > 本轮 claim 记录 > 卡面 claimed_by; 只读派生允许回落卡面)
+    claimer = str(effective_claim_identity(workspace_root, task_id, fm, records=records, allow_card_fallback=True)["instance"] or "").strip()
     if claimer and actor and claimer != actor:
         return refuse("NOT_MINE", f"{task_id} 认领实例={claimer}, 本实例={actor}")
     derivation = derive_next_step(task_id, workspace_root)
@@ -2148,12 +2158,16 @@ def driver_token_refusal(workspace_root: Path, actor: str, connection_json: str 
 
 
 def _claimer_instance(records: dict[str, Any]) -> str:
-    """AIPOS-F73E 件①: 账务动词(return/verdict/finalize/close)的 actor/agent_instance = 该卡 claim 记录的 agent_instance
+    """AIPOS-F73E 件①: 账务动词(return/verdict/finalize/close)的 actor/agent_instance = 该卡有效认领身份
     (审计卡=审计实例, 执行卡=执行实例); token 仍归驱动方(two_phase_shell_factory.resolve_driver_role_from_connection)。
-    唯一实现: 只读 claim 记录, 无记录返回 ""(调用方 fail-closed: 不可推导 + 点名缺项), 禁回退卡面/驱动方实例。
-    声明: transitions.schema record_authenticity.submission_identity。"""
-    latest_claim = records.get("latest_claim") or {}
-    return str(latest_claim.get("agent_instance") or latest_claim.get("actor") or "").strip()
+    AIPOS-F308: 唯一实现 = claim_identity.effective_claim_identity(本轮最新补正记录 target_instance > 本轮最新 claim 记录
+    agent_instance / canonical_agent_instance / actor); 禁回落卡面 / 驱动方实例, 无可推导 = ""(调用方 fail-closed: 不可推导 + 点名缺项)。
+    声明: transitions.schema record_authenticity.submission_identity(effective_identity_rule)。"""
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    if not isinstance(records, dict):
+        return ""
+    return str(effective_claim_identity(None, str(records.get("task_id") or ""), None, records=records)["instance"] or "").strip()
 
 
 def _claim_record_missing(task_id: str) -> str:
@@ -2303,13 +2317,19 @@ def _find_task_in_queue(workspace_root: Path, task_id: str) -> tuple[Path | None
 
 def _find_latest_record(records_dir: Path, prefix: str, *, floor: tuple[str, int] | None = None) -> dict[str, Any] | None:
     """在 records 子目录中找最新记录(按修改时间)。返回 frontmatter dict 或 None。AIPOS-F252 件③: floor = 本卡轮界(round_floor), 只认本轮记录。"""
+    path = _latest_record_file(records_dir, prefix, floor=floor)
+    if path is None:
+        return None
+    return _read_frontmatter(path) or None
+
+
+def _latest_record_file(records_dir: Path, prefix: str, *, floor: tuple[str, int] | None = None) -> Path | None:
+    """_find_latest_record 的文件级实现(AIPOS-F308: 调用方要同时拿记录路径时用, 同一排序与轮界口径)。"""
     from tools.aipos_cli.record_writer import record_files_with_prefix
 
     files = sorted((p for p in record_files_with_prefix(records_dir, prefix) if in_round(p, floor)), key=lambda p: p.stat().st_mtime,
                    reverse=True)
-    if not files:
-        return None
-    return _read_frontmatter(files[0]) or None
+    return files[0] if files else None
 
 
 def _read_task_records(workspace_root: Path, task_id: str) -> dict[str, Any]:
@@ -2327,6 +2347,7 @@ def _read_task_records(workspace_root: Path, task_id: str) -> dict[str, Any]:
     # AIPOS-F122 件④: 门生记录文件判据 = record_writer.record_file_prefix(声明 record_locations.gate_record_file_criterion),
     # 与 state lint 推导同一实现(原各处写死前缀字面量)
     from tools.aipos_cli.record_writer import record_file_prefix
+    from tools.aipos_cli.claim_identity import read_claim_identity_corrections
 
     # AIPOS-F252 件③: reopen 开新一轮 = 只认轮界之后的本卡记录(旧轮记录留档不拦新一轮; 从未 reopen = 全部, 行为不变)
     floor = round_floor(workspace_root, task_id)
@@ -2334,7 +2355,11 @@ def _read_task_records(workspace_root: Path, task_id: str) -> dict[str, Any]:
 
     # claims
     claims_dir = record_dir(workspace_root, "claims", task_id)
-    result["latest_claim"] = _find_latest_record(claims_dir, record_file_prefix("claims"), floor=floor)
+    claim_file = _latest_record_file(claims_dir, record_file_prefix("claims"), floor=floor)
+    result["latest_claim"] = _read_frontmatter(claim_file) if claim_file is not None else None
+    # AIPOS-F308: 本轮最新认领记录路径 + 该卡补正记录(新→旧, 含伪造标记)——有效认领身份推导(effective_claim_identity)的输入
+    result["latest_claim_path"] = claim_file
+    result["claim_identity_corrections"] = read_claim_identity_corrections(workspace_root, task_id, floor=floor)
 
     # returns
     returns_dir = record_dir(workspace_root, "returns", task_id)
@@ -5915,6 +5940,27 @@ def _derive_next_step(
                 "missing_records": ["卡面 agent_instance / assigned_to(认领实例)"],
                 "suggested_action": f"lybra queue amend --task-id {task_id} 补 assigned_to 后重推导",
                 "notes": "N0→N1: 卡无认领实例声明, 认领命令 actor 无据(fail-closed)",
+            }
+        # AIPOS-F308 件③: 认领实例是裸角色名(如 executor)= 不派生认领(认领入口同判据必拒 CLAIM_INSTANCE_INVALID, 不空跑)
+        from tools.aipos_cli.claim_identity import bare_role_message, bare_role_name
+
+        try:
+            claimant_is_bare, claimant_role_class = bare_role_name(claimant, workspace_root)
+        except (RuntimeError, ValueError) as exc:
+            claimant_is_bare, claimant_role_class = True, ""
+            claimant_problem = f"AIPOS-F308 CLAIM_INSTANCE_INVALID: 认领实例 {claimant} 身份不可判(角色注册表读不出, fail-closed): {exc}"
+        if claimant_is_bare:
+            return {
+                "task_id": task_id,
+                "derivable": False,
+                "current_node": "publish",
+                "current_state": "pending",
+                "triggered_by": "advisor",
+                "command": "",
+                "verb": "lybra_draft_publish",
+                "missing_records": [f"卡面 agent_instance / assigned_to(认领实例) 是完整实例名, 不是裸角色名: {claimant}"],
+                "suggested_action": f"lybra queue amend --task-id {task_id} 把 assigned_to / agent_instance 改为本项目已接入实例后重推导",
+                "notes": claimant_problem if not claimant_role_class else bare_role_message(claimant, claimant_role_class),
             }
         # AIPOS-F133 件③: 依赖未满足 = 不派生认领(判据唯一实现 task_complexity.unmet_dependencies, 与门 claim 校验同一判据;
         # 全部依赖满足才放行, 只读门生记录)。不可推导, 点名未满足依赖与出口; loop 照 not_derivable 停(exit 4), 不空等。
