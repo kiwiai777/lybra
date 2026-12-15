@@ -2379,6 +2379,23 @@
         }
       }
     },
+    "project_grant_launch": {
+      "description": "AIPOS-F309: `lybra project grant sign` 拉起授权缺省推导的出声点(预演 / --confirm 注记、互斥与声明不合拒因)与 loop 因项目授权缺拉起授权拒绝拉起时手工提示附的精确补授出口(命令渲染唯一 autonomy_policy.render_authorization_command)。按用户语言(i18n.resolve_language)出声; 命令名、参数名、launch_harnesses 不译; en 零 CJK。",
+      "texts": {
+        "zh": {
+          "sign_auto_derived": "launch_harnesses 自动推导自项目已声明 pi 工位(auditor / pi_executor): {harnesses}; 如需仅手工 /go 请传 --manual-launch-only",
+          "sign_manual_mutex": "--manual-launch-only 与 --launch-harness 互斥: 前者显式只手工 /go(launch_harnesses = []), 后者显式授权 loop 拉起; 只给一个(未写入)",
+          "sign_execution_invalid": "project.json execution 声明不合, 无法推导 sign 的缺省拉起授权: {error}; 显式给 --launch-harness / --manual-launch-only 则不经推导(未写入)",
+          "loop_fix_hint": "项目授权缺拉起授权(launch_harnesses 不含 {harness}): Owner 补授后重跑 lybra loop 即自动拉起 → {command}"
+        },
+        "en": {
+          "sign_auto_derived": "launch_harnesses auto-derived from the pi workstations the project declares (auditor / pi_executor): {harnesses}; pass --manual-launch-only for manual /go only",
+          "sign_manual_mutex": "--manual-launch-only and --launch-harness are mutually exclusive: the former explicitly means manual /go only (launch_harnesses = []), the latter explicitly allows loop to launch; give only one (nothing written)",
+          "sign_execution_invalid": "project.json execution declaration is invalid, so the default launch grant for sign cannot be derived: {error}; an explicit --launch-harness / --manual-launch-only skips the derivation (nothing written)",
+          "loop_fix_hint": "The project grant does not allow launching (launch_harnesses lacks {harness}): once the Owner extends it, rerun lybra loop and it launches automatically → {command}"
+        }
+      }
+    },
     "reopen_exit": {
       "description": "AIPOS-F282 件①: 交回阻塞卡(blocked)的续跑出口与 reopen actor 拒因。reopen 的 actor = 本卡认领执行实例或本项目顾问类实例(声明 transitions.schema queue_mutations.transitions.reopen.advisor_actor, 判定唯一实现 queue_mutation.reopen_advisor_refusal); 推导核续跑出口(next_resolver._return_blocked_resume)给驱动方顾问实例(loop 运行记录 driver)。出口按用户语言(i18n.resolve_language)出声; 命令名、参数名、拒因码不译。",
       "texts": {
@@ -2531,7 +2548,7 @@
             "intro": "# 先预演(零写入: 打印授权修订全文与校验)给 Owner 看, 再 --confirm 经门签发并落账; 一份授权覆盖本项目全部车道 / 任务类型 / 驱动方 / 主机, 不再逐卡、逐实例签信封",
             "warn": "# ⚠ {note}",
             "title": "【Owner 动作 ①】签项目常设授权 {auth}(一份覆盖全项目, 取代逐实例信封)",
-            "purpose": "Owner 用门的中央凭据库({conn}; 来源: {source})里的 Owner 凭据经门 owner_decision_record 签项目常设授权 {auth}: 车道 {lanes} × 任务类型 {modes}(审计卡按被审卡判定) × 驱动方 {drivers}; 主机 {hosts}(本向导接入的各实例名主机段); 拉起 {launch}(授权 lybra loop 在工位自动拉起 pi; Owner 删去 --launch-harness = 只手工 /go); 总卡数 + 到期双上限。授权先于接入: 工位接入预检须有覆盖它的生效授权(无则拒, 不签码 / 不改凭据); 之后 lybra loop 自动找到本授权, 不再逐卡签信封",
+            "purpose": "Owner 用门的中央凭据库({conn}; 来源: {source})里的 Owner 凭据经门 owner_decision_record 签项目常设授权 {auth}: 车道 {lanes} × 任务类型 {modes}(审计卡按被审卡判定) × 驱动方 {drivers}; 主机 {hosts}(本向导接入的各实例名主机段); 拉起 {launch}(授权 lybra loop 在工位自动拉起 pi; 删去 --launch-harness 时项目已声明 pi 工位 = 自动推导为 pi, 只手工 /go 须显式 --manual-launch-only); 总卡数 + 到期双上限。授权先于接入: 工位接入预检须有覆盖它的生效授权(无则拒, 不签码 / 不改凭据); 之后 lybra loop 自动找到本授权, 不再逐卡签信封",
             "check": "预演输出 'lybra project grant sign 预演(零写入 …): verdict=PASS' 与授权修订全文; --confirm 输出 'signed {auth}' 与 'wrote …/{auth}/r<修订号>.md'(以门生记录为准); 之后 lybra project grant show {pq} --home-root {hq} 列出该授权, 状态 active",
             "fail_scope": "签授权须 Owner 凭据(owner_confirm); --connection-json 指向门的中央凭据库",
             "fail_ambiguous": "命令已带 --project {pq}(门的显式目标项目); 仍报 PROJECT_AMBIGUOUS = 核对 --project 是 home 根内已注册的项目名, 且与项目名参数一致",
@@ -2879,7 +2896,7 @@
             "intro": "# Preview first (zero writes: prints the full authorization revision and validation) for the Owner, then --confirm to issue it through the gate and land it; one authorization covers all lanes / task modes / drivers / hosts of the project, no more per-card or per-instance envelopes",
             "warn": "# ⚠ {note}",
             "title": "[Owner action ①] Sign the project standing grant {auth} (one grant for the whole project, replacing per-instance envelopes)",
-            "purpose": "With the Owner credential in the gate's central credential store ({conn}; source: {source}) the Owner signs the project standing grant {auth} through the gate's owner_decision_record: lanes {lanes} × task modes {modes} (an audit card is judged by the card it audits) × drivers {drivers}; hosts {hosts} (the host segments of the instance names this guide enrolls); launch {launch} (authorizes lybra loop to launch pi at the workstations automatically; the Owner removing --launch-harness = manual /go only); hard bounds: total cards + expiry. Grant before enrollment: the workstation enrollment pre-check needs an active grant covering it (otherwise refused, no code issued / no credential changed); afterwards lybra loop finds this grant by itself, no more per-card envelopes",
+            "purpose": "With the Owner credential in the gate's central credential store ({conn}; source: {source}) the Owner signs the project standing grant {auth} through the gate's owner_decision_record: lanes {lanes} × task modes {modes} (an audit card is judged by the card it audits) × drivers {drivers}; hosts {hosts} (the host segments of the instance names this guide enrolls); launch {launch} (allows lybra loop to launch pi at the workstations automatically; without --launch-harness a project that declares pi workstations derives pi automatically, manual /go only needs explicit --manual-launch-only); hard bounds: total cards + expiry. Grant before enrollment: the workstation enrollment pre-check needs an active grant covering it (otherwise refused, no code issued / no credential changed); afterwards lybra loop finds this grant by itself, no more per-card envelopes",
             "check": "The preview outputs 'lybra project grant sign … verdict=PASS' and the full authorization revision; --confirm outputs 'signed {auth}' and 'wrote …/{auth}/r<revision>.md' (the gate-written record is authoritative); then lybra project grant show {pq} --home-root {hq} lists the grant with state active",
             "fail_scope": "Signing a grant needs the Owner credential (owner_confirm); point --connection-json at the gate's central credential store",
             "fail_ambiguous": "The command already carries --project {pq} (the gate's explicit target project); if PROJECT_AMBIGUOUS still appears, check that --project is a project registered under the home root and matches the project name argument",

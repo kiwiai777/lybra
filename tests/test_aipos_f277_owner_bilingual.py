@@ -37,12 +37,14 @@ PROJECT = "demo"
 # 裸日期归一化与 inbox 三份摘要以 AIPOS-F283 为准, 合并 main 时去掉本卡重复的那份归一化)
 # AIPOS-F287 件②: 向导落账出口行「落账遇暂存」改为 F285 口径(范围外暂存保留不拒, 仅本次路径内暂存冲突时拒并给出口), guide / guide_skip /
 # guide_after_new 三份摘要随之更新(F277_RECORD=1 前后输出逐行比对: 差异仅该出口行)
+# AIPOS-F309: 向导第 3 步「拉起 pi」括注改为 F309 口径(删去 --launch-harness 时项目已声明 pi 工位 = 自动推导为 pi, 只手工 /go 须显式
+# --manual-launch-only), guide / guide_skip / guide_after_new 三份摘要随之更新(F277_RECORD=1 前后输出逐行比对: 差异仅该目的行 x3)
 ZH_DIGESTS = {
     "setup_check": "074cb9af4537dd71b6a61ec83dddd776dc543f130b56490200d19ebf5a72aff4",
-    "guide": "356b24868799df99fd30adb2d606047fc5cf173c969b25cd823ca66cc18477b5",
-    "guide_skip": "f8095323fc2c77b32993f7e9ee239a79e478cf395c4cda1f81b1c54f0db9217b",
+    "guide": "b448ae49cf16c5e63925204898a747d757b6d7f2099692a7fb3cbaa8082f2463",
+    "guide_skip": "04baef825fc80edeff154b6b18a0d2719d6e05f51c769ba95479cab91e3524ac",
     "project_new": "49def277f1cc2fb99cdaa93bdc4874a8e8a991e603a54ff682a8e4eb07e76d79",
-    "guide_after_new": "bf54f1b749534bb6727336e1359f4a915659ab21590d313dae9aaac1d34d8ba4",
+    "guide_after_new": "bd18a9bd17ab8b8cd9130f0a697d41b6373b7971a4230e307dc2ac62179a7ce2",
     "onboarding_check": "8f292a54605a675404291be970436a75ba6bfd07eeaae2199202a7eeff6797a1",
     # AIPOS-F305: serve install 缺省无看板——预演单元 ExecStart 末尾多出显式 `--no-board`(其余逐字不变, F277_RECORD 复核仅此一行差异)
     "serve_install": "4308e995f39960328bee91306dddd01bfeabcbd3c7f16af9d55cf7b588a0ef13",

@@ -267,6 +267,33 @@ def mint_preview_via_gate(
     return report
 
 
+#: AIPOS-F309: 项目已接入 pi 工位(project.json execution auditor / pi_executor)时 `lybra project grant sign` 缺省推导出的拉起 harness
+#: (与卡 harness 枚举值 / enums.schema harness.launch 同名; 规则声明 verbs.schema lybra_project_authorization.launch_harnesses_default)。
+PI_WORKSTATION_HARNESS = "pi"
+
+
+def derive_sign_launch_harnesses(governance_root: Path | str, *, explicit: list[str] | None = None,
+                                 manual_only: bool = False) -> tuple[list[str], bool]:
+    """AIPOS-F309 件①: `lybra project grant sign` 的 launch_harnesses 缺省推导(唯一实现; extend 不经此, 保留既有值)。
+    返回 (launch_harnesses, auto_derived): --manual-launch-only = [] (False); 显式 --launch-harness 非空 = 原样(False);
+    两者都未给 = 读 project.json execution(唯一读取口 workspace_config.project_execution)——声明了 auditor 或 pi_executor(项目已接入
+    pi 工位)且该 harness 有 launch 模板(autonomy_policy.launchable_harnesses)= ["pi"](True); 未声明 execution / 无 pi 工位 / 无模板 = [](False,
+    存量行为不变)。execution 形不合 / project.json 读不出 = ValueError(ExecutionDeclarationError) / OSError 原样上抛, 调用方拒(fail-closed, 不猜)。"""
+    from tools.aipos_cli.autonomy_policy import launchable_harnesses
+    from tools.aipos_cli.workspace_config import project_execution
+
+    if manual_only:
+        return [], False
+    if explicit:
+        return list(explicit), False
+    execution = project_execution(governance_root)
+    if not execution or not (str(execution.get("auditor") or "").strip() or str(execution.get("pi_executor") or "").strip()):
+        return [], False
+    if PI_WORKSTATION_HARNESS not in launchable_harnesses():
+        return [], False
+    return [PI_WORKSTATION_HARNESS], True
+
+
 # AIPOS-316: Guard against direct invocation
 from tools.aipos_cli._cli_entry_guard import check_direct_invocation  # noqa: E402
 check_direct_invocation(__name__)
