@@ -585,7 +585,7 @@ def _resume_deploy_status(
 ) -> dict[str, Any]:
     """续跑的 deploy_status 判定(只读, 不部署): ① 门生部署记录(record_locations.kinds.deployments)commit = 合并提交 → deployed;
     ② 当前部署(.deploy/current/VERSION git_commit)= 合并提交或其后代 → deployed; ③ 部署不适用(deploy_gate.deploy_mechanism_present
-    判定: 声明本仓不部署 = not_applicable / 无部署机制 = skipped, AIPOS-F135 件③)→ 该状态 + 依据; ④ 否则 not_attempted。"""
+    判定: 声明本仓不部署 / 无部署机制 = not_applicable, AIPOS-F135 件③ + F310 件②)→ 该状态 + 依据; ④ 否则 not_attempted。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
 
     deployments_dir = record_dir(Path(governance_root), "deployments")
@@ -650,6 +650,67 @@ def _push_pending(workspace_root: Path, base_branch: str, merge_commit: str) -> 
     ahead = _git_out(workspace_root, "rev-list", "--count", f"{remote_head}..HEAD").stdout.strip() or "?"
     return {"pending": True, "not_applicable": False,
             "reason": f"本卡合并提交 {merge_commit[:8]} 不在 origin/{base_branch}({remote_head[:8]}), 本地 {base_branch} 领先远端 {ahead} 个提交(推送未完成)"}
+
+
+def finalize_publish_policy(
+    governance_root: Path | None,
+    task_id: str,
+    card_fm: dict[str, Any] | None,
+    code_repo_root: Path,
+) -> dict[str, Any]:
+    """AIPOS-F310 item 2: single-source publish authorization for ``lybra finalize``.
+
+    Both ``next_resolver._build_finalize_command`` (derives the finalize command for next / loop) and
+    ``_finalize_task_impl`` (enforces before any merge / push / deploy side effect) call THIS function; a second
+    implementation is forbidden. Local-only repos (no git remote, ``project.json repos.no_push``, ``repos.no_deploy``,
+    or no deploy mechanism) finalize with a local merge only.
+
+    Judgements come only from objective facts of the repo and the project declaration (never a project-name special case):
+      push_allowed   = ``git remote`` of ``code_repo_root`` is non-empty AND the repo is not in ``repos.no_push``
+                       (optional list, default [], isomorphic to its sibling ``repos.no_deploy``; read through the sole
+                       reader ``workspace_config.project_repos``). No remote / declared no_push => push not applicable.
+      deploy_allowed = card target branch == declared base branch AND ``deploy_gate.deploy_mechanism_present`` says applicable
+                       (that function already carries ``repos.no_deploy`` and "no deploy mechanism"; it stays the only judge).
+    An unreadable / inconsistent project declaration propagates (CardRepoUnresolved / OSError / ValueError / SchemaLoadError);
+    callers fail closed.
+    Returns {push_allowed, push_reason, deploy_allowed, deploy_reason, remotes, repo_name, target_branch, base_branch};
+    ``*_reason`` is the evidence text when the corresponding ``*_allowed`` is False (goes into output and the finalization
+    record), None otherwise.
+    """
+    from tools.aipos_cli.deploy_gate import deploy_mechanism_present
+    from tools.aipos_cli.next_resolver import card_base_branch
+    from tools.aipos_cli.target_branch import card_target_branch
+    from tools.aipos_cli.workspace_config import _same_path, project_repos
+
+    root = Path(code_repo_root)
+    try:
+        remotes = [line.strip() for line in _git_out(root, "remote").stdout.splitlines() if line.strip()]
+    except OSError:  # repo path missing etc. == no remote
+        remotes = []
+    repo_name: str | None = None
+    no_push: list[str] = []
+    if governance_root is not None:
+        repos = project_repos(Path(governance_root))
+        repo_name = next((name for name, path in (repos.get("items") or {}).items() if _same_path(path, root)), None)
+        no_push = [str(name) for name in (repos.get("no_push") or [])]
+    if not remotes:
+        push_allowed, push_reason = False, f"product repo {root} has no git remote: push not applicable (local merge only)"
+    elif repo_name in no_push:
+        push_allowed, push_reason = False, (f"product repo {repo_name} ({root}) is declared in project.json repos.no_push: "
+                                            "push not applicable (local merge only)")
+    else:
+        push_allowed, push_reason = True, None
+    target_branch = card_target_branch(card_fm or {})
+    base_branch = card_base_branch()
+    if target_branch != base_branch:
+        deploy_allowed = False
+        deploy_reason = f"card target branch {target_branch} != base branch {base_branch}: default deploy contract does not apply"
+    else:
+        judgement = deploy_mechanism_present(root, Path(governance_root) if governance_root is not None else None)
+        deploy_allowed = bool(judgement["applicable"])
+        deploy_reason = None if deploy_allowed else str(judgement["reason"])
+    return {"push_allowed": push_allowed, "push_reason": push_reason, "deploy_allowed": deploy_allowed, "deploy_reason": deploy_reason,
+            "remotes": remotes, "repo_name": repo_name, "target_branch": target_branch, "base_branch": base_branch, "task_id": task_id}
 
 
 class RepoMergeBusy(RuntimeError):
@@ -738,6 +799,7 @@ def _resume_finalization(
     branch_check: dict[str, Any],
     operations: list[str],
     existing_records: list[Path],
+    publish_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """分支已合并(本次无合并动作)时的续做。
 
@@ -748,6 +810,7 @@ def _resume_finalization(
     + verify_deployment_version), 结果如实写回: 记录缺失 → 补写; 记录已有但推送/部署未完成 → 追加一条新记录(只追加, 不改旧记录)。
     推送未完成而未带 --push = BLOCK(不报成功); 推送失败 = FAIL 不写记录(N5 written_when); 部署失败 = 记录 deploy_status=deploy_failed + FAIL。
     部署只在带 --deploy 时执行(未带 = 如实 not_attempted, AIPOS-F120 语义不变)。
+    AIPOS-F310 件②: publish_policy(发布授权单源 finalize_publish_policy)= 推送未授权(repos.no_push)时推送按不适用处理, 不要求 --push。
     记录已有且推送/部署均已完成(或未请求部署)→ 返回 None, 调用方维持原行为。
     """
     from tools.aipos_cli.deploy_gate import deploy_mechanism_present, invoke_lybra_deploy, verify_deployment_version
@@ -785,6 +848,10 @@ def _resume_finalization(
 
     deploy_judgement = deploy_mechanism_present(workspace_root, governance_root)  # AIPOS-F135 件③: 含「本仓不部署」声明(合并前已预检)
     push_state = _push_pending(workspace_root, base_branch, merge_commit)
+    if publish_policy is not None and not publish_policy["push_allowed"] and not push_state["not_applicable"]:
+        # AIPOS-F310 件②: 项目声明 repos.no_push(有远端也不推; 发布授权单源)= 推送不适用, 与无远端同口径, 不再按「推送未完成」要求 --push
+        push_state = {"pending": False, "not_applicable": True, "reason": str(publish_policy["push_reason"])}
+        operations.append(f"推送: push_status=not_applicable({push_state['reason']})")
     deploy_state = _resume_deploy_status(workspace_root, governance_root, merge_commit, deploy_judgement, operations)
     deploy_pending = deploy_state["deploy_status"] == "not_attempted"
     if existing_records:
@@ -876,7 +943,7 @@ def _resume_finalization(
         message += f"; 部署失败: {deployment_error[:200]}; 出口: 修复部署原因后重跑同一条 finalize(续做重试部署并追加记录)"
     return {**base, "verdict": Verdict.FAIL if deploy_status == "deploy_failed" else Verdict.PASS,
             "pushed": pushed, "push_status": push_status, "deploy_status": deploy_status, "deployed": deployed,
-            "deployment_skipped": deploy_status == "skipped", "deployment_error": deployment_error,
+            "deployment_skipped": deploy_status in ("skipped", "not_applicable"), "deployment_error": deployment_error,
             "commit_hash": merge_commit, "merge_commit": merge_commit,
             "finalization_record": {"path": fin["path"], "wrote": fin["wrote"], "frontmatter": fin["frontmatter"]},
             "message": message, "operations": operations}
@@ -935,10 +1002,33 @@ def _actor_is_claimer(governance_root: Path, task_id: str, actor: str) -> dict[s
     if not claimed_by:
         return {"ok": True, "reason": f"task card {task_id} has no claimed_by; claimer unknown (not judged)"}
     profiles = load_agent_profiles(governance_root)
-    matches = actor_matches_task_actor(actor, claimed_by, profiles) if profiles else claimed_by == actor
+    # AIPOS-F310 件①: 认领身份 = 有效认领身份(claim_identity.effective_claim_identity, AIPOS-F308: 本轮门生补正记录 > 本轮 claim 记录 > 卡面)。
+    # 有本轮补正记录(basis=correction)= 按补正后 target_instance 严格比对: 补正后的实例放行, 原身份(卡面 claimed_by / 原 claim 记录)拒;
+    # 无补正记录 = 行为不变(仍只比卡面 claimed_by, 历史口径)。推导读不出 = 回落卡面 claimed_by(与 queue_mutation block/complete 同一
+    # 回落口径)并出声; 不改写 claim 记录与卡面。
+    claimer, identity_note = claimed_by, ""
+    try:
+        from tools.aipos_cli.claim_identity import effective_claim_identity
+        from tools.schema_loader import SchemaLoadError
+
+        identity = effective_claim_identity(governance_root, task_id, metadata)
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        identity = {"basis": None, "instance": ""}
+        print(f"Warning: effective claim identity unreadable for {task_id} (finalize claimer check falls back to card claimed_by): {exc}",
+              file=sys.stderr)
+    corrected = str(identity.get("instance") or "").strip()
+    if identity.get("basis") == "correction" and corrected:
+        claimer = corrected
+        identity_note = (f"claimer identity taken from claim-identity correction record {identity.get('correction_id') or '?'}: "
+                         f"{claimer!r} (AIPOS-F308/F310; card claimed_by={claimed_by!r})")
+    matches = actor_matches_task_actor(actor, claimer, profiles) if profiles else claimer == actor
+    extra = {"identity_note": identity_note} if identity_note else {}  # 无补正 = 返回 dict 与既有版本逐字一致(不多键)
     if not matches:
-        return {"ok": False, "reason": f"finalize actor {actor!r} is not the claimer {claimed_by!r} of {task_id} (actor must equal the claim instance, same rule as close/return/verdict)"}
-    return {"ok": True, "reason": "actor == claimer"}
+        return {"ok": False, **extra,
+                "reason": f"finalize actor {actor!r} is not the claimer {claimer!r} of {task_id} "
+                          f"(actor must equal the claim instance, same rule as close/return/verdict)"
+                          + (f"; {identity_note}" if identity_note else "")}
+    return {"ok": True, **extra, "reason": "actor == claimer" + (f"; {identity_note}" if identity_note else "")}
 
 
 def check_task_can_finalize(task_id: str, governance_root: Path, commit_sha: str | None = None) -> dict[str, Any]:
@@ -1930,6 +2020,8 @@ def _finalize_task_impl(
             "message": f"BLOCKED: {claimer_check['reason']}",
             "operations": operations,
         }
+    if claimer_check.get("identity_note"):
+        operations.append(f"认领身份核对: {claimer_check['identity_note']}")
 
     # AIPOS-F196 件①: 交付主体为固定候选的卡(validation; enums.schema task_mode.candidate_subject)= N5 无合入——不合并 / 不推送 / 不部署,
     # 裁决须精确覆盖候选, 写 finalization 记录(commit = merge_commit = 候选, 写明无合入)后照常 N6 结案
@@ -1987,6 +2079,43 @@ def _finalize_task_impl(
     if problem:
         return {"verdict": Verdict.BLOCK, "task_id": task_id, "can_finalize": False, "committed": False,
                 "pushed": False, "deployed": False, "message": problem, "operations": operations}
+
+    # AIPOS-F310 件②: 发布授权单源 finalize_publish_policy——显式 --push / --deploy 须项目授权(有远端且未声明 repos.no_push / 基线目标分支
+    # 且部署适用), 未授权即 BLOCK(零合并零写入; dry_run 同拒: 未授权的调用本身就是错的, 不因预演放行)。next / loop 派生的 finalize 命令
+    # 按同一判定决定带不带这两个旗标; 隐式自动部署在合并后的各分支一律以显式 --deploy 为门(本函数下半部)。
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        publish_policy = finalize_publish_policy(governance_root, task_id, target_metadata, workspace_root)
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        message = (f"BLOCKED: publish authorization could not be determined ({exc}); "
+                   "next action: fix the project declaration (lybra project set-repos ...) and rerun the same finalize")
+        operations.append(message)
+        return {"verdict": Verdict.BLOCK, "task_id": task_id, "actor": actor, "dry_run": dry_run, "can_finalize": False,
+                "integrity_check": None, "branch_check": None, "committed": False, "pushed": False, "deployed": False,
+                "deployment_skipped": False, "deployment_error": None, "commit_hash": None,
+                "category": "FINALIZE_PUBLISH_POLICY_INVALID", "message": message, "operations": operations}
+    if push and not publish_policy["push_allowed"]:
+        message = (f"BLOCKED: --push is not authorized: {publish_policy['push_reason']} "
+                   "(AIPOS-F310 item 2, single-source finalize_publish_policy; local-only repos finalize with a local merge only; "
+                   "rerun without --push, the record then carries push_status=not_applicable)")
+        operations.append(message)
+        return {"verdict": Verdict.BLOCK, "task_id": task_id, "actor": actor, "dry_run": dry_run, "can_finalize": False,
+                "integrity_check": None, "branch_check": None, "committed": False, "pushed": False, "deployed": False,
+                "deployment_skipped": False, "deployment_error": None, "commit_hash": None,
+                "category": "FINALIZE_PUSH_NOT_ALLOWED", "message": message, "operations": operations}
+    if deploy and not publish_policy["deploy_allowed"]:
+        message = (f"BLOCKED: --deploy is not authorized: {publish_policy['deploy_reason']} "
+                   "(AIPOS-F310 item 2, single-source finalize_publish_policy; rerun without --deploy, the merge alone completes "
+                   "finalization and the record carries the honest deploy_status)")
+        operations.append(message)
+        return {"verdict": Verdict.BLOCK, "task_id": task_id, "actor": actor, "dry_run": dry_run, "can_finalize": False,
+                "integrity_check": None, "branch_check": None, "committed": False, "pushed": False, "deployed": False,
+                "deployment_skipped": False, "deployment_error": None, "commit_hash": None,
+                "category": "FINALIZE_DEPLOY_NOT_ALLOWED", "message": message, "operations": operations}
+    operations.append(f"publish authorization (AIPOS-F310): push="
+                      + ("allowed" if publish_policy["push_allowed"] else f"not allowed ({publish_policy['push_reason']})")
+                      + "; deploy=" + ("allowed" if publish_policy["deploy_allowed"] else f"not allowed ({publish_policy['deploy_reason']})"))
     branch_integration = {**branch_integration, "base_branch": base_branch}
     
     # ② 获取卡分支顶端 commit (如果分支存在且未合并)
@@ -2345,7 +2474,7 @@ def _finalize_task_impl(
             task_id=task_id, actor=actor, workspace_root=workspace_root, governance_root=governance_root,
             dry_run=dry_run, push=push, deploy=deploy, finalize_check=finalize_check, branch_name=branch_name,
             base_branch=base_branch, integrity=integrity, branch_check=branch_check, operations=operations,
-            existing_records=existing_finalization_records(governance_root, task_id),
+            existing_records=existing_finalization_records(governance_root, task_id), publish_policy=publish_policy,
         )
         if resumed is not None:
             return resumed
@@ -2413,17 +2542,17 @@ def _finalize_task_impl(
         operations.append(regression["summary"])
 
     # AIPOS-F92 件③: 部署是否适用 = 产品仓有部署机制(deploy_gate.deploy_mechanism_present: 标准位置部署脚本或 .deploy/)。
-    # 新项目普通产品仓两者皆无 → 部署不适用: 不强制部署、不判失败, finalization 记录 deploy_status=skipped(靶场实撞:
+    # 新项目普通产品仓两者皆无 → 部署不适用: 不强制部署、不判失败, finalization 记录 deploy_status=not_applicable(AIPOS-F310 件② 起; 原 F92 记 skipped; 靶场实撞:
     # 原逻辑对任何仓都强制调 <产品仓>/tools/lybra-deploy → 「script not found」→ finalize FAIL)。
     # AIPOS-F135 件③: 判定唯一实现 deploy_gate.deploy_mechanism_present(含 project.json repos.no_deploy「本仓不部署」声明 →
-    # deploy_status=not_applicable; 无机制 → skipped; 依据进 finalization 记录 deploy_status_reason)。合并前已预检, 此处读不出 = 合并已做,
+    # deploy_status=not_applicable; 两者同为「部署不适用」; 依据进 finalization 记录 deploy_status_reason)。合并前已预检, 此处读不出 = 合并已做,
     # 收成 FAIL 不写记录(出口: 修复后重跑 = 续跑补记录)。
     try:
         deploy_judgement = deploy_mechanism_present(workspace_root, governance_root)
     except (ValueError, OSError, SchemaLoadError) as exc:
         raise FinalizationRecordError(f"合并后部署适用性判定失败(project.json repos / no_deploy 声明): {exc}") from exc
     deploy_applicable = deploy_judgement["applicable"]
-    skip_deploy_status = deploy_judgement["deploy_status"]  # 不适用时 = not_applicable | skipped(声明 N5.record.deploy_status)
+    skip_deploy_status = deploy_judgement["deploy_status"]  # 不适用时 = not_applicable(声明 N5.record.deploy_status)
     skip_deploy_reason = None if deploy_applicable else deploy_judgement["reason"]
     if not deploy_applicable:
         operations.append(f"部署不适用: {deploy_judgement['reason']}(deploy_status={skip_deploy_status})")
@@ -2431,6 +2560,9 @@ def _finalize_task_impl(
 
     # AIPOS-F135 件②: 推送适用性唯一判据(无 origin / 无 origin/<基线> = push_status=not_applicable, 如实标注而非静默「已同步」)
     push_na_reason = _push_not_applicable_reason(workspace_root, base_branch)
+    if push_na_reason is None and not publish_policy["push_allowed"]:
+        # AIPOS-F310 件②: 有远端但项目声明 repos.no_push = 推送不适用(与无远端同口径 push_status=not_applicable, 依据写 push_status_reason)
+        push_na_reason = str(publish_policy["push_reason"])
     if push_na_reason is not None:
         operations.append(f"推送: push_status=not_applicable({push_na_reason})")
 
@@ -2449,15 +2581,29 @@ def _finalize_task_impl(
         # 有 PASS 裁决 + 未部署 → 必须 deploy 或显式 FAIL
         deployed_info = _read_deploy_current(workspace_root)
         deployed_commit = deployed_info.get("current_commit")
-        needs_deploy = deploy_applicable and (deployed_commit != current_commit)
+        # AIPOS-F310 件②: 隐式自动部署退役——部署只在显式 --deploy(且项目授权, 入口已拦)时进行; 当前提交未部署而未带 --deploy =
+        # 不部署、记录如实 deploy_status=not_attempted 并写明出口(原静默记 skipped / 自动部署两条路都不再走)
+        deploy_gap = deploy_applicable and (deployed_commit != current_commit)
+        needs_deploy = deploy and deploy_gap and not dry_run
+        not_attempted_reason = (
+            f"HEAD {current_commit[:8]} is not deployed (deployed: {deployed_commit[:8] if deployed_commit else 'none'}) and --deploy was not given: "
+            "no implicit auto-deploy (AIPOS-F310 item 2); next action: rerun the same finalize with --deploy (resume path deploys)"
+            if (deploy_gap and not (deploy and not dry_run)) else None)
+        record_deploy_status = "not_attempted" if not_attempted_reason else (skip_deploy_status or "skipped")
+        record_deploy_reason = not_attempted_reason or skip_deploy_reason
+        if not_attempted_reason:
+            operations.append(f"部署: deploy_status=not_attempted({not_attempted_reason})")
+        elif needs_deploy:
+            operations.append(f"部署: --deploy given and HEAD {current_commit[:8]} not deployed (deployed: {deployed_commit[:8] if deployed_commit else 'none'}): deploying (explicit --deploy only, AIPOS-F310 item 2)")
         
         # Case 1: working tree clean + synced → 检查 deploy 状态
         if synced:
             if needs_deploy:
                 # AIPOS-R7A2 靶①(P0): 未部署但有 PASS 裁决 → 必须 deploy,不可静默跳过
                 # 进入 finalize 说明已有 PASS 裁决,commit 未部署是闭环缺口,必须补
+                # AIPOS-F310 件②: 此分支只在显式 --deploy(入口已按发布授权拦截未授权的 --deploy)时进入; 未带 --deploy = 下方 else 分支如实记 not_attempted
                 operations.append(f"⚠️  Current commit {current_commit[:8]} not deployed (deployed: {deployed_commit[:8] if deployed_commit else 'none'})")
-                operations.append("⚠️  PASS 裁决下的 commit 必须部署,触发强制 deploy...")
+                operations.append("⚠️  PASS verdict with an undeployed commit: deploying because --deploy was given (explicit, AIPOS-F310)")
                 
                 from tools.aipos_cli.deploy_gate import invoke_lybra_deploy, verify_deployment_version
                 
@@ -2536,10 +2682,10 @@ def _finalize_task_impl(
                         "operations": operations,
                     }
             else:
-                # 已部署 → 真正无事可做
+                # 已部署 / 部署不适用 / 未带 --deploy(不隐式自动部署)→ 无合并动作可做
                 # AIPOS-F61: 只有实际合并才写 finalization 记录
                 if _actual_merge_happened:
-                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable, operations, regression=regression, deploy_status=skip_deploy_status or "skipped", deploy_status_reason=skip_deploy_reason, push_status=clean_push_status, push_status_reason=push_na_reason)
+                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status=clean_push_status, push_status_reason=push_na_reason)
                 else:
                     operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
                 return {
@@ -2553,14 +2699,16 @@ def _finalize_task_impl(
                     "committed": False,
                     "pushed": False,
                     "push_status": clean_push_status,
+                    "deploy_status": record_deploy_status,
                     "deployed": False,
-                    "deployment_skipped": True,
+                    "deployment_skipped": not not_attempted_reason,
                     "deployment_error": None,
                     "commit_hash": current_commit,
-                    "message": ("No changes to commit (working tree clean, synced, and deployed)" if deploy_applicable and push_na_reason is None
-                                else f"No changes to commit (合并已完成); 推送: push_status={clean_push_status}"
+                    "message": ("No changes to commit (working tree clean, synced, and deployed)" if deploy_applicable and push_na_reason is None and not deploy_gap
+                                else f"No changes to commit (merge already done); push: push_status={clean_push_status}"
                                      f"{'(' + push_na_reason + ')' if push_na_reason else ''}; "
-                                     f"部署: deploy_status={skip_deploy_status or 'skipped'}{'(' + skip_deploy_reason + ')' if skip_deploy_reason else ''}"),
+                                     f"deploy: deploy_status={record_deploy_status}{'(' + record_deploy_reason + ')' if record_deploy_reason else ''}"
+                                     + (("; DRY-RUN: --deploy given, would deploy to close the deployment gap" if deploy else "; next action: rerun with --deploy to deploy") if dry_run and deploy_gap else "")),
                     "operations": operations,
                 }
         
@@ -2588,8 +2736,10 @@ def _finalize_task_impl(
         # Case 3: working tree clean, not synced, push=True → 执行 push
         if dry_run:
             operations.append("DRY-RUN: Would push unpushed commits to remote")
-            if needs_deploy:
-                operations.append("DRY-RUN: Would deploy to close deployment gap")
+            if deploy and deploy_gap:
+                operations.append("DRY-RUN: Would deploy to close deployment gap (explicit --deploy, AIPOS-F310)")
+            elif not_attempted_reason:
+                operations.append(f"部署: deploy_status=not_attempted({not_attempted_reason})")
             return {
                 "verdict": Verdict.PASS,
                 "task_id": task_id,
@@ -2694,12 +2844,14 @@ def _finalize_task_impl(
                         "operations": operations,
                     }
             else:
-                # 已部署,只需 push
+                # 已部署 / 部署不适用 / 未带 --deploy(不隐式自动部署)→ 只需 push
                 # AIPOS-F61: 只有实际合并才写 finalization 记录
                 if _actual_merge_happened:
-                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable, operations, regression=regression, deploy_status=skip_deploy_status or "skipped", deploy_status_reason=skip_deploy_reason, push_status="pushed")
+                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status="pushed")
                 else:
                     operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
+                if not_attempted_reason:
+                    operations.append(f"部署: deploy_status=not_attempted({not_attempted_reason})")
                 return {
                     "verdict": Verdict.PASS,
                     "task_id": task_id,
@@ -2711,11 +2863,13 @@ def _finalize_task_impl(
                     "committed": False,
                     "pushed": True,
                     "push_status": "pushed",
+                    "deploy_status": record_deploy_status,
                     "deployed": False,
-                    "deployment_skipped": True,
+                    "deployment_skipped": not not_attempted_reason,
                     "deployment_error": None,
                     "commit_hash": current_commit,
-                    "message": "Pushed unpushed commits (already deployed)",
+                    "message": ("Pushed unpushed commits (already deployed)" if not not_attempted_reason
+                                else "Pushed unpushed commits (deploy not attempted: --deploy not given, no implicit auto-deploy; AIPOS-F310)"),
                     "operations": operations,
                 }
         except subprocess.CalledProcessError as e:
@@ -2890,6 +3044,7 @@ def _finalize_task_impl(
         deployed = False
         deployment_skipped = False
         deployment_error = None
+        deploy_not_attempted_reason = None  # AIPOS-F310 件②: 部署适用、有部署缺口而未带 --deploy = 如实 not_attempted 的依据
         
         if deploy:
             # 显式 deploy 模式：直接调用 lybra-deploy
@@ -2964,57 +3119,26 @@ def _finalize_task_impl(
                 }
         elif not deploy_applicable:
             # AIPOS-F135 件③: 部署不适用(声明本仓不部署 / 无部署机制)= 不做漂移自动部署
-            operations.append(f"ℹ️  部署不适用, 不检查漂移自动部署(deploy_status={skip_deploy_status})")
+            operations.append(f"ℹ️  部署不适用, 不做部署与漂移检查(deploy_status={skip_deploy_status})")
             deployment_skipped = True
         else:
-            # F-R4B2-3: FND-9 Auto-deploy gate-side changes (无论 push 与否都检查)
+            # AIPOS-F310 件②: FND-9 隐式自动部署退役——未带 --deploy 时漂移检查只观测不部署(发布授权单源 finalize_publish_policy:
+            # 部署只在显式 --deploy 且项目授权时进行)。门侧漂移 = 部署缺口未补, 记录如实 deploy_status=not_attempted 并写明出口;
+            # 原「检出漂移即触发自动部署」分支删除。
             from tools.aipos_cli.gate_drift import check_gate_drift
-            from tools.aipos_cli.deploy_gate import invoke_lybra_deploy
             
             drift_check = check_gate_drift(workspace_root)
             operations.append(f"Drift check: {drift_check['message']}")
             
             if drift_check["has_drift"] and drift_check["classification"]["has_gate_side_changes"]:
-                # Gate-side changes detected - auto-deploy
-                operations.append("⚠️  Gate-side changes detected - triggering auto-deploy...")
-                
-                deploy_result = invoke_lybra_deploy(workspace_root, verdict_ref=finalize_check.get("verdict_id"), actor=actor, governance_root=governance_root)
-                if deploy_result["success"]:
-                    operations.append("✓ Deployment completed successfully")
-                    # Append deployment output (first 10 lines)
-                    deploy_lines = deploy_result["stdout"].strip().splitlines()
-                    for line in deploy_lines[:10]:
-                        operations.append(f"  {line}")
-                    if len(deploy_lines) > 10:
-                        operations.append(f"  ... ({len(deploy_lines) - 10} more lines)")
-                    deployed = True
-                else:
-                    # AIPOS-FINALIZE-FIX-1: 自动部署失败也必须 FAIL,禁吞错
-                    deployment_error = deploy_result["stderr"]
-                    operations.append(f"✗ Auto-deployment FAILED: {deploy_result['stderr'][:200]}")
-                    # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
-                    if push_done:
-                        _ensure_finalization_record(governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status=dirty_push_status, push_status_reason=push_na_reason)
-                    return {
-                        "verdict": Verdict.FAIL,
-                        "task_id": task_id,
-                        "actor": actor,
-                        "dry_run": False,
-                        "can_finalize": True,
-                        "integrity_check": integrity,
-                        "branch_check": branch_check,
-                        "committed": True,
-                        "pushed": pushed,
-                        "push_status": dirty_push_status,
-                        "deployed": False,
-                        "deployment_skipped": False,
-                        "deployment_error": deployment_error,
-                        "commit_hash": commit_hash,
-                        "message": f"Auto-deployment failed: {deployment_error[:200]}",
-                        "operations": operations,
-                    }
-            elif drift_check["has_drift"] and not drift_check["classification"]["has_gate_side_changes"]:
-                operations.append("ℹ️  CLI-side changes only - gate unaffected, not auto-deployed (AIPOS-F152: lybra CLI 从部署快照运行, 下次部署起生效)")
+                operations.append("⚠️  Gate-side changes detected but --deploy was not given: NOT deploying (no implicit auto-deploy, AIPOS-F310 item 2); "
+                                  "next action: deploy the new gate-side commit through the gate's own authorization path (lybra-deploy --verdict-ref / "
+                                  "owner decision), or rerun finalize with --deploy before the gate-side change is committed")
+                deploy_not_attempted_reason = ("gate-side changes detected but --deploy was not given: no implicit auto-deploy (AIPOS-F310 item 2); "
+                                               "next action: deploy the new gate-side commit through the gate's own authorization path (the finalize-created "
+                                               "commit is not verdict-bound, so a later finalize --deploy rerun is subject to the deployment integrity check)")
+            elif drift_check["has_drift"]:
+                operations.append("ℹ️  CLI-side changes only - gate unaffected, no deployment needed (AIPOS-F152: lybra CLI 从部署快照运行, 下次部署起生效)")
                 deployment_skipped = True
             else:
                 operations.append("ℹ️  No drift detected - deployment up-to-date")
@@ -3026,14 +3150,17 @@ def _finalize_task_impl(
             final_message += " and deployed to gate"
         elif deployment_error:
             final_message += f" but deployment FAILED: {deployment_error[:100]}"
+        elif deploy_not_attempted_reason:
+            final_message += "; deploy_status=not_attempted (--deploy not given, no implicit auto-deploy; AIPOS-F310)"
         final_message += f"; push_status={dirty_push_status}" + (f"({push_na_reason})" if push_na_reason else "")
         
         # AIPOS-C3B 大项B③: 写 finalization 记录(必落,统一用 helper)
         if not dry_run:
             _ensure_finalization_record(
                 governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), deployed, operations,
-                deploy_status="deployed" if deployed else ((skip_deploy_status or "skipped") if deployment_skipped else "not_attempted"),
-                deploy_status_reason=skip_deploy_reason, regression=regression,
+                deploy_status=("deployed" if deployed else "not_attempted" if deploy_not_attempted_reason
+                               else (skip_deploy_status or "skipped") if deployment_skipped else "not_attempted"),
+                deploy_status_reason=deploy_not_attempted_reason or skip_deploy_reason, regression=regression,
                 push_status=dirty_push_status, push_status_reason=push_na_reason, workspace_root=workspace_root,
             )
         
@@ -3048,6 +3175,8 @@ def _finalize_task_impl(
             "committed": True,
             "pushed": pushed,
             "push_status": dirty_push_status,
+            "deploy_status": ("deployed" if deployed else "not_attempted" if deploy_not_attempted_reason
+                              else (skip_deploy_status or "skipped") if deployment_skipped else "not_attempted"),
             "deployed": deployed,
             "deployment_skipped": deployment_skipped,
             "deployment_error": deployment_error,

@@ -3737,6 +3737,7 @@ def build_parser() -> argparse.ArgumentParser:
     project_setrepos_parser.add_argument("--repo", action="append", required=True, metavar="NAME=ABS_PATH", help="Product repo entry (repeatable): <仓名>=<绝对路径>")
     project_setrepos_parser.add_argument("--default", dest="default_repo", help="Default repo name (must be one of --repo names; required when more than one --repo)")
     project_setrepos_parser.add_argument("--no-deploy", dest="no_deploy", action="append", default=[], metavar="NAME", help="AIPOS-F135: declare repo NAME (one of --repo names; repeatable) as not deployed — finalize skips deployment and records deploy_status=not_applicable (project.json repos.no_deploy; set-repos is a whole-section declaration, omitted = cleared)")
+    project_setrepos_parser.add_argument("--no-push", dest="no_push", action="append", default=[], metavar="NAME", help="AIPOS-F310: declare repo NAME (one of --repo names; repeatable) as local-merge-only — finalize never pushes it (next/loop derive no --push; explicit --push is refused) and records push_status=not_applicable (project.json repos.no_push; set-repos is a whole-section declaration, omitted = cleared)")
     project_setrepos_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
     project_setrepos_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(project_setrepos_parser, "set-repos")  # AIPOS-F125: 缺省预演 / --confirm 才写
@@ -6459,19 +6460,21 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 try:
                     declared = set_project_repos(home, args.name, items, default=default_repo, no_deploy=list(args.no_deploy or []),
-                                                 dry_run=not args.confirm)
+                                                 no_push=list(args.no_push or []), dry_run=not args.confirm)
                 except CardRepoUnresolved as exc:
                     print(f"Error: {exc}(project.json 未改动)", file=sys.stderr)
                     return 1
                 # AIPOS-F125: 缺省预演(diff + 校验, 零写入), --confirm 才写; 输出同一包装
                 repos_view = {"default": declared["default"], "items": {k: str(v) for k, v in declared["items"].items()},
-                              "no_deploy": list(declared["no_deploy"]), "code_repo": str(declared["code_repo"])}
+                              "no_deploy": list(declared["no_deploy"]), "no_push": list(declared.get("no_push") or []),
+                              "code_repo": str(declared["code_repo"])}
                 return _project_json_two_phase_emit(
                     "set-repos", target, {k: declared[k] for k in ("dry_run", "changed", "written", "diff")}
                     | {"project_json": str(declared["project_json"])}, actor=args.actor, json_out=getattr(args, "json", False), extra=repos_view,
                     details=[f"repos.default = {repos_view['default']}  code_repo = {repos_view['code_repo']}"]
                     + [f"repos.items.{k} = {v}" for k, v in repos_view["items"].items()]
-                    + [f"repos.no_deploy = {repos_view['no_deploy']}(本仓不部署: finalize deploy_status=not_applicable)"] * bool(repos_view["no_deploy"]))
+                    + [f"repos.no_deploy = {repos_view['no_deploy']}(本仓不部署: finalize deploy_status=not_applicable)"] * bool(repos_view["no_deploy"])
+                    + [f"repos.no_push = {repos_view['no_push']}(本仓只本地合入: finalize push_status=not_applicable)"] * bool(repos_view["no_push"]))
             if args.project_command == "set-paths":
                 # AIPOS-F123 件②: 唯一实现 workspace_config.set_project_paths(声明校验 + update_project_json 唯一写路径)
                 from tools.aipos_cli.workspace_config import PathsDeclarationError, set_project_paths
@@ -7419,6 +7422,9 @@ def main(argv: list[str] | None = None) -> int:
             # AIPOS-F135 件②: 推送结果如实标注(pushed / already_synced / not_applicable / not_requested; 声明 transitions N5.record.push_status)
             if result.get('push_status'):
                 print(f"Push: push_status={result['push_status']}")
+            # AIPOS-F310 件②: 部署结果如实标注(与记录 deploy_status 同值; 隐式自动部署退役后未带 --deploy = not_attempted 在此出声)
+            if result.get('deploy_status') and not result.get('deployed') and not result.get('deployment_error'):
+                print(f"Deploy: deploy_status={result['deploy_status']}")
             
             # AIPOS-FND-9: Show deployment status
             if result.get('deployed'):

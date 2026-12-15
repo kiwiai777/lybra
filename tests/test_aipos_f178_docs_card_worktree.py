@@ -359,7 +359,8 @@ def test_item4_docs_card_pass_finalize_internal_merge_no_deploy(tmp_path, monkey
     assert nr.card_needs_worktree(gov, {**nr._read_frontmatter(queue_root_for(gov) / "claimed" / "rng-178.md"), "task_id": task})
     tip = _card_branch(repo, task)
     _verdict(gov, task, tip)
-    r = fz.finalize_task(task, "exec.range", repo, governance_root=gov, push=True, deploy=True)
+    # AIPOS-F310 件②: 无远端 + repos.no_deploy 仓不带 --push / --deploy(显式 = 发布授权拒收); 本用例验 docs 卡内部合入不部署, 旗标与本意无关
+    r = fz.finalize_task(task, "exec.range", repo, governance_root=gov, push=False, deploy=False)
     merged = _git(repo, "log", "-1", "--format=%s", "main")
     _show(f"[item4 docs finalize] verdict={r['verdict']} deployed={r['deployed']} main tip subject={merged!r}\n  message: {r['message']}\n"
           + "\n".join(f"  op: {op}" for op in r["operations"] if "Branch integration" in op or "merge" in op.lower() or "部署" in op))

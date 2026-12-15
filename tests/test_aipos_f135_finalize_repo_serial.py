@@ -61,7 +61,7 @@ import json, sys
 from pathlib import Path
 sys.path.insert(0, {repo!r})
 from tools.aipos_cli import finalize as fz
-r = fz.finalize_task({task!r}, {actor!r}, Path({product!r}), governance_root=Path({gov!r}), push=True, deploy=True)
+r = fz.finalize_task({task!r}, {actor!r}, Path({product!r}), governance_root=Path({gov!r}), push=False, deploy=True)  # AIPOS-F310: 无远端仓不带 --push(显式 --push = 拒收)
 print(json.dumps({{k: r.get(k) for k in ("verdict", "category", "message", "push_status", "pushed", "deployed")}}, ensure_ascii=False))
 """
 
@@ -98,7 +98,7 @@ def test_item1_internal_two_cards_same_repo_concurrent_one_wins_other_waits_then
         assert json.loads(holder)["task_id"] == a and json.loads(holder)["pid"] == proc.pid
 
         head_during = _git(repo, "rev-parse", "HEAD")
-        blocked = fz.finalize_task(b, EXEC, repo, governance_root=gov, push=True, deploy=True)
+        blocked = fz.finalize_task(b, EXEC, repo, governance_root=gov, push=False, deploy=True)  # AIPOS-F310: 无远端仓不带 --push
         _show(f"[件①·后者在先者合入中] verdict={blocked['verdict']} category={blocked.get('category')}\n  message: {blocked['message']}")
         assert blocked["verdict"] == "BLOCK" and blocked["category"] == "REPO_MERGE_IN_PROGRESS" and blocked.get("retryable") is True
         assert "同仓合入进行中" in blocked["message"] and a in blocked["message"] and "未合并、未改仓" in blocked["message"]
@@ -117,7 +117,7 @@ def test_item1_internal_two_cards_same_repo_concurrent_one_wins_other_waits_then
     assert first["verdict"] == "PASS" and first["deployed"] is True, err[-2000:]
     assert lock_file.read_text(encoding="utf-8") == "", "释放前清空持锁自述"
 
-    after = fz.finalize_task(b, EXEC, repo, governance_root=gov, push=True, deploy=True)
+    after = fz.finalize_task(b, EXEC, repo, governance_root=gov, push=False, deploy=True)
     _show(f"[件①·先者完成后后者重跑] verdict={after['verdict']} push_status={after.get('push_status')}\n  message: {after['message']}")
     assert after["verdict"] == "PASS" and after["deployed"] is True, after["message"]
     log = _git(repo, "log", "--first-parent", "--format=%s", "main")
@@ -246,20 +246,27 @@ def test_item1_external_unresolvable_own_lane_is_not_derivable(tmp_path: Path, m
 # ---------------------------------------------------------------------------
 
 def test_item2_no_remote_internal_finalize_push_not_applicable_in_result_and_record(tmp_path: Path, monkeypatch):
-    """验收②: 无 remote 内部 finalize(带 --push)= push_status=not_applicable(结果、operations、finalization 记录同值, 依据写明)。"""
+    """验收②: 无 remote 内部 finalize(不带 --push)= push_status=not_applicable(结果、operations、finalization 记录同值, 依据写明)。
+    AIPOS-F310 件②(取代 F135 「带 --push 也 PASS」口径): 仅本地仓显式 --push = 发布授权拒收 FINALIZE_PUSH_NOT_ALLOWED(零合并零写入), 同一用例内验。"""
     gov = _gov(tmp_path / "gov")
     monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(gov))
     repo = tmp_path / "product"
     _product(repo, deploy_stub=None)
     task = "RNG-371"
     _verdict(gov, task, _card_branch(repo, task))
-    r = fz.finalize_task(task, EXEC, repo, governance_root=gov, push=True, deploy=True)
+    r = fz.finalize_task(task, EXEC, repo, governance_root=gov, push=False, deploy=False)  # 无部署机制仓亦不带 --deploy(AIPOS-F310: 显式 = 拒收)
     text = _record_text(gov, task)
     _show(f"[件②·无 remote] verdict={r['verdict']} push_status={r.get('push_status')}\n  message: {r['message']}\n"
           + "\n".join(f"  op: {op}" for op in r["operations"] if "推送" in op or "push_status" in op) + f"\n[件②·记录]\n{text}")
     assert r["verdict"] == "PASS" and r["push_status"] == "not_applicable" and r["pushed"] is False
     assert "push_status: not_applicable" in text and "无 origin 远端, 推送不适用" in text
     assert any("push_status=not_applicable" in op for op in r["operations"])
+    # AIPOS-F310 件②: 同一仅本地仓显式 --push = 任何合并副作用前拒收(HEAD 未动, 无新记录)
+    head = _git(repo, "rev-parse", "HEAD")
+    refused = fz.finalize_task(task, EXEC, repo, governance_root=gov, push=True, deploy=False, dry_run=False)
+    _show(f"[件②·无 remote + 显式 --push] {refused['verdict']}/{refused.get('category')}: {refused['message']}")
+    assert refused["verdict"] == "BLOCK" and refused.get("category") == "FINALIZE_PUSH_NOT_ALLOWED" and "no git remote" in refused["message"]
+    assert _git(repo, "rev-parse", "HEAD") == head and len(existing_finalization_records(gov, task)) == 1
 
 
 def test_item2_remote_present_pushed_and_resume_same_semantics(tmp_path: Path, monkeypatch):
@@ -316,7 +323,7 @@ def test_item3_no_deploy_declaration_before_after(tmp_path: Path, monkeypatch):
     _product(repo)  # 带部署桩 = 有部署机制
     before = "RNG-381"
     _verdict(gov, before, _card_branch(repo, before))
-    r1 = fz.finalize_task(before, EXEC, repo, governance_root=gov, push=True, deploy=True)
+    r1 = fz.finalize_task(before, EXEC, repo, governance_root=gov, push=False, deploy=True)  # AIPOS-F310: 无远端仓不带 --push
     t1 = _record_text(gov, before)
     _show(f"[件③·声明前] verdict={r1['verdict']} deployed={r1['deployed']} judgement={deploy_mechanism_present(repo, gov)}\n{t1}")
     assert r1["verdict"] == "PASS" and r1["deployed"] is True and "deploy_status: deployed" in t1
@@ -329,7 +336,7 @@ def test_item3_no_deploy_declaration_before_after(tmp_path: Path, monkeypatch):
     deployed_before = (repo / ".deploy" / "current").resolve()
     after = "RNG-382"
     _verdict(gov, after, _card_branch(repo, after))
-    r2 = fz.finalize_task(after, EXEC, repo, governance_root=gov, push=True, deploy=True)
+    r2 = fz.finalize_task(after, EXEC, repo, governance_root=gov, push=False, deploy=False)  # AIPOS-F310: 无远端 / no_deploy 仓不带 --push / --deploy(显式 = 拒收, 见 F310 用例)
     t2 = _record_text(gov, after)
     _show(f"[件③·声明后] verdict={r2['verdict']} deployed={r2['deployed']}\n  message: {r2['message']}\n{t2}")
     assert r2["verdict"] == "PASS" and r2["deployed"] is False

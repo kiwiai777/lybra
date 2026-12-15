@@ -1,4 +1,11 @@
-"""Integration tests for AIPOS-FND-9 finalize auto-deploy."""
+"""Finalize deploy behaviour (AIPOS-FND-9 origin; AIPOS-F310 item 2: implicit auto-deploy retired).
+
+AIPOS-F310: deployment happens only with an explicit ``--deploy`` (and the single-source publish authorization
+``finalize.finalize_publish_policy`` saying deploy_allowed). Without ``--deploy`` a gate-side drift is observed, never deployed,
+and the result / record carry ``deploy_status=not_attempted`` with the exit spelled out
+(the not_attempted path itself is covered by tests/test_aipos_f310_finalize_identity_and_local_publish_policy.py;
+this file's git-whole-substitute fixture has been stale since F135's repo merge lock: product_root is not a git repo).
+"""
 
 import subprocess
 from pathlib import Path
@@ -41,12 +48,16 @@ def mock_git_setup(tmp_path):
     verdicts_dir = gov_root / "5_tasks" / "records" / "audit_verdicts" / "TEST-TASK"
     verdicts_dir.mkdir(parents=True)
     verdict_record = verdicts_dir / "verdict_TEST-TASK_20260101_000000_audit-test.md"
+    # AIPOS-F310: 夹具补齐门生裁决记录形(event_type / verdict_id 命名约定 / auditor_instance; 原缺 = 「无门生 PASS 裁决」BLOCK, 用例自 FND-14 起即未真跑)
     verdict_record.write_text(
         "---\n"
         "record_type: audit_verdict_record\n"
+        "event_type: mcp_audit_verdict\n"
+        f"verdict_id: verdict_TEST-TASK_20260101_000000_audit-test\n"
         "verdict: PASS\n"
         "reviewed_task_id: TEST-TASK\n"
         "verdict_at: '2026-01-01T00:00:00Z'\n"
+        "auditor_instance: audit-test\n"
         "---\n"
         "# MCP Audit Verdict Record\n"
     )
@@ -84,7 +95,7 @@ def mock_git_setup(tmp_path):
 @patch("tools.aipos_cli.finalize.subprocess.run")
 @patch("tools.aipos_cli.finalize.check_stage_archive_gate", return_value=_STAGE_GATE_OK)
 def test_finalize_auto_deploy_gate_side_changes(mock_stage_gate, mock_subprocess, mock_git_setup):
-    """Test that finalize auto-deploys when gate-side changes are detected."""
+    """Explicit --deploy deploys when gate-side changes are detected (AIPOS-F310: the implicit auto-deploy is retired)."""
     workspace_root, governance_root = mock_git_setup
     
     # Mock git commands
@@ -123,7 +134,7 @@ def test_finalize_auto_deploy_gate_side_changes(mock_stage_gate, mock_subprocess
     
     mock_subprocess.side_effect = subprocess_side_effect
     
-    # Run finalize
+    # Run finalize (explicit --deploy: AIPOS-F310 item 2 — deploy only on the explicit flag)
     result = finalize_task(
         task_id="TEST-TASK",
         actor="test-actor",
@@ -131,20 +142,22 @@ def test_finalize_auto_deploy_gate_side_changes(mock_stage_gate, mock_subprocess
         governance_root=governance_root,
         dry_run=False,
         push=False,
+        deploy=True,
     )
     
     # Verify finalize succeeded
     assert result["verdict"] == "PASS"
     assert result["committed"] is True
     
-    # Verify auto-deploy was triggered
+    # Verify the explicit deploy ran
     assert result["deployed"] is True
     assert result["deployment_skipped"] is False
     assert result["deployment_error"] is None
+    assert result["deploy_status"] == "deployed"
     
     # Verify operations include deployment
     operations = result["operations"]
-    assert any("auto-deploy" in op.lower() for op in operations)
+    assert any("--deploy was given" in op for op in operations)
     assert any("deployed successfully" in op.lower() for op in operations)
 
 
@@ -212,9 +225,10 @@ def test_finalize_skip_deploy_cli_side_only(mock_stage_gate, mock_subprocess, mo
 @patch("tools.aipos_cli.finalize.subprocess.run")
 @patch("tools.aipos_cli.finalize.check_stage_archive_gate", return_value=_STAGE_GATE_OK)
 def test_finalize_deploy_failure_does_not_block_finalize(mock_stage_gate, mock_subprocess, mock_git_setup):
-    """AIPOS-FINALIZE-FIX-1: deploy 失败 → finalize 整体 FAIL, 但 commit 已发生 (不粉饰为 PASS)。
+    """AIPOS-FINALIZE-FIX-1: (explicit --deploy) deploy 失败 → finalize 整体 FAIL, 但 commit 已发生 (不粉饰为 PASS)。
 
     验证部署失败被如实记录: verdict=FAIL, committed=True, deployment_error 非空。
+    AIPOS-F310: the flag is explicit — without it nothing is deployed (see the not_attempted test above).
     """
     workspace_root, governance_root = mock_git_setup
     
@@ -253,7 +267,7 @@ def test_finalize_deploy_failure_does_not_block_finalize(mock_stage_gate, mock_s
     
     mock_subprocess.side_effect = subprocess_side_effect
     
-    # Run finalize
+    # Run finalize (explicit --deploy)
     result = finalize_task(
         task_id="TEST-TASK",
         actor="test-actor",
@@ -261,6 +275,7 @@ def test_finalize_deploy_failure_does_not_block_finalize(mock_stage_gate, mock_s
         governance_root=governance_root,
         dry_run=False,
         push=False,
+        deploy=True,
     )
     
     # AIPOS-FINALIZE-FIX-1: deploy 失败 → finalize 整体 FAIL (commit 已发生, 但不报成功)。
@@ -275,7 +290,7 @@ def test_finalize_deploy_failure_does_not_block_finalize(mock_stage_gate, mock_s
     assert ("Deployment validation failed" in result["deployment_error"] or 
             "Failed to invoke lybra-deploy" in result["deployment_error"])
     
-    # Verify operations show deployment failure (auto-deploy / explicit-deploy / verify 路径)
+    # Verify operations show deployment failure (explicit-deploy / verify 路径)
     operations = result["operations"]
     assert any("FAILED" in op and "deploy" in op.lower() for op in operations)
 

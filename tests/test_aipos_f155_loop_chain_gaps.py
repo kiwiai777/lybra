@@ -161,8 +161,10 @@ def _range(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
 def _finalize_cli(repo: Path, gov: Path, task: str) -> tuple[int, str]:
     from test_aipos_f130_finalize_unlock import EXEC
 
+    # AIPOS-F310 件②: 靶场产品仓无远端 = 仅本地授权, 显式 --push 会被发布授权在任何合并副作用前拒收(FINALIZE_PUSH_NOT_ALLOWED);
+    # 本用例要的是锁被持有 / 合并冲突的真实输出, 故只带 --deploy(有部署桩 = 部署授权)。
     rc, out, err = _cli(["finalize", "--task-id", task, "--actor", EXEC, "--workspace-root", str(repo), "--governance-root", str(gov),
-                         "--push", "--deploy"])
+                         "--deploy"])
     return rc, out + err
 
 

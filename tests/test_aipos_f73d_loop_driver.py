@@ -456,6 +456,7 @@ def test_f73d_pre1_item3_check_command_parses_uses_aipos_cli_argparse():
 # ---------------------------------------------------------------------------
 
 def test_f73d_pre1_item2_finalize_template_parses_with_actor_and_two_roots(tmp_path: Path):
+    # AIPOS-F310 件②: --push / --deploy 只按单源发布授权 finalize_publish_policy 派生; 目录不存在(读不出远端 / 无部署机制)= fail-closed 不带旗标
     cmd = _build_finalize_command(task_id=TASK, actor=DRIVER, code_repo_root=tmp_path / "product", governance_root=tmp_path / "gov")
     ok, err = check_command_parses(cmd)
     assert ok, err
@@ -463,8 +464,23 @@ def test_f73d_pre1_item2_finalize_template_parses_with_actor_and_two_roots(tmp_p
     import shlex
 
     args = build_parser().parse_args(shlex.split(cmd)[1:])
-    assert args.actor == DRIVER and args.push and args.deploy
+    assert args.actor == DRIVER and not args.push and not args.deploy, cmd
     assert args.workspace_root == str(tmp_path / "product") and args.governance_root == str(tmp_path / "gov")
+    # 已授权仓(有 origin 远端 + 有部署机制)= 派生 --push --deploy(命令仍可解析)
+    product, origin = tmp_path / "product", tmp_path / "origin.git"
+    product.mkdir()
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    for argv in (["init", "-q", "-b", "main"], ["config", "user.name", "range"], ["config", "user.email", "range@range.local"]):
+        subprocess.run(["git", *argv], cwd=product, check=True, capture_output=True)
+    (product / "tools").mkdir()
+    (product / "tools" / "lybra-deploy").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (product / "tools" / "lybra-deploy").chmod(0o755)
+    for argv in (["add", "-A"], ["commit", "-q", "-m", "init"], ["remote", "add", "origin", str(origin)], ["push", "-q", "-u", "origin", "main"]):
+        subprocess.run(["git", *argv], cwd=product, check=True, capture_output=True)
+    (tmp_path / "gov").mkdir()
+    cmd_auth = _build_finalize_command(task_id=TASK, actor=DRIVER, code_repo_root=product, governance_root=tmp_path / "gov")
+    args_auth = build_parser().parse_args(shlex.split(cmd_auth)[1:])
+    assert args_auth.push and args_auth.deploy and args_auth.actor == DRIVER, cmd_auth
 
 
 def test_f73d_pre1_item2_derived_finalize_uses_project_json_code_repo(gov: Path):
@@ -517,6 +533,9 @@ def test_f73d_pre1_item1_finalization_record_written_when_deploy_fails_after_pus
     pushed = []
 
     def fake_run(cmd, **kw):
+        # AIPOS-F310 件②: 发布授权 finalize_publish_policy 以真实 `git remote` 判推送是否授权(本用例 git 全替身, 这里如实回答「有 origin」)
+        if list(cmd[:2]) == ["git", "remote"]:
+            return MagicMock(returncode=0, stdout="origin\n", stderr="")
         pushed.append(cmd)
         return MagicMock(returncode=0, stdout="", stderr="")
 
@@ -541,7 +560,9 @@ def test_f73d_pre1_item1_deploy_status_declared_once_in_transitions():
     # AIPOS-F135 件③: 值域只追加(not_applicable = 项目声明本仓不部署)
     assert decl["values"] == ["deployed", "deploy_failed", "skipped", "not_attempted", "not_applicable"]
     src = (REPO_ROOT / "tools" / "aipos_cli" / "finalize.py").read_text(encoding="utf-8")
-    assert src.count('deploy_status="deploy_failed"') == 7, "每条 push/merge 成功后的部署失败出口都落记录"
+    # AIPOS-F310 件②: 原 7 = 含 FND-9「漂移即隐式自动部署」失败出口(未带 --deploy 也部署); 隐式自动部署退役后该出口删除,
+    # 每条「push/merge 成功 + 显式 --deploy 后部署失败」的出口仍落记录 = 6(Case 1 / Case 3 / 显式 deploy 路径各 2)。
+    assert src.count('deploy_status="deploy_failed"') == 6, "每条 push/merge 成功后的部署失败出口都落记录"
 
 
 # ---------------------------------------------------------------------------
