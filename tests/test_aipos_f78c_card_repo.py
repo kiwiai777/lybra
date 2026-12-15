@@ -181,7 +181,8 @@ def test_f78c_item1_declaration_single_source_config_card_transitions():
     config = json.loads((REPO_ROOT / "schema" / "config.schema.json").read_text(encoding="utf-8"))
     pj = config["configuration_sources"]["project_json"]["schema"]
     repos = pj["repos"]
-    assert repos["required"] is False and set(repos["schema"]) == {"default", "items", "no_deploy"}  # AIPOS-F135 件③: 只追加 no_deploy
+    assert repos["required"] is False and set(repos["schema"]) == {"default", "items", "no_deploy", "no_push"}  # AIPOS-F135 件③: 只追加 no_deploy; AIPOS-F310 件②: 只追加 no_push(与 no_deploy 同构)
+    assert repos["schema"]["no_push"]["type"] == "array" and repos["schema"]["no_push"]["default"] == []  # 缺省 [] = 行为不变
     assert set(repos["reject_codes"]) == {"REPOS_CONFLICT", "LANE_REPO_UNDECLARED", "INGEST_REPO_MISMATCH", "LANE_REPO_REQUIRED"}  # AIPOS-F148 件①: 只追加 LANE_REPO_REQUIRED
     assert "兼容别名" in pj["code_repo"]["description"] and "repos.default" in pj["code_repo"]["description"]
     text = (REPO_ROOT / "schema" / "card.schema.json").read_text(encoding="utf-8")
