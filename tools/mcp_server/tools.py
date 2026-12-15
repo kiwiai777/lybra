@@ -1024,11 +1024,19 @@ def _confirmer_attribution() -> dict[str, Any]:
 
 def _check_actor_has_claim(task_id: str, actor: str, repo_root: Path) -> bool:
     """AIPOS-366: Check if the given actor has a valid claim record for the task.
-    
+
     Returns True if there is at least one claim record in records/claims/<task_id>/
     for this actor, False otherwise.
+
+    AIPOS-F311 件②: 本轮存在正式认领身份补正记录(claim_identity.effective_claim_identity basis=correction)时, 仅认可补正后
+    target_instance——旧错误身份(原 claim 记录 actor)与无关身份一律拒; 无补正记录 = 原行为(逐条 claim 记录比对)不变。
     """
     try:
+        from tools.aipos_cli.claim_identity import effective_claim_identity
+
+        effective = effective_claim_identity(repo_root, task_id, None)
+        if str(effective.get("basis") or "") == "correction":
+            return bool(str(effective.get("instance") or "").strip()) and str(effective["instance"]).strip() == str(actor).strip()
         records = load_records(repo_root)
         task_records = find_records_for_task(records, task_id)
         claims = task_records.get("claims", [])

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,32 @@ def refusal_exits(governance_root: str | Path, card: dict[str, Any], *, stage: s
     return exits
 
 
+def _effective_identity(governance_root: str | Path, card: dict[str, Any]) -> dict[str, Any] | None:
+    """AIPOS-F311 件②: 卡的有效认领身份全量结果(claim_identity.effective_claim_identity 唯一实现: 本轮补正 > 本轮 claim 记录 >
+    卡面 claimed_by / agent_instance / assigned_to; 只读派生允许卡面回落)。无 task_id / 记录读不出(ValueError / OSError / SchemaLoadError)
+    = None(调用方按各自原卡面口径回落)并出声, 不放宽。"""
+    card = card or {}
+    task_id = str(card.get("task_id") or "").strip()
+    if not task_id:
+        return None
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        return dict(effective_claim_identity(governance_root, task_id, card, allow_card_fallback=True))
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        print(f"AIPOS-F311: execution-division identity derivation fell back to card face for {task_id}: {exc}", file=sys.stderr)
+        return None
+
+
+def _effective_card_instance(governance_root: str | Path, card: dict[str, Any]) -> str:
+    """AIPOS-F311 件②: 卡的归属实例名 = 有效认领身份的 instance, 推不出 = 原卡面口径(claimed_by → assigned_to)。
+    过渡拒因话术 / 写面身份类别 / 盘点同读这一份(认领凭据 claim_evidence 另按原凭据序判, 见其 docstring)。"""
+    card = card or {}
+    instance = str((_effective_identity(governance_root, card) or {}).get("instance") or "").strip()
+    return instance or str(card.get("claimed_by") or card.get("assigned_to") or "").strip()
+
+
 def claim_evidence(governance_root: str | Path, card: dict[str, Any]) -> str | None:
     """AIPOS-F256B 件⑤: 卡已认领的凭据(enums.schema task_mode.executor.transition.evidence 序): 门生 / 存量 claim 记录(records claims/<ID>/claim_*.md)
     → 卡面 claimed_by → 卡在非待认领的在途队列目录(人肉期存量卡常无前两者)。都无 = None(未认领)。多义卡 = AmbiguousTaskCard 上抛(fail-closed)。"""
@@ -140,6 +167,17 @@ def claim_evidence(governance_root: str | Path, card: dict[str, Any]) -> str | N
         found = sorted(claims.glob("claim_*.md"))
         if found:
             return f"claim 记录 {found[0].name}"
+    # AIPOS-F311 件②: 卡面凭据按有效认领身份判——本轮补正 / 本轮 claim 记录被采用 = 凭据成立; 卡面回落只认 claimed_by
+    # (agent_instance / assigned_to 是指派不是认领, 与 F256 原口径同: 不因本卡放宽); 推不出 = 原卡面 claimed_by 口径
+    effective = _effective_identity(governance_root, card or {})
+    if effective is not None:
+        basis = str(effective.get("basis") or "")
+        instance = str(effective.get("instance") or "").strip()
+        if instance and basis in ("correction", "claim_record"):
+            name = Path(str(effective.get("correction_path") or effective.get("claim_record_path") or "")).name
+            return ("补正记录 " if basis == "correction" else "claim 记录 ") + (name or effective.get("correction_id") or "")
+        if instance and basis == "card" and str(effective.get("source") or "") == "card:claimed_by":
+            return f"卡面 claimed_by={instance}"
     claimed_by = str((card or {}).get("claimed_by") or "").strip()
     if claimed_by:
         return f"卡面 claimed_by={claimed_by}"
@@ -163,7 +201,7 @@ def division_transition(governance_root: str | Path, card: dict[str, Any], *, ac
     who = strict.get("executor") or {}
     message = str(_decl()["texts"]["transition"]).format(
         task_id=str(card.get("task_id") or "<卡ID>"), task_mode=str(card.get("task_mode") or "(缺)"), evidence=evidence,
-        actor=who.get("actor") or str(card.get("claimed_by") or card.get("assigned_to") or "-"), code=strict["code"])
+        actor=who.get("actor") or _effective_card_instance(governance_root, card) or "-", code=strict["code"])
     return {"code": strict["code"], "message": message, "evidence": evidence, "refusal": strict}
 
 
@@ -463,14 +501,18 @@ def surface_class_problem(governance_root: str | Path, *, surface: str | None, i
         path, _queue = _find_task_in_queue(gov, str(task_id))
         card = _read_frontmatter(path) if path else {}
     if not name:
-        name = str(card.get("claimed_by") or card.get("assigned_to") or "").strip()
+        name = _effective_card_instance(governance_root, {**card, "task_id": str(task_id)} if task_id else card)
     if not name:
         return None
     execution = _execution(gov)
     cls, basis = instance_class(gov, name, execution)
     if cls is None or cls in decl["classes"]:
         return None
-    if card and name in {str(card.get(k) or "").strip() for k in ("claimed_by", "assigned_to", "agent_instance")} and \
+    # AIPOS-F311 件②: 「写者 = 本卡认领者」按有效认领身份判(补正后实例不在卡面字段中也不误判为外来写者)
+    card_claimants = {str(card.get(k) or "").strip() for k in ("claimed_by", "assigned_to", "agent_instance")}
+    if task_id:
+        card_claimants.add(_effective_card_instance(governance_root, {**card, "task_id": str(task_id)}))
+    if card and name in card_claimants and \
             division_transition(gov, {**card, "task_id": str(task_id)}, actor=name, execution=execution) is not None:
         return None  # AIPOS-F256B 件⑤: 过渡在途卡的写面按认领时执行方继续
     if card and capability_trace(gov, {**card, "task_id": str(task_id)}, name) is not None:
@@ -520,7 +562,7 @@ def division_violations(governance_root: str | Path) -> dict[str, Any]:
         card = {**meta, "task_id": str(meta.get("task_id") or path.stem)}
         if task_mode_executor(card.get("task_mode")) not in accepts_subagent:
             out["noncode_cards"] += 1
-        claimer = str(card.get("claimed_by") or "").strip() or None
+        claimer = _effective_card_instance(gov, card) or None
         waiting = path.parent.name == in_flight[0]  # 首个非终态队列目录(声明序 = 待认领): 认领口径(出口改派 amend)
         try:  # 其余在途目录 = 认领后口径: AIPOS-F256B 件⑤ 已认领的违例卡 = 过渡在途(信息项, 不拒), 否则交回口径
             transition = None if waiting else division_transition(gov, card, actor=claimer, execution=execution)

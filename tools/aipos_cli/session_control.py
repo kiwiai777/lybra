@@ -832,10 +832,20 @@ def inspect_session(
         if matched_launch is not None
         else None
     )
-    instance = (
-        str(card_meta.get("claimed_by") or card_meta.get("assigned_to") or card_meta.get("agent_instance") or "").strip()
-        or None
-    )
+    # AIPOS-F311 件②: 会话归属实例 = 该卡有效认领身份(claim_identity.effective_claim_identity 唯一实现: 本轮补正 > 本轮 claim 记录 > 卡面
+    # claimed_by / agent_instance / assigned_to; 只读派生允许卡面回落), 卡面 claimed_by 历史错名经补正后不再误判会话归属
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        instance = str(effective_claim_identity(root, card_id, card_meta, allow_card_fallback=True).get("instance") or "").strip() or None
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        # 记录读不出: 只读派生回落原卡面口径(不放宽写路径)并出声
+        print(f"AIPOS-F311: session identity derivation fell back to card face for {card_id}: {exc}", file=sys.stderr)
+        instance = (
+            str(card_meta.get("claimed_by") or card_meta.get("assigned_to") or card_meta.get("agent_instance") or "").strip()
+            or None
+        )
     workstation = (
         str(matched_launch.get("workstation") or "").strip() or None
         if matched_launch is not None

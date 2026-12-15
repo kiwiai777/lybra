@@ -1109,6 +1109,21 @@ def mutate_queue_task(
         result["superseded_by"] = str((supersede or {}).get("superseded_by") or "").strip() or None
 
     validation_profiles = profiles if profiles else None
+    # AIPOS-F311 件①③: 源卡校验 / 预览校验 / block-complete 归属比对三处同用一份有效认领身份(claim_identity.effective_claim_identity 唯一实现:
+    # 本轮补正 > 本轮 claim 记录 > 卡面 claimed_by 历史口径), 显式传入 validate_single_task(claim_identity=...), complete / close / block /
+    # withdraw / reopen 全路径口径一致(根治 queue close 经 validate_single_task 回落卡面旧 claimed_by 误拒); 记录读不出 = 回落卡面(不放宽)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.schema_loader import SchemaLoadError
+
+    validation_claim_identity: str | None = None
+    validation_claim_basis = "card"
+    try:
+        effective_claim = effective_claim_identity(repo_root, str(source_metadata.get("task_id") or ""), source_metadata)
+        validation_claim_identity = str(effective_claim.get("instance") or "").strip() or None
+        validation_claim_basis = str(effective_claim.get("basis") or "card") if validation_claim_identity else "card"
+    except (ValueError, OSError, SchemaLoadError):
+        validation_claim_identity, validation_claim_basis = None, "card"
+    result["claim_identity_basis"] = validation_claim_basis
     # AIPOS-315: withdraw allows any actor (advisor can revoke any task), skip actor validation(AIPOS-F184: supersede 同, 角色类另判)
     validation_actor = None if action in ("withdraw", "supersede") else actor
     # AIPOS-F282 件①: 声明源状态(blocked)的 reopen 也接受本项目顾问类实例(唯一判定 reopen_advisor_refusal); 放行 = 不按卡归属判 actor,
@@ -1121,7 +1136,8 @@ def mutate_queue_task(
             validation_actor = None
             result["reopen_actor_basis"] = {"basis": "advisor", "role_class": reopen_by_advisor["role_class"],
                                             "project_segment": reopen_by_advisor["segment"]}
-    validation = validate_single_task(source_task, current_actor=validation_actor, profiles=validation_profiles)
+    validation = validate_single_task(source_task, current_actor=validation_actor, profiles=validation_profiles,
+                                       claim_identity=validation_claim_identity)
     if validation["blocking_reasons"]:
         # AIPOS-315: filter out actor-related blocks for withdraw
         if action in ("withdraw", "supersede"):
@@ -1220,14 +1236,9 @@ def mutate_queue_task(
                 f"Directory/status mismatch blocks reopen: queue_state={actual_state} but frontmatter status={fm_status}"
             )
 
-    # AIPOS-F308: block / complete 的归属比对 = 有效认领身份(本轮补正 > 本轮 claim 记录; 无记录 = 卡面 claimed_by 历史行为)
-    from tools.aipos_cli.claim_identity import effective_claim_identity
-
-    try:
-        claimed_by = str(effective_claim_identity(repo_root, str(source_metadata.get("task_id") or ""), source_metadata)["instance"] or "").strip() \
-            or str(source_metadata.get("claimed_by") or "")
-    except (ValueError, OSError):
-        claimed_by = str(source_metadata.get("claimed_by") or "")
+    # AIPOS-F308 / F311: block / complete 的归属比对 = 有效认领身份(本轮补正 > 本轮 claim 记录; 无记录 = 卡面 claimed_by 历史行为),
+    # 与上方源卡校验同一份推导(validation_claim_identity), 禁第二实现
+    claimed_by = str(validation_claim_identity or "").strip() or str(source_metadata.get("claimed_by") or "")
     claimed_actor_matches = (
         actor_matches_task_actor(actor, claimed_by, profiles)
         if profiles
@@ -1328,7 +1339,8 @@ def mutate_queue_task(
     # AIPOS-315: use same actor logic for preview validation
     # AIPOS-F282 件①: 顾问 reopen 放行时搬卡后预览同样不按卡归属判 actor(与源卡校验同一 validation_actor)
     preview_actor = validation_actor
-    preview_validation = validate_single_task(preview_task, current_actor=preview_actor, profiles=validation_profiles)
+    preview_validation = validate_single_task(preview_task, current_actor=preview_actor, profiles=validation_profiles,
+                                              claim_identity=validation_claim_identity)
     if preview_validation["blocking_reasons"]:
         for reason_text in preview_validation["blocking_reasons"]:
             if reason_text not in result["blocking_reasons"]:

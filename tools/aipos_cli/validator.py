@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from tools.aipos_cli.authority_scanner import build_authority_report
 from tools.aipos_cli.records import check_task_record_refs, find_records_for_task
 from tools.aipos_cli.task_complexity import validate_task_complexity
 from tools.schema_constants import RecordType, Verdict
+from tools.schema_loader import SchemaLoadError
 
 VERDICT_PRIORITY = {
     Verdict.PASS: 0,
@@ -270,6 +272,37 @@ def build_records_diagnostics(records: dict[str, Any], tasks: list[dict[str, Any
     return diagnostics
 
 
+def _effective_claimed_identity(task: dict[str, Any], metadata: dict[str, Any], queue_state: str, claim_identity: str | None) -> tuple[Any, str]:
+    """AIPOS-F311 件①: 开工 / 交回 / 结案归属比对身份 = 该卡有效认领身份(唯一实现 claim_identity.effective_claim_identity)。
+
+    显式传入的 claim_identity 优先(basis=explicit); 未传且 task 带 repo_root 与 task_id、卡处于 claimed(归属比对与 needs_owner 判定所在态;
+    complete / block 等账务动词由 queue_mutation 显式传入, 不经此处)时自动解析: 仅本轮补正记录 / 本轮有效 claim 记录被采用
+    (basis=correction / claim_record), 否则保持原 metadata['claimed_by'] 历史口径(basis=card)——无 repo_root 的内存单测、其余队列态与
+    无补正旧卡 100% 兼容, 全队列 validate 不为 completed / blocked 存量卡逐卡读盘。
+    推导读不出(ValueError / OSError / SchemaLoadError)= 不放宽: 保持卡面口径并出声(stderr), 由下游账务动词按同一单源 fail-closed。
+    返回 (claimed_identity, basis)。"""
+    explicit = str(claim_identity or "").strip()
+    if explicit:
+        return explicit, "explicit"
+    card_claimed_by = metadata.get("claimed_by")
+    repo_root = task.get("repo_root")
+    task_id = str(metadata.get("task_id") or "").strip()
+    if not repo_root or not task_id or queue_state != "claimed":
+        return card_claimed_by, "card"
+    try:
+        from tools.aipos_cli.claim_identity import effective_claim_identity
+
+        effective = effective_claim_identity(repo_root, task_id, metadata)
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        print(f"AIPOS-F311: effective claim identity unreadable for {task_id}, falls back to card claimed_by: {exc}", file=sys.stderr)
+        return card_claimed_by, "card"
+    instance = str(effective.get("instance") or "").strip()
+    basis = str(effective.get("basis") or "").strip()
+    if instance and basis in {"correction", "claim_record"}:
+        return instance, basis
+    return card_claimed_by, "card"
+
+
 def validate_task(
     task: dict[str, Any],
     duplicate_task_ids: set[str] | None = None,
@@ -285,7 +318,8 @@ def validate_task(
     needs_owner_reasons: list[str] = []
     # AIPOS-F308: claim_identity = 该卡有效认领身份(claim_identity.effective_claim_identity 唯一推导: 本轮补正 > 本轮 claim 记录);
     # 非空 = 开工 / 交回归属比对以其为准(卡面 claimed_by 可能是历史错名, 只留档); 空 / 未传 = 历史行为(比对卡面 claimed_by)
-    claimed_identity = str(claim_identity or "").strip() or metadata.get("claimed_by")
+    # AIPOS-F311 件①: 未显式传入时自动解析(有 repo_root 的真实卡), 调用方(validate_tasks / audit_validated / queue_mutation 全路径)口径一致
+    claimed_identity, claimed_identity_basis = _effective_claimed_identity(task, metadata, queue_state, claim_identity)
     match_details = {
         "matched": False,
         "reason": "not_checked",
@@ -423,13 +457,14 @@ def validate_task(
             metadata.get("active_session_id"), "session", task_id
         ):
             _add(blocking_reasons, "Invalid active_session_id format on claimed task")
+        # AIPOS-F311 件①②: 卡面归属一致性按有效认领身份比对(已补正卡以补正实例为准, 不再误报 needs_owner; 未补正 = 原卡面 claimed_by 口径)
         claimed_by_matches = (
-            actor_matches_task_actor(metadata.get("claimed_by"), metadata.get("assigned_to"), profiles or {})
-            or actor_matches_task_actor(metadata.get("claimed_by"), metadata.get("agent_instance"), profiles or {})
+            actor_matches_task_actor(claimed_identity, metadata.get("assigned_to"), profiles or {})
+            or actor_matches_task_actor(claimed_identity, metadata.get("agent_instance"), profiles or {})
             if profiles is not None
-            else metadata.get("claimed_by") in {metadata.get("assigned_to"), metadata.get("agent_instance")}
+            else claimed_identity in {metadata.get("assigned_to"), metadata.get("agent_instance")}
         )
-        if metadata.get("claimed_by") and not claimed_by_matches:
+        if claimed_identity and not claimed_by_matches:
             _add(needs_owner_reasons, "claimed_by does not match assigned_to or agent_instance")
         if metadata.get("last_session_id") and metadata.get("active_session_id"):
             _add(warnings, "Claimed task has both last_session_id and active_session_id")
@@ -499,6 +534,9 @@ def validate_task(
             {"record_links": record_links, "record_ref_checks": record_ref_checks["checks"]}
         ),
         "actor_match": match_details,
+        # AIPOS-F311 件①: 归属比对所用身份及其来源(explicit / correction / claim_record / card), 供审计与测试核对
+        "claimed_identity": claimed_identity,
+        "claimed_identity_basis": claimed_identity_basis,
     }
 
 

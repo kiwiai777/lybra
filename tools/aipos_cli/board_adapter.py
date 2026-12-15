@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from tools.aipos_cli.clock import file_slug, iso_ms, iso_z, utc_now
@@ -4174,7 +4175,18 @@ def _build_audit_dispatch_preview(
     elif not records.get("return_index", {}).get(reviewed_return_record_ref):
         blocking_reasons.append("MISSING_RETURN_RECORD: return_record_ref does not resolve to a return record")
 
-    reviewed_executor_instance = str(source_metadata.get("executor_completed_by") or source_metadata.get("agent_instance") or source_metadata.get("claimed_by") or "").strip()
+    # AIPOS-F311 件②: 被审执行实例 = 被审卡有效认领身份(本轮补正 > 本轮 claim 记录 > 卡面; 只读派生允许卡面回落), 与派审记录
+    # (audit_derivation)同一单源——卡面 claimed_by / agent_instance 历史错名经补正后, 独立性与 dispatch 记录均以补正实例为准
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    try:
+        _reviewed_effective = str(
+            effective_claim_identity(repo_root, str(source_task.get("task_id") or source_task_id or ""), source_metadata, allow_card_fallback=True)
+            .get("instance") or "").strip()
+    except (ValueError, OSError, SchemaLoadError) as exc:
+        print(f"AIPOS-F311: dispatch reviewed-executor derivation fell back to card face: {exc}", file=sys.stderr)
+        _reviewed_effective = ""
+    reviewed_executor_instance = _reviewed_effective or str(source_metadata.get("executor_completed_by") or source_metadata.get("agent_instance") or source_metadata.get("claimed_by") or "").strip()
     if not reviewed_executor_instance:
         blocking_reasons.append("MISSING_EXECUTOR_INSTANCE: source task lacks reviewed executor instance")
     if reviewed_executor_instance and audit_agent_instance:
@@ -5217,7 +5229,15 @@ def _build_audit_verdict_preview(
     tasks = load_all_tasks(repo_root)
     records = load_records(repo_root)
     profiles = load_agent_profiles(repo_root)
-    audit_validated = validate_single_task(audit_task, tasks=tasks, current_actor=actor, records=records, profiles=profiles)
+    # AIPOS-F311 件②: 审计卡归属校验(claim_by / actor)按审计卡有效认领身份(本轮补正 > 本轮 claim 记录), 与 validate_task 自动解析同源显式传入
+    from tools.aipos_cli.claim_identity import effective_claim_identity as _effective_claim_identity
+
+    try:
+        _audit_claim_identity = str(_effective_claim_identity(repo_root, audit_task_id, audit_metadata).get("instance") or "").strip() or None
+    except (ValueError, OSError):
+        _audit_claim_identity = None
+    audit_validated = validate_single_task(audit_task, tasks=tasks, current_actor=actor, records=records, profiles=profiles,
+                                           claim_identity=_audit_claim_identity)
     reviewed_validated = validate_single_task(reviewed_task, tasks=tasks, records=records, profiles=profiles)
 
     blocking_reasons = [*list(audit_validated.get("blocking_reasons", [])), *list(reviewed_validated.get("blocking_reasons", []))]
