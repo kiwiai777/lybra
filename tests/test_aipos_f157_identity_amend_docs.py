@@ -412,5 +412,5 @@ def test_item1_finalize_preload_closure_not_dragged_by_credential_shell():
     closure = set(_post_merge_import_closure())
     _show(f"[件①·finalize 预载闭包] {len(closure)} 个模块; two_phase_shell_factory 在闭包={'tools.aipos_cli.two_phase_shell_factory' in closure}")
     assert "tools.aipos_cli.two_phase_shell_factory" in _POST_MERGE_NO_DESCEND
-    for dragged in ("tools.aipos_cli.aipos_cli", "tools.aipos_cli.loop_driver", "tools.aipos_cli.board_adapter", "tools.lybra_tui.app"):
+    for dragged in ("tools.aipos_cli.aipos_cli", "tools.aipos_cli.loop_driver", "tools.aipos_cli.board_adapter"):
         assert dragged not in closure, dragged

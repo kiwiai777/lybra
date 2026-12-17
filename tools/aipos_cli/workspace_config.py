@@ -353,24 +353,10 @@ def global_config_active_project(config: dict[str, Any]) -> str | None:
     return active_project_from_config(config)
 
 
-def set_active_project(name: str, *, env: dict[str, str] | None = None) -> Path:
-    """Owner-side runtime-config write: set ~/.lybra/config.json `active_project`.
-
-    AIPOS-230 §1b: the TUI `/project switch` local Owner action updates the GLOBAL runtime config
-    (NOT truth, NOT code; reversible) so the gate resolves the switched project via the §1a
-    sequential fallback. Preserves config_version / home_root / other keys. This is the app
-    Owner-action layer — never the copilot credential; no token, no gate confirm.
-    """
-    project = str(name or "").strip()
-    if not project:
-        raise ValueError("set_active_project requires a non-empty project name")
-    return set_global_config_value("active_project", project, env=env)
-
-
 def set_global_config_value(key: str, value: Any, *, env: dict[str, str] | None = None) -> Path:
     """home 级运行时配置(~/.lybra/config.json)唯一写路径(config.schema configuration_sources.global_config): 只改 key, 保留
     config_version / home_root / 其余键; 文件不存在 = 建 {config_version: 2}。HOME 定位不到 = ValueError(HOME_NOT_RESOLVED)。
-    set_active_project(AIPOS-230)与 i18n.set_language(AIPOS-F276)同调。"""
+    i18n.set_language(AIPOS-F276)同调。(AIPOS-F313: 原 set_active_project 的唯一调用方 = TUI `/project switch`, 随 TUI 退役删除; active_project 同经本口写)"""
     path = global_config_path(env)
     if path is None:
         raise ValueError(f"HOME_NOT_RESOLVED: cannot locate ~/.lybra/config.json to set {key}")
@@ -630,7 +616,7 @@ def set_dispatch_mode(
     and appends an append-only trail entry. Returns (new_mode, trail_path).
 
     Refuses invalid modes. Does not mint tokens or confirm gates (local Owner action,
-    like set_active_project).
+    like set_global_config_value).
     """
     clean = str(mode or "").strip().lower()
     if clean not in _DISPATCH_MODES:

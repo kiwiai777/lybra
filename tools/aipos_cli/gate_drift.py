@@ -23,7 +23,6 @@ GATE_SIDE_PATHS = [
 # (直跑 python -m 于工作树 / lybra --dev-tree 开发开关除外)
 CLI_SIDE_PATHS = [
     "tools/aipos_cli/",
-    "tools/lybra_tui/",
     "bin/",
 ]
 

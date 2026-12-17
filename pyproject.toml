@@ -3,7 +3,7 @@
 # AIPOS-290: Added [project.scripts] to expose `lybra` console entry (pip install -e).
 # Distribution still npm/bin (package.json), but pip install now makes `lybra` command
 # available for dev/test convenience. Gate core stays stdlib-only (zero runtime deps).
-# Optional `tui` extra (Textual) for TUI client only.
+# AIPOS-F313: the TUI client (tools/lybra_tui) and its `tui` extra are retired; no optional dependency groups remain.
 
 [project]
 name = "lybra"
@@ -11,11 +11,6 @@ version = "0.3.0"
 description = "Lybra — accountability harness for AI agents (gate core; npm/bin is the distribution entry)."
 requires-python = ">=3.10"
 dependencies = []  # gate core: stdlib only, intentionally zero runtime dependencies
-
-[project.optional-dependencies]
-# UI library lands ONLY in the TUI client (tools/lybra_tui); tools/mcp_server and
-# tools/aipos_cli never import it. Core CI lane installs nothing here and runs the gate.
-tui = ["textual>=4.0"]
 
 [project.scripts]
 # AIPOS-290: console_scripts entry for `pip install -e .` dev convenience.
@@ -27,10 +22,10 @@ lybra = "tools.aipos_cli.deploy_runtime:main"
 
 [tool.setuptools]
 # AIPOS-290: explicit package discovery to avoid flat-layout multi-package error.
-# Only include tools.* (CLI/MCP/TUI), exclude top-level directories (web, config, etc).
+# Only include tools.* (CLI/MCP), exclude top-level directories (web, config, etc).
 # AIPOS-R4B-1 FIX-3: 添加顶层 "tools" 包，使 editable-install 包含顶层模块
 # (schema_loader/distribute_tools/loop_context)，解决 CLI 从项目外运行时的 ModuleNotFoundError。
-packages = ["tools", "tools.aipos_cli", "tools.mcp_server", "tools.lybra_tui"]  # AIPOS-F91: tools.turn_advancer 随退役删除
+packages = ["tools", "tools.aipos_cli", "tools.mcp_server"]  # AIPOS-F91: tools.turn_advancer 随退役删除; AIPOS-F313: tools.lybra_tui 随退役删除
 
 [tool.lybra]
 distribution = "npm"  # bin/lybra (package.json) is the entry; pyproject is deps/extras only

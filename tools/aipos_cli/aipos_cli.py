@@ -2904,20 +2904,6 @@ def build_parser() -> argparse.ArgumentParser:
     board_approve_parser.add_argument("--host", help="Board server host; overrides connection.json")
     board_approve_parser.add_argument("--port", type=int, help="Board server port; overrides connection.json")
 
-    # AIPOS-205: TUI client over an Owner-started gate. The Textual dependency lives only
-    # in tools/lybra_tui (the tui extra); this CLI stays stdlib/zero-dep and lazy-imports it.
-    tui_parser = subparsers.add_parser("tui", help="Launch the Lybra TUI client (requires the TUI extra: pip install textual)")
-    tui_parser.add_argument("--gate-url", required=True, help=f"Owner-started gate URL (e.g. {_GATE_URL_DEFAULT})")
-    tui_parser.add_argument("--connection-json", help="Path to .lybra/connection.json (token read by role)")
-    tui_parser.add_argument("--token-env", help="Env var holding the owner bearer token")
-    tui_parser.add_argument("--role", default="owner", help="Role to read from connection.json; defaults to owner")
-    # AIPOS-206: read-only planning copilot (DG-11). Enabled only when an LLM config is given.
-    tui_parser.add_argument("--workspace-root", help="Workspace root used to land copilot DRAFTs under 5_tasks/drafts/")
-    tui_parser.add_argument("--project", help="Project the copilot session is scoped to (single-project, R4)")
-    tui_parser.add_argument("--llm-base-url", help="OpenAI-compatible base URL; enables the read-only planning copilot")
-    tui_parser.add_argument("--llm-key-env", help="Env var holding the LLM api key (never passed on the command line)")
-    tui_parser.add_argument("--llm-model", help="LLM model id (default gpt-4o-mini)")
-
     mcp_config_parser = subparsers.add_parser("mcp-config", help="Print redacted MCP client/server configuration")
     mcp_config_parser.add_argument("--workspace-root", help="Workspace root; defaults to auto-discovery")
     mcp_config_parser.add_argument("--host", help="MCP host; defaults to workspace config or 127.0.0.1")
@@ -5410,30 +5396,6 @@ def main(argv: list[str] | None = None) -> int:
             return run_fs_watch_cli(args)
         print("usage: lybra agent watch --workspace-root <治理根> [...](lybra agent watch --help)", file=sys.stderr)
         return 2
-
-    if args.command == "tui":
-        # Lazy import so the Textual dependency is required only when launching the TUI;
-        # the rest of the CLI / gate stays stdlib/zero-dep.
-        try:
-            from tools.lybra_tui.__main__ import run_tui
-        except ImportError:
-            print(
-                "lybra tui requires Textual. Install it with: pip install textual "
-                "(lybra is npm-distributed, not on PyPI; see README Quick start).",
-                file=sys.stderr,
-            )
-            return 2
-        return run_tui(
-            gate_url=args.gate_url,
-            connection_json=args.connection_json,
-            token_env=args.token_env,
-            role=args.role,
-            workspace_root=args.workspace_root,
-            project=args.project,
-            llm_base_url=args.llm_base_url,
-            llm_key_env=args.llm_key_env,
-            llm_model=args.llm_model,
-        )
 
     if args.command == "board":
         # AIPOS-271:子命令 start(默认)/open/approve;无子命令 → start(零回归)。
