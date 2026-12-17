@@ -6556,6 +6556,15 @@ def main(argv: list[str] | None = None) -> int:
                         f"execution.routing = {json.dumps(outcome['routing'], ensure_ascii=False)}(AIPOS-F301 策略路由覆盖)"
                         if outcome["routing"] else "execution.routing = None(AIPOS-F301 已清除，恢复缺省推荐路由)"
                     )
+                # AIPOS-F312: 声明了 pi 工位 = 对照项目授权的拉起授权出声(官方向导 Step 3 先签、Step 9 才声明工位, 缺省推导为空的
+                # 授权要到 loop 拉起才被拒); 唯一实现 envelope_mint.project_execution_launch_note, 只读, 无授权 / 读不出 = 不出声
+                launch_note: list[str] = []
+                if str(view.get("auditor") or "").strip() or str(view.get("pi_executor") or "").strip():
+                    from tools.aipos_cli.envelope_mint import project_execution_launch_note
+                    from tools.aipos_cli.i18n import resolve_language
+
+                    note = project_execution_launch_note(target["project_root"], target["project"], lang=resolve_language(args))
+                    launch_note = [note] if note else []
                 return _project_json_two_phase_emit(
                     "set-execution", target, {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
                     actor=args.actor, json_out=getattr(args, "json", False), extra=extra,
@@ -6567,7 +6576,8 @@ def main(argv: list[str] | None = None) -> int:
                     + ([f"execution.capability_executors = {json.dumps(outcome['capability_executors'], ensure_ascii=False)}"
                         "(AIPOS-F284 能力执行实例: 子 agent 模式登记, 绑定登记主机)"] if "capability_executors" in outcome else [])
                     + routing_details
-                    + ["各实例已核: 本项目已接入(审计者 / pi 执行者有工位位置; 子 agent 执行者为子 agent 模式登记); 起草缺省与发卡核身份同读本段"])
+                    + ["各实例已核: 本项目已接入(审计者 / pi 执行者有工位位置; 子 agent 执行者为子 agent 模式登记); 起草缺省与发卡核身份同读本段"]
+                    + launch_note)
             if args.project_command == "set-model":
                 # AIPOS-F169 / AIPOS-F301: 唯一实现 enrollment.set_project_pi_model(pi --list-models 核可用或 --clear 清除 + project_execution 校验 + update_project_json 唯一写路径)
                 from tools.aipos_cli.enrollment import set_project_pi_model
@@ -7183,6 +7193,9 @@ def main(argv: list[str] | None = None) -> int:
             if verdict == Verdict.PASS:
                 if result.get('committed') and result.get('pushed'):
                     print("N6 收账完成,治理记录已同步")
+                elif result.get('committed') and (push_result or {}).get('applicable') is False:
+                    # AIPOS-F312: 纯本地治理仓(未配 origin)= push 不适用, 本地提交即记录(不是「未 push」)
+                    print("N6 收账完成(本地治理仓未配 origin: push 不适用, 本地提交即记录)")
                 elif result.get('committed'):
                     print("已 commit,但未 push (use --no-push to skip push)")
                 else:
@@ -7598,7 +7611,9 @@ def main(argv: list[str] | None = None) -> int:
             target_project = str(getattr(args, "project", "") or "").strip() or None
             try:
                 if target_project:
-                    from tools.aipos_cli.workspace_config import ProjectTargetError, resolve_home_root, resolve_project_write_target
+                    # AIPOS-F312: resolve_home_root 已在模块级导入; 此处不再局部重导入(局部绑定会让 main() 内更早的
+                    # `home git-init`(AIPOS-F66C)引用到未赋值的局部名而 UnboundLocalError, 官方接入向导 Step 1 即断)
+                    from tools.aipos_cli.workspace_config import ProjectTargetError, resolve_project_write_target
 
                     try:
                         envelope_root = resolve_project_write_target(resolve_home_root(), target_project,

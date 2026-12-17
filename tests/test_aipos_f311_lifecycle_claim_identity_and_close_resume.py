@@ -407,9 +407,11 @@ def test_acceptance_d_close_fail_then_next_resumes_close_without_refinalize_idem
     closures = sorted((gov / "5_tasks" / "records" / "closures" / TASK).glob("close_*.md"))
     assert len(closures) == 1, closures
     # 重复 close = 幂等拒绝(卡已在 completed: BLOCK 零写入; closure 记录不追加)
+    # AIPOS-F312: 幂等判定先于队列态——completed 形也答 ALREADY_CLOSED(「already has a closure record」; 此前撞 INVALID_QUEUE_STATE
+    # 「must be in claimed/」, 门 handler 的 ALREADY_CLOSED 分只在中断形可达, F312 卡面要求二次 close 幂等返回 ALREADY_CLOSED)
     again = close_task(task_id=TASK, actor=EXEC_INST, closure_evidence=evidence, dry_run=False, repo_root=gov)
     print("[F311·重复 close·completed]", again.get("verdict"), again.get("blocking_reasons"))
-    assert again.get("verdict") == "BLOCK" and "must be in claimed/" in " ".join(again.get("blocking_reasons") or []), again
+    assert again.get("verdict") == "BLOCK" and "already has a closure record" in " ".join(again.get("blocking_reasons") or []), again
     assert again.get("performed_moves") == [] and again.get("performed_writes") == []
     assert sorted((gov / "5_tasks" / "records" / "closures" / TASK).glob("close_*.md")) == closures
     # close 中断形(closure 记录已落、卡未移动 = 仍在 claimed)→ 重复 close = ALREADY_CLOSED, 不追加记录(fail-closed, 由 reopen 出口处理)

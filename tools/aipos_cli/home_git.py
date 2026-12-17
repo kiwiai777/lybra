@@ -69,12 +69,16 @@ def plan_home_git_init(target: str | Path, actor: str = "owner") -> dict[str, An
     identity (`-c user.name=<actor> -c user.email=<actor>@lybra.local`) without mutating any
     global git config. The push hint is informational only — `git-init` never runs it.
     """
+    # AIPOS-F312: 治理仓永远停 main(治理提交门 governance_guardrails 硬校验, 单源 MAIN_BRANCH); 显式 -b <MAIN_BRANCH>,
+    # 不依赖机器的 init.defaultBranch(缺省 master 的机器上官方接入向导 Step 2 会直接 BLOCK 且无 main 可切)
+    from tools.aipos_cli.governance_guardrails import MAIN_BRANCH
+
     home = Path(target).expanduser().resolve()
     return {
         "home": str(home),
         "gitignore": HOME_GITIGNORE,
         "commands": [
-            ["git", "init"],
+            ["git", "init", "-b", MAIN_BRANCH],
             ["git", "add", "."],
             [
                 "git",
@@ -99,15 +103,18 @@ def execute_home_git_init(target: str | Path, *, actor: str = "owner") -> dict[s
 
     `target` is the home root (topology A) or `<home>/<project>` (topology B, via --project).
 
-    Raises FileNotFoundError if the target does not exist, and FileExistsError if:
+    Raises FileExistsError if:
       - the target is itself already a git repo (refuse rather than re-init), OR
       - the target is already INSIDE an existing git repo (AIPOS-226 §3 — Lybra will not nest a
         repo; this is what makes the Owner dogfood topology C safe: inside `ai-project-os` it
         detects the ancestor repo and declines).
     """
     home = Path(target).expanduser().resolve()
+    # AIPOS-F312: 全新机器上 home 根目录尚未存在(官方接入向导 Step 1 先 git-init 再 project new, 后者才建目录)——
+    # 一次性初始化命令此时应建出该目录再 git init, 而不是以 HOME_NOT_FOUND 拒绝首条命令;
+    # 嵌套仓守卫(ALREADY_IN_GIT_REPO)按解析后的真实路径照常生效。
     if not home.exists():
-        raise FileNotFoundError(f"HOME_NOT_FOUND: home root does not exist: {home}")
+        home.mkdir(parents=True, exist_ok=True)
     if is_git_repo(home):
         raise FileExistsError(f"HOME_ALREADY_GIT: home is already a git repo: {home}")
     ancestor = git_repo_ancestor(home)
@@ -122,10 +129,17 @@ def execute_home_git_init(target: str | Path, *, actor: str = "owner") -> dict[s
 
     ran: list[str] = []
     for cmd in plan["commands"]:
-        subprocess.run(cmd, cwd=str(home), check=True, capture_output=True, text=True)
+        proc = subprocess.run(cmd, cwd=str(home), capture_output=True, text=True)
+        if proc.returncode != 0 and cmd[:2] == ["git", "init"]:
+            # git < 2.28 不认 -b: 退回 git init + symbolic-ref, 结果同样是 main 分支
+            subprocess.run(["git", "init"], cwd=str(home), check=True, capture_output=True, text=True)
+            subprocess.run(["git", "symbolic-ref", "HEAD", f"refs/heads/{plan['commands'][0][-1]}"], cwd=str(home), check=True,
+                           capture_output=True, text=True)
+        elif proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, cmd, proc.stderr)
         ran.append(" ".join(cmd))
 
-    return {"home": str(home), "ran": ran, "push_hint": list(plan["push_hint"])}
+    return {"home": str(home), "ran": ran, "branch": plan["commands"][0][-1], "push_hint": list(plan["push_hint"])}
 # AIPOS-316: Guard against direct invocation
 from tools.aipos_cli._cli_entry_guard import check_direct_invocation
 check_direct_invocation(__name__)

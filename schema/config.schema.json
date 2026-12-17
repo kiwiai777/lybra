@@ -2386,19 +2386,23 @@
       }
     },
     "project_grant_launch": {
-      "description": "AIPOS-F309: `lybra project grant sign` 拉起授权缺省推导的出声点(预演 / --confirm 注记、互斥与声明不合拒因)与 loop 因项目授权缺拉起授权拒绝拉起时手工提示附的精确补授出口(命令渲染唯一 autonomy_policy.render_authorization_command)。按用户语言(i18n.resolve_language)出声; 命令名、参数名、launch_harnesses 不译; en 零 CJK。",
+      "description": "AIPOS-F309: `lybra project grant sign` 拉起授权缺省推导的出声点(预演 / --confirm 注记、互斥与声明不合拒因)与 loop 因项目授权缺拉起授权拒绝拉起时手工提示附的精确补授出口(命令渲染唯一 autonomy_policy.render_authorization_command)。AIPOS-F312: `lybra project set-execution` 声明 pi 工位后对照项目授权出声(set_execution_launch_ok / set_execution_launch_missing, 唯一实现 envelope_mint.project_execution_launch_note)。按用户语言(i18n.resolve_language)出声; 命令名、参数名、launch_harnesses 不译; en 零 CJK。",
       "texts": {
         "zh": {
           "sign_auto_derived": "launch_harnesses 自动推导自项目已声明 pi 工位(auditor / pi_executor): {harnesses}; 如需仅手工 /go 请传 --manual-launch-only",
           "sign_manual_mutex": "--manual-launch-only 与 --launch-harness 互斥: 前者显式只手工 /go(launch_harnesses = []), 后者显式授权 loop 拉起; 只给一个(未写入)",
           "sign_execution_invalid": "project.json execution 声明不合, 无法推导 sign 的缺省拉起授权: {error}; 显式给 --launch-harness / --manual-launch-only 则不经推导(未写入)",
-          "loop_fix_hint": "项目授权缺拉起授权(launch_harnesses 不含 {harness}): Owner 补授后重跑 lybra loop 即自动拉起 → {command}"
+          "loop_fix_hint": "项目授权缺拉起授权(launch_harnesses 不含 {harness}): Owner 补授后重跑 lybra loop 即自动拉起 → {command}",
+          "set_execution_launch_ok": "项目授权 {authorization} 已含拉起 {harness}: loop 可按卡拉起 pi 工位",
+          "set_execution_launch_missing": "⚠ 项目授权 {authorization} launch_harnesses={launch_harnesses} 未含 {harness}: loop 不能拉起 pi 工位(只手工 /go; 官方向导 Step 3 签授权时项目尚未声明 pi 工位, 缺省推导为空)。出口(任一): ① 重签 lybra project grant sign {project} ...(不传 --launch-harness = 自本声明自动推导 {harness}, AIPOS-F309); ② {command}"
         },
         "en": {
           "sign_auto_derived": "launch_harnesses auto-derived from the pi workstations the project declares (auditor / pi_executor): {harnesses}; pass --manual-launch-only for manual /go only",
           "sign_manual_mutex": "--manual-launch-only and --launch-harness are mutually exclusive: the former explicitly means manual /go only (launch_harnesses = []), the latter explicitly allows loop to launch; give only one (nothing written)",
           "sign_execution_invalid": "project.json execution declaration is invalid, so the default launch grant for sign cannot be derived: {error}; an explicit --launch-harness / --manual-launch-only skips the derivation (nothing written)",
-          "loop_fix_hint": "The project grant does not allow launching (launch_harnesses lacks {harness}): once the Owner extends it, rerun lybra loop and it launches automatically → {command}"
+          "loop_fix_hint": "The project grant does not allow launching (launch_harnesses lacks {harness}): once the Owner extends it, rerun lybra loop and it launches automatically → {command}",
+          "set_execution_launch_ok": "Project grant {authorization} already allows launching {harness}: loop may launch the pi workstation per card",
+          "set_execution_launch_missing": "WARNING: project grant {authorization} has launch_harnesses={launch_harnesses} without {harness}: loop cannot launch the pi workstation (manual /go only; in the onboarding guide the Step 3 grant was signed before the project declared pi workstations, so the default derivation was empty). Exit (either): (1) re-sign with lybra project grant sign {project} ... (omit --launch-harness = auto-derived {harness} from this declaration, AIPOS-F309); (2) {command}"
         }
       }
     },

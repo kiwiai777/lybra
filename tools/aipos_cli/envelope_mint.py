@@ -294,6 +294,44 @@ def derive_sign_launch_harnesses(governance_root: Path | str, *, explicit: list[
     return [PI_WORKSTATION_HARNESS], True
 
 
+def project_execution_launch_note(governance_root: Path | str, project: str, *, lang: str | None = None) -> str:
+    """AIPOS-F312: `lybra project set-execution` 声明了 pi 工位后, 对照项目授权的拉起授权出声(只读、不触门)。
+    官方向导顺序是 Step 3 先签授权(此时项目尚未声明 pi 工位 → launch_harnesses = [])、Step 9 才声明工位, 不传 --launch-harness 的
+    用户要到 loop 拉起时才被拒——这里在声明工位的当下就出声: 缺 pi = 给两条精确出口(重签 sign 不传 --launch-harness = 自本声明
+    自动推导 pi, AIPOS-F309; 或 extend --launch-harness pi, 命令渲染 = render_authorization_command 同一实现); 已含 = 一句确认。
+    无授权 / 非 active / 读不出 = ""(调用方不附; 不猜)。文案 = config.schema owner_texts.project_grant_launch.set_execution_*
+    双语: lang 给定 = 取该语言(CLI 出声点传 resolve_language(args)); 无 lang = i18n.voice 按环境取。"""
+    # 分层: 本函数住 envelope_mint(F309 derive_sign_launch_harnesses 同款), autonomy_policy 不得回导入本模块——finalize 预载闭包
+    # 静态扫函数体内导入, autonomy_policy → envelope_mint → board_adapter → audit_derivation → … → aipos_cli 会把整个 CLI
+    # (含 TUI 可选依赖)牵进合并后预载集(AIPOS-F216 件④ 反例, 本卡实撞)
+    from tools.aipos_cli.autonomy_policy import (
+        authorization_id_for, envelope_authorizes_launch, load_authorization, render_authorization_command)
+    from tools.aipos_cli.i18n import owner_text, pick, voice
+
+    root = Path(governance_root)
+    try:
+        policy = load_authorization(root, authorization_id_for(project))
+    except (OSError, ValueError):
+        return ""
+    if not policy or str(policy.get("status") or "").strip() != "active":
+        return ""
+
+    def say(key: str, **values: Any) -> str:
+        text = owner_text("project_grant_launch", key, **values)
+        return pick(text, lang) if lang else voice(text, where="project.set-execution")
+
+    granted, _reason = envelope_authorizes_launch(policy, PI_WORKSTATION_HARNESS)
+    label = f"{policy.get('authorization_id')} r{policy.get('revision')}"
+    if granted:
+        return say("set_execution_launch_ok", authorization=label, harness=PI_WORKSTATION_HARNESS)
+    project_name = str(project or "").strip()
+    command = render_authorization_command(str(policy.get("governance_root") or root), "extend",
+                                           [f"--launch-harness {PI_WORKSTATION_HARNESS}",
+                                            f'--decision-summary "add launch_harness {PI_WORKSTATION_HARNESS} for {project_name}"'])
+    return say("set_execution_launch_missing", authorization=label, launch_harnesses=list(policy.get("launch_harnesses") or []),
+               project=project_name, harness=PI_WORKSTATION_HARNESS, command=command)
+
+
 # AIPOS-316: Guard against direct invocation
 from tools.aipos_cli._cli_entry_guard import check_direct_invocation  # noqa: E402
 check_direct_invocation(__name__)
