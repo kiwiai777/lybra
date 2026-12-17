@@ -8076,6 +8076,27 @@ def close_task(
         resolved_task_id = str(selected_task.get("task_id") or "")
         queue_state = selected_task.get("queue_state")
 
+        # Check if already closed (idempotency)
+        records = load_records(resolved_root)
+        task_closures = records.get("task_closures", {}).get(resolved_task_id, [])
+        # AIPOS-R6S 大项A③: round 序号 — reopen 后的新 round 允许再次 close(旧 round
+        # 的 closure 不拦新 round; append-only 历史保留)。AIPOS-F252 件③: 原按卡面 round 判(selected_task 顶层无 round 键, 恒为 1 =
+        # reopen 后永远 ALREADY_CLOSED)改为结案口径唯一判定 closure_state(只认轮界之后的 closure 记录): 本轮已结案才拦
+        from tools.aipos_cli.task_complexity import closure_state
+
+        # AIPOS-F312: 幂等判定先于队列态——结案即移 completed/, 后置时二次 close 永远撞 INVALID_QUEUE_STATE, 本分支只在
+        # 「closure 记录已落、卡未移动」的中断形可达(F311 只覆盖该形); 本轮已结案 = 任何队列态都答 ALREADY_CLOSED
+        if task_closures and closure_state(resolved_root, resolved_task_id)["kind"] == "closure":
+            return blocked_response(
+                operation=operation,
+                dry_run=dry_run,
+                category="ALREADY_CLOSED",
+                message=f"Task {resolved_task_id} already has a closure record.",
+                actor=_actor_payload(actor_text),
+                data={"task_id": resolved_task_id, "existing_closures": len(task_closures)},
+                safety_notice="AIPOS-283 queue_close is not repeatable; task already closed.",
+            )
+
         # Validate task is in claimed/
         if queue_state != "claimed":
             return blocked_response(
@@ -8089,7 +8110,6 @@ def close_task(
             )
 
         # Validate task has a return record
-        records = load_records(resolved_root)
         task_returns = records.get("task_returns", {}).get(resolved_task_id, [])
         if not task_returns:
             return blocked_response(
@@ -8118,24 +8138,6 @@ def close_task(
                 actor=_actor_payload(actor_text),
                 data={"task_id": resolved_task_id, "return_id": latest_return.get("return_id"), "return_outcome": "blocked"},
                 safety_notice="AIPOS-F252 queue_close refuses a blocked return (transitions artifact_ingest.return.outcome.blocked).",
-            )
-
-        # Check if already closed (idempotency)
-        task_closures = records.get("task_closures", {}).get(resolved_task_id, [])
-        # AIPOS-R6S 大项A③: round 序号 — reopen 后的新 round 允许再次 close(旧 round
-        # 的 closure 不拦新 round; append-only 历史保留)。AIPOS-F252 件③: 原按卡面 round 判(selected_task 顶层无 round 键, 恒为 1 =
-        # reopen 后永远 ALREADY_CLOSED)改为结案口径唯一判定 closure_state(只认轮界之后的 closure 记录): 本轮已结案才拦
-        from tools.aipos_cli.task_complexity import closure_state
-
-        if task_closures and closure_state(resolved_root, resolved_task_id)["kind"] == "closure":
-            return blocked_response(
-                operation=operation,
-                dry_run=dry_run,
-                category="ALREADY_CLOSED",
-                message=f"Task {resolved_task_id} already has a closure record.",
-                actor=_actor_payload(actor_text),
-                data={"task_id": resolved_task_id, "existing_closures": len(task_closures)},
-                safety_notice="AIPOS-283 queue_close is not repeatable; task already closed.",
             )
 
         # Build closure ID

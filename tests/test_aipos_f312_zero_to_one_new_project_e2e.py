@@ -320,6 +320,11 @@ def _first_card_to_verdict(r: Range) -> tuple[str, str]:
     assert "audit verdict completed" in out, out
     step = _next(r, CARD)
     assert step["command"].startswith(f"lybra finalize --task-id {CARD}") and "需 finalize" in step["notes"], step  # N4→N5
+    # 派生命令按仓形: 纯本地 = 不含 --push / --deploy, 建议语不含「并部署」; 带远端 = --push 推送而非部署(无部署机制仍不带 --deploy)
+    assert "--deploy" not in step["command"] and "并部署" not in step["suggested_action"], step
+    assert ("--push" in step["command"]) == bool(_git(r.src, "remote")), step
+    if _git(r.src, "remote"):
+        assert "推送" in step["suggested_action"] and "部署" not in step["suggested_action"].replace("并部署", ""), step
     return sha, tree
 
 
@@ -346,10 +351,28 @@ def _finalize_close_overview(r: Range, *, remote: bool, sha: str) -> None:
     if remote:  # 带远端: no-ff 合并提交已推到 origin/main
         assert '"push_status": "pushed"' in out, out
         assert _git(r.tmp / "remotes" / "alpha-src.git", "rev-parse", "main") == _git(r.src, "rev-parse", "main")
-    # 正式结案(`next` 派生命令)→ closure 记录存在 → 卡入 completed; 再 next = 幂等
-    step, rc, out = _run_derived(r, CARD)
+    else:  # 纯本地: 零推送(F310 push 不适用, 不因「没推」降级)
+        assert '"push_status": "not_applicable"' in out, out
+    assert '"deploy_status": "not_applicable"' in out, out  # 无部署机制: 零隐式部署
+    # 正式结案(`next` 派生命令): 先 dry-run(零写入: 卡仍在 claimed, 无 closure 记录)再 confirm → closure 记录存在 → 卡入 completed;
+    # 再 close = ALREADY_CLOSED 幂等; 再 next = 幂等
+    step = _next(r, CARD)
     assert step["command"].startswith(f"lybra queue close --task-id {CARD}") and "需 close" in step["notes"], step
-    assert "queue close completed" in out, out
+    close_cmd = step["command"]  # 派生即 confirm 形(--confirm 经门两阶段, 不看 --dry-run); 预演 = 去 --confirm 走本地 writer --dry-run
+    assert " --confirm " in close_cmd, close_cmd
+    rc, out = r.sh(close_cmd.replace(" --confirm ", " --dry-run "), cwd=r.gov, env=r.driver_env())
+    assert rc == 0 and "dry" in out.lower(), out
+    assert (r.gov / "5_tasks" / "queue" / "claimed" / f"{CARD.lower()}.md").is_file()
+    assert not list((r.gov / "5_tasks" / "records" / "closures" / CARD).glob("close_*.md")), "close 预演零写入"
+    rc, out = r.sh(close_cmd, cwd=r.gov, env=r.driver_env())
+    assert rc == 0 and "queue close completed" in out, out
+    # 再 close = 幂等 ALREADY_CLOSED(门 handler 类别; 对外 errors[].category 受 adapter_response 封闭集归一, 黑盒按消息钉):
+    # BLOCK「already has a closure record」+ safety_notice「not repeatable」, confirm 形与本地预演形同答, closure 记录不追加
+    for form in (close_cmd + " --json", close_cmd.replace(" --confirm ", " --dry-run ") + " --json"):
+        rc, out = r.sh(form, cwd=r.gov, env=r.driver_env(), ok=(0, 1))
+        assert rc != 0 and '"verdict": "BLOCK"' in out and "already has a closure record" in out, out
+        assert "queue_close is not repeatable; task already closed" in out, out
+    assert len(list((r.gov / "5_tasks" / "records" / "closures" / CARD).glob("close_*.md"))) == 1
     assert list((r.gov / "5_tasks" / "records" / "closures" / CARD).glob("close_*.md")), "closure 记录缺失"
     assert (r.gov / "5_tasks" / "queue" / "completed" / f"{CARD.lower()}.md").is_file()
     for d in ("pending", "claimed", "blocked"):  # 首卡与其审计卡都已结案(队列只有 blocked/claimed/completed/pending 四态)
