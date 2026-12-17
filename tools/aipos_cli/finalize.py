@@ -2614,7 +2614,7 @@ def _finalize_task_impl(
                     if verification["verified"]:
                         # AIPOS-F61: 只有实际合并才写 finalization 记录(禁把上一张卡的 commit 当证据)
                         if _actual_merge_happened:
-                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), True, operations, regression=regression, push_status=clean_push_status, push_status_reason=push_na_reason, workspace_root=workspace_root)
+                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), True, operations, regression=regression, dry_run=dry_run, push_status=clean_push_status, push_status_reason=push_na_reason, workspace_root=workspace_root)
                         else:
                             operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
                         return {
@@ -2639,7 +2639,7 @@ def _finalize_task_impl(
                         # Deploy 验证失败 → FAIL
                         # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                         if _actual_merge_happened:
-                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status=clean_push_status, push_status_reason=push_na_reason)
+                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status=clean_push_status, push_status_reason=push_na_reason)
                         return {
                             "verdict": Verdict.FAIL,
                             "task_id": task_id,
@@ -2662,7 +2662,7 @@ def _finalize_task_impl(
                     # Deploy 失败 → FAIL
                     # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                     if _actual_merge_happened:
-                        _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status=clean_push_status, push_status_reason=push_na_reason)
+                        _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status=clean_push_status, push_status_reason=push_na_reason)
                     return {
                         "verdict": Verdict.FAIL,
                         "task_id": task_id,
@@ -2685,7 +2685,7 @@ def _finalize_task_impl(
                 # 已部署 / 部署不适用 / 未带 --deploy(不隐式自动部署)→ 无合并动作可做
                 # AIPOS-F61: 只有实际合并才写 finalization 记录
                 if _actual_merge_happened:
-                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status=clean_push_status, push_status_reason=push_na_reason)
+                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, dry_run=dry_run, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status=clean_push_status, push_status_reason=push_na_reason)
                 else:
                     operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
                 return {
@@ -2778,7 +2778,7 @@ def _finalize_task_impl(
                     if verification["verified"]:
                         # AIPOS-F61: 只有实际合并才写 finalization 记录
                         if _actual_merge_happened:
-                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), True, operations, regression=regression, push_status="pushed", workspace_root=workspace_root)
+                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), True, operations, regression=regression, dry_run=dry_run, push_status="pushed", workspace_root=workspace_root)
                         else:
                             operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
                         return {
@@ -2802,7 +2802,7 @@ def _finalize_task_impl(
                     else:
                         # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                         if _actual_merge_happened:
-                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status="pushed")
+                            _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status="pushed")
                         return {
                             "verdict": Verdict.FAIL,
                             "task_id": task_id,
@@ -2824,7 +2824,7 @@ def _finalize_task_impl(
                 else:
                     # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                     if _actual_merge_happened:
-                        _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status="pushed")
+                        _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status="pushed")
                     return {
                         "verdict": Verdict.FAIL,
                         "task_id": task_id,
@@ -2847,7 +2847,7 @@ def _finalize_task_impl(
                 # 已部署 / 部署不适用 / 未带 --deploy(不隐式自动部署)→ 只需 push
                 # AIPOS-F61: 只有实际合并才写 finalization 记录
                 if _actual_merge_happened:
-                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status="pushed")
+                    _ensure_finalization_record(governance_root, task_id, actor, current_commit, finalize_check.get("verdict_id"), deploy_applicable and not deploy_gap, operations, regression=regression, dry_run=dry_run, deploy_status=record_deploy_status, deploy_status_reason=record_deploy_reason, push_status="pushed")
                 else:
                     operations.append("AIPOS-F61: 无实际合并动作, 跳过 finalization 记录(禁写错误 commit 证据)")
                 if not_attempted_reason:
@@ -3073,7 +3073,7 @@ def _finalize_task_impl(
                     operations.append(f"✗ Deployment verification FAILED: {verification['message']}")
                     # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                     if push_done:
-                        _ensure_finalization_record(governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status=dirty_push_status, push_status_reason=push_na_reason)
+                        _ensure_finalization_record(governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status=dirty_push_status, push_status_reason=push_na_reason)
                     return {
                         "verdict": Verdict.FAIL,
                         "task_id": task_id,
@@ -3098,7 +3098,7 @@ def _finalize_task_impl(
                 operations.append(f"✗ lybra-deploy FAILED: {deploy_result['stderr'][:200]}")
                 # AIPOS-F73D 前置一①: push/merge 已成功, 部署失败也落 finalization 记录(deploy_status=deploy_failed)
                 if push_done:
-                    _ensure_finalization_record(governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), False, operations, regression=regression, deploy_status="deploy_failed", push_status=dirty_push_status, push_status_reason=push_na_reason)
+                    _ensure_finalization_record(governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), False, operations, regression=regression, dry_run=dry_run, deploy_status="deploy_failed", push_status=dirty_push_status, push_status_reason=push_na_reason)
                 return {
                     "verdict": Verdict.FAIL,
                     "task_id": task_id,
@@ -3160,7 +3160,7 @@ def _finalize_task_impl(
                 governance_root, task_id, actor, commit_hash, finalize_check.get("verdict_id"), deployed, operations,
                 deploy_status=("deployed" if deployed else "not_attempted" if deploy_not_attempted_reason
                                else (skip_deploy_status or "skipped") if deployment_skipped else "not_attempted"),
-                deploy_status_reason=deploy_not_attempted_reason or skip_deploy_reason, regression=regression,
+                deploy_status_reason=deploy_not_attempted_reason or skip_deploy_reason, dry_run=dry_run, regression=regression,
                 push_status=dirty_push_status, push_status_reason=push_na_reason, workspace_root=workspace_root,
             )
         

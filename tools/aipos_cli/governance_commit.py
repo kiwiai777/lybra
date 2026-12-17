@@ -62,6 +62,15 @@ MANIFEST_UNTRACKED = "untracked_selected"
 _GIT_QUOTEPATH_OFF = ["git", "-c", "core.quotepath=false"]
 
 
+def _origin_configured(governance_root: Path) -> bool:
+    """治理仓是否配了 origin(git remote get-url origin; 只读不联网)。"""
+    probe = subprocess.run(_GIT_QUOTEPATH_OFF + ["remote", "get-url", "origin"], cwd=str(governance_root),
+                           capture_output=True, text=True, timeout=30)
+    return probe.returncode == 0
+
+
+
+
 def _git_readonly(args: list[str], cwd: Path, *, timeout: int = 30) -> str:
     """只读 git 调用(status/diff/rev-parse/show); 失败直接抛 CalledProcessError, 禁静默。"""
     result = subprocess.run(
@@ -414,7 +423,7 @@ def card_own_paths(governance_root: Path, task_id: str, *, card_path: Path | Non
     """一张卡自身的治理路径候选(治理根相对; 不判存在, 不判跟踪):
 
     - 队列文件: <queue_root>/<每个队列状态>/<卡文件名>(卡在队列间搬动, 旧位的删除也属本卡);
-    - 草稿: <drafts>/<卡文件名>;
+    - 草稿: <drafts>/<卡文件名>; 旧稿留档: <draft_history>/<卡 slug>/(AIPOS-F312, F308 --replace 修订留档);
     - 记录: <records>/<每个记录类型>/<卡ID | 卡文件名 stem>/(门按 task_id 或 draft_id 分目录; 新类型自动纳入;
       loop 运行记录目录 paths.loop_runs_root 不按目录整入, 见下);
     - AIPOS-F147 件①: 本卡的部署记录(平铺无卡目录; 归属 = authorization_ref 是本卡裁决, card_deployment_records);
@@ -449,6 +458,12 @@ def card_own_paths(governance_root: Path, task_id: str, *, card_path: Path | Non
     drafts = _resolve_governance_path_with_relative("drafts", root)
     for name in names:
         add(drafts / name)
+    # AIPOS-F312: F308 旧稿留档目录(<draft_history>/<卡 slug>/, `draft create --replace` 修订时产生)属本卡, 随 N6 收账
+    # (漏了 = 修订过的卡结案后留档永远未跟踪, 治理仓脏而不入判据)
+    from tools.aipos_cli.draft_writer import draft_history_dir
+
+    for name in names:
+        add(draft_history_dir(root, Path(name).stem))
     records = _resolve_governance_path_with_relative("records", root)
     declared = project_paths(root)
     # AIPOS-F131: loop 运行记录目录不按目录整入(loop 每轮都写本次运行的 .md, 整目录入判据则落账判据永不过);
@@ -626,7 +641,9 @@ def governance_landing(governance_root: Path, scopes: dict[str, list[str]]) -> d
 
     scopes = {卡ID: [治理根相对路径, ...]}。只读: 两次 git 调用覆盖全部卡。治理根不在 git 工作树内 / 当前分支无上游 = 一律
     landed=False 并给出原因(fail-closed: 无仓即无可追溯真相, 无上游即无从证明已推送)。
-    返回 {卡ID: {landed, git, upstream, uncommitted: [..], unpushed: [..], reason}}。
+    AIPOS-F312: 治理仓未配 origin(纯本地, `lybra home git-init` 不配远端)= push 不适用: 不因「无上游」判未落账(本地提交即记录,
+    与 governance_commit 同口径); 配了 origin 而无上游 = 仍 fail-closed(无从证明已推送)。
+    返回 {卡ID: {landed, git, upstream, push_applicable, uncommitted: [..], unpushed: [..], reason}}。
     """
     root = Path(governance_root)
 
@@ -637,11 +654,11 @@ def governance_landing(governance_root: Path, scopes: dict[str, list[str]]) -> d
         inside = _git_readonly(["rev-parse", "--is-inside-work-tree"], root).strip()
     except (subprocess.CalledProcessError, FileNotFoundError, NotADirectoryError) as exc:
         detail = (getattr(exc, "stderr", "") or str(exc)).strip().splitlines()
-        return verdict(landed=False, git=False, upstream=None, uncommitted=[], unpushed=[],
+        return verdict(landed=False, git=False, upstream=None, push_applicable=False, uncommitted=[], unpushed=[],
                        reason=f"治理根 {root} 不在 git 工作树内({detail[-1] if detail else exc}): 卡与记录只在盘上, 未成为可追溯真相; "
                               f"出口: {non_git_exit_command(root)}(Owner 按其输出配 origin 并首推)")
     if inside != "true":
-        return verdict(landed=False, git=False, upstream=None, uncommitted=[], unpushed=[],
+        return verdict(landed=False, git=False, upstream=None, push_applicable=False, uncommitted=[], unpushed=[],
                        reason=f"治理根 {root} 不在 git 工作树内(rev-parse --is-inside-work-tree = {inside}); 出口: {non_git_exit_command(root)}")
     prefix = _git_ws_prefix(root)
 
@@ -667,6 +684,8 @@ def governance_landing(governance_root: Path, scopes: dict[str, list[str]]) -> d
         upstream = _git_readonly(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], root).strip() or None
     except subprocess.CalledProcessError:
         upstream = None
+    # AIPOS-F312: 无上游时分两种——治理仓根本没配 origin(纯本地: push 不适用)vs 配了 origin 但分支无上游(无从证明已推送)
+    push_applicable = True if upstream else _origin_configured(root)
     unpushed: list[str] = []
     if upstream:
         unpushed = [gov_rel(p) for p in _split_nul(_git_readonly(
@@ -681,12 +700,12 @@ def governance_landing(governance_root: Path, scopes: dict[str, list[str]]) -> d
         if unc:
             reasons.append(f"未跟踪/未提交 {len(unc)} 个: " + ", ".join(unc[:5]) + (f" …(+{len(unc) - 5})" if len(unc) > 5 else "")
                            + (f"; {settle_note}" if settle_note else ""))
-        if upstream is None:
+        if upstream is None and push_applicable:
             reasons.append("当前分支无上游(@{u}), 无从证明已推送")
         elif unp:
             reasons.append(f"已提交未推送({upstream}..HEAD) {len(unp)} 个: " + ", ".join(unp[:5]) + (f" …(+{len(unp) - 5})" if len(unp) > 5 else ""))
-        out[tid] = {"landed": not reasons, "git": True, "upstream": upstream, "uncommitted": unc, "unpushed": unp,
-                    "reason": "; ".join(reasons)}
+        out[tid] = {"landed": not reasons, "git": True, "upstream": upstream, "push_applicable": push_applicable,
+                    "uncommitted": unc, "unpushed": unp, "reason": "; ".join(reasons)}
     return out
 
 
@@ -1118,6 +1137,11 @@ def _apply_slot_code_exclusion(governance_root: Path, manifest: dict[str, Any], 
 
 _TMP_WORKTREE_PREFIX = "lybra-governance-commit-"
 PUSH_NOT_DONE_PREFIX = "PUSH NOT DONE: "
+# AIPOS-F312: 纯本地治理仓(`lybra home git-init`: 本地 only, 不配远端不推送)——push 不适用(不是失败, 与 F310 无部署机制同口径):
+# 本地提交即记录; F79C 件③总闸只对「请求 push 且治理仓配了 origin」生效(配了 origin 而推不上 = 仍 FAIL / BLOCK, 语义不变)。
+PUSH_NOT_APPLICABLE_PREFIX = "PUSH NOT APPLICABLE: "
+PUSH_NOT_APPLICABLE_REASON = "no remote 'origin' configured on the governance repo (pure-local governance repo; the local commit is the record)"
+
 
 
 def _commit_hook_env() -> dict[str, str]:
@@ -1435,6 +1459,20 @@ def _push_local_head(
     返回 {"ok": True, pushed_commit_hash, push_mode, commit_hash(reset --keep 后可能更新)} 或 {"ok": False, "result": 封口结果}。
     """
     try:
+        # AIPOS-F312: 全新机器上治理仓刚 home git-init, Owner 尚未配 origin(home git-init 的输出已给 push hint)——
+        # 先判 origin 是否存在, 给出可执行出口, 而不是让 git fetch origin 的 "'origin' does not appear to be a git
+        # repository" 原文充当拒因。(防御层: governance_commit() 入口已把「无 origin」判为 push 不适用, 正常不会走到这里)
+        if not _origin_configured(governance_root):
+            branch_now = _git_readonly(["rev-parse", "--abbrev-ref", "HEAD"], governance_root).strip()
+            return _push_failed(
+                base_factory(commit_hash),
+                operations,
+                reason="no remote 'origin' configured on the governance repo",
+                message=(f"已提交 {commit_hash[:8]}(本地保留), 但治理仓未配置 origin, 无处可推。\n"
+                         f"可执行出口: cd {governance_root} && git remote add origin <远端 URL> && "
+                         f"git push -u origin {branch_now}, 然后重跑同一命令补账(本地 commit 保留, 不会重复提交)"),
+                verdict=Verdict.FAIL,
+            )
         # ① Fetch 远端状态
         _git_run(["fetch", "origin"], governance_root, timeout=30)
         operations.append("Fetched from remote")
@@ -1691,7 +1729,13 @@ def governance_commit(
     AIPOS-F94 件①: 给 task_id 而不给 --paths/--paths-file = task 范围精确提交——白名单由 resolve_task_scope 按卡与声明推导
     (本卡与其审计卡的队列文件 / 草稿 / 各类记录 / 台账落点 + 卡编年史), 之后与 --paths 走同一条实现(他人暂存在范围外 = 原样保留不再拒, 范围内与他人暂存重叠 = 拒(AIPOS-F285),
     护栏 / 清单核对 / push 判据不变), 禁整根。范围已落账(task_landing: 已提交且已推送)= PASS no-op(幂等, 不碰 git 写)。
+    AIPOS-F312: 治理仓未配 origin(纯本地) = push 不适用: 本地提交即记录, verdict 不因「没推」降级, operations 末条
+    PUSH NOT APPLICABLE, 结果带 push_applicable=False / push_result.applicable=False(配了 origin 而推不上仍 FAIL / BLOCK)。
     """
+    # 请求了 push(非预演)才谈「适不适用」: --no-push = 未请求, 结果 push_result 保持 None(不出 PUSH NOT APPLICABLE, 也不改文案)
+    push_requested = bool(push) and not dry_run
+    push_applicable = bool(push) and _origin_configured(Path(governance_root))
+    push = push_applicable
     task_scope: dict[str, Any] | None = None
     if task_id and not paths and paths_file is None:
         early = _task_scope_selection(governance_root, task_id, actor, dry_run=dry_run, push=push)
@@ -1731,8 +1775,26 @@ def governance_commit(
         result["task_scope"] = task_scope
         ops = result.setdefault("operations", [])
         ops.insert(0, _task_scope_operation(Path(governance_root), task_id, task_scope))
-    return _attach_push_hint(_seal_push_outcome(result, push_requested=bool(push) and not dry_run), Path(governance_root),
-                             task_id, actor, task_scoped=task_scope is not None)
+    # 封口按「有效 push」判(无 origin = 未请求 push 同款: 不因没推降级), 之后再把「请求了但不适用」如实标出
+    sealed = _seal_push_outcome(result, push_requested=push_applicable and not dry_run)
+    return _attach_push_hint(_mark_push_not_applicable(sealed, requested=push_requested, applicable=push_applicable),
+                             Path(governance_root), task_id, actor, task_scoped=task_scope is not None)
+
+
+def _mark_push_not_applicable(result: dict[str, Any], *, requested: bool, applicable: bool) -> dict[str, Any]:
+    """AIPOS-F312: 调用方请求了 push 而治理仓未配 origin → push 不适用: 不降级 verdict, operations 末条出声, 结果字段如实。
+    未请求 push(--no-push / 预演)= 原样返回(push_result None, 文案不变)。"""
+    if not requested or applicable or result.get("pushed"):
+        return result
+    result["push_requested"] = True
+    result["push_applicable"] = False
+    result["push_result"] = {"pushed": False, "applicable": False, "reason": PUSH_NOT_APPLICABLE_REASON}
+    ops = result.setdefault("operations", [])
+    if not ops or not ops[-1].startswith(PUSH_NOT_APPLICABLE_PREFIX):
+        ops.append(PUSH_NOT_APPLICABLE_PREFIX + PUSH_NOT_APPLICABLE_REASON)
+    if result.get("verdict") == Verdict.PASS and result.get("committed"):
+        result["message"] = f"{str(result.get('message') or '').rstrip()} (本地治理仓未配 origin: 不推送, 本地提交即记录)"
+    return result
 
 
 def retry_command(governance_root: Path, task_id: str | None, actor: str, selected_paths: list[str] | None, *,
@@ -2035,7 +2097,7 @@ def _governance_commit_impl(
         if not has_changes:
             operations.append("No changes to commit" + (" (within --paths)" if selected_paths else ""))
             # AIPOS-F79C 件③: 「治理仓已最新」不能在本地还有未推提交时说出口(chris 8 条未推提交静默的病根)
-            unpushed = _unpushed_local_count(governance_root) if (push and not dry_run) else None
+            unpushed = _unpushed_local_count(governance_root) if (push and not dry_run) else None  # AIPOS-F312: 纯本地(push 不适用)= 不判未推
             if unpushed:
                 operations.append(f"Unpushed local commits vs last-fetched origin: {unpushed}")
                 # AIPOS-F184 件①: 本地未推提交触及本次范围(上次落账已提交、推送未完成)= 重跑同一命令即补推送(同一推送实现),
@@ -2264,7 +2326,8 @@ def _governance_commit_impl(
         return guardrail_outcome
 
     if dry_run:
-        operations.append("DRY-RUN: Would commit and push the manifest above (scene untouched: no add/reset/stash)")
+        operations.append("DRY-RUN: Would commit " + ("and push the manifest above" if push else "the manifest above (push not applicable: no remote 'origin')")
+                          + " (scene untouched: no add/reset/stash)")
         listing = "\n".join(f"  {f['status']:<18} {f['path']}" for f in manifest["files"])
         return {
             "verdict": Verdict.PASS,

@@ -58,7 +58,7 @@ class HomeGitPlanTests(unittest.TestCase):
 
     def test_plan_commands_and_push_hint(self) -> None:
         plan = plan_home_git_init("/some/home", "alice")
-        self.assertEqual(plan["commands"][0], ["git", "init"])
+        self.assertEqual(plan["commands"][0], ["git", "init", "-b", "main"])  # AIPOS-F312: governance repo lives on main
         self.assertEqual(plan["commands"][1], ["git", "add", "."])
         commit = plan["commands"][2]
         self.assertIn("user.name=alice", commit)
@@ -115,6 +115,8 @@ class HomeGitExecuteTests(unittest.TestCase):
         self.assertEqual(len(log), 1, log)
         # NO remote configured
         self.assertEqual(self._git("remote").strip(), "")
+        # AIPOS-F312: governance repo lives on main regardless of the machine's init.defaultBranch
+        self.assertEqual(self._git("symbolic-ref", "--short", "HEAD").strip(), "main")
         # push hint surfaced
         self.assertTrue(result["push_hint"])
 
@@ -124,10 +126,14 @@ class HomeGitExecuteTests(unittest.TestCase):
             execute_home_git_init(self.home, actor="owner")
         self.assertIn("HOME_ALREADY_GIT", str(cm.exception))
 
-    def test_execute_missing_home_raises(self) -> None:
-        missing = self.home / "nope"
-        with self.assertRaises(FileNotFoundError):
-            execute_home_git_init(missing, actor="owner")
+    def test_execute_missing_home_creates_it(self) -> None:
+        # AIPOS-F312: fresh machine — home root does not exist yet (the onboarding guide's Step 1
+        # git-init runs before `project new`, which is what creates the directory). One-shot init
+        # creates the missing directory instead of refusing HOME_NOT_FOUND.
+        missing = self.home / "nope" / "lybra" / "projects"
+        result = execute_home_git_init(missing, actor="owner")
+        self.assertTrue((missing / ".git").exists())
+        self.assertEqual(result["branch"], "main")
 
     def test_git_repo_ancestor_detects_existing_repo(self) -> None:
         # self.home is a plain dir (no repo yet)

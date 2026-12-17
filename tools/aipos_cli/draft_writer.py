@@ -1306,10 +1306,11 @@ def publish_draft(
                         )
     except SchemaLoadError:
         # Legacy compatibility: schema declaration missing (存量卡)
-        # Add warning but allow publish to proceed
+        # AIPOS-F312: 治理根本就没有 schema/(产品 schema 在产品仓, 治理根无 schema/ = 所有项目的常态), 旧文案「新项目请确保
+        # schema/card.schema.json 包含 machine_zone 声明」会误导新项目首卡发布; 只如实说校验跳过, 不给错误出口
         validation["warnings"].append(
-            "机器区声明缺失 (schema 不完整)，存量兼容跳过机器区校验。"
-            "新项目请确保 schema/card.schema.json 包含 machine_zone 声明。"
+            "机器区手改校验跳过: 治理根无 schema/card.schema.json(F68 机器区校验按治理根找声明; 产品 schema 在产品仓, "
+            "治理根无 schema/ 属常态, 存量兼容跳过, 不影响发布)。"
         )
     
     result["task_id"] = validation["task_id"]
