@@ -45,7 +45,6 @@ WATCHED_SUBSET_THRESHOLD = {"queue_state": 3, "task_class": 2, "role_category": 
 SEMANTIC_SUBSETS: dict[tuple[str, str, tuple[str, ...]], str] = {
     ("tools/aipos_cli/finalize.py", "queue_state", ("claimed", "completed", "pending")): "取卡摘要的查找范围(语义子集)",
     ("tools/aipos_cli/next_resolver.py", "queue_state", ("blocked", "claimed", "pending")): "活跃卡扫描范围(语义子集)",
-    ("tools/aipos_cli/board_login.py", "role_category", ("auditor", "executor", "owner", "owner-dispatch")): "看板登录角色偏好序",
     ("tools/aipos_cli/onboarding.py", "role_category", ("advisor", "auditor", "executor")): "接入向导生成的三工位实例",
     ("tools/aipos_cli/workstation_wiring.py", "role_category", ("advisor", "auditor", "executor")): "有 harness 循环的角色类(LOOP_ROLE_CLASSES)",
 }

@@ -844,11 +844,6 @@
       },
       "forbidden_words": ["信封", "授权编号", "pol_", "auth_", "lane", "车道", "历史存量", "(未知)", "（未知）", "不可解析", "PASS", "FAIL", "BLOCK", "NEEDS_OWNER", "verdict"]
     },
-    "artifact_route": {
-      "description": "AIPOS-F175 件②: 路线图页逐条标准的产物缩略图取图路由(仅 GET, 登录会话可看, 与三页同一鉴权闸门)。只返回卡面 artifacts 声明且解析在卡产物落点内、后缀属 card.schema card_artifacts.image_suffixes 的文件(唯一判定 roadmap.artifact_file); 其余 = 404。文本产物不经此路由, 页面直接显示摘录(roadmap.card_artifacts excerpt)。",
-      "path": "/owner/artifact",
-      "params": {"project": "project", "task": "task", "file": "file"}
-    },
     "locale": {
       "param": "lang",
       "default": "zh",

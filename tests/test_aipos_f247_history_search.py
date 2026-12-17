@@ -9,7 +9,7 @@ process and is shut down afterwards. No real credential, no real governance root
 AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so the history page cases (page = same search result, expanded
 content over the page, project page links, page budget / declarations, credential masking on the page) were removed with it. Kept: the
 `lybra history search` CLI cases and the index cases (racy window, incremental rebuild and freshness, truth record keeps only the
-card's own truth).
+card's own truth); the credential-masking case is driven by the rig (CLI output / search / index) instead of the page (返工 1 件③①-1).
 """
 from __future__ import annotations
 
@@ -96,9 +96,9 @@ def _closed(gov: Path, project: str, task_id: str, *, title: str, owner: str, go
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from tools.aipos_cli.project_upgrade import clear_badge_cache
+    from tools.aipos_cli import project_upgrade as _pu  # AIPOS-F314 返工 1: clear_badge_cache 随看板升级页删除, 夹具直接清缓存
 
-    clear_badge_cache()
+    _pu._BADGE_CACHE.clear()
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -182,6 +182,22 @@ def test_item1_cli_keywords_and_filters(rig):
     rc, out, err = _cli("history", "search", "解绑", "再绑定", "--home-root", str(rig["home"]))
     _show(f"[item1 CLI text raw]\n{out}")
     assert rc == 0 and "X-10" in out and "做了什么: 解绑再绑定离线跑通" in out and "审计: 审计通过, 共 1 轮" in out
+
+
+def test_credential_values_masked_in_history(rig):
+    """Report text shown by the history CLI passes the ingest credential judgement (artifact_ingest.credential_redact = credential_hits'
+    matcher): the value is masked, and the index only holds the masked text (searching the value finds nothing).
+    AIPOS-F314 返工 1(件③①-1): 原用例驱动方为看板 board 夹具(页面断言随 web/ 删除), 现以 rig 夹具驱动, 保留 CLI / 数据层三条打码断言。"""
+    value = "Zq7" + "Kw9mPlq4"
+    rc, res = _search_json(rig, "--project", O)
+    cmd = res["results"][0]["verification"]["entries"][0]["command"]
+    _show(f"[credential mask] {cmd}")
+    assert value not in cmd and "[已打码]" in cmd and "--password=" in cmd
+    rc, res = _search_json(rig, value)
+    assert rc == 1 and res["total"] == 0
+    from tools.aipos_cli.history_search import index_path
+
+    assert value not in index_path(O, rig["go"]).read_text(encoding="utf-8")
 
 
 # ===========================================================================

@@ -259,16 +259,6 @@ def describe_resolution(args: Any = None, env: dict[str, str] | None = None) -> 
     return _fmt(t["show_line"], language=lang, source=_source_text(source, path=global_config_path(env), lang=lang))
 
 
-def board_default_language(env: dict[str, str] | None = None) -> str:
-    """看板缺省语言(浏览器未选时): 环境变量 / home 配置 / locale.default(无 --lang 档; 看板进程的环境与 home)。
-    home 配置或环境变量给了非法值 = 看板不能整页拒, 用 locale.default 并在 stderr 打一行拒因(不静默)。"""
-    try:
-        return resolve_language(None, env)
-    except LanguageError as exc:
-        print(f"lybra board: {exc}", file=sys.stderr)
-        return default_language()
-
-
 def set_language(language: str, *, env: dict[str, str] | None = None) -> dict[str, Any]:
     """`lybra config set-language` 的写入: home 配置(configuration_sources.global_config)的 home_config_key 键, 写口复用
     workspace_config.set_global_config_value(唯一写路径, 保留其余键; 不新增文件格式)。取值经 validate_language; 非法 = LanguageError

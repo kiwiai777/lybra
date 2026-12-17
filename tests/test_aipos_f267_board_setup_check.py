@@ -12,8 +12,9 @@ ThreadingHTTPServer(临时端口, 测试客户端 urllib), 门替身 = 本进程
 + 声明 / i18n / 单一实现不变量。
 
 AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 「设置自检」页 / 首页摘要 / 英文页 / 页面缓存命中 / 只读页面 / 声明 i18n 的 8 条页面级用例
-随之移除; 保留自检摘要的缓存声明(秒数缺省)与「摘要从不阻塞、后台刷新过期」两条数据层用例(setup_check 同一结构化结果, `lybra overview`
-与 CLI `lybra doctor` 共读), 以及 `fake_gate` / `rig` / `hermetic_toolchain` 夹具构件。
+随之移除; 保留自检摘要的缓存声明(秒数缺省)数据层用例(setup_check 同一结构化结果, `lybra overview` 与 CLI `lybra doctor` 共读), 以及
+`fake_gate` / `rig` / `hermetic_toolchain` 夹具构件。AIPOS-F314 返工 1: 看板首页摘要取结果 board_pages.setup_check_latest / start_setup_refresh
+(「摘要从不阻塞、过期后台刷新」)随看板删除, 其数据层用例一并移除。
 """
 from __future__ import annotations
 
@@ -131,26 +132,8 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_gate: str):
 
 
 # ===========================================================================
-# ④ 缓存 +「重新检查」(数据层: 摘要从不阻塞 / 过期后台刷新 / 声明秒数缺省)
+# ④ 缓存声明(数据层: 声明秒数缺省)
 # ===========================================================================
-
-
-def test_item4_summary_never_waits_and_refreshes_stale_in_background(rig, monkeypatch):
-    from tools.aipos_cli import board_pages, setup_check
-
-    hermetic_toolchain(rig["tmp"], monkeypatch, pi=PI_OK)
-    ws = rig["gov"]
-    assert board_pages.setup_check_latest(ws) is None  # 没跑过 = 不等待、不当场跑
-    first = board_pages.setup_check_entry(ws)
-    latest = board_pages.setup_check_latest(ws)
-    assert latest["run"] == first["run"] and latest["stale"] is False
-    monkeypatch.setattr(setup_check, "board_cache_seconds", lambda decl=None: 1)
-    board_pages._SETUP_CACHE[board_pages._setup_key(ws)]["at"] -= 5  # 过期
-    stale = board_pages.setup_check_latest(ws)  # 先给上次结果, 后台重跑
-    assert stale["stale"] is True and stale["run"] == first["run"]
-    after = board_pages.setup_check_entry(ws)  # 等后台那一次(同一时刻只跑一次)
-    _show(f"[④ 摘要过期后台重跑] first run={first['run']} stale run={stale['run']} after run={after['run']}")
-    assert after["run"] > first["run"]
 
 
 def test_item4_cache_seconds_declared_with_default():

@@ -33,6 +33,15 @@ import yaml  # noqa: E402
 
 from tools.aipos_cli import frontmatter as fm  # noqa: E402
 from tools.aipos_cli.records import clear_records_cache, load_records  # noqa: E402
+
+
+def _memo_stats() -> dict[str, dict[str, int]]:
+    """AIPOS-F314 返工 1: fm.frontmatter_memo_stats(唯一产品读者 = 看板性能日志, 随看板 web/ 删除)的测试侧替身——直接读两级缓存的计数器。"""
+    with fm._FRONTMATTER_MEMO_LOCK:
+        return {"file": {**fm._FILE_CACHE_STATS, "entries": len(fm._FILE_CACHE)},
+                "text": {**fm._FRONTMATTER_MEMO_STATS, "entries": len(fm._FRONTMATTER_MEMO)}}
+
+
 # the F174 rig fixture (3 probe projects with roadmap, cards, verdicts, envelopes, enrollment) is reused as-is; AIPOS-F314: board fixtures / page byte-equality cases removed with web/
 from test_aipos_f174_board_readonly_pages import P1, rig
 
@@ -156,7 +165,7 @@ def test_item1_libyaml_raising_falls_back_to_pure_loader(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _stats() -> tuple[int, int, int]:
-    s = fm.frontmatter_memo_stats()
+    s = _memo_stats()
     return s["file"]["misses"], s["file"]["hits"], s["text"]["misses"]
 
 
@@ -199,7 +208,7 @@ def test_item2_young_files_are_never_cached_and_replaced_files_are_seen(tmp_path
     path.write_text("---\nv: aaaa\n---\nB\n", encoding="utf-8")
     assert fm.read_markdown_frontmatter(path)[0] == {"v": "aaaa"}
     assert fm.read_markdown_frontmatter(path)[0] == {"v": "aaaa"}
-    stats = fm.frontmatter_memo_stats()["file"]
+    stats = _memo_stats()["file"]
     _show(f"fresh file read twice with the default racy window: {stats}")
     assert stats["hits"] == 0 and stats["unsettled"] == 2 and stats["entries"] == 0
 
@@ -216,7 +225,7 @@ def test_item2_settled_file_replaced_with_same_size_and_mtime_is_seen(tmp_path, 
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
     assert fm.read_markdown_frontmatter(path)[0] == {"v": "aaaa"}
     assert fm.read_markdown_frontmatter(path)[0] == {"v": "aaaa"}
-    assert fm.frontmatter_memo_stats()["file"]["hits"] == 1
+    assert _memo_stats()["file"]["hits"] == 1
     st = path.stat()
     tmp = tmp_path / "card.md.tmp"
     tmp.write_text("---\nv: bbbb\n---\nB\n", encoding="utf-8")
@@ -267,7 +276,7 @@ def test_item2_lru_bound_declared_and_enforced(tmp_path, monkeypatch):
         paths.append(p)
     for _ in range(2):
         assert [fm.read_markdown_frontmatter(p)[0]["i"] for p in paths] == [0, 1, 2, 3, 4]
-    stats = fm.frontmatter_memo_stats()
+    stats = _memo_stats()
     _show(f"bounded caches after 2 x 5 reads: {stats}")
     assert stats["file"]["entries"] <= 3 and stats["text"]["entries"] <= 3
     assert stats["file"]["evictions"] >= 2 and stats["text"]["evictions"] >= 2

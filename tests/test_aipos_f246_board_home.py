@@ -97,9 +97,9 @@ def _enroll(gov: Path, advisors: list[str], *, owner: bool) -> None:
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from tools.aipos_cli.clock import utc_now
-    from tools.aipos_cli.project_upgrade import clear_badge_cache
+    from tools.aipos_cli import project_upgrade as _pu  # AIPOS-F314 返工 1: clear_badge_cache 随看板升级页删除, 夹具直接清缓存
 
-    clear_badge_cache()
+    _pu._BADGE_CACHE.clear()
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

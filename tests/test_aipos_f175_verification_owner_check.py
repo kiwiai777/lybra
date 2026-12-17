@@ -684,6 +684,6 @@ def test_declarations_and_single_implementation(tmp_path):
     again = build_owner_verification_record(tmp_path, {"task_id": "K-1", "decision": "approve", "decided_via": "cli"}, dry_run=False)
     if again["target_path"] == ok["target_path"]:
         assert again["verdict"] == "BLOCK" and not again["wrote"]
-    # AIPOS-F314: 看板 web/ 已整体删除 —— 数据层仍只读(不读文件、不另判状态), 取图判定唯一在 roadmap.artifact_file
+    # AIPOS-F314: 看板 web/ 已整体删除 —— 数据层仍只读(不读文件、不另判状态); 返工 1: 看板取图路由(board_pages.artifact_for_route → roadmap.artifact_file)亦随看板删除
     pages = (REPO_ROOT / "tools" / "aipos_cli" / "board_pages.py").read_text(encoding="utf-8")
-    assert "artifact_file(" in pages and "open(" not in pages and "write_text(" not in pages
+    assert "open(" not in pages and "write_text(" not in pages

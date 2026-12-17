@@ -653,7 +653,7 @@ def _setup_check_cli(args: argparse.Namespace) -> int:
 
 # AIPOS-F314(Phase 5-3): 看板已彻底退役 —— 原 _run_board_command(from web.board.app import run_server)/ _board_login_target /
 # _run_board_open / _run_board_approve 随 web/ 整体删除; `lybra board [start|open|approve]` 只剩 stderr 退役提示 + 退出码 1
-# (见 main() 的 board 分支)。board_login.py 模块本身保留(只读能力件, 不再被 CLI 拉起)。
+# (见 main() 的 board 分支)。AIPOS-F314 返工 1: board_login.py(看板无感登录客户端, 产品零调用方)亦整体删除。
 
 
 def _run_mcp_command(args: argparse.Namespace) -> int:

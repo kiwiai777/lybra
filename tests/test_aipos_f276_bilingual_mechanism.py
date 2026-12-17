@@ -86,8 +86,8 @@ def test_item1_precedence_four_tiers_and_invalid_values(tmp_path, clean_lang_env
             i18n.resolve_language(cli, environ, home_cfg)
         _show(f"[件① 非法 {label}] {exc.value}")
         assert exc.value.source == source and exit_hint in str(exc.value) and "出口" in str(exc.value)
-    # 看板(无 --lang 档): 非法 home 配置 = 用 locale.default 并在 stderr 点名(不静默)
-    assert i18n.board_default_language({"HOME": str(home)}) == "en"
+    # AIPOS-F314 返工 1: 看板专用缺省语言回退 i18n.board_default_language(非法 home 配置 = 用 locale.default 并 stderr 点名)随看板删除;
+    # CLI 面非法值恒报错(上方断言), 不存在静默回退档。
 
 
 def test_item1_config_set_language_writes_home_config_only(tmp_path, clean_lang_env):

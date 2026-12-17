@@ -1,6 +1,6 @@
-"""AIPOS-F176 — 项目升级: `lybra project upgrade` 预演 / 确认 + 看板升级页(写例外②) + 「告诉顾问」引导。
+"""AIPOS-F176 — 项目升级: `lybra project upgrade` 预演 / 确认 + 「告诉顾问」引导(看板升级页 / 写例外② 随看板删除, AIPOS-F314)。
 
-一句话: 一条命令(和看板上一个按钮)把项目跟上最新版本——数据迁移、配置补齐、工位同步一次做完; 做不到的新能力, 逐个顾问写好该怎么告诉他。
+一句话: 一条命令把项目跟上最新版本——数据迁移、配置补齐、工位同步一次做完; 做不到的新能力, 逐个顾问写好该怎么告诉他。
 
 防碎片化(卡面硬约束), 本模块只编排, 不另写任何一步的实现:
 - 步骤清单 = verbs.schema verbs.lybra_project_upgrade.upgrade_steps(每步 名称 / 适用条件 / 预演函数 / 执行函数 / 是否机械 / 落账命令;
@@ -12,13 +12,12 @@
 - 工位 = board_pages.workstation_instances(F174 接入清单同一推导: 执行方式声明 + 接入日志); 未读更新 = advisor_updates_cli.advisor_view(F167)。
 - 引导 = 一个推导函数 derive_guidance: F167 未读更新的 advisor_notice actions + F174 接入清单缺项(board_pages.onboarding_rows)+
   近期卡卡面字段(task_loader.iter_queue_task_paths); 话术 / 判据文案读声明 guidance。
-- 看板写路由 = envelope_board.handle_owner_write(F172 写例外同一安全框架: Owner 会话 / workspace / 一次性预演令牌 / Origin / 审计日志)。
+- 看板写路由(handle_upgrade_request 经 envelope_board.handle_owner_write)已随看板删除(AIPOS-F314 返工 1, 产品零引用)。
 - 落账 = governance_commit.land_written_paths(F158 唯一实现); 任何项目同一组命令, 不写死项目 ID / 路径 / 卡号前缀。
 """
 from __future__ import annotations
 
 import copy
-import html
 import importlib
 import json
 import os
@@ -656,7 +655,7 @@ def plan_view(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 看板: 升级页(GET)+ 写例外②(POST, F172 同一安全框架)
+# 看板声明残留: 升级页路径 / 角标(页与写路由随看板删除, AIPOS-F314; 声明键仍供 board_pages / pending_badge 读)
 # ---------------------------------------------------------------------------
 
 def board_declaration() -> dict[str, Any]:
@@ -709,12 +708,6 @@ def _badge_fingerprint(root: Path, stations: list[str]) -> tuple[Any, ...]:
     return tuple(parts)
 
 
-def clear_badge_cache() -> None:
-    """Drop every cached badge (after an upgrade ran through the board write exception; fixtures)."""
-    with _BADGE_CACHE_LOCK:
-        _BADGE_CACHE.clear()
-
-
 def pending_badge(root: Path, project: str, home_root: str | Path | None = None) -> dict[str, Any]:
     """总览 / 接入页角标: 待升级机械步数(章程步取记录真相, 不连门)。读不出 = {error}(调用方点名)。
     AIPOS-F181 item 5: result cached per fingerprint (_badge_fingerprint) and at most board.badge_cache.ttl_seconds; errors not cached."""
@@ -744,150 +737,6 @@ def pending_badge(root: Path, project: str, home_root: str | Path | None = None)
         with _BADGE_CACHE_LOCK:
             _BADGE_CACHE[key] = (before, time.monotonic(), {**copy.deepcopy(result), "stations": stations})
     return result
-
-
-def collect_upgrade_page(home_root: str | Path | None = None, *, project: str | None = None, running: Any = None) -> dict[str, Any]:
-    """升级页数据: home 根注册项目(owner_inbox.home_projects 唯一枚举; 给 project = 只该项目)各一份预演(章程取记录真相)+ 引导。"""
-    from tools.aipos_cli.owner_inbox import home_projects
-
-    enumerated = home_projects(home_root)
-    projects = []
-    for p in enumerated["projects"]:
-        if project and p["name"] != project:
-            continue
-        entry: dict[str, Any] = {"project": p["name"], "governance_root": str(p["root"]), "paused": p["status"] == "paused",
-                                 "status": p["status"], "plan": None, "error": None}
-        try:
-            entry["plan"] = plan_upgrade(p["root"], project=p["name"], home_root=enumerated["home_root"], charter_mode="recorded",
-                                         running=running)
-        except _step_errors() as exc:
-            entry["error"] = _err(exc)
-        projects.append(entry)
-    return {"home_root": str(enumerated["home_root"]), "projects": projects, "unknown_project": project if project and not projects else None}
-
-
-def _pre(lines: list[str]) -> str:
-    return "<pre class=\"upgrade-lines\">" + html.escape("\n".join(lines)) + "</pre>"
-
-
-def upgrade_page_parts(view: dict[str, Any], *, owner: bool) -> dict[str, Any]:
-    """升级页正文(服务端渲染; 全部值经 html.escape)。owner=False = 只读(无按钮)。界面文字读声明 board.texts; 步骤 / 引导内容 = CLI 同一渲染。
-    AIPOS-F181: page skeleton (top nav / stylesheet) comes from the board F174 skeleton web/board/readonly_pages.render_upgrade; this
-    function returns {title, h1_attrs, body_attrs, sections, scripts} only."""
-    from tools.aipos_cli.envelope_board import board_envelopes_declaration
-
-    esc = html.escape
-    board = board_declaration()
-    texts = board["texts"]
-    title = _fmt(texts["title"], projects=len(view["projects"]), home_root=view["home_root"])
-    data_attrs = "".join(f" data-text-{k.replace('_', '-')}=\"{esc(str(texts[k]))}\""
-                         for k in ("preview_heading", "result_heading", "confirm_button", "cancel_button"))
-    body_attrs = (f" data-owner=\"{str(owner).lower()}\" data-write-path=\"{esc(str(board['write_path']))}\""
-                  f" data-owner-role=\"{esc(str(board_envelopes_declaration()['owner_role']))}\"{data_attrs}")
-    parts: list[str] = []
-    if not owner:
-        parts.append(f"<p class=\"upgrade-readonly\">{esc(texts['readonly_hint'])}</p>")
-    if view.get("unknown_project"):
-        parts.append(f"<p class=\"upgrade-error\">{esc(_fmt(texts['page_error'], error='project ' + str(view['unknown_project'])))}</p>")
-    for proj in view["projects"]:
-        name = str(proj["project"])
-        parts.append(f"<section class=\"upgrade-project\" id=\"{esc(name)}\" data-project=\"{esc(name)}\">")
-        if proj["error"]:
-            parts.append(f"<h2>{esc(name)}</h2><p class=\"upgrade-error\">{esc(_fmt(texts['page_error'], error=proj['error']))}</p></section>")
-            continue
-        plan = proj["plan"]
-        guidance = plan["guidance"]
-        parts.append(f"<h2 data-pending=\"{len(plan['pending'])}\" data-guidance=\"{guidance['count']}\">"
-                     f"{esc(_fmt(texts['project_heading'], project=name, pending=len(plan['pending']), guidance=guidance['count']))}</h2>")
-        # AIPOS-F181: one plain line per step visible; the full CLI preview (governance root / workstation paths) folded
-        states = upgrade_declaration()["step_states"]
-        steps = "".join(f"<li class=\"upgrade-step\" data-step=\"{esc(str(s['name']))}\" data-state=\"{esc(str(s['state']))}\">"
-                        f"{esc(str(s['label']))}: {esc(str(states[s['state']]))}</li>" for s in plan["steps"])
-        parts.append(f"<h3>{esc(texts['steps_heading'])}</h3><ol class=\"upgrade-steps\">{steps}</ol>"
-                     f"<details class=\"rp-tech\"><summary>{esc(texts['details_summary'])}</summary>{_pre(render_plan_lines(plan))}</details>")
-        if owner:
-            parts.append(f"<p><button type=\"button\" class=\"upgrade-preview-button\" data-workspace=\"{esc(name)}\">"
-                         f"{esc(texts['preview_button'])}</button></p>")
-        parts.append(f"<h3>{esc(texts['guidance_heading'])}</h3>")
-        for group in guidance["groups"]:
-            # AIPOS-F181: the sentence before its first command stays visible, the command (server paths) is folded
-            items = "".join(f"<li class=\"upgrade-item\" data-item=\"{esc(item['id'])}\" data-source=\"{esc(item['source'])}\">"
-                            f"<p>{esc(item['why'])}</p><p class=\"upgrade-tell\">{esc(str(item['tell']).partition('`')[0].strip().rstrip(':;,\uff1a\uff1b\uff0c'))}</p>"
-                            + (f"<details class=\"rp-cmd\"><summary>{esc(texts['command_summary'])}</summary><p>{esc(item['tell'])}</p></details>"
-                               if "`" in str(item["tell"]) else "")
-                            + f"<p class=\"upgrade-done\">{esc(item['done_when'])}</p></li>" for item in group["items"])
-            who = group["advisor"] or upgrade_declaration()["guidance"]["unknown_advisor"]
-            parts.append(f"<div class=\"upgrade-group\" data-advisor=\"{esc(who)}\" data-items=\"{len(group['items'])}\">"
-                         f"<h4>{esc(who)}</h4><ul>{items}</ul></div>")
-        parts.extend(f"<p class=\"upgrade-error\">{esc(e['source'])}: {esc(e['error'])}</p>" for e in guidance["errors"])
-        parts.append("</section>")
-    scripts: list[str] = []
-    if owner:
-        parts.append("<section class=\"upgrade-preview\" hidden><h2></h2><pre></pre><div class=\"upgrade-actions\"></div></section>")
-        scripts.append(str(board["script_path"]))
-    return {"title": title, "h1_attrs": f" data-upgrade-projects=\"{len(view['projects'])}\"", "body_attrs": body_attrs,
-            "sections": parts, "scripts": scripts}
-
-
-def handle_upgrade_request(
-    body: dict[str, Any],
-    *,
-    session: dict[str, Any] | None,
-    home_root: str | Path | None,
-    preview_store: Any,
-    audit_log_path: Path | None,
-    origin: str | None = None,
-    host: str | None = None,
-    content_type: str | None = None,
-    running: Any = None,
-) -> tuple[int, dict[str, Any]]:
-    """写例外②(唯一写路由): 安全判定全在 envelope_board.handle_owner_write(F172 同一框架); 本函数只给三个回调。
-    参数摘要 = {action, project, governance_root, pending(预演时待升级步骤)}: 预演后待升级步骤变了 = 确认拒(重新预演)。
-    actor = 登录会话 Owner 的 captured_by(F172 同一模板, 来源 = 看板), 各步落账提交身份即此。"""
-    from tools.aipos_cli.envelope_board import MintRequestError, board_envelopes_declaration, handle_owner_write, session_provenance
-
-    board = board_declaration()
-    frame = board_envelopes_declaration()
-
-    def prepare(body: dict[str, Any], project: str, root: Path, now: Any, session: dict[str, Any]) -> tuple[dict, dict, dict]:
-        from tools.schema_loader import SchemaLoadError
-
-        try:
-            plan = plan_upgrade(root, project=project, home_root=home_root, running=running)
-        except SchemaLoadError as exc:
-            raise MintRequestError("PREVIEW_BLOCKED", detail=_err(exc)) from exc
-        provenance = session_provenance(frame, session)
-        params = {"action": str(board["action"]), "project": project, "governance_root": str(root), "pending": list(plan["pending"])}
-        return params, {"project": project, "pending": list(plan["pending"])}, {"plan": plan, "provenance": provenance}
-
-    def preview(params: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        plan = context["plan"]
-        lines = render_plan_lines(plan, source=context["provenance"]["capture_surface"])
-        lines += [""] + render_guidance_lines(plan["guidance"])
-        return {"params": params, "preview_lines": lines, "plan": plan_view(plan)}
-
-    def confirm(params: dict[str, Any], context: dict[str, Any]) -> tuple[dict, dict, Any]:
-        prov = context["provenance"]
-        actor = prov["captured_by"]
-        try:
-            run = run_upgrade(params["governance_root"], project=params["project"], actor=actor, home_root=home_root, running=running,
-                              plan=context["plan"])
-        except (UpgradeError, *_step_errors()) as exc:
-            clear_badge_cache()
-            return {"outcome": "upgrade_failed", "error": _err(exc)}, {}, MintRequestError("UPGRADE_FAILED", detail=_err(exc))
-        clear_badge_cache()  # AIPOS-F181: steps ran here, badges recompute on the next overview
-        lines = render_run_lines(run, source=prov["capture_surface"])
-        fields = {"outcome": "upgraded" if run["stopped_at"] is None else "upgrade_failed", "actor": actor,
-                  "capture_surface": prov["capture_surface"], "steps": [[s["name"], s["outcome"]] for s in run["steps"]]}
-        if run["stopped_at"] is not None:
-            return fields, {}, MintRequestError("UPGRADE_FAILED", detail=" | ".join(lines[1:])[:1500])
-        return fields, {"ok": True, "stage": "confirm", "params": params, "actor": actor, "captured_by": actor,
-                        "capture_surface": prov["capture_surface"], "result_lines": lines, "run": run,
-                        "exit_code": run["exit_code"]}, None
-
-    return handle_owner_write(body, decl=board, action=str(board["action"]), session=session, home_root=home_root,
-                              preview_store=preview_store, audit_log_path=audit_log_path, prepare=prepare, preview=preview,
-                              confirm=confirm, origin=origin, host=host, content_type=content_type)
 
 
 # AIPOS-316: Guard against direct invocation

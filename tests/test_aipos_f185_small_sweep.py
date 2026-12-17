@@ -264,12 +264,11 @@ def test_item3_supersession_single_function():
 # AIPOS-F314(Phase 5-3): 看板 web.board.app 已随产品仓 web/ 整体删除, `lybra board open / approve` 处理函数(_run_board_open /
 # _run_board_approve / _board_login_target)同步删除 —— 原靶场看板(_Boardd / _make_conn, 来自 test_board_login)不再存在,
 # 本件「治理根内 approve 用其凭据」「--workspace-root 旗标与人话拒因」两条用例随之移除(F305 test_lybra_board_entry_is_retired_fail_closed
-# 覆盖退役提示 + rc 1)。保留: board_login.py 无隐式缺省凭据路径(只读能力件, workspace_config 仍引用 resolve_board_url)。
+# 覆盖退役提示 + rc 1)。AIPOS-F314 返工 1: board_login.py(看板无感登录客户端, 产品零调用方)整体删除, 「无隐式缺省凭据路径」的
+# 源码断言随之移除; 本件只剩 CLI 侧「看板处理函数不得复活」。
 # ===========================================================================
 
-def test_item4_no_hidden_default_credential_path():
-    src = (REPO_ROOT / "tools" / "aipos_cli" / "board_login.py").read_text(encoding="utf-8")
-    assert not re.search(r"^DEFAULT_CONNECTION_JSON\s*=", src, re.M) and "agent_credentials.json\"" not in src
+def test_item4_board_handlers_stay_retired():
     cli = (REPO_ROOT / "tools" / "aipos_cli" / "aipos_cli.py").read_text(encoding="utf-8")
     for fn in ("def _run_board_open(", "def _run_board_approve(", "def _board_login_target(", "def _run_board_command("):
         assert fn not in cli, f"AIPOS-F314: 看板处理函数应随 web/ 删除: {fn}"

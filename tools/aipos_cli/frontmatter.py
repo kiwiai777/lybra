@@ -1031,7 +1031,7 @@ def parse_yaml_mapping(text: str) -> tuple[dict[str, Any], list[str]]:
 
 
 # AIPOS-F177 (read performance): the read caches and the parser choice live only in this module (one lock, one stats
-# reader frontmatter_memo_stats, one reset clear_frontmatter_memo), in two levels:
+# counters pair, one reset clear_frontmatter_memo; the stats reader frontmatter_memo_stats went with the board perf log, AIPOS-F314), in two levels:
 #   Level 1, per file (read_markdown_frontmatter; records group load, queue card load, task_id lookup, require_frontmatter,
 #     claim counting): key = absolute path, valid while the parser in effect and the stat identity (st_dev, st_ino,
 #     st_size, st_mtime_ns, st_ctime_ns) are unchanged; value = (mapping, body, warnings, starts_with_fence). Any write
@@ -1071,14 +1071,6 @@ def _fresh_copy(value: Any) -> Any:
     if kind is set:
         return set(value)
     return value
-
-
-def frontmatter_memo_stats() -> dict[str, dict[str, int]]:
-    """AIPOS-F177: counters of both levels for fixtures and the board perf log. file: hits / misses (= file reads) /
-    evictions / unsettled (read but too young to cache) / entries; text: hits / misses (= real YAML parses) / evictions / entries."""
-    with _FRONTMATTER_MEMO_LOCK:
-        return {"file": {**_FILE_CACHE_STATS, "entries": len(_FILE_CACHE)},
-                "text": {**_FRONTMATTER_MEMO_STATS, "entries": len(_FRONTMATTER_MEMO)}}
 
 
 def clear_frontmatter_memo() -> None:

@@ -555,68 +555,6 @@ def _search(home_root: str | Path | None, keywords: Any, *, project: str | None,
             "home_root": str(home["home_root"]), "took_ms": round((time.perf_counter() - started) * 1000)}
 
 
-def report_doc(project: str, governance_root: Path | None, task_id: str, doc: str) -> dict[str, Any]:
-    """看板报告视图的数据: {task_id, kind, title, ref, body(markdown 正文), problem}。只认该卡由 card_entry 推导给出的那一份:
-    交回 = return_ref(frontmatter 去掉); 审计 = 最新常规裁决记录 record_ref 经 next_resolver.verdict_report(门快照优先, 校验后去记录头)。
-    推导没有 / 读不出 = problem(不收任意路径)。AIPOS-F250: 正文同经产物入口凭据判据打码(artifact_ingest.credential_redact, 与展开内容
-    同一判定、同一 credential_mask)——报告视图不露明文凭据; 判据声明坏 = SchemaLoadError 上抛(fail-closed, 不给未打码原文)。"""
-    from tools.aipos_cli.artifact_ingest import credential_guard_declaration, credential_redact
-    from tools.aipos_cli.frontmatter import parse_markdown_frontmatter
-    from tools.aipos_cli.next_resolver import _read_frontmatter, verdict_report
-
-    out: dict[str, Any] = {"task_id": task_id, "kind": doc, "title": None, "ref": None, "body": None, "problem": None}
-    if governance_root is None:
-        out["problem"] = f"project {project!r}"
-        return out
-    root = Path(governance_root)
-    card = next((c for c in project_entries(project, root)["entries"] if str(c["task_id"]) == task_id), None)
-    if card is None:
-        out["problem"] = f"{project}/{task_id}"
-        return out
-    out["title"] = card.get("title")
-    try:
-        if doc == "return" and card.get("return_ref"):
-            out["ref"] = card["return_ref"]
-            _fm, body, _warnings = parse_markdown_frontmatter((root / card["return_ref"]).read_text(encoding="utf-8", errors="replace"))
-            out["body"] = body
-        elif doc == "audit" and (card.get("audit") or {}).get("record_ref"):
-            report = verdict_report(root, _read_frontmatter(root / card["audit"]["record_ref"]))
-            if report is None or report.get("problem"):
-                out["problem"] = (report or {}).get("problem") or card["audit"]["record_ref"]
-            else:
-                out["ref"] = _rel(Path(report["path"]), root)
-                out["body"] = str(report["body"])
-        else:
-            out["problem"] = f"{task_id}: {doc}"
-    except (OSError, ValueError) as exc:
-        out["problem"] = f"{type(exc).__name__}: {exc}"
-    if out["body"] is not None:
-        out["body"] = credential_redact(str(out["body"]), credential_guard_declaration(), str(declaration()["credential_mask"]))
-    return out
-
-
-def highlight_spans(text: str, keywords: list[str]) -> list[tuple[str, bool]]:
-    """把 text 切成 [(片段, 是否命中)](casefold 子串, 重叠合并); 看板高亮与测试同读。"""
-    low = text.casefold()
-    marks = [False] * len(text)
-    for word in keywords:
-        needle = word.casefold()
-        if not needle or len(low) != len(text):
-            continue
-        start = low.find(needle)
-        while start >= 0:
-            for i in range(start, start + len(needle)):
-                marks[i] = True
-            start = low.find(needle, start + 1)
-    spans: list[tuple[str, bool]] = []
-    for ch, mark in zip(text, marks):
-        if spans and spans[-1][1] == mark:
-            spans[-1] = (spans[-1][0] + ch, mark)
-        else:
-            spans.append((ch, mark))
-    return spans
-
-
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------

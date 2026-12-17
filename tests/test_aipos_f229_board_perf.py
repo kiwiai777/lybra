@@ -37,6 +37,15 @@ from tools.aipos_cli import frontmatter as fm  # noqa: E402
 from tools.aipos_cli import records as records_mod  # noqa: E402
 from tools.aipos_cli import task_loader  # noqa: E402
 from tools.aipos_cli.records import clear_records_cache, load_records  # noqa: E402
+
+
+def _memo_stats() -> dict[str, dict[str, int]]:
+    """AIPOS-F314 返工 1: fm.frontmatter_memo_stats(唯一产品读者 = 看板性能日志, 随看板 web/ 删除)的测试侧替身——直接读两级缓存的计数器。"""
+    with fm._FRONTMATTER_MEMO_LOCK:
+        return {"file": {**fm._FILE_CACHE_STATS, "entries": len(fm._FILE_CACHE)},
+                "text": {**fm._FRONTMATTER_MEMO_STATS, "entries": len(fm._FRONTMATTER_MEMO)}}
+
+
 # the F174 rig (3 probe projects with roadmap, cards, verdicts, envelopes, enrollment) is reused as-is
 
 
@@ -115,7 +124,7 @@ def test_item2_json_same_value_and_exceptions_as_json_loads(tmp_path, monkeypatc
     first, second = fm.read_json_cached(path), fm.read_json_cached(path)
     assert first == second == json.loads(path.read_text(encoding="utf-8"))
     assert list(first) == list(doc) and type(first["n"]) is int and type(first["b"]) is bool
-    assert fm.frontmatter_memo_stats()["file"]["hits"] == 1
+    assert _memo_stats()["file"]["hits"] == 1
     with pytest.raises(FileNotFoundError):
         fm.read_json_cached(tmp_path / "missing.json")
     bad = tmp_path / "bad.json"
@@ -157,12 +166,12 @@ def test_item2_json_change_is_seen_on_the_next_read(tmp_path, monkeypatch):
     path.write_text(json.dumps({"project": "p", "paths": {"return_root": "bbbb"}}), encoding="utf-8")
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert project_paths(tmp_path)["return_root"] == tmp_path / "bbbb"
-    assert fm.frontmatter_memo_stats()["file"]["entries"] == 0
+    assert _memo_stats()["file"]["entries"] == 0
     # settled file: cached, then an atomic replace with the same size and mtime (new inode) is seen at once
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
     assert project_paths(tmp_path)["return_root"] == tmp_path / "bbbb"
     assert project_paths(tmp_path)["return_root"] == tmp_path / "bbbb"
-    hits_before = fm.frontmatter_memo_stats()["file"]["hits"]
+    hits_before = _memo_stats()["file"]["hits"]
     assert hits_before >= 1
     st = path.stat()
     tmp = tmp_path / "project.json.tmp"

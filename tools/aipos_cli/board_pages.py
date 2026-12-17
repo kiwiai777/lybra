@@ -32,7 +32,10 @@ _COMMAND_KEYS = ("governance_root", "advisor", "execution_undeclared", "instance
 #: 章程判定 outcome(F164 LoopRunRecorder.charter_check 写入值): 新鲜 / 已自动 sync = 过; 跨机 = 不适用; 其余 = 未过
 _CHARTER_OK = ("fresh", "synced")
 _CHARTER_NA = ("not_applicable",)
-STATES = ("ok", "todo", "na", "error")
+#: AIPOS-F272: 项目授权(F224)看板面声明键 verbs.lybra_project_authorization.board(原 board_project_setup.grant_declaration; AIPOS-F314 返工 1:
+#: 看板写例外⑥⑦回调随看板删除, 只留接入清单「项目授权」行同读的判定 blocking_authorizations)
+GRANT_VERB = "lybra_project_authorization"
+_GRANT_KEYS = ("page", "write_path", "script_path", "action", "row", "text_prefix", "in_use_statuses", "defaults", "errors")
 
 
 # ---------------------------------------------------------------------------
@@ -85,11 +88,7 @@ def pages_declaration() -> dict[str, Any]:
     # AIPOS-F267: 设置自检页「重新检查」参数名与取值
     if not str(decl["query"].get("recheck") or "") or not str((decl.get("setup") or {}).get("recheck_value") or ""):
         raise SchemaLoadError(f"verbs.schema.json {DECL_KEY}: query.recheck / setup.recheck_value 未声明齐(AIPOS-F267)")
-    route = decl.get("artifact_route")
-    if (not isinstance(route, dict) or not str(route.get("path") or "").startswith("/")
-            or not all(isinstance((route.get("params") or {}).get(k), str) and route["params"][k] for k in ("project", "task", "file"))):
-        raise SchemaLoadError(f"verbs.schema.json {DECL_KEY}.artifact_route(path 以 / 起首 / params{{project, task, file}})未声明齐(AIPOS-F175)")
-    return decl
+    return decl  # AIPOS-F314 返工 1: 看板取图路由声明 artifact_route 随 roadmap.artifact_file / artifact_for_route 一并删除
 
 
 def _command(decl: dict[str, Any], key: str, **values: Any) -> str:
@@ -127,11 +126,6 @@ def visible_entries(home: dict[str, Any], show_all: bool) -> tuple[list[dict[str
     query.show = show_all_value) + names of the hidden ones (the page offers the toggle with their count)."""
     hidden = [e["name"] for e in home["projects"] if e["hidden"]]
     return ([e for e in home["projects"] if show_all or not e["hidden"]], [] if show_all else hidden)
-
-
-def show_all_requested(decl: dict[str, Any], params: dict[str, list[str]] | None) -> bool:
-    """The page toggle (query.show == show_all_value)."""
-    return (params or {}).get(decl["query"]["show"], [""])[0] == decl["show_all_value"]
 
 
 class ProjectFacts:
@@ -321,6 +315,46 @@ def _check_auditor(f: ProjectFacts, decl: dict[str, Any]) -> dict[str, Any]:
     return _instance_rows(f, decl, "auditor", [str(execution["auditor"])], needs_workstation=True)
 
 
+def _check_errors(where: str, errors: Any) -> None:
+    from tools.schema_loader import SchemaLoadError
+
+    if not isinstance(errors, dict) or not errors:
+        raise SchemaLoadError(f"{where}.errors 须为非空码表")
+    for code, spec in errors.items():
+        if not isinstance(spec, dict) or not isinstance(spec.get("status"), int) or not str(spec.get("message") or "").strip():
+            raise SchemaLoadError(f"{where}.errors.{code} 须有 int status 与非空 message")
+
+
+def grant_declaration() -> dict[str, Any]:
+    """verbs.schema verbs.lybra_project_authorization.board(fail-closed): 键齐; 路径以 / 起首; page ∈ 看板只读页; row ∈ 接入清单项;
+    in_use_statuses 非空; defaults {expires_days, max_tasks} 正整数; errors 每码有 int status 与非空 message。"""
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    decl = ((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(GRANT_VERB) or {}).get("board")
+    where = f"verbs.schema.json verbs.{GRANT_VERB}.board"
+    if not isinstance(decl, dict) or any(k not in decl for k in _GRANT_KEYS):
+        raise SchemaLoadError(f"{where} 未声明齐 {list(_GRANT_KEYS)}")
+    if (any(not str(decl[k] or "").startswith("/") for k in ("write_path", "script_path")) or decl["page"] not in PAGES
+            or decl["row"] not in ONBOARDING_CHECKS or not all(isinstance(decl[k], str) and decl[k] for k in ("action", "text_prefix"))):
+        raise SchemaLoadError(f"{where}: write_path / script_path 须以 / 起首, page ∈ {list(PAGES)}, row ∈ {list(ONBOARDING_CHECKS)}, "
+                              "action / text_prefix 非空")
+    statuses, defaults = decl["in_use_statuses"], decl["defaults"]
+    if not isinstance(statuses, list) or not statuses or not all(isinstance(s, str) and s for s in statuses):
+        raise SchemaLoadError(f"{where}.in_use_statuses 须为非空字符串列表")
+    if (not isinstance(defaults, dict) or any(not isinstance(defaults.get(k), int) or isinstance(defaults.get(k), bool) or defaults[k] < 1
+                                              for k in ("expires_days", "max_tasks"))):
+        raise SchemaLoadError(f"{where}.defaults 须有正整数 expires_days / max_tasks")
+    _check_errors(where, decl["errors"])
+    return decl
+
+
+def blocking_authorizations(rows: list[dict[str, Any]], decl: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """项目授权(authorization_overview 行)中挡住首签的: 最新修订可读且 status ∈ 声明 in_use_statuses(未撤销)。这些授权的出口是
+    扩大 / 撤销(信封页「项目授权」与 CLI grant extend), 不重复签; 接入清单「项目授权」行同读本判定。"""
+    statuses = set((decl or grant_declaration())["in_use_statuses"])
+    return [r for r in rows if r.get("state") != "missing" and r.get("status") in statuses]
+
+
 def _check_envelope(f: ProjectFacts, decl: dict[str, Any]) -> dict[str, Any]:
     from tools.aipos_cli.envelope_board import board_envelope_url
 
@@ -328,7 +362,6 @@ def _check_envelope(f: ProjectFacts, decl: dict[str, Any]) -> dict[str, Any]:
     # AIPOS-F272: 项目授权(F224, 取代逐实例信封)在用 = 本项完成; 有未撤销但不在用(过期 / 用尽)的 = 待办, 出口 = 信封页「项目授权」扩大;
     # 都没有 = 首签(看板写例外⑥ / CLI grant sign)。判定只读 authorization_overview(ProjectFacts.authorization_rows)
     from tools.aipos_cli.autonomy_policy import render_authorization_command
-    from tools.aipos_cli.board_project_setup import blocking_authorizations
 
     auths = f.authorization_rows()
     if "error" in auths:
@@ -514,35 +547,6 @@ def roadmap_url(decl: dict[str, Any], project: str, milestone: str | None = None
     return page_url(decl, "roadmap", project=project, milestone=milestone)
 
 
-def artifact_url(decl: dict[str, Any], project: str, task_id: str, name: str) -> str:
-    """AIPOS-F175: 卡产物图片的看板只读取图地址(声明 artifact_route)。"""
-    from urllib.parse import urlencode
-
-    route = decl["artifact_route"]
-    params = route["params"]
-    return f"{route['path']}?" + urlencode({params["project"]: project, params["task"]: task_id, params["file"]: name})
-
-
-def artifact_for_route(home_root: str | Path | None, query: dict[str, list[str]]) -> dict[str, Any] | None:
-    """AIPOS-F175: 取图路由的唯一判定入口——项目 = home 根注册枚举(home_entries), 文件 = roadmap.artifact_file(卡面声明 + 落点内 + 图片后缀)。
-    任一不合 = None(路由回 404)。返回 {path, content_type}。只读。"""
-    import mimetypes
-
-    from tools.aipos_cli.roadmap import artifact_file
-
-    params = pages_declaration()["artifact_route"]["params"]
-    values = {k: str((query.get(v) or [""])[0]).strip() for k, v in params.items()}
-    if not all(values.values()):
-        return None
-    entry = next((e for e in home_entries(home_root)["projects"] if e["name"] == values["project"]), None)
-    if entry is None:
-        return None
-    path = artifact_file(entry["root"], values["task"], values["file"])
-    if path is None:
-        return None
-    return {"path": path, "content_type": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}
-
-
 def pending_badge(root: Path, project: str, home_root: Path) -> dict[str, Any]:
     """AIPOS-F176: per-project "upgradable (N)" badge = project_upgrade.pending_badge (single derivation; charter from recorded truth).
     AIPOS-F245 item 1: the git commands its plan runs are declared to the truth-fingerprinted result cache under the badge's own
@@ -566,7 +570,7 @@ def collect_overview(home_root: str | Path | None = None, *, show_all: bool = Fa
             return _collect_overview(home_root, show_all=show_all)
 
     # AIPOS-F245 item 1: result cached on the truth fingerprint (board server only; any truth change = recomputed next request)
-    return truth_cached(("board_pages.collect_overview", str(home_root), bool(show_all)), compute, page=True)
+    return truth_cached(("board_pages.collect_overview", str(home_root), bool(show_all)), compute)
 
 
 def _collect_overview(home_root: str | Path | None, *, show_all: bool) -> dict[str, Any]:
@@ -628,7 +632,7 @@ def collect_onboarding(home_root: str | Path | None = None, *, show_all: bool = 
         with read_request_scope():  # AIPOS-F177 item 3: one request-level read scope (per-project derivations shared)
             return _collect_onboarding(home_root, show_all=show_all)
 
-    return truth_cached(("board_pages.collect_onboarding", str(home_root), bool(show_all)), compute, page=True)  # AIPOS-F245 item 1
+    return truth_cached(("board_pages.collect_onboarding", str(home_root), bool(show_all)), compute)  # AIPOS-F245 item 1
 
 
 def _collect_onboarding(home_root: str | Path | None, *, show_all: bool) -> dict[str, Any]:
@@ -700,21 +704,6 @@ def _envelope_url(project: str) -> str:
     return board_envelope_url(project)
 
 
-def collect_roadmap(home_root: str | Path | None = None, *, project: str | None = None, milestone: str | None = None,
-                    subproject: str | None = None, show_all: bool = False) -> dict[str, Any]:
-    """路线图与验收页: 选中项目(缺省 = 首个未暂停项目)的 roadmap_status 视图 + 选中里程碑(缺省 = 首个 active, 再缺省首个)。
-    项目名不在 home 根注册项目 = selected None + unknown_project(渲染点名, 不猜)。AIPOS-F181: subproject 给出 = 只列该子项目挂接卡所在
-    (或其 lane 下无卡)的里程碑(card_stats 同一子项目推导)。"""
-    from tools.aipos_cli.task_loader import read_request_scope, truth_cached
-
-    def compute() -> dict[str, Any]:
-        with read_request_scope():  # AIPOS-F177 item 3: one request-level read scope (per-project derivations shared)
-            return _collect_roadmap(home_root, project=project, milestone=milestone, subproject=subproject, show_all=show_all)
-
-    return truth_cached(("board_pages.collect_roadmap", str(home_root), project, milestone, subproject, bool(show_all)),
-                        compute, page=True)  # AIPOS-F245 item 1
-
-
 def _milestone_filter(view: dict[str, Any], stats: dict[str, Any] | None, key: str | None) -> list[str] | None:
     """Milestone ids shown for a subproject (None = all): a linked card belongs to it, or no linked card and its lane is one of the
     subproject's lanes."""
@@ -725,106 +714,6 @@ def _milestone_filter(view: dict[str, Any], stats: dict[str, Any] | None, key: s
     lanes = set((sub or {}).get("lanes") or []) | {key}
     return [ms["id"] for ms in view["milestones"]
             if any(str(c).upper() in mine for c in ms.get("cards") or []) or (not ms.get("cards") and str(ms.get("lane")) in lanes)]
-
-
-def _collect_roadmap(home_root: str | Path | None, *, project: str | None, milestone: str | None, subproject: str | None,
-                     show_all: bool) -> dict[str, Any]:
-    decl = pages_declaration()
-    home = home_entries(home_root)
-    entries, hidden = visible_entries(home, show_all)
-    names = [e["name"] for e in entries]
-    chosen = _pick_entry(home, entries, project)
-    out: dict[str, Any] = {"decl": decl, "home_root": str(home["home_root"]), "hidden": hidden, "show_all": show_all,
-                           "projects": [{"project": e["name"], "paused": e["paused"], "hidden": e["hidden"], "url": roadmap_url(decl, e["name"])}
-                                        for e in _with_chosen(entries, chosen)],
-                           "selected": None, "unknown_project": project if project and chosen is None else None, "names": names}
-    if chosen is None:
-        return out
-    f = ProjectFacts(chosen, home["home_root"])
-    roadmap = f.roadmap()
-    view = roadmap.get("value")
-    stats = f.queue_counts().get("value")
-    key, unknown_sub = _subproject_choice(stats, subproject)
-    selected: dict[str, Any] = {"project": f.name, "index": chosen["index"], "paused": chosen["paused"], "governance_root": str(f.root),
-                                "error": roadmap.get("error"), "view": view, "advisors": f.tell_target(), "milestone": None,
-                                "unknown_milestone": None, "subprojects": [{k: s[k] for k in ("key", "label", "advisor")}
-                                                                           for s in (stats or {}).get("subprojects") or []],
-                                "subproject": key, "unknown_subproject": unknown_sub, "milestone_filter": None}
-    if view and view.get("exists"):
-        allowed = _milestone_filter(view, stats, key)
-        selected["milestone_filter"] = allowed
-        milestones = [m for m in view["milestones"] if allowed is None or m["id"] in allowed]
-        pick = None
-        if milestone:
-            pick = next((m for m in milestones if m["id"] == milestone), None)
-            if pick is None:
-                selected["unknown_milestone"] = milestone
-        if pick is None:
-            pick = next((m for m in milestones if m["status"] == "active"), milestones[0] if milestones else None)
-        selected["milestone"] = pick["id"] if pick else None
-        selected["signal_targets"] = [f.tell_target(s.get("advisor")) for s in view["signals"]]
-        # AIPOS-F175: criteria awaiting the Owner spot check -> "tell <advisor>" targets + the advisor's verify command
-        # (command template = owner inbox owner_check.verify_command, same as the inbox item)
-        from tools.aipos_cli.owner_inbox import inbox_declaration
-
-        template = str(inbox_declaration()["categories"]["owner_check"]["verify_command"])
-        selected["owner_checks"] = {
-            str(row["id"]): {"tell": f.tell_target(row.get("verify_target_by")),
-                             "command": template.format(governance_root=str(f.root), criterion=row["id"])}
-            for ms in view["milestones"] for row in ms["criteria"] if row.get("state") == "owner_pending"}
-    else:
-        from tools.aipos_cli.roadmap import roadmap_texts
-
-        selected["no_roadmap_hint"] = roadmap_texts()["no_roadmap"].format(project=f.name, path=(view or {}).get("rel") or "?")
-    out["selected"] = selected
-    return out
-
-
-
-# ---------------------------------------------------------------------------
-# AIPOS-F247: 历史与审计页数据(检索 = history_search.search, CLI 同一实现; 本模块只把查询参数换成检索参数)
-# ---------------------------------------------------------------------------
-
-def history_url(decl: dict[str, Any], **values: Any) -> str:
-    """历史与审计页地址: 键 = project / show(board query)或 history.query 的键; 空值不带。"""
-    from urllib.parse import urlencode
-
-    names = {**{k: v for k, v in decl["history"]["query"].items()}, "project": decl["query"]["project"], "show": decl["query"]["show"]}
-    pairs = [(names[k], str(v)) for k, v in values.items() if v not in (None, "", False)]
-    return str(decl["pages"]["history"]) + (f"?{urlencode(pairs)}" if pairs else "")
-
-
-def collect_history(home_root: str | Path | None, params: dict[str, list[str]] | None) -> dict[str, Any]:
-    """页面查询参数 → history_search.search 同一检索(参数不合 = usage_error 点名, 不猜); query.doc ∈ docs 且给了 task = 报告视图:
-    只认该卡由 history_search.card_entry 推导给出的那份交回 / 审计报告(md_source.render_markdown 安全渲染)。"""
-    from tools.aipos_cli.history_search import HistoryUsageError, declaration, search
-
-    decl = pages_declaration()
-    hq = decl["history"]["query"]
-    params = params or {}
-
-    def arg(name: str) -> str:
-        return str((params.get(name) or [""])[0] or "").strip()
-
-    flag = str(decl["history"]["flag_value"])
-    filters = {"keywords": arg(hq["keywords"]), "project": arg(decl["query"]["project"]) or None, "advisor": arg(hq["advisor"]) or None,
-               "since": arg(hq["since"]) or None, "rejected_once": arg(hq["rejected_once"]) == flag,
-               "legacy": arg(hq["legacy"]) or None, "show": arg(decl["query"]["show"]) == decl["show_all_value"]}
-    out: dict[str, Any] = {"decl": decl, "filters": filters, "result": None, "usage_error": None, "doc": None,
-                           "verb": declaration(), "projects": [e["name"] for e in visible_entries(home_entries(home_root), filters["show"])[0]]}
-    try:
-        out["result"] = search(home_root, filters["keywords"], project=filters["project"], advisor=filters["advisor"], since=filters["since"],
-                               rejected_once=filters["rejected_once"], legacy=filters["legacy"], all_projects=filters["show"])
-    except HistoryUsageError as exc:
-        out["usage_error"] = str(exc)
-        return out
-    task, doc = arg(hq["task"]), arg(hq["doc"])
-    if task and doc in decl["history"]["docs"] and filters["project"]:
-        from tools.aipos_cli.history_search import report_doc
-
-        entry = next((e for e in home_entries(home_root)["projects"] if e["name"] == filters["project"]), None)
-        out["doc"] = report_doc(filters["project"], Path(entry["root"]) if entry else None, task, doc)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -905,35 +794,6 @@ def setup_check_entry(workspace_root: str | Path | None, *, recheck: bool = Fals
             entry = _SETUP_CACHE.get(key)
         if entry is not None and entry["run"] != seen:  # 那一次留下了新结果; 没留下(异常退出) = 回到循环自己跑
             return {**entry, "cached": False, "age_seconds": int(time.monotonic() - entry["at"])}
-
-
-def start_setup_refresh(workspace_root: str | Path | None) -> threading.Thread | None:
-    """后台跑一次(看板启动预跑 / 摘要见结果过期): 先登记再起线程(紧随其后的取结果等这一次); 已有一次在跑 = 不另起(None)。"""
-    key = _setup_key(workspace_root)
-    with _SETUP_LOCK:
-        if _SETUP_RUNNING.get(key) is not None:
-            return None
-        running = _SETUP_RUNNING[key] = threading.Event()
-    thread = threading.Thread(target=_run_owned, args=(key, workspace_root, running), name="board-setup-check", daemon=True)
-    thread.start()
-    return thread
-
-
-def setup_check_latest(workspace_root: str | Path | None) -> dict[str, Any] | None:
-    """首页 / 接入页摘要取结果: 只读缓存不等待(无结果 = None); 结果已过期 = 原样返回(stale True)并后台重跑。"""
-    import time
-
-    from tools.aipos_cli.setup_check import board_cache_seconds
-
-    with _SETUP_LOCK:
-        entry = _SETUP_CACHE.get(_setup_key(workspace_root))
-    if entry is None:
-        return None
-    age = time.monotonic() - entry["at"]
-    stale = age >= board_cache_seconds()
-    if stale:
-        start_setup_refresh(workspace_root)
-    return {**entry, "cached": True, "stale": stale, "age_seconds": int(age)}
 
 
 def setup_summary(entry: dict[str, Any] | None, decl: dict[str, Any] | None = None) -> dict[str, Any]:

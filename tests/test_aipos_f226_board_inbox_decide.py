@@ -15,6 +15,7 @@ AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so the t
 (`/api/owner/inbox/decide`: one-click decide with the advisor reading the result, each refusal with its reason, withdraw = CLI decide)
 were removed with it. Kept: the declaration-level guard (owner_inbox.board_decide_declaration / verbs.board_readonly write exceptions /
 single F172 framework) and the run-all discovery check (the `RW` / `NO` / `WORDS` sample constants went with the fixture tier F228 no longer imports).
+返工 1: handle_board_decide / handle_owner_write 亦删(产品零引用), 源码断言改为「不复活」。
 """
 from __future__ import annotations
 
@@ -61,10 +62,10 @@ def test_declaration_single_framework_and_guards():
     _show(f"[声明] write_path={spec['write_path']} script={spec['script_path']} 写例外清单={ro['write_exceptions']}")
     assert spec["write_path"] == DECIDE_PATH and list(ro["write_exceptions"])[:3] == ["envelope_mint", "project_upgrade", "owner_inbox_decide"]  # AIPOS-F269: 清单只追加(④ project_new)
     assert spec["write_path"] != board_envelopes_declaration()["write_path"]
+    # AIPOS-F314 返工 1: 看板写处理函数 handle_board_decide(及其唯一框架 envelope_board.handle_owner_write / 一次性预演令牌 / 看板审计日志)
+    # 产品零引用, 已删除 —— 原「处理函数只经 F172 框架」的源码断言随删, 改核其不复活。
     src = (REPO_ROOT / "tools" / "aipos_cli" / "owner_inbox.py").read_text(encoding="utf-8")
-    handler = src.split("def handle_board_decide(", 1)[1].split("\ndef ", 1)[0]
-    assert "return handle_owner_write(" in handler and "decide(" in handler and "record_owner_decision(" not in handler
-    assert "preview_store.take(" not in src and "append_board_audit(" not in src, "令牌 / 审计日志只在 F172 框架一处"
+    assert "def handle_board_decide(" not in src and "handle_owner_write(" not in src
 
 
 def test_f226_fixture_discovered_by_runall():

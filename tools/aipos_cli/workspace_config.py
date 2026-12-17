@@ -233,8 +233,8 @@ def workspace_runtime_config(workspace_root: Path, *, strict: bool = True) -> di
     文件坏: strict=True(serve 等启动路径)= 原样抛 ValueError(fail-closed); strict=False(只读状态面)= 取缺省并把错误放进
     config_error 供展示(不静默)。返回键: config_path(绝对路径串 / None)、config_error、board_declared(文件写了 board 段)、
     board_url、board_host/port、mcp_host/port、transport_token_env、capability_token_env。
-    读取方: aipos_cli._config_defaults(serve/board/mcp 包装)、web/board _runtime_config_defaults(状态面)、
-    board_login.resolve_board_url(看板登录地址)。"""
+    读取方: aipos_cli._config_defaults(serve/board/mcp 包装); 看板运行时状态面与 board_login.resolve_board_url 两个读者随看板
+    (web/ 与 board_login.py)在 AIPOS-F314 删除。"""
     config_path = Path(workspace_root) / CONFIG_RELATIVE_PATH
     config: dict[str, Any] = {}
     config_error: str | None = None

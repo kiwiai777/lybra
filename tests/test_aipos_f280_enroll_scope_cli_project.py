@@ -1,8 +1,8 @@
 """AIPOS-F280 — 签码与 Owner 凭据收口(F274 遗留 1–3)。
 
 件① 签码权限: lybra_enroll_code_dry_run / _confirm / lybra_roles_enroll_code 声明 required_scope(owner_decision_record: 只 Owner 类与顾问类),
-     门 scope 唯一读取口执法; 签发方角色类可签哪些角色类 = roles.schema enroll_code_issuance 声明表(缺省: 顾问只签执行 / 审计, Owner 全部),
-     门侧与看板 role_choices 同读一份声明; 拒因码 / 文案声明化(中英双语)。
+     门 scope 唯一读取口执法; 签发方角色类可签哪些角色类 = roles.schema enroll_code_issuance 声明表(缺省: 顾问只签执行 / 审计, Owner 全部);
+     AIPOS-F314 返工 1: 看板签码面(board_enroll_code.role_choices 同读声明)已随看板删除, 本文件只核门侧同读一份声明; 拒因码 / 文案声明化(中英双语)。
 件② CLI --project: envelope mint --confirm / project grant sign --confirm / roles enroll-code 透传显式目标项目; 缺省行为不变。
 件③ "*" 推断: Owner ["*"] 凭据缺显式目标 = 结构化 PROJECT_AMBIGUOUS 类拒因(带「加 --project」出口), 非门内部错误; 其他动词不回归。
 
@@ -136,12 +136,9 @@ def _call(client, verb: str, args: dict) -> dict:
 # 声明与唯一读取口(件①: 门侧 / verb_contract / 看板同源)
 # ===========================================================================
 
-def test_declaration_single_source_and_board_choices(tmp_path):
-    from tools.aipos_cli import board_enroll_code, i18n
-    from tools.aipos_cli.board_enroll_code import board_declaration, role_choices
-    from tools.aipos_cli.custom_roles import resolve_role_to_class, role_classes_in_group
+def test_declaration_single_source(tmp_path):
+    from tools.aipos_cli.custom_roles import role_classes_in_group
     from tools.aipos_cli.enrollment import ENROLL_CODE_VERBS, enroll_issuance_declaration, issuable_role_classes
-    from tools.aipos_cli.envelope_board import board_envelopes_declaration
     from tools.aipos_cli.verb_contract import get_verb_contract, who_holds_scope
     from tools.mcp_server import tools as gate
     from tools.schema_loader import get_all_role_names
@@ -163,19 +160,9 @@ def test_declaration_single_source_and_board_choices(tmp_path):
     assert src.count("enroll_issuer_refusal(") == 1 and src.count("_enroll_issuer_denied(") == 3
     assert '_verb_scope_allowed(verb_name)' in inspect.getsource(gate._validate_enroll_code_args)
     assert '_verb_scope_allowed("lybra_enroll_code_confirm")' in inspect.getsource(gate.lybra_enroll_code_confirm)
-    # 看板 role_choices 读同一声明: 看板签发凭据角色类的可签集合 ∩ 声明 board.role_groups(验收②)
-    board = board_declaration()
-    signer = resolve_role_to_class(str(board_envelopes_declaration()["token_role"]))
-    expect = [r for r in get_all_role_names() if r in set(issuable_role_classes(signer))
-              and r in {c for g in board["role_groups"] for c in role_classes_in_group(g)}]
-    gov = tmp_path / "gov"
-    (gov / ".lybra").mkdir(parents=True)
-    (gov / ".lybra" / "connection.json").write_text(json.dumps({"config_version": 1, "tokens": []}), encoding="utf-8")
-    choices = role_choices(gov)
-    _show(f"[验收②·看板角色清单] 签发凭据角色类={signer} role_groups={board['role_groups']} → {choices}(由声明推导 {expect})")
-    assert choices == expect and "owner" not in choices
-    assert "issuable_role_classes(" in inspect.getsource(board_enroll_code.role_choices)
-    assert "workstation" not in inspect.getsource(board_enroll_code.role_choices), "分组不再写死在代码"
+    # AIPOS-F314 返工 1: 看板签码面(board_enroll_code.role_choices 同读声明 ∩ board.role_groups, 原验收②)随看板写例外⑤删除;
+    # 门侧判定与声明表断言(上方)保留。
+    from tools.aipos_cli import i18n
     # 拒因文案双语块: 结构 / 占位一致, en 零中日韩字符
     block = i18n.owner_block("enroll_issuance")
     assert not i18n.block_problems(block) and not i18n.placeholder_problems(block)

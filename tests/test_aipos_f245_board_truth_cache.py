@@ -21,7 +21,7 @@ Items covered:
 
 AIPOS-F314(Phase 5-3): the board (web/board/app.py, readonly pages) is removed; its HTTP-page / perf-log / run_server-switch cases went
 with it. The "same bytes as computing again" and "every truth change is seen by the next request" cases now read the data layer
-(`lybra overview` collectors: collect_overview / collect_onboarding / roadmap_status / get_owner_inbox) through the same truth cache.
+(`lybra overview` collectors: collect_overview / collect_onboarding / roadmap_status / collect_inbox) through the same truth cache.
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tools.aipos_cli import frontmatter as fm  # noqa: E402
 from tools.aipos_cli import task_loader  # noqa: E402
+import tests._f314_truth_cache as tsw  # noqa: E402
 from tools.aipos_cli.records import clear_records_cache  # noqa: E402
 # the F174 rig (3 probe projects) and its helpers are reused as-is
 from test_aipos_f174_board_readonly_pages import P1, _card, _policy, rig
@@ -56,7 +57,7 @@ def _fresh_caches():
     fm.clear_frontmatter_memo()
     clear_records_cache()
     yield
-    task_loader.enable_truth_cache(False)
+    tsw.enable_truth_cache(False)
     fm.clear_frontmatter_memo()
     clear_records_cache()
 
@@ -65,9 +66,9 @@ def _fresh_caches():
 def cached(rig, monkeypatch):
     """Truth cache on (as in the board server), racy window 0 so the fixture files written a moment ago may be stored."""
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
-    task_loader.enable_truth_cache()
+    tsw.enable_truth_cache()
     yield rig
-    task_loader.enable_truth_cache(False)
+    tsw.enable_truth_cache(False)
 
 
 @contextlib.contextmanager
@@ -82,21 +83,21 @@ def _uncached():
 
 
 def _stats() -> dict:
-    return task_loader.truth_cache_stats()
+    return tsw.truth_cache_stats()
 
 
 def _api(home: Path) -> dict[str, str]:
     """Data-layer reads behind the former board pages (AIPOS-F314: web/ removed; the truth cache under test is the same code path
     `lybra overview` uses): overview / onboarding collectors, roadmap status, owner inbox. JSON-normalised like the former API probes."""
-    from tools.aipos_cli.board_adapter import get_owner_inbox
+    from tools.aipos_cli.owner_inbox import collect_inbox  # AIPOS-F314 返工 1: board_adapter.get_owner_inbox(看板专用壳)已删, 直读 CLI 同一函数
     from tools.aipos_cli.board_pages import collect_onboarding, collect_overview
     from tools.aipos_cli.roadmap_drift import roadmap_status
 
     def norm(obj: object) -> str:
         return json.dumps(obj, ensure_ascii=False, sort_keys=True, default=str)
 
-    inbox = get_owner_inbox(home)
-    inbox.pop("timestamp", None)  # response time stamp (made per response, never cached)
+    inbox = collect_inbox(home)
+    inbox.pop("timestamp", None)  # time stamp (made per read, never cached)
     return {"overview": norm(collect_overview(home)),
             "onboarding": norm(collect_onboarding(home)),
             "roadmap": norm(roadmap_status(home / P1, project=P1)),
@@ -249,7 +250,7 @@ def test_item1_young_truth_is_stored_by_content(rig):
     stored and served; a young explicit fingerprint (records group: re-checked by its own stat-based recompute) still = not stored."""
     from tools.aipos_cli.board_pages import collect_overview
 
-    task_loader.enable_truth_cache()
+    tsw.enable_truth_cache()
     first = collect_overview(rig["home"])
     assert collect_overview(rig["home"]) == first
     stats = _stats()
@@ -261,7 +262,7 @@ def test_item1_young_truth_is_stored_by_content(rig):
 
 def test_item1_undeclared_subprocess_not_stored_declared_external_read_stored(tmp_path, monkeypatch):
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
-    task_loader.enable_truth_cache()
+    tsw.enable_truth_cache()
     git = shutil.which("git") or "git"
 
     def undeclared() -> str:
@@ -282,7 +283,7 @@ def test_item1_undeclared_subprocess_not_stored_declared_external_read_stored(tm
 
 def test_item1_file_read_and_missing_file_are_fingerprinted(tmp_path, monkeypatch):
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
-    task_loader.enable_truth_cache()
+    tsw.enable_truth_cache()
     present, later = tmp_path / "a.txt", tmp_path / "later.txt"
     present.write_text("one", encoding="utf-8")
 
@@ -304,7 +305,7 @@ def test_item1_proc_liveness_fingerprinted_by_content(tmp_path, monkeypatch):
     if not _proc_available():
         pytest.skip("no /proc on this host (ps fallback = subprocess = never stored)")
     monkeypatch.setattr(fm, "_FILE_CACHE_RACY_WINDOW_NS", 0)
-    task_loader.enable_truth_cache()
+    tsw.enable_truth_cache()
     child = subprocess.Popen(["sleep", "60"])  # this test's own fixture process
     try:
         fingerprint = process_fingerprint(child.pid)

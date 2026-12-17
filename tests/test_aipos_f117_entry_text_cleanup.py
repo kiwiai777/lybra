@@ -184,25 +184,30 @@ def test_item1_v1_writer_retired_and_config_read_single_source(tmp_path):
         aipos_cli._config_defaults(ws)  # 启动路径 fail-closed
 
 
-def test_item1_board_login_url_reads_same_config_reader(tmp_path, capsys):
-    """看板登录地址(board_login.resolve_board_url)的 .lybra/config.json 段同经 workspace_runtime_config; 读坏不再静默。"""
-    from tools.aipos_cli.board_login import resolve_board_url
+def test_item1_runtime_config_reader_non_strict_reports_error_and_falls_back(tmp_path):
+    """AIPOS-F314 返工 1: 看板登录地址读者 board_login.resolve_board_url 随看板登录客户端整体删除, 本条改测同一读取口
+    workspace_runtime_config 的只读面(strict=False): .lybra/config.json 的 board 段照读、读坏不静默(config_error 带原文)并取缺省;
+    启动路径 strict=True 读坏原样抛(fail-closed)。"""
+    from tools.aipos_cli.workspace_config import DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT, workspace_runtime_config
 
-    ws, conn = tmp_path / "ws", tmp_path / "connection.json"
+    ws = tmp_path / "ws"
     (ws / ".lybra").mkdir(parents=True)
-    conn.write_text(json.dumps({"board": {"url": "http://conn.example:1/"}}), encoding="utf-8")
     cfg = ws / ".lybra" / "config.json"
     cfg.write_text(json.dumps({"board": {"url": "http://ws.example:2/"}}), encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://ws.example:2"
+    view = workspace_runtime_config(ws, strict=False)
+    assert view["board_declared"] and view["board_url"] == "http://ws.example:2/" and view["config_error"] is None
     cfg.write_text(json.dumps({"board": {"host": "10.0.0.1", "port": 3}}), encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://10.0.0.1:3"
-    cfg.write_text(json.dumps({"mcp": {}}), encoding="utf-8")  # 未写 board 段 = 回退 connection.json(原行为)
-    assert resolve_board_url(conn, workspace_root=ws) == "http://conn.example:1"
+    view = workspace_runtime_config(ws, strict=False)
+    assert (view["board_host"], view["board_port"], view["board_url"]) == ("10.0.0.1", 3, None)
+    cfg.write_text(json.dumps({"mcp": {}}), encoding="utf-8")  # 未写 board 段 = 缺省
+    view = workspace_runtime_config(ws, strict=False)
+    assert not view["board_declared"] and (view["board_host"], view["board_port"]) == (DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT)
     cfg.write_text("{bad", encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://conn.example:1"
-    assert "Warning:" in capsys.readouterr().err  # 读坏出声后回退, 不静默
-    src = (REPO_ROOT / "tools" / "aipos_cli" / "board_login.py").read_text(encoding="utf-8")
-    assert "workspace_runtime_config(" in src and "CONFIG_RELATIVE_PATH" not in src
+    view = workspace_runtime_config(ws, strict=False)
+    assert view["config_error"] and not view["board_declared"], "读坏不静默: 错误原文进 config_error"
+    assert (view["board_host"], view["board_port"]) == (DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT)  # 取缺省
+    with pytest.raises(ValueError):
+        workspace_runtime_config(ws, strict=True)
 
 
 # ---------------------------------------------------------------------------

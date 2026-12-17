@@ -17,7 +17,7 @@ obviously invented value assembled at run time (never a real credential).
 
 AIPOS-F314 (Phase 5-3): the board history page and its report view have been removed with web/, so the page-level masking case was removed
 with it; the remaining item 2 cases run against the F247 rig directly (gate-side refusal, ingest refusal, stock scan CLI, `lybra history
-search`, report_doc, index rebuilt when the judgement changes).
+search`, index rebuilt when the judgement changes; AIPOS-F314 返工 1: 看板报告视图 report_doc 亦随看板历史页删除).
 """
 from __future__ import annotations
 
@@ -208,11 +208,7 @@ def test_item2_consumers_share_the_matcher(rig, monkeypatch):
     cmd = res["results"][0]["verification"]["entries"][0]["command"]
     _show(f"[item2 history command] {cmd}")
     assert PW not in cmd and PW2 not in cmd and "--ks-pass pass:[已打码] --key-pass pass:[已打码]" in cmd
-    from tools.aipos_cli.history_search import report_doc
-
-    doc = report_doc(C, gov, "X-40", "audit")
-    mark("history_search.report_doc")
-    assert doc["problem"] is None and PW not in doc["body"] and "--ks-pass pass:[已打码]" in doc["body"]
+    # AIPOS-F314 返工 1: 看板报告视图 history_search.report_doc(原 mark "history_search.report_doc")随看板历史页删除; 展开内容打码断言(上方)保留。
     _show(f"[item2 consumers through artifact_ingest._credential_matches] {seen}")
     assert all(n > 0 for n in seen.values()), seen
 

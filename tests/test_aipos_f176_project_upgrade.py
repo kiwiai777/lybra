@@ -6,7 +6,7 @@ AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 验收②(看板升级
     upgrade 预演原文、确认执行原文、幂等重跑原文、中途失败停止原文
  ② 看板: Owner 会话预演 / 确认原文、非 Owner 403、workspace 越界拒、令牌校验六类拒、其他写路由 405(测试客户端)
  ③ 引导: 逐顾问话术原文、做到后消失原文、--guidance CLI 原文
- 防碎片化: 步骤清单读声明, 各步只调既有命令函数; 看板写路由只经 F172 同一安全框架 envelope_board.handle_owner_write。
+ 防碎片化: 步骤清单读声明, 各步只调既有命令函数(看板写路由 handle_upgrade_request / handle_owner_write 随看板删除, AIPOS-F314 返工 1)。
 
 靶场 = 临时 home 根(git 仓 + 临时远端裸仓; 治理根嵌在仓内子目录 = 人肉期接入项目形)+ 临时工位(章程经假门 RepoGate 由产品 sync 渲染后
 退回手写形)+ 进程内门替身(F158 InProcessGate)+ 临时部署目录里的更新说明库(运行代码 mode 替成 dev 指向它)+ 测试进程内线程起的看板。
@@ -291,7 +291,8 @@ def test_item3_guidance_per_advisor_then_disappears_when_done(urig):
 
 def test_single_implementations_and_declarations():
     """步骤清单读声明且各步函数 = 既有命令函数; 新配置键只进既有 schema。
-    AIPOS-F314: 原另核「看板只多一条写路由且经 F172 同一框架」(读 web/board/app.py do_POST), 看板已整体删除, 该段随删。"""
+    AIPOS-F314: 原另核「看板只多一条写路由且经 F172 同一框架」(读 web/board/app.py do_POST), 看板已整体删除, 该段随删;
+    返工 1: 看板写处理函数 handle_upgrade_request / envelope_board.handle_owner_write(产品零引用)亦删, 改核其不复活。"""
     from tools.aipos_cli import project_upgrade as pu
     from tools.aipos_cli.board_pages import ONBOARDING_CHECKS
     from tools.aipos_cli.workspace_config import upgrade_fill_defaults
@@ -312,9 +313,7 @@ def test_single_implementations_and_declarations():
     src = (REPO_ROOT / "tools" / "aipos_cli" / "project_upgrade.py").read_text(encoding="utf-8")
     for banned in ("git\", \"commit", "write_text(", "load_role_token(", "GateClient(", "subprocess.run("):
         assert banned not in src, banned
-    assert "handle_owner_write(" in src and "land_written_paths(" in src
-    env_src = (REPO_ROOT / "tools" / "aipos_cli" / "envelope_board.py").read_text(encoding="utf-8")
-    assert env_src.count("preview_store.take(") == 1 and "return handle_owner_write(" in env_src
+    assert "handle_owner_write(" not in src and "handle_upgrade_request(" not in src  # AIPOS-F314 返工 1: 看板写路由已删, 不复活
     verbs = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))
     assert "upgrade" in verbs["two_phase_protocol"]["project_upgrade_writers"]["commands"]
     assert "upgrade" in verbs["verbs"]["lybra_governance_commit"]["post_write_landing"]["commands"]["project_writers"]["subcommands"]

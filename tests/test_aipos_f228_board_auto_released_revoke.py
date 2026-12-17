@@ -27,13 +27,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tools.aipos_cli import owner_inbox as oi  # noqa: E402
 
 def test_revocable_notices_single_reader_and_discovery():
-    """「已自动放行」栏只读 owner_inbox.revocable_notices(判据 = 声明 tiers.tier2.auto_release.revoke_option), 页面不另判;
-    新夹具按 test_file_globs 命名被 run-all 自动发现。AIPOS-F314: 看板 readonly_pages 已随 web/ 删除, 只留声明 / 单一读者与发现断言。"""
+    """自动放行记录的撤回选项 = 声明 tiers.tier2.auto_release.revoke_option(原看板「已自动放行」栏读者 owner_inbox.revocable_notices 的判据);
+    新夹具按 test_file_globs 命名被 run-all 自动发现。AIPOS-F314: 看板 readonly_pages 已随 web/ 删除; 返工 1: 读者 revocable_notices
+    (产品零引用)亦删, 只留声明判据与发现断言。"""
     from tools.aipos_cli.workspace_config import default_test_contract, is_test_file
 
     decl = oi.inbox_declaration()
     revoke = oi.auto_release_declaration(decl)["revoke_option"]
     assert revoke in decl["categories"]["auto_released"]["options"]
-    sample = {"notices": [{"item_id": "a", "options": [{"key": revoke}]}, {"item_id": "b", "options": [{"key": "renew"}]}]}
-    assert [n["item_id"] for n in oi.revocable_notices(sample, decl)] == ["a"]
     assert is_test_file("tests/test_aipos_f228_board_auto_released_revoke.py", default_test_contract())

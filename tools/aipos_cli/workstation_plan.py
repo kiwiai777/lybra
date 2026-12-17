@@ -166,17 +166,6 @@ def normalize_target(*, pi_executor: str | None, workspace: str | None, host: st
     return {"pi_executor": inst, "workspace": ws, "host": h, "ssh_alias": alias, "owner_ref": ref}
 
 
-def target_from_query(params: dict[str, list[str]], lang: str) -> dict[str, Any]:
-    """看板 URL 参数(board.params)→ normalize_target。旧书签里的卡类型参数(AIPOS-F260 前的 pi_mode / plan)不再读取(忽略)。"""
-    names = declaration()["board"]["params"]
-
-    def one(key: str) -> str | None:
-        return (params.get(names[key]) or [None])[0]
-
-    return normalize_target(pi_executor=one("pi_executor"), workspace=one("workspace"), host=one("host"), ssh_alias=one("ssh_alias"),
-                            owner_ref=one("owner_ref"), lang=lang)
-
-
 # ---------------------------------------------------------------------------
 # 现状
 # ---------------------------------------------------------------------------
@@ -707,39 +696,6 @@ def plan_view(plan: dict[str, Any]) -> dict[str, Any]:
             "owner_ref": plan["owner_ref"], "decision_path": plan["decision_path"], "changes": plan["changes"],
             "steps": [{**s, "label": t["steps"][s["name"]]["label"]} for s in plan["steps"]], "target_routing": plan["target_routing"],
             "prompts": plan["prompts"], "lines": plan["lines"]}
-
-
-# ---------------------------------------------------------------------------
-# 看板页数据
-# ---------------------------------------------------------------------------
-
-def collect_page(home_root: str | Path | None, params: dict[str, list[str]], *, lang: str, show_all: bool = False) -> dict[str, Any]:
-    """工位设置页: 项目页签(home 根注册项目, 同项目页)+ 选中项目的计划(目标 = URL 参数)。输入不合 = input_error(仍给现状)。只读。"""
-    from tools.aipos_cli import board_pages
-    from tools.aipos_cli.task_loader import read_request_scope
-
-    with read_request_scope():
-        decl = board_pages.pages_declaration()
-        home = board_pages.home_entries(home_root)
-        shown, hidden = board_pages.visible_entries(home, show_all)
-        project = (params.get(decl["query"]["project"]) or [None])[0]
-        chosen = board_pages._pick_entry(home, shown, project)
-        out: dict[str, Any] = {"home_root": str(home["home_root"]), "hidden": hidden, "show_all": show_all,
-                               "projects": [{"project": e["name"], "paused": e["paused"], "hidden": e["hidden"], "url": page_url(e["name"])}
-                                            for e in board_pages._with_chosen(shown, chosen)],
-                               "unknown_project": project if project and chosen is None else None, "selected": None,
-                               "input_error": None, "params": params}
-        if chosen is None:
-            return out
-        status = collect_status(chosen["root"], project=chosen["name"], home_root=home["home_root"])
-        try:
-            target = target_from_query(params, lang)
-            plan = build_plan(chosen["root"], project=chosen["name"], home_root=home["home_root"], target=target, lang=lang, status=status)
-        except TargetError as exc:
-            out["input_error"] = str(exc)
-            plan = build_plan(chosen["root"], project=chosen["name"], home_root=home["home_root"], lang=lang, status=status)
-        out["selected"] = plan
-        return out
 
 
 # AIPOS-316: Guard against direct invocation
