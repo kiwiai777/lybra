@@ -11,7 +11,7 @@
      顾问说明与选项; Owner 选 reopen = 只记意向, loop status / lybra next 给顾问以自身实例 reopen 的命令(不改队列)。
   B. F168 多项目 home 根靶场(project new + 卡面 + loop 自身记录器落运行记录): blocked / claimed / pending 三态 needs_owner 卡各一,
      loop note 后各自并入「卡待 Owner」事项, 不另列 loop 事项、不报 inbox_missing。
-  C. 看板收件箱页(readonly_pages.render_owner_inbox, 与 CLI 同一 collect_inbox 数据)同口径: 一句话决定 / 推荐选项 / 折叠技术原文。
+  C. 看板收件箱页(readonly_pages.render_owner_inbox, 与 CLI 同一 collect_inbox 数据)同口径 —— AIPOS-F314: 看板已删除, 本项用例随删。
 验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
@@ -251,33 +251,8 @@ def test_loop_note_without_needs_owner_card_unchanged(home_rig):
 
 
 # ===========================================================================
-# 看板收件箱页同口径(页面 HTML 断言)
+# 看板收件箱页同口径(页面 HTML 断言) —— AIPOS-F314: 看板已整体删除, 本节用例(test_board_inbox_page_same_headline_...)随删; 件① CLI 中英一句话决定 / 推荐选项断言保留
 # ===========================================================================
-
-def test_board_inbox_page_same_headline_recommended_option_and_folded_detail(f90_rig):
-    import html as _html
-
-    from web.board.readonly_pages import render_owner_inbox
-
-    r = f90_rig
-    _blocked_return(r)
-    item = _inbox_items(r.gov, TASK)[0]
-    page = render_owner_inbox(r.gov.parent, {}, owner=False)
-    sec = page.split(f"id=\"item-{item['item_id']}\"", 1)[1].split("</section>", 1)[0]
-    _show(f"---- 看板收件箱页(只读会话)事项 HTML ----\n{sec[:2400]}")
-    assert f"<p class=\"ib-ask\">要你做什么:{_html.escape(str(item['ask']))}</p>" in sec
-    assert "<p class=\"ib-options\" data-recommended=\"reopen\">可选:补齐前置后重开(顾问执行; 开新一轮续跑)(推荐) / 撤卡(不再做)" in sec
-    assert "<details class=\"ib-tech-detail\"><summary>技术原文(执行体交回 / 阻塞原因)</summary><pre>needs_owner is true; 交回声明阻塞(outcome=blocked" in sec
-    owner_page = render_owner_inbox(r.gov.parent, {}, owner=True)
-    osec = owner_page.split(f"id=\"item-{item['item_id']}\"", 1)[1].split("</section>", 1)[0]
-    _show(f"---- 看板收件箱页(Owner 会话)裁决按钮 ----\n{osec[osec.find('ib-decide-actions'):][:900]}")
-    assert "data-ib-choice=\"reopen\" data-ib-label=\"补齐前置后重开(顾问执行; 开新一轮续跑)\" data-recommended=\"true\"" in osec
-    assert osec.index("data-ib-choice=\"reopen\"") < osec.index("data-ib-choice=\"withdraw\"")  # 推荐的排第一
-    en = render_owner_inbox(r.gov.parent, {"lang": ["en"]}, owner=False)
-    esec = en.split(f"id=\"item-{item['item_id']}\"", 1)[1].split("</section>", 1)[0]
-    _show(f"---- 看板收件箱页(en)----\n{esec[:1600]}")
-    assert "What you are asked: The executor stopped at the card&#x27;s line" in esec
-    assert "reopen once the prerequisites are in place (done by the advisor; a new round) (Recommended)" in esec
 
 
 # ===========================================================================

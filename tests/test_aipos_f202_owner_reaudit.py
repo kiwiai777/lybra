@@ -233,15 +233,8 @@ def test_reaudit_entry_end_to_end(rig, monkeypatch):
     assert item2["reaudit_hint"] and f"{COMMIT_OLD[:7]} → {COMMIT_NEW[:7]}" in item2["reaudit_hint"], item2
     assert f"  提示: {item2['reaudit_hint']}" in text_inbox and "reaudit=环境 / 产品已修好, 重新派审" in text_inbox
 
-    # 件③: 看板该项给转达话术(F201 relay 机制; 只生成文字)与提示行
-    from web.board.readonly_pages import render_owner_inbox
-
-    page = render_owner_inbox(str(_home(rig)), {}, owner=False)
-    script = "\n".join(oi.choice_script(item2, "reaudit"))
-    _show("---- ④ 看板「重新派审」转达话术 ----\n" + script)
-    assert 'data-choice="reaudit"' in page and "ib-hint" in page
-    assert f"lybra owner decide --item {item2['item_id']} --choice reaudit --relayed-by {DRIVER}" in script
-    assert "原命令重跑 loop" in script and "连续 BLOCK 以本裁决为界重新计数" in script
+    # 件③(看板「重新派审」选项话术 choice_script, 只生成文字): AIPOS-F314 返工 1 — 看板已删、该话术生成器(产品零引用)随之删除, 本段随删;
+    # 裁决文字本身(选项 / advisor_next)仍由 owner_inbox 单源生成, 下方件② CLI 预演→确认覆盖。
 
     # 件②: reaudit 预演(零写入)→ 确认(写决策记录, 自动落账)
     decisions = rig.gov / "5_tasks" / "records" / "owner_decisions"

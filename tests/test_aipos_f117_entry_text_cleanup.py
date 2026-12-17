@@ -16,16 +16,18 @@
 ④ 文档棘轮扩面见 tests/test_aipos_f96_docs_retired_practice_ratchet.py(0_control_plane/ 入扫描面); 此处守模板协议文档已删。
 
 只写 pytest tmp_path(临时 HOME / home 根 / repo-root), 看板只起在临时端口并在 finally 内收尸; 不连生产门、不写真实治理根/工位。
+
+AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so the real-board-process range (`board_range`) and the two
+"board import = 405 BOARD_READ_ONLY" cases were removed with it; `lybra project import` / `project new` CLI cases and the
+v1-writer-retired guard (now serve-side only) stay.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import socket
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -37,7 +39,6 @@ LYBRA_BIN = REPO_ROOT / "bin" / "lybra"
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.aipos_cli.project_structure import emit_yaml  # noqa: E402
-from tools.aipos_cli.tests import fixture_procs  # noqa: E402  — AIPOS-F265: 看板子进程夹具整组回收
 
 
 def _show(line: str) -> None:
@@ -94,7 +95,8 @@ def _assert_project_new_shape(root: Path, name: str, code_repo: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ① 看板导入靶场(真看板进程, 临时端口)
+# ① 看板导入靶场(真看板进程, 临时端口) —— AIPOS-F314: 看板 web/ 已整体删除, board_range 夹具与两条看板导入只读用例随之移除;
+#    建项目单一入口 lybra project new / project import 的 CLI 用例保留在下方
 # ---------------------------------------------------------------------------
 
 
@@ -118,78 +120,6 @@ def _request(url: str, *, body: dict | None = None, cookie: str | None = None) -
         return exc.code, json.loads(exc.read().decode("utf-8") or "{}"), None
 
 
-@pytest.fixture()
-def board_range(tmp_path):
-    home = tmp_path / "home"
-    gov_home = tmp_path / "govhome"
-    repo_root = tmp_path / "board-ws"
-    for d in (home, gov_home, repo_root / "5_tasks" / "queue" / "pending", repo_root / ".lybra"):
-        d.mkdir(parents=True)
-    token = "f117-owner-probe-token"
-    fp = "sha256:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
-    (repo_root / ".lybra" / "connection.json").write_text(json.dumps({
-        "config_version": 1, "tokens": [{"role": "owner", "token_ref": "f117-owner", "fingerprint": fp, "scopes": []}],
-    }), encoding="utf-8")
-    port = _free_port()
-    proc = fixture_procs.spawn(
-        [sys.executable, "-m", "web.board.app", "--host", "127.0.0.1", "--port", str(port), "--repo-root", str(repo_root)],
-        cwd=str(REPO_ROOT), env=_isolated_env(home, gov_home), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-    )
-    base = f"http://127.0.0.1:{port}"
-    try:
-        for _ in range(200):  # 有界: 等看板监听(≤20s)
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-                    break
-            except OSError:
-                assert proc.poll() is None, proc.stdout.read() if proc.stdout else ""
-                time.sleep(0.1)
-        status, body, set_cookie = _request(f"{base}/api/auth/login", body={"token": token})
-        assert status == 200 and set_cookie, (status, body)
-        cookie = set_cookie.split(";", 1)[0]
-        yield {"base": base, "cookie": cookie, "home": home, "gov_home": gov_home, "repo_root": repo_root, "tmp": tmp_path}
-    finally:
-        fixture_procs.reap(proc, grace=10)  # AIPOS-F265: 整组 SIGTERM → 限时 → SIGKILL(就绪失败 / 断言失败同样回收)
-    assert proc.poll() is not None and fixture_procs.tagged(proc) == []  # 看板进程已收尸, 无孤儿
-
-
-def test_item1_board_import_directory_mode_goes_through_project_new(board_range):
-    """AIPOS-F171 件③(gap #155): 看板只读 —— 原「看板导入经 project new 建项目」的写接口已下线: 真看板进程上同一请求 = 405
-    BOARD_READ_ONLY, 不建项目、不写 board_config.json、源目录只读; 建项目单一入口仍是 lybra onboarding guide + lybra project new。"""
-    r = board_range
-    source = _source_workspace(r["tmp"] / "existing-project")
-    before = sorted(p.relative_to(r["tmp"]).as_posix() for p in r["tmp"].rglob("*"))
-    status, body, _ = _request(f"{r['base']}/api/project-structure/import", cookie=r["cookie"], body={
-        "mode": "directory", "workspace_path": str(source), "project_id": "imported-dir", "label_en": "Imported Dir"})
-    _show(f"[① 看板导入·目录模式(只读)] POST /api/project-structure/import → {status} {body}")
-    assert status == 405 and body["error"] == "BOARD_READ_ONLY" and body["ok"] is False, body
-    assert not (r["gov_home"] / "imported-dir").exists(), "只读看板不建项目"
-    assert not (r["repo_root"] / ".lybra" / "board_config.json").exists(), "只读看板不写 board_config.json"
-    assert sorted(p.relative_to(r["tmp"]).as_posix() for p in r["tmp"].rglob("*")) == before, "零写入"
-    status2, body2, _ = _request(f"{r['base']}/api/project-structure/preview", cookie=r["cookie"], body={
-        "mode": "directory", "workspace_path": str(source)})
-    assert status2 == 405 and body2["error"] == "BOARD_READ_ONLY", body2
-
-
-def test_item1_board_import_file_mode_and_corrupt_registry_fail_closed(board_range):
-    """AIPOS-F171 件③(gap #156): 文件模式导入同样 405; board_config.json 静态清单退役 —— 读坏的旧登记文件不再被读取(也不被改写),
-    看板项目列表照常由 home 根推导(本靶场 home 根 = LYBRA_HOME_ROOT 指向的空治理 home, 回落单工作区)。"""
-    r = board_range
-    sf = _structure_file(r["tmp"] / "structure.yaml")
-    status, body, _ = _request(f"{r['base']}/api/project-structure/import", cookie=r["cookie"], body={
-        "mode": "file", "structure_file_path": str(sf), "project_id": "imported-file"})
-    _show(f"[① 看板导入·文件模式(只读)] → {status} {body.get('error')} {body.get('message')}")
-    assert status == 405 and body["error"] == "BOARD_READ_ONLY", body
-    assert not (r["gov_home"] / "imported-file").exists()
-    reg = r["repo_root"] / ".lybra" / "board_config.json"
-    reg.write_text("{not json", encoding="utf-8")
-    status3, body3, _ = _request(f"{r['base']}/api/overview", cookie=r["cookie"])
-    _show(f"[① 旧登记文件读坏 → 总览照常] {status3} {[w.get('label') for w in body3.get('workspaces', [])]}")
-    assert status3 == 200 and body3["ok"] is True
-    assert [w["root"] for w in body3["workspaces"]] == [str(r["repo_root"])]
-    assert reg.read_text(encoding="utf-8") == "{not json"
-
-
 def test_item1_import_reuses_scaffold_project_single_implementation(tmp_path, monkeypatch):
     """导入建项目只经 scaffold_project(打桩计数); 产品代码再无 ~/.lybra/workspaces 落点。"""
     from tools.aipos_cli import project_structure, workspace_config
@@ -209,7 +139,7 @@ def test_item1_import_reuses_scaffold_project_single_implementation(tmp_path, mo
     src = (REPO_ROOT / "tools" / "aipos_cli" / "project_structure.py").read_text(encoding="utf-8")
     for retired in ("STANDARD_FIVE_PIECE = ", "LYBRA_IGNORE_PATTERNS = ", '"workspace_root": "."', "def import_project_from_yaml"):
         assert retired not in src, retired
-    proc = subprocess.run(["git", "grep", "-n", "-F", '"workspaces" / ', "--", "tools", "web", ":!**/tests/**"],
+    proc = subprocess.run(["git", "grep", "-n", "-F", '"workspaces" / ', "--", "tools", ":!**/tests/**"],  # AIPOS-F314: web/ 已删
                           cwd=REPO_ROOT, capture_output=True, text=True)
     assert proc.returncode == 1, proc.stdout  # 1 = 无命中
 
@@ -234,50 +164,50 @@ def test_item1_cli_project_import_same_implementation(tmp_path):
 
 
 def test_item1_v1_writer_retired_and_config_read_single_source(tmp_path):
-    """gap #52: v1 写入方删除; serve(_config_defaults)与看板(_runtime_config_defaults)同经 workspace_runtime_config。"""
+    """gap #52: v1 写入方删除; serve(_config_defaults)读 .lybra/config.json 经 workspace_runtime_config。
+    AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 原「看板 _runtime_config_defaults 与 serve 同一读取口」半边断言随之移除。"""
     from tools.aipos_cli import aipos_cli, workspace_config
-    from web.board import app
 
     assert not hasattr(workspace_config, "write_workspace_config")
     assert not hasattr(workspace_config, "default_workspace_config")
-    for rel in ("tools/aipos_cli/aipos_cli.py", "web/board/app.py"):
-        assert "workspace_runtime_config(" in (REPO_ROOT / rel).read_text(encoding="utf-8"), rel
+    assert "workspace_runtime_config(" in (REPO_ROOT / "tools/aipos_cli/aipos_cli.py").read_text(encoding="utf-8")
     ws = tmp_path / "ws"
     (ws / ".lybra").mkdir(parents=True)
     assert aipos_cli._config_defaults(ws)["config_path"] is None  # 文件缺 = 全缺省
     assert aipos_cli._config_defaults(ws)["mcp_port"] == workspace_config.DEFAULT_MCP_PORT
     (ws / ".lybra" / "config.json").write_text(json.dumps({"board": {"port": 1}, "mcp": {"transport_token_env": "X_TOK"}}),
                                                encoding="utf-8")
-    cli_view, board_view = aipos_cli._config_defaults(ws), app._runtime_config_defaults(ws)
-    assert cli_view["board_port"] == board_view["board_port"] == 1
-    assert cli_view["transport_token_env"] == board_view["transport_token_env"] == "X_TOK"
-    assert board_view["config_path"] == ".lybra/config.json"
+    cli_view = aipos_cli._config_defaults(ws)
+    assert cli_view["board_port"] == 1 and cli_view["transport_token_env"] == "X_TOK"
     (ws / ".lybra" / "config.json").write_text("{bad", encoding="utf-8")
     with pytest.raises(ValueError):
         aipos_cli._config_defaults(ws)  # 启动路径 fail-closed
-    broken = app._runtime_config_defaults(ws)
-    assert broken["config_error"] and broken["board_port"] == workspace_config.DEFAULT_BOARD_PORT  # 状态面报错不抛
 
 
-def test_item1_board_login_url_reads_same_config_reader(tmp_path, capsys):
-    """看板登录地址(board_login.resolve_board_url)的 .lybra/config.json 段同经 workspace_runtime_config; 读坏不再静默。"""
-    from tools.aipos_cli.board_login import resolve_board_url
+def test_item1_runtime_config_reader_non_strict_reports_error_and_falls_back(tmp_path):
+    """AIPOS-F314 返工 1: 看板登录地址读者 board_login.resolve_board_url 随看板登录客户端整体删除, 本条改测同一读取口
+    workspace_runtime_config 的只读面(strict=False): .lybra/config.json 的 board 段照读、读坏不静默(config_error 带原文)并取缺省;
+    启动路径 strict=True 读坏原样抛(fail-closed)。"""
+    from tools.aipos_cli.workspace_config import DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT, workspace_runtime_config
 
-    ws, conn = tmp_path / "ws", tmp_path / "connection.json"
+    ws = tmp_path / "ws"
     (ws / ".lybra").mkdir(parents=True)
-    conn.write_text(json.dumps({"board": {"url": "http://conn.example:1/"}}), encoding="utf-8")
     cfg = ws / ".lybra" / "config.json"
     cfg.write_text(json.dumps({"board": {"url": "http://ws.example:2/"}}), encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://ws.example:2"
+    view = workspace_runtime_config(ws, strict=False)
+    assert view["board_declared"] and view["board_url"] == "http://ws.example:2/" and view["config_error"] is None
     cfg.write_text(json.dumps({"board": {"host": "10.0.0.1", "port": 3}}), encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://10.0.0.1:3"
-    cfg.write_text(json.dumps({"mcp": {}}), encoding="utf-8")  # 未写 board 段 = 回退 connection.json(原行为)
-    assert resolve_board_url(conn, workspace_root=ws) == "http://conn.example:1"
+    view = workspace_runtime_config(ws, strict=False)
+    assert (view["board_host"], view["board_port"], view["board_url"]) == ("10.0.0.1", 3, None)
+    cfg.write_text(json.dumps({"mcp": {}}), encoding="utf-8")  # 未写 board 段 = 缺省
+    view = workspace_runtime_config(ws, strict=False)
+    assert not view["board_declared"] and (view["board_host"], view["board_port"]) == (DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT)
     cfg.write_text("{bad", encoding="utf-8")
-    assert resolve_board_url(conn, workspace_root=ws) == "http://conn.example:1"
-    assert "Warning:" in capsys.readouterr().err  # 读坏出声后回退, 不静默
-    src = (REPO_ROOT / "tools" / "aipos_cli" / "board_login.py").read_text(encoding="utf-8")
-    assert "workspace_runtime_config(" in src and "CONFIG_RELATIVE_PATH" not in src
+    view = workspace_runtime_config(ws, strict=False)
+    assert view["config_error"] and not view["board_declared"], "读坏不静默: 错误原文进 config_error"
+    assert (view["board_host"], view["board_port"]) == (DEFAULT_BOARD_HOST, DEFAULT_BOARD_PORT)  # 取缺省
+    with pytest.raises(ValueError):
+        workspace_runtime_config(ws, strict=True)
 
 
 # ---------------------------------------------------------------------------

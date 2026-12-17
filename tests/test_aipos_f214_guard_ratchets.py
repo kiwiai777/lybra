@@ -5,6 +5,7 @@
   tests/f214_single_impl_pointer_baseline.jsonl(一行一条带理由, 只减不增)。
 - R11 CJK 守卫只扫字符串字面量: 原 web/board/tests/test_aipos288_cjk_source_guard.py 全有或全无、注释里的中文也算命中, 自 F109 起
   known-failure = 无守卫(该文件在 web/ 下, 本卡车道外, 不改; run-all 以 exclude 声明由本棘轮取代)。本棘轮扫同一范围
+  (AIPOS-F314: 看板 web/ 已整体删除 → R11 休眠, 扫描集与基线都须为空; 目录复现即按空基线严判)
   (web/board 的 static/*.js、static/*.html、*.py; 同一豁免文件与 `i18n-exempt:` 行标记; Python 的 _I18N_TEMPLATES 字典与 docstring 不算),
   只认字符串字面量(Python tokenize 的字符串 / f-string 片段; JS 词法的引号 / 模板串; HTML 去掉注释后的文本与 <script> 内的 JS 字面量),
   现存命中入基线 tests/f214_cjk_literal_baseline.jsonl(只减不增)。
@@ -368,6 +369,10 @@ def test_r11_cjk_string_literals_only_shrink():
     current, allowed = Counter(_r11_key(h) for h in hits), Counter(_r11_key(e) for e in baseline)
     new, stale = sorted((current - allowed).elements()), sorted((allowed - current).elements())
     _show(f"[棘轮 R11] web/board 字符串字面量含 CJK {len(hits)} 处(注释 / docstring / i18n 字典不算); 基线 {len(baseline)} 条")
+    if not WEB_BOARD.exists():
+        # AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 → 棘轮休眠(扫描集空 = 基线必须空, 只减不增仍成立); 目录复现即按空基线 = 任何 CJK 字面量都红
+        assert not hits and not baseline, "web/board 已删(AIPOS-F314): 扫描集与基线都须为空"
+        return
     for h in hits:
         _show(f"  命中 {h['file']} [{h['fp']}] {h['text']}")
     assert not new, ("界面代码新增中文字面量(走 i18n 字典 / _I18N_TEMPLATES; 确属非界面文字加行尾 `i18n-exempt: <理由>`): "

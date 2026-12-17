@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -22,9 +22,10 @@ class CliErgonomicsTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def _run_cli(self, args: list[str]) -> tuple[int, str]:
-        stdout = StringIO()
-        with redirect_stdout(stdout):
+        stdout, stderr = StringIO(), StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):  # AIPOS-F314: 退役提示落 stderr, 一并留档供断言
             code = aipos_cli.main(args)
+        self._last_stderr = stderr.getvalue()
         return code, stdout.getvalue()
 
     def _make_workspace(self) -> Path:
@@ -81,13 +82,16 @@ class CliErgonomicsTests(unittest.TestCase):
         self.assertEqual(result["workspace_root"], str(workspace.resolve()))
         self.assertEqual(result["endpoint"], "http://127.0.0.1:7118/mcp")
 
-    def test_board_wrapper_uses_workspace_discovery_and_config_defaults(self) -> None:
+    def test_board_wrapper_is_retired_fail_closed(self) -> None:
+        # AIPOS-F314: `lybra board` 已退役(web.board.app 随 web/ 删除): 不起服务, stderr 单源退役提示 + rc 1, stdout 空。
         workspace = self._make_workspace()
-        with patch("web.board.app.run_server") as run_server:
-            code, _raw = self._run_cli(["board", "--workspace-root", str(workspace)])
+        code, raw = self._run_cli(["board", "--workspace-root", str(workspace)])
 
-        self.assertEqual(code, 0)
-        run_server.assert_called_once_with(host="127.0.0.1", port=7117, repo_root=workspace.resolve())
+        self.assertEqual(code, 1)
+        self.assertEqual(raw, "")
+        self.assertEqual(self._last_stderr.count("lybra board: "), 1)
+        self.assertIn("AIPOS-F314", self._last_stderr)
+        self.assertIn("lybra overview", self._last_stderr)
 
     def test_mcp_wrapper_uses_workspace_discovery_and_config_defaults(self) -> None:
         workspace = self._make_workspace()

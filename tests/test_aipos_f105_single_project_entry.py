@@ -6,7 +6,7 @@
 
 ① 被删命令在 argparse 层报不存在(`lybra init` / `lybra workspace init` 均 exit 2 + invalid choice), workspace 组只剩只读 roots;
 ② `lybra project new` 靶场照常(临时 HOME + 临时 home 根, 本地脚手架产 project.json 与队列骨架), 接入向导第 1 步指向它;
-③ 看板不再出现 init 入口: POST /api/workspace/init 路由不存在(非 200), 总览页无 init 命令/服务端初始化按钮, 只指路到接入向导;
+③ 看板不再出现 init 入口(AIPOS-F314: 看板 web/ 已整体删除, 该节两条看板用例随之移除);
 ④ 删除物零引用: templates/、workspace_templates 模块与其符号、看板 init 路由/接口、受控执行 workspace_init 操作在产品树零引用
    (历史任务卡 task_cards/** 与车道外 lane_blocked 文件除外, 见 LANE_BLOCKED);
 ⑤ npm 包 files 不再含 templates/; README / QUICKSTART 不再教 init, 建项目指向 onboarding guide + project new。
@@ -44,9 +44,8 @@ LANE_BLOCKED: set[str] = set()
 EXEMPT_PREFIXES = ("task_cards/",)
 SELF = "tests/test_aipos_f105_single_project_entry.py"
 #: 否定断言(守「保持退役」)里出现的删除物字面: 文件 → 允许的符号(只许这些, 不整文件豁免)。
-NEGATIVE_GUARDS = {
-    "web/board/tests/test_aipos288_fix5_label_en.py": {"_workspace_init_route", "serverSideInit"},
-}
+#: AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除, 原豁免项 web/board/tests/test_aipos288_fix5_label_en.py 随之清空。
+NEGATIVE_GUARDS: dict[str, set[str]] = {}
 
 
 def _clean_env(home: Path) -> dict[str, str]:
@@ -136,32 +135,9 @@ def test_onboarding_guide_step_points_to_project_new(tmp_path):
     assert list(home_root.iterdir()) == []  # 向导只读, 不建任何东西
 
 
-# ---------------------------------------------------------------------------
-# ③ 看板不再出现 init 入口
-# ---------------------------------------------------------------------------
-
-
-def test_board_has_no_workspace_init_route():
-    # AIPOS-F171 件③: 看板只读 —— POST 业务路由表整体下线(无 _api_post_routes), 任何写请求 405 BOARD_READ_ONLY
-    import web.board.app as board_app
-    from web.board.app import _api_routes, dispatch_api_request
-
-    assert not hasattr(board_app, "_api_post_routes")
-    status, body = dispatch_api_request(method="POST", path="/api/workspace/init", routes=_api_routes(None, None))
-    print("[③ POST /api/workspace/init] status:", status, body)
-    assert status != 200 and body.get("ok") is False and body.get("error") == "BOARD_READ_ONLY"
-
-
-def test_overview_page_points_to_guide_not_init():
-    html = (REPO_ROOT / "web" / "board" / "static" / "overview.html").read_text(encoding="utf-8")
-    i18n = (REPO_ROOT / "web" / "board" / "static" / "i18n.js").read_text(encoding="utf-8")
-    for retired in ("lybra init", "/api/workspace/init", "server-init-btn", "serverSideInit", "init-command"):
-        assert retired not in html, retired
-    assert "lybra onboarding guide" in html and "guide-command" in html
-    for key in ("overview.init_now", "overview.initializing", "overview.init_success",
-                "overview.new_project_modal.option_b"):
-        assert f"'{key}'" not in i18n, key
-
+# ------------------------------------------------------------
+# ③ 看板不再出现 init 入口 —— AIPOS-F314: 看板 web/ 已整体删除, 两条看板用例随之移除
+# ------------------------------------------------------------
 
 def test_controlled_execute_no_workspace_init_operation():
     from tools.aipos_cli.controlled_execute import SUPPORTED_OPERATIONS

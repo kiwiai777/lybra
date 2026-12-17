@@ -225,8 +225,8 @@ def _command_subparser(root: argparse.ArgumentParser, argv: list[str]) -> argpar
 def board_retirement() -> dict[str, Any]:
     """AIPOS-F305 件①: 看板退役声明唯一读取口(verbs.lybra_overview.board_retirement): mode / default_no_board / legacy_opt_in_flag /
     compat_flag / replacement_entry / replacement_agent / deprecation_notice{zh,en}(i18n 标准双语块, 经 texts 读)。缺键 / 形不合 / 英文含 CJK
-    = SchemaLoadError(不猜缺省; Agent 面 --lang en 零 CJK 由单源保证)。serve start|install --with-board 与 lybra board 的废弃提示、parity
-    视图 data.board_retirement 都只从这里取。"""
+    = SchemaLoadError(不猜缺省; Agent 面 --lang en 零 CJK 由单源保证)。serve start|install --with-board 与 lybra board 的退役提示、parity
+    视图 data.board_retirement 都只从这里取。AIPOS-F314: mode=retired(看板已彻底移除, --with-board / lybra board = fail-closed 退出码 1)。"""
     from tools.aipos_cli.i18n import check_block, has_cjk
 
     block = overview_declaration().get("board_retirement")

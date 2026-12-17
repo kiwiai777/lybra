@@ -15,18 +15,14 @@ import contextlib
 import json
 import os
 import sys
-import threading
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import test_aipos_f168_owner_inbox as f168  # noqa: E402  — 看板靶场构件(禁第二份)
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402
 import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — 快车道构件(禁第二份)
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
@@ -101,30 +97,6 @@ def _decide(home: Path, item_id: str, *extra: str) -> tuple[int, str]:
     return rc, out + err
 
 
-def _board_api(home: Path, repo_root: Path, monkeypatch) -> tuple[dict, str]:
-    from http.server import ThreadingHTTPServer
-
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    monkeypatch.setenv("LYBRA_HOME_ROOT", str(home))
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'])}"
-    server = ThreadingHTTPServer(("127.0.0.1", f168._free_port()), make_handler(repo_root=repo_root, session_store=store))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    try:
-        def get(path: str) -> str:
-            with urllib.request.urlopen(urllib.request.Request(base + path, headers={"Cookie": cookie}), timeout=60) as resp:
-                return resp.read().decode("utf-8")
-
-        return json.loads(get("/api/owner/inbox")), get("/owner/inbox")
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-
-
 # ===========================================================================
 # 件①②③ 快车道卡: LANTU-DEMO1 形态全链
 # ===========================================================================
@@ -189,10 +161,6 @@ def test_fast_lane_limit_reaches_inbox_extend_rework_one_round(rig, monkeypatch)
     assert f"最新顾问复核 {review3}" in item["ask"] and "已返工 2/2 轮" in item["ask"] and "非代码快车道卡" in item["ask"]
     assert item["recommend"] == "建议授权追加一轮: 只差超时清理一项" and item["relay_to"] == DRIVER
     assert [o["key"] for o in item["options"]] == ["extend_rework", "new_card", "rescope", "withdraw", "acknowledge", "arbitrate", "hold"]
-    api, page = _board_api(home, rig.gov, monkeypatch)
-    _show("---- ① 看板 /api/owner/inbox 该卡事项 ----\n" + json.dumps(_card_items(api["data"], CARD), ensure_ascii=False)[:1500])
-    assert [i["item_id"] for i in _card_items(api["data"], CARD)] == [item["item_id"]]
-    assert f'data-item-id="{item["item_id"]}"' in page and 'data-choice="extend_rework"' in page and "授权本卡追加一轮返工" in page
     rc, text = _note(rig)
     _show(f"---- ② loop note 预演(已并入)----\n{text}")
     assert rc == 0 and f"确认后进 Owner 收件箱: {item['item_id']}(返工轮次达上限, 并入该卡返工上限事项)" in text

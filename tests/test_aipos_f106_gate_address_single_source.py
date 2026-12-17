@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LANE_PRODUCT_DIRS = ("tools/aipos_cli/", "tools/mcp_server/", "web/")
+LANE_PRODUCT_DIRS = ("tools/aipos_cli/", "tools/mcp_server/", "web/")  # AIPOS-F314: web/ 已整体删除, 前缀留着 = 零命中
 EXCLUDED_DIR_PARTS = {"tests", "test", "fixtures", "__tests__", "playwright"}
 
 
@@ -254,7 +254,7 @@ PORT_RE = re.compile(r"(?<!\d)711[78](?!\d)")
 
 
 def test_item2_no_port_literal_in_lane_product_code():
-    """验收②: 车道内产品代码(tools/aipos_cli, tools/mcp_server, web 含静态资源)零端口字面。"""
+    """验收②: 车道内产品代码(tools/aipos_cli, tools/mcp_server, web 含静态资源)零端口字面(AIPOS-F314: web/ 已整体删除)。"""
     files = [f for f in _product_files() if f.startswith(LANE_PRODUCT_DIRS)]
     out = subprocess.run(["git", "ls-files", "web/"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split()
     files += [f for f in out if f.endswith((".html", ".css", ".json")) and "/tests/" not in f and f not in files]
@@ -286,8 +286,7 @@ def test_item2_code_port_constants_read_declaration():
 
     assert workspace_config.DEFAULT_BOARD_PORT == get_config_port("board_default")
     assert workspace_config.DEFAULT_MCP_PORT == get_config_port("gate_default")
-    src = (REPO_ROOT / "web" / "board" / "app.py").read_text(encoding="utf-8")
-    assert 'add_argument("--port", type=int, default=DEFAULT_BOARD_PORT)' in src
+    # AIPOS-F314(Phase 5-3): 看板 web/board/app.py 已随 web/ 整体删除 —— 原「看板 --port 缺省读 DEFAULT_BOARD_PORT」断言随之移除。
 
 
 # ---------------------------------------------------------------------------

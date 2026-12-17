@@ -10,15 +10,16 @@
 靶场: 临时 home + 本检出起的临时门子进程(随机端口, test_aipos_f270_board_enroll_code._start_gate)+ 看板子进程; pi = PATH 前置夹具替身
 (只答 --version / --list-models)。不碰真实治理根 / 真实门 / 真实工位; 子进程只经 tools/aipos_cli/tests/fixture_procs.py 起停。
 凭据 / 令牌 / 码一律不打印原文(码打码, 令牌只在本进程内用)。
+
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— ① 的看板端到端用例(test_item1_4_board_end_to_end_for_new_project)随之移除;
+判定唯一执法点矩阵(逐角色)/ 声明单一读者 / 门侧跨项目签发与拒(② ③ ④)用例保留。
 """
 from __future__ import annotations
 
-import html
 import json
 import os
 import re
 import secrets
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402  — 临时治理仓 + 裸远端
-from test_aipos_f270_board_enroll_code import CODE_RE, _Client, _cli, _start_gate, _wait_port  # noqa: E402  — 临时门 / 看板客户端构件
+from test_aipos_f270_board_enroll_code import CODE_RE, _start_gate  # noqa: E402  — 临时门构件(AIPOS-F314: 看板客户端构件已随 web/ 删除)
 from tools.aipos_cli.tests import fixture_procs  # noqa: E402
 from tools.test_aipos_r2_enroll import _free_port, _seed_project  # noqa: E402
 
@@ -58,17 +59,6 @@ def _show(text: str) -> None:
 
 def _dump(payload) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=1)
-
-
-def _post(client: _Client, path: str, body: dict, cookie: str | None) -> tuple[int, dict]:
-    status, text, _sc, _loc = client.request("POST", path, body, cookie=cookie)
-    return status, json.loads(text)
-
-
-def _section(page: str, pattern: str) -> str:
-    m = re.search(pattern, page, re.S)
-    assert m, pattern
-    return m.group(0)
 
 
 def _entry(role: str, role_class: str | None, projects: list[str] | None, label: str) -> tuple[dict, str]:
@@ -373,92 +363,6 @@ def test_item3_unregistered_target_refused(rng):
     assert enr.get("ok") is False and "UNKNOWN_GOVERNANCE_ROOT" in json.dumps(enr)
     assert enr_p.get("ok") is False and "PROJECT_SCOPE_DENIED" in json.dumps(enr_p)
     assert not (unreg / "5_tasks" / "records").exists()
-
-
-def test_item1_4_board_end_to_end_for_new_project(rng):
-    """① 看板子进程(服务工作区 = A, 签发凭据 = A 的 Owner 凭据, projects 只列 A): 新建 B → 签三张码 → 兑换 → 首签授权 → 设执行方式 →
-    设模型 全部成功。④ B 的 Owner 决定记录 / 码记录 / 接入日志带 credential_project / target_project。顾问会话对 B 首签 = 拒。"""
-    home, hub, tmp = rng["home"], rng["hub"], rng["tmp"]
-    project = "proj-new"
-    adv, sub, aud = f"advisor.{project}.{HOST}", f"exec.{project}.{HOST}", f"audit.{project}.{HOST}"
-    port = _free_port()
-    argv = [sys.executable, "-m", "web.board.app", "--host", "127.0.0.1", "--port", str(port), "--repo-root", str(hub), "--no-prewarm"]
-    hub_conn = json.loads((hub / ".lybra" / "connection.json").read_text(encoding="utf-8"))
-    advisor_token = next(t["token"] for t in hub_conn["tokens"] if t["role"] == "advisor")
-    with fixture_procs.running(argv, env=dict(rng["env"]), cwd=str(REPO_ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
-        _wait_port(port, proc)
-        client = _Client(port)
-        owner = client.otc_login(rng["owner_token"])
-        advisor = client.otc_login(advisor_token)
-        steps: list[str] = [f"看板子进程 pid={proc.pid} 127.0.0.1:{port}(服务工作区 = {hub.name}; 签发凭据 = {hub.name} 的 Owner 凭据, "
-                            f"projects={hub_conn['tokens'][0]['projects']}); 临时门 {rng['gate_url']}"]
-
-        def two_phase(path: str, body: dict, label: str) -> dict:
-            status, pre = _post(client, path, {**body, "stage": "preview"}, owner)
-            assert status == 200 and pre["ok"], (label, pre)
-            status, done = _post(client, path, {**body, "stage": "confirm", "preview_token": pre["preview_token"]}, owner)
-            assert status == 200 and done["ok"], (label, _dump(done))
-            steps.append(f"{label}: 预演 HTTP 200 → 确认 HTTP 200")
-            return done
-
-        def rows() -> dict[str, str]:
-            page = client.page(ONBOARDING, owner)
-            proj = _section(page, rf'<section class="rp-ob-project" id="{project}".*?</section>')
-            return dict(re.findall(r'data-item="(\w+)" data-state="(\w+)"', proj))
-
-        client.page(SETUP, owner)
-        done = two_phase(PNEW, {"workspace": project, "code_repo": str(rng["product"])}, "① 新建项目 proj-new(写例外④)")
-        gov = Path(done["created"]["governance_root"])
-        codes, issued = {}, {}
-        for role, inst in (("advisor", adv), ("executor", sub), ("auditor", aud)):
-            got = two_phase(ENROLL, {"workspace": project, "role": role, "instance": inst}, f"② 签注册码 {role} {inst}(写例外⑤)")
-            codes[role] = got["code"]["paste_text"]
-            issued[role] = got["code"]["code_id"]
-
-        def redeem(role: str, workspace: Path, *extra: str) -> None:
-            argv_enroll = shlex.split(codes[role].replace("<工位目录或治理根>", str(workspace))) + list(extra)
-            rc, out, err = _cli(*argv_enroll[1:])
-            steps.append(f"③ 测试内兑换 {role}: rc={rc} {'; '.join(ln.strip() for ln in (out + err).splitlines() if '✓' in ln or 'Error' in ln)[:300]}")
-            assert rc == 0, out + err
-
-        redeem("advisor", gov, "--harness", "codex")
-        redeem("executor", gov, "--executor-mode", "subagent", "--harness", "codex")
-        page = client.page(ONBOARDING, owner)
-        prefill = json.loads(html.unescape(re.search(rf'id="{project}"[^>]*data-ps-setup="([^"]*)"', page).group(1)))["grant"]
-        body = {k: prefill[k] for k in ("lanes", "task_modes", "drivers", "hosts", "launch_harnesses", "zones_open", "max_tasks", "expires_at")}
-        # 顾问会话对新项目首签 = 拒(看板写例外只给 Owner 会话; 不触门)
-        status, refused = _post(client, GRANT, {"workspace": project, **body, "stage": "preview"}, advisor)
-        steps.append(f"②' 顾问会话预演首签: HTTP {status} {refused.get('error')} {refused.get('message')}")
-        assert status == 403 and not refused.get("ok")
-        signed = two_phase(GRANT, {"workspace": project, **body}, "④ 首签项目授权(写例外⑥)")
-        ws = tmp / "ws-f274-auditor"
-        ws.mkdir()
-        redeem("auditor", ws)
-        two_phase(EXEC, {"workspace": project, "action": "execution", "subagent_executor": sub, "auditor": aud}, "⑤ 设执行方式(写例外⑦)")
-        page = client.page(ONBOARDING, owner)
-        setup = json.loads(html.unescape(re.search(rf'id="{project}"[^>]*data-ps-setup="([^"]*)"', page).group(1)))
-        two_phase(EXEC, {"workspace": project, "action": "model", "model": setup["model"]["models"][0]}, "⑥ 设 pi 模型(写例外⑦)")
-        final = rows()
-        steps.append(f"   清单(终): {final}")
-        _show("[①·看板端到端(签发凭据只列 proj-r2, 目标 = 看板新建的 proj-new)原文]\n" + "\n".join(steps))
-        for key in ("governance_root", "advisor", "executor", "auditor", "envelope", "pi_model"):
-            assert final[key] == "ok", (key, final)
-        # ④ 追溯字段原文: Owner 决定记录 frontmatter / 码记录 / 接入日志 create 行 / 看板确认应答
-        decision = gov / "5_tasks" / "records" / "owner_decisions" / f"grant-auth_{project}-r0001.md"
-        head = [ln for ln in decision.read_text(encoding="utf-8").splitlines() if ln.split(":")[0] in
-                ("record_type", "decision_id", "captured_by", "capture_surface", "credential_project", "target_project")]
-        enrollments = json.loads((gov / ".lybra" / "enrollments.json").read_text(encoding="utf-8"))
-        rec = {k: enrollments[issued["executor"]].get(k) for k in ("role", "instance", "governance_root", "credential_project", "target_project", "by")}
-        trail = [ln for p in gov.rglob("*.md") if "enroll" in p.name for ln in p.read_text(encoding="utf-8").splitlines()
-                 if "  create  " in ln and issued["executor"] in ln]
-        _show(f"[④·Owner 决定记录 {decision.relative_to(home)}(节选)]\n" + "\n".join(head)
-              + f"\n[④·确认应答 signed] {_dump(signed['signed'])}\n[④·码记录 {gov.name}/.lybra/enrollments.json · {issued['executor']}] {_dump(rec)}"
-              + "\n[④·接入日志 create 行]\n" + "\n".join(trail))
-        assert f"credential_project: {A}" in head and f"target_project: {project}" in head
-        assert signed["signed"][0]["credential_project"] == A and signed["signed"][0]["target_project"] == project
-        assert rec["credential_project"] == A and rec["target_project"] == project and rec["governance_root"] == str(gov)
-        assert trail and f"credential_project={A}" in trail[0] and f"target_project={project}" in trail[0]
-    assert proc.poll() is not None and not fixture_procs.tagged(proc), "看板子进程已整组回收"
 
 
 def test_item4_same_project_records_unchanged(rng):

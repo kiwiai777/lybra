@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from tools.aipos_cli.clock import file_slug, iso_ms, iso_z, utc_now
-from tools.aipos_cli.record_writer import record_dir, record_root, records_root
+from tools.aipos_cli.record_writer import record_dir
 from pathlib import Path
 from typing import Any
 
@@ -30,18 +30,15 @@ from tools.aipos_cli.controlled_execute import (
     snapshot_hash,
     validate_owner_confirmation,
 )
-from tools.aipos_cli.draft_validator import list_drafts, validate_draft_file
+from tools.aipos_cli.draft_validator import validate_draft_file
 from tools.aipos_cli.draft_writer import create_draft as backend_create_draft
 from tools.aipos_cli.draft_writer import default_draft_body, publish_draft as backend_publish_draft
 from tools.aipos_cli.draft_writer import stable_publish_id
 from tools.aipos_cli.external_intake_writer import build_external_intake_draft as backend_build_external_intake_draft
 from tools.aipos_cli.orchestration_event_writer import append_orchestration_event as backend_append_orchestration_event
-from tools.aipos_cli.orchestration_summary_preview import build_orchestration_summary_preview
-from tools.aipos_cli.orchestration_timeline_preview import build_orchestration_timeline_preview
 from tools.aipos_cli.owner_decision_writer import build_owner_decision_record as backend_build_owner_decision_record
 from tools.aipos_cli.owner_verification_writer import build_owner_verification_record as backend_build_owner_verification_record
 from tools.aipos_cli.planner_iteration_writer import append_planner_iteration as backend_append_planner_iteration
-from tools.aipos_cli.planner_loop_mvp import build_planner_loop_mvp_preview
 from tools.aipos_cli.preview import build_preview
 from tools.aipos_cli.frontmatter import parse_markdown_frontmatter
 from tools.aipos_cli.queue_mutation import mutate_queue_task, render_task_markdown
@@ -63,7 +60,6 @@ from tools.aipos_cli.record_writer import (
     return_record_path,
     session_record_path,
 )
-from tools.aipos_cli.owner_truth_view import build_owner_truth_view
 from tools.schema_loader import SchemaLoadError
 from tools.aipos_cli.records import expected_closure_record_path, load_records
 from tools.aipos_cli.task_loader import (
@@ -77,7 +73,6 @@ from tools.aipos_cli.task_loader import (
 )
 from tools.aipos_cli.workspace_config import (
     find_workspace_config,
-    governance_paths,
     has_workspace_queue,
     load_workspace_config,
     project_paths,
@@ -99,18 +94,11 @@ CONTROLLED_EXECUTE_NOTICE = (
     "draft_create, draft_publish, queue_claim, orchestration_event_append, planner_iteration_append, intake_submit, "
     "owner_decision_record, queue_return, audit_dispatch, audit_verdict."
 )
-HEALTH_NOTICE = "Local module adapter health check only. No CLI runtime bridge, server, or network behavior is used."
-# AIPOS-225 (Slice 1): governance doc filenames are sourced from the Slice 0 governance_paths()
-# shape (ruling 1=B: single-file decision_log.md) — one definition, no hardcoded project path.
-
 # AIPOS-FND-7F2: null-safe verdict timestamp extractor for max() sorting
 # Mixed-format records exist: old (verdict_at=None, timestamp set) vs new (verdict_at set, timestamp=None)
 def _verdict_time(v: dict[str, Any]) -> str:
     """Extract verdict timestamp in null-safe manner: verdict_at > timestamp > empty string."""
     return v.get("verdict_at") or v.get("timestamp") or ""
-_GOVERNANCE_DOC_KEYS = ("decision_log",)
-GOVERNANCE_FILES = {key: governance_paths(Path("."))[key].name for key in _GOVERNANCE_DOC_KEYS}
-GOVERNANCE_EXCERPT_CHARS = 12000
 
 
 def _resolve_repo_root(repo_root: str | Path | None) -> Path:
@@ -204,28 +192,6 @@ def _target_file_state(repo_root: Path, target_path: Any) -> dict[str, Any]:
         return {"path": normalized, "exists": True, "sha256": None, "file": False}
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     return {"path": normalized, "exists": True, "sha256": digest, "file": True}
-
-
-def _governance_doc(repo_root: Path, name: str, rel_path: str) -> dict[str, Any]:
-    path = repo_root / rel_path
-    doc: dict[str, Any] = {
-        "name": name,
-        "path": rel_path,
-        "exists": path.exists(),
-        "is_file": path.is_file() if path.exists() else False,
-        "byte_size": None,
-        "line_count": None,
-        "excerpt": "",
-        "truncated": False,
-    }
-    if not path.exists() or not path.is_file():
-        return doc
-    text = path.read_text(encoding="utf-8", errors="replace")
-    doc["byte_size"] = len(text.encode("utf-8"))
-    doc["line_count"] = len(text.splitlines())
-    doc["truncated"] = len(text) > GOVERNANCE_EXCERPT_CHARS
-    doc["excerpt"] = text[-GOVERNANCE_EXCERPT_CHARS:] if doc["truncated"] else text
-    return doc
 
 
 def _select_task_input(
@@ -439,84 +405,6 @@ def _attach_controlled_execute_metadata(
     return response
 
 
-def get_health(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "health_check"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        data = {
-            "adapter_mode": "module",
-            "repo_root": str(resolved_root),
-            "available_backend_modules": {
-                "task_loader": True,
-                "validator": True,
-                "preview": True,
-                "records": True,
-                "agent_profiles": True,
-                "draft_writer": True,
-                "draft_validator": True,
-                "queue_mutation": True,
-                "orchestration_timeline_preview": True,
-                "orchestration_summary_preview": True,
-                "planner_loop_mvp": True,
-                "context_pack_builder": True,
-            },
-            "capabilities": {
-                "read_operations": True,
-                "mutation_dry_run_operations": True,
-                "mutation_execute_operations": True,
-                "cli_runtime_bridge_required": False,
-                "server_mode": False,
-                "network_required": False,
-            },
-            "remote_dogfood_readiness": {
-                "aipos_86_boundary": "read_only_report_oriented",
-                "live_agent_connection_enabled": False,
-                "autonomous_runtime_enabled": False,
-                "queue_polling_enabled": False,
-                "public_endpoint_required": False,
-                "read_paths": [
-                    "/api/health",
-                    "/api/governance",
-                    "/api/queue",
-                    "/api/agents",
-                    "/api/records",
-                    "/api/drafts",
-                    "/api/external-intake/review",
-                    "/api/owner-decision-records",
-                    "/api/orchestration/index",
-                    "/api/orchestration/summary",
-                    "/api/orchestration/timeline",
-                    "/api/context-pack/preview",
-                ],
-                "legacy_read_aliases": [
-                    "/api/orchestration-summary",
-                    "/api/orchestration-timeline",
-                ],
-            },
-            "paths": {
-                "queue_root_found": queue_root_for(resolved_root).exists(),
-                "records_root_found": (resolved_root / records_root()).exists(),
-                "drafts_root_found": (resolved_root / "5_tasks" / "drafts").exists(),
-            },
-        }
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS,
-            operation=operation,
-            dry_run=False,
-            data=data,
-            summary={
-                "adapter_mode": "module",
-                "mutation_execute_operations": True,
-                "remote_dogfood_readiness": "read_only_report_oriented",
-            },
-            safety_notice=HEALTH_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
 def get_queue(
     repo_root: str | Path | None = None,
     *,
@@ -612,142 +500,6 @@ def get_validate(repo_root: str | Path | None = None) -> dict[str, Any]:
         return _normalize_exception(operation, exc, dry_run=False)
 
 
-def get_records(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_records"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        report = load_records(resolved_root)
-        return _response_from_validated_report(operation=operation, report=report)
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_owner_truth_view(repo_root: str | Path | None = None) -> dict[str, Any]:
-    """AIPOS-260: read-only Owner truth summary read surface (task-center view +
-    per-round summary timeline + record-derived true-stage counts + activity
-    feed). Pure additive aggregation over records + tasks."""
-    operation = "get_owner_truth_view"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        return build_owner_truth_view(resolved_root)
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-
-def _extract_draft_task_ids_fast(repo_root: Path) -> set[str]:
-    """AIPOS-297 FIX: 轻量级提取 draft task_id，跳过完整验证（性能优化）。
-    
-    只解析 frontmatter 提取 task_id，不做碰撞检查、复杂度验证等重操作。
-    用于 get_advisor_pending_items 等只需 task_id 列表的场景。
-    """
-    drafts_dir = repo_root / "5_tasks" / "drafts"
-    if not drafts_dir.exists():
-        return set()
-    
-    task_ids = set()
-    for draft_path in drafts_dir.rglob("*.md"):
-        if not draft_path.is_file():
-            continue
-        try:
-            metadata, _body, _errors = parse_markdown_frontmatter(draft_path.read_text(encoding="utf-8"))
-            task_id = metadata.get("task_id")
-            if task_id:
-                task_ids.add(str(task_id))
-        except Exception:
-            # 解析失败跳过，不影响整体
-            continue
-    return task_ids
-
-
-def get_advisor_pending_items(repo_root: str | Path | None = None) -> dict[str, Any]:
-    """AIPOS-297: read-only advisor pending items surface — gate push=0 纯推导.
-    
-    计算"待顾问收编"计数:
-    - approve: 有 owner_verification approve 记录 但 无对应 closure 记录
-    - reject: 有 owner_verification reject 记录 但 无对应后续动作
-    
-    Red lines:
-    - gate 零推送: 只读记录推导, 无写入
-    - 计数随收编/接手自动清零 (closure/新 draft 出现则视为已接)
-    
-    AIPOS-297 FIX-1: 用 _extract_draft_task_ids_fast 替代 get_drafts 全验证，
-    消除 O(drafts × (drafts + tasks)) 碰撞检查导致的挂死。
-    """
-    operation = "get_advisor_pending_items"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        records_report = load_records(resolved_root)
-        
-        owner_verifications = records_report.get("owner_verifications", [])
-        closures = records_report.get("closures", [])
-        
-        # FIX: 用轻量级提取替代完整验证（43s → <1s）
-        tasks_with_drafts = _extract_draft_task_ids_fast(resolved_root)
-        
-        tasks_with_closure = set()
-        for closure in closures:
-            task_id = closure.get("task_id")
-            if task_id:
-                tasks_with_closure.add(str(task_id))
-        
-        pending_approvals = []
-        pending_rejects = []
-        
-        for verification in owner_verifications:
-            task_id = verification.get("task_id")
-            decision = verification.get("decision", "").strip().lower()
-            decided_at = verification.get("decided_at", "")
-            
-            if not task_id or not decision:
-                continue
-            
-            task_id_str = str(task_id)
-            
-            if decision == "approve":
-                if task_id_str not in tasks_with_closure:
-                    pending_approvals.append({
-                        "task_id": task_id,
-                        "decision": "approve",
-                        "decided_at": decided_at,
-                        "verification_record_id": verification.get("record_id"),
-                    })
-            elif decision == "reject":
-                if task_id_str not in tasks_with_drafts:
-                    pending_rejects.append({
-                        "task_id": task_id,
-                        "decision": "reject",
-                        "decided_at": decided_at,
-                        "verification_record_id": verification.get("record_id"),
-                    })
-        
-        pending_approvals.sort(key=lambda x: x.get("decided_at", ""), reverse=True)
-        pending_rejects.sort(key=lambda x: x.get("decided_at", ""), reverse=True)
-        
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS,
-            operation=operation,
-            dry_run=False,
-            data={
-                "pending_approvals": pending_approvals,
-                "pending_rejects": pending_rejects,
-                "total_pending": len(pending_approvals) + len(pending_rejects),
-            },
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-def get_agents(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_agents"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        report = load_agent_profiles(resolved_root)
-        return _response_from_validated_report(operation=operation, report=report)
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
 def _resolve_active_project_for(resolved_root: Path, project: str | None) -> str:
     """Resolve the active project (AIPOS-F66: 调用统一解析器).
     
@@ -761,142 +513,6 @@ def _resolve_active_project_for(resolved_root: Path, project: str | None) -> str
         explicit_project=project,
         workspace_root=resolved_root
     )
-
-
-def _resolve_governance_dir(resolved_root: Path, project: str) -> tuple[Path, str]:
-    """Resolve the per-project governance/ dir under the truth home.
-
-    AIPOS-226 Slice 2 / Phase 2b: the Slice-1 legacy 2_projects/<project>/ back-compat bridge
-    is removed now that the move into the home is complete. Governance truth lives exclusively
-    at <project_home>/governance/.
-
-    AIPOS-226 FIX A: when the home governance/decision_log.md does NOT exist, this is NOT an
-    "empty home" — a validly established project always has a governance/decision_log.md stub
-    (the scaffold writes one). Its absence therefore means the resolved root is wrong (a
-    misresolution). Fail LOUDLY instead of silently defaulting to (home_dir, "home"), which
-    previously let a misresolved root masquerade as an empty home with 0 docs but layout="home".
-    """
-    decision_log_name = GOVERNANCE_FILES["decision_log"]
-    home_dir = resolved_root / "governance"
-    if (home_dir / decision_log_name).exists():
-        return home_dir, "home"
-    raise FileNotFoundError(
-        f"GOVERNANCE_NOT_FOUND: no governance/{decision_log_name} under {resolved_root} "
-        f"— likely a resolution error (an established project always has a "
-        f"governance/{decision_log_name} stub)."
-    )
-
-
-def get_governance(repo_root: str | Path | None = None, *, project: str | None = None) -> dict[str, Any]:
-    operation = "get_governance"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        active_project = _resolve_active_project_for(resolved_root, project)
-        governance_dir, layout = _resolve_governance_dir(resolved_root, active_project)
-        documents = [
-            _governance_doc(resolved_root, name, (governance_dir / filename).relative_to(resolved_root).as_posix())
-            for name, filename in GOVERNANCE_FILES.items()
-        ]
-        missing = [doc["path"] for doc in documents if not doc["exists"] or not doc["is_file"]]
-        project_root_rel = governance_dir.relative_to(resolved_root).as_posix()
-        data = {
-            "project": active_project,
-            "project_root": project_root_rel,
-            "governance_layout": layout,
-            "documents": documents,
-            "writes_enabled": False,
-            "raw_json_default_visible": False,
-        }
-        return make_response(
-            ok=True,
-            verdict=Verdict.WARN if missing else Verdict.PASS,
-            operation=operation,
-            dry_run=False,
-            data=data,
-            summary={
-                "project": active_project,
-                "governance_layout": layout,
-                "documents_total": len(documents),
-                "documents_present": len(documents) - len(missing),
-                "documents_missing": len(missing),
-                "missing": missing,
-            },
-            warnings=[f"Missing governance file: {path}" for path in missing],
-            blocking_reasons=[],
-            needs_owner_reasons=[],
-            owner_confirmation_required=False,
-            owner_confirmation_reasons=[],
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_orchestration_index(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_orchestration_index"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        orchestration_root = resolved_root / "5_tasks" / "orchestration"
-        entries: list[dict[str, Any]] = []
-        if orchestration_root.exists() and orchestration_root.is_dir():
-            for child in sorted(orchestration_root.iterdir()):
-                if not child.is_dir():
-                    continue
-                entries.append(
-                    {
-                        "orchestration_id": child.name,
-                        "path": f"5_tasks/orchestration/{child.name}",
-                        "has_events": (child / "orchestration_events.md").is_file(),
-                        "has_iterations": (child / "planner_iterations.md").is_file(),
-                    }
-                )
-        data = {
-            "orchestration_root": "5_tasks/orchestration",
-            "root_exists": orchestration_root.exists(),
-            "entries": entries,
-            "writes_enabled": False,
-        }
-        warnings = [] if entries else ["No orchestration ids found in this workspace."]
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS if entries else Verdict.WARN,
-            operation=operation,
-            dry_run=False,
-            data=data,
-            summary={
-                "root_exists": orchestration_root.exists(),
-                "orchestration_count": len(entries),
-                "first_orchestration_id": entries[0]["orchestration_id"] if entries else None,
-            },
-            warnings=warnings,
-            blocking_reasons=[],
-            needs_owner_reasons=[],
-            owner_confirmation_required=False,
-            owner_confirmation_reasons=[],
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_task(task_id: str | None = None, path: str | Path | None = None, repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_task"
-    try:
-        selected_task_id, selected_path = _select_task_input(task_id, path)
-        resolved_root = _resolve_repo_root(repo_root)
-        validated, _tasks, _records, _profiles, _task = _load_validated_task(
-            repo_root=resolved_root,
-            task_id=selected_task_id,
-            path=selected_path,
-        )
-        return _response_from_validated_report(
-            operation=operation,
-            report=validated,
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
 
 
 def get_preview(
@@ -950,133 +566,6 @@ def get_preview(
         return _normalize_exception(operation, exc, dry_run=False, actor=_actor_payload(actor))
 
 
-def get_drafts(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_drafts"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        report = list_drafts(resolved_root)
-        payload = {"drafts_dir": report.get("drafts_dir"), "drafts": report.get("drafts", [])}
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS,
-            operation=operation,
-            dry_run=False,
-            data=payload,
-            summary={"total": report.get("total", 0)},
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_external_intake_review(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_external_intake_review"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        report = list_drafts(resolved_root)
-        drafts = [
-            draft
-            for draft in report.get("drafts", [])
-            if str(draft.get("path") or "").startswith("5_tasks/drafts/external_intake/")
-        ]
-        data = {
-            "drafts_dir": "5_tasks/drafts/external_intake",
-            "drafts_dir_exists": (resolved_root / "5_tasks" / "drafts" / "external_intake").is_dir(),
-            "drafts": drafts,
-            "writes_enabled": False,
-        }
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS if drafts else Verdict.WARN,
-            operation=operation,
-            dry_run=False,
-            data=data,
-            summary={
-                "total": len(drafts),
-                "ready": sum(1 for item in drafts if item.get("verdict") == Verdict.PASS),
-                "blocked": sum(1 for item in drafts if item.get("verdict") == Verdict.BLOCK),
-                "needs_owner": sum(1 for item in drafts if item.get("needs_owner") is True),
-            },
-            warnings=[] if drafts else ["No external intake drafts found."],
-            blocking_reasons=[],
-            needs_owner_reasons=[],
-            owner_confirmation_required=False,
-            owner_confirmation_reasons=[],
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_owner_decision_records(repo_root: str | Path | None = None) -> dict[str, Any]:
-    operation = "get_owner_decision_records"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        report = load_records(resolved_root)
-        records = list(report.get("owner_decisions", []))
-        data = {
-            "records_dir": record_root("owner_decisions").as_posix(),
-            "records_dir_exists": bool(report.get("owner_decisions_root_exists")),
-            "records": records,
-            "writes_enabled": False,
-        }
-        return make_response(
-            ok=True,
-            verdict=Verdict.PASS if records else Verdict.WARN,
-            operation=operation,
-            dry_run=False,
-            data=data,
-            summary={
-                "total": len(records),
-                "approved": sum(1 for item in records if item.get("decision_status") == "approved"),
-                "needs_revision": sum(1 for item in records if item.get("decision_status") == "needs_revision"),
-                "rejected": sum(1 for item in records if item.get("decision_status") == "rejected"),
-                "parse_errors": sum(len(item.get("parse_errors", [])) for item in records),
-            },
-            warnings=[] if records else ["No owner decision records found."],
-            blocking_reasons=[],
-            needs_owner_reasons=[],
-            owner_confirmation_required=False,
-            owner_confirmation_reasons=[],
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-
-
-def get_owner_inbox(home_root: str | Path | None = None, *, project: str | None = None, include_paused: bool = False) -> dict[str, Any]:
-    """AIPOS-F168 件①: 看板「Owner 待决」页与 /api/owner/inbox 的数据 —— 与 CLI `lybra owner inbox` 同一函数 owner_inbox.collect_inbox
-    (跨 home 根全部已注册项目; home 根缺省 = resolve_home_root 同一优先级梯)。读不出处进 warnings(点名, 不吞)。只读。"""
-    from tools.aipos_cli.owner_inbox import collect_inbox
-    from tools.schema_loader import SchemaLoadError
-
-    operation = "get_owner_inbox"
-    try:
-        inbox = collect_inbox(home_root, project=project, include_paused=include_paused)  # AIPOS-F181: board page switch
-    except (OSError, ValueError, SchemaLoadError) as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-    warnings = [f"{err['project']}: {err['source']}: {err['error']}" for err in inbox["errors"]]
-    return make_response(
-        ok=True,
-        verdict=Verdict.WARN if warnings else Verdict.PASS,
-        operation=operation,
-        dry_run=False,
-        data=inbox,
-        summary={"count": inbox["count"], "projects": len(inbox["projects"]), "decided_hidden": inbox["decided_hidden"],
-                 "errors": len(inbox["errors"])},
-        warnings=warnings,
-        blocking_reasons=[],
-        needs_owner_reasons=[],
-        owner_confirmation_required=False,
-        owner_confirmation_reasons=[],
-        safety_notice=READ_SAFETY_NOTICE,
-        errors=[],
-    )
-
-
 def get_roadmap_status(repo_root: str | Path | None = None, *, lane: str | None = None) -> dict[str, Any]:
     """AIPOS-F173: 路线图进度与偏差(看板「路线图与验收」页数据, F174 用)——与 `lybra roadmap status` / Owner 收件箱 roadmap_drift 类别
     同一推导 roadmap_drift.roadmap_status(只读)。无路线图 = ok + exists False; 路线图 / 阈值读不出 = BLOCK 应答带拒因(点名, 不吞)。"""
@@ -1110,183 +599,6 @@ def get_roadmap_status(repo_root: str | Path | None = None, *, lane: str | None 
         safety_notice=READ_SAFETY_NOTICE,
         errors=view["errors"],
     )
-
-
-def get_roadmap_view(repo_root: str | Path | None = None, *, lane: str | None = None) -> dict[str, Any]:
-    """AIPOS-F171 件③: 看板项目页里程碑简版(/api/roadmap)的数据——与 `lybra roadmap show` 同一函数 roadmap.roadmap_view(只读)。
-    无路线图文件 = ok + exists False(前端整区隐藏); 读不出 / 不合声明 = BLOCK 应答带拒因(点名, 不吞)。"""
-    from tools.aipos_cli.roadmap import RoadmapError, roadmap_view
-    from tools.schema_loader import SchemaLoadError
-
-    operation = "get_roadmap_view"
-    try:
-        resolved_root = _resolve_repo_root(repo_root)
-        view = roadmap_view(resolved_root, lane=lane)
-    except RoadmapError as exc:
-        return blocked_response(operation=operation, dry_run=False, category="VALIDATION_ERROR", message=str(exc),
-                                safety_notice=READ_SAFETY_NOTICE)
-    except (OSError, ValueError, SchemaLoadError) as exc:
-        return _normalize_exception(operation, exc, dry_run=False)
-    return make_response(
-        ok=True,
-        verdict=Verdict.PASS,
-        operation=operation,
-        dry_run=False,
-        data={k: (str(v) if isinstance(v, Path) else v) for k, v in view.items()},
-        summary={"exists": view["exists"], "milestones": len(view["milestones"]), "unlinked": len(view["unlinked"])},
-        warnings=[],
-        blocking_reasons=[],
-        needs_owner_reasons=[],
-        owner_confirmation_required=False,
-        owner_confirmation_reasons=[],
-        safety_notice=READ_SAFETY_NOTICE,
-        errors=[],
-    )
-
-
-def get_orchestration_summary_preview(
-    orchestration_id: str | None,
-    repo_root: str | Path | None = None,
-) -> dict[str, Any]:
-    operation = "orchestration_summary_preview"
-    try:
-        if not str(orchestration_id or "").strip():
-            raise ValueError("orchestration_id is required")
-        resolved_root = _resolve_repo_root(repo_root)
-        tasks = load_all_tasks(resolved_root)
-        records = load_records(resolved_root)
-        result = build_orchestration_summary_preview(
-            resolved_root,
-            str(orchestration_id or "").strip(),
-            tasks=tasks,
-            records=records,
-        )
-        planned_summary = dict(result.get("planned_summary") or {})
-        needs_owner_reasons = list(planned_summary.get("needs_owner_reasons", []))
-        conflicts = list(result.get("conflicts", []))
-        summary = dict(planned_summary)
-        summary.update(
-            {
-                "conflict_count": len(conflicts),
-                "writes_enabled": False,
-                "execute_allowed": False,
-            }
-        )
-        return make_response(
-            ok=not bool(result.get("blocking_reasons")),
-            verdict=str(result.get("verdict") or Verdict.PASS),
-            operation=operation,
-            dry_run=True,
-            data=result,
-            summary=summary,
-            planned_writes=[],
-            planned_moves=[],
-            warnings=list(result.get("warnings", [])),
-            blocking_reasons=list(result.get("blocking_reasons", [])),
-            needs_owner_reasons=needs_owner_reasons,
-            owner_confirmation_required=bool(result.get("owner_confirmation_required", False)),
-            owner_confirmation_reasons=needs_owner_reasons + conflicts,
-            execute_allowed=False,
-            execute_blocking_reasons=["AIPOS-69 orchestration summary preview UI is read-only."],
-            dry_run_token=None,
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=True)
-
-
-def get_orchestration_timeline_preview(
-    orchestration_id: str | None,
-    repo_root: str | Path | None = None,
-) -> dict[str, Any]:
-    operation = "orchestration_timeline_preview"
-    try:
-        if not str(orchestration_id or "").strip():
-            raise ValueError("orchestration_id is required")
-        resolved_root = _resolve_repo_root(repo_root)
-        result = build_orchestration_timeline_preview(resolved_root, str(orchestration_id or "").strip())
-        summary = dict(result.get("summary") or {})
-        needs_owner_reasons = [
-            item.get("summary")
-            for item in result.get("timeline", [])
-            if item.get("owner_attention_required") and item.get("summary")
-        ]
-        return make_response(
-            ok=not bool(result.get("blocking_reasons")),
-            verdict=str(result.get("verdict") or Verdict.PASS),
-            operation=operation,
-            dry_run=True,
-            data=result,
-            summary=summary,
-            planned_writes=[],
-            planned_moves=[],
-            warnings=list(result.get("warnings", [])),
-            blocking_reasons=list(result.get("blocking_reasons", [])),
-            needs_owner_reasons=needs_owner_reasons,
-            owner_confirmation_required=bool(result.get("owner_confirmation_required", False)),
-            owner_confirmation_reasons=needs_owner_reasons + list(result.get("conflicts", [])),
-            execute_allowed=False,
-            execute_blocking_reasons=["AIPOS-70 orchestration timeline UI is read-only."],
-            dry_run_token=None,
-            safety_notice=READ_SAFETY_NOTICE,
-            errors=[],
-        )
-    except Exception as exc:
-        response = _normalize_exception(operation, exc, dry_run=True)
-        response["safety_notice"] = READ_SAFETY_NOTICE
-        return response
-
-
-
-def get_planner_loop_mvp_preview(
-    orchestration_id: str | None,
-    repo_root: str | Path | None = None,
-    actor: str | None = None,
-) -> dict[str, Any]:
-    operation = "planner_loop_mvp_preview"
-    try:
-        if not str(orchestration_id or "").strip():
-            raise ValueError("orchestration_id is required")
-        resolved_root = _resolve_repo_root(repo_root)
-        result = build_planner_loop_mvp_preview(
-            resolved_root,
-            str(orchestration_id or "").strip(),
-            actor=actor,
-        )
-        summary = {
-            "orchestration_id": result.get("orchestration_id"),
-            "recommended_step": result.get("recommended_step", {}).get("step"),
-            "recommended_route": result.get("recommended_step", {}).get("route"),
-            "owner_gate_active": result.get("owner_gate", {}).get("active", False),
-            "draft_candidates": len(result.get("draft_candidates", [])),
-            "controlled_mutation_enabled": False,
-            "writes_enabled": False,
-            "execute_allowed": False,
-        }
-        return make_response(
-            ok=not bool(result.get("blocking_reasons")),
-            verdict=str(result.get("verdict") or Verdict.PASS),
-            operation=operation,
-            dry_run=True,
-            actor=_actor_payload(actor),
-            data=result,
-            summary=summary,
-            planned_writes=[],
-            planned_moves=[],
-            warnings=list(result.get("warnings", [])),
-            blocking_reasons=list(result.get("blocking_reasons", [])),
-            needs_owner_reasons=list(result.get("needs_owner_reasons", [])),
-            owner_confirmation_required=bool(result.get("owner_gate", {}).get("active", False)),
-            owner_confirmation_reasons=list(result.get("owner_gate", {}).get("reasons", [])) + list(result.get("owner_gate", {}).get("conflicts", [])),
-            execute_allowed=False,
-            execute_blocking_reasons=["AIPOS-75 planner loop MVP is a coordinator preview; use existing controlled panels for mutations."],
-            dry_run_token=None,
-            safety_notice=str(result.get("safety_notice") or READ_SAFETY_NOTICE),
-            errors=[],
-        )
-    except Exception as exc:
-        return _normalize_exception(operation, exc, dry_run=True)
 
 
 def get_context_pack_preview(

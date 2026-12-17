@@ -54,9 +54,10 @@ exit "$overall"
 
 # ---- 声明行(只减不增; 一行一条, 按目标排序, 便于并行卡各删不同行时 git 行级合并) ----
 # lybra-runall: discover
-# lybra-runall: exclude tests/playwright/board.visual.spec.js 需 Playwright 浏览器(npm run test:visual), 非常驻夹具环境
+# AIPOS-F314 返工 1: 本仓残留的 task_cards/AIPOS-274/test_verify_bench.py 直接测试已随看板删除的 tools/aipos_cli/verify_bench.py(被测模块已不存在, 收集即错);
+#   该文件不在本卡 lane.paths(lane = web/ tools/ schema/ pyproject.toml tests/), 执行体无权删 → 暂以 exclude 声明(不静默, 执行器逐条打印), 待顾问裁定 git rm 该文件后删本行。
+# lybra-runall: exclude task_cards/AIPOS-274/test_verify_bench.py 被测模块 tools/aipos_cli/verify_bench.py 已随看板删除(AIPOS-F314); 文件在本卡 lane 外, 待顾问裁定删除
 # ---- 已知存量失败(gap #59; AIPOS-F109 盘点: main bf7623c 隔离 HOME 下同败; 只许删——转绿即红, 删行) ----
-# lybra-runall: known-failure tests/i18n-bilingual-stability.test.js
 # lybra-runall: known-failure tests/test_aipos_316_guards.py::test_internal_modules_reject_direct_invocation
 # lybra-runall: known-failure tests/test_aipos_316_guards.py::test_rotate_blocks_on_lost_bindings
 # lybra-runall: known-failure tests/test_aipos_343_contract_section_no_silent_swallow.py::TestContractSectionErrorPropagation::test_no_policies_causes_block_not_silent_omission
@@ -101,13 +102,6 @@ exit "$overall"
 # lybra-runall: known-failure tools/aipos_cli/tests/test_authority_scanner.py::AuthorityScannerTests::test_fs_injected_pending_orphan_is_quarantined_without_dosing_valid_task
 # lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::BoardAdapterTests::test_adapter_module_does_not_require_subprocess
 # lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::BoardAdapterTests::test_queue_claim_dry_run_returns_envelope
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_explicit_valid_workspace_used_directly_not_ancestor
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_home_layout
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_home_layout_positive_truth_identity_and_content
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_legacy_2projects_no_longer_resolved
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_neither_layout_fails_loud_governance_not_found
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_real_ambiguity_fails_closed
-# lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter.py::GovernanceResolutionTests::test_stray_2projects_ignored_home_used
 # lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter_execute_integration.py::BoardAdapterExecuteIntegrationTests::test_draft_publish_flow_and_failures
 # lybra-runall: known-failure tools/aipos_cli/tests/test_board_adapter_execute_integration.py::BoardAdapterExecuteIntegrationTests::test_return_derive_backref_body_survives
 # lybra-runall: known-failure tools/aipos_cli/tests/test_confirm_client.py::ConfirmClientTests::test_claim_args_from_task_drive_a_real_confirm
@@ -330,9 +324,3 @@ exit "$overall"
 # lybra-runall: known-failure tools/mcp_server/tests/test_token_projects_gate_inert.py::TokenProjectsGateInertTests::test_flip_case_projects_mismatch_still_allows
 # lybra-runall: known-failure tools/mcp_server/tests/test_token_projects_gate_inert.py::TokenProjectsGateInertTests::test_scope_decision_identical_with_and_without_projects
 # lybra-runall: known-failure tools/test_schema_loader.py::test_load_schemas
-# lybra-runall: known-failure web/board/tests/test_board_adapter_contract.py::BoardAdapterContractTests::test_aipos261f2_three_state_pills_and_dossier_closed_signal
-# lybra-runall: known-failure web/board/tests/test_four_area_i18n.py::FourAreaI18nTests::test_four_area_static_headings_have_i18n_ids_and_zh_default
-# lybra-runall: known-failure web/board/tests/test_four_area_i18n.py::FourAreaI18nTests::test_record_content_is_not_translated
-# lybra-runall: known-failure web/board/tests/test_local_read_api.py::LocalReadApiTests::test_governance_route_handles_missing_files_as_warn
-# lybra-runall: known-failure web/board/tests/test_local_read_api.py::LocalReadApiTests::test_governance_route_reads_lybra_project_docs_without_writing
-# lybra-runall: known-failure web/board/tests/test_local_read_api.py::LocalReadApiTests::test_planner_drafts_review_route_lists_metadata_without_writing

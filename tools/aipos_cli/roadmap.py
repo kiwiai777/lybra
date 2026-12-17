@@ -789,28 +789,6 @@ def card_artifacts(governance_root: str | Path, metadata: dict[str, Any], *, cri
     return out
 
 
-def artifact_file(governance_root: str | Path, task_id: str, name: str) -> Path | None:
-    """看板取图判定(唯一): 卡 task_id 的卡面 artifacts 声明匹配到、在卡产物落点内、后缀属 image_suffixes 的文件(name = 落点内相对名)。
-    其余(卡不存在 / 未声明 / 不在落点 / 非图片)= None。只读。"""
-    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
-    from tools.aipos_cli.task_loader import AmbiguousTaskCard, find_task_card
-
-    root = Path(governance_root)
-    try:
-        path, _state = find_task_card(root, str(task_id))
-        if path is None:
-            return None
-        meta, _body = require_frontmatter(path)
-    except (AmbiguousTaskCard, FrontmatterReadError, OSError, ValueError):
-        return None
-    view = card_artifacts(root, meta)
-    for entry in view["entries"]:
-        for item in entry["files"]:
-            if item["name"] == name and item["media"] == "image":
-                return card_artifact_dir(root, str(task_id)) / item["name"]
-    return None
-
-
 # ---------------------------------------------------------------------------
 # AIPOS-F175 件③: Owner 抽查结论(`lybra roadmap verify`; 写既有 owner_verifications 记录 + 不符起草修复卡)
 # ---------------------------------------------------------------------------

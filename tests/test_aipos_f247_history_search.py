@@ -5,18 +5,19 @@ product commands (`lybra project new`, `lybra project freeze-legacy`): a custome
 cards carrying gate-shaped return / verdict / closure records, report files and an audit card, one frozen manual-era card; and a
 second project. Project / instance / card names are rig values (the product hard-codes none). The board runs in a thread of the test
 process and is shut down afterwards. No real credential, no real governance root, no real gate.
+
+AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so the history page cases (page = same search result, expanded
+content over the page, project page links, page budget / declarations, credential masking on the page) were removed with it. Kept: the
+`lybra history search` CLI cases and the index cases (racy window, incremental rebuild and freshness, truth record keeps only the
+card's own truth); the credential-masking case is driven by the rig (CLI output / search / index) instead of the page (返工 1 件③①-1).
 """
 from __future__ import annotations
 
 import json
 import os
-import re
 import sys
-import threading
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -26,8 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f73d_loop_driver import _write, init_governance_repo  # noqa: E402  - single source of rig helpers
 from test_aipos_f171_roadmap_board_readonly import _cli  # noqa: E402
-from test_aipos_f181_board_usability import _free_port, _get  # noqa: E402
-from test_aipos_f246_board_home import _enroll, forbidden_hits, visible_text  # noqa: E402
+from test_aipos_f246_board_home import _enroll  # noqa: E402  — 信封登记构件(AIPOS-F314: 页面文本守卫 visible_text / forbidden_hits 已随看板删除)
 
 C, O = "f247-cust", "f247-other"  # rig project names
 ADV_X, ADV_Y, ADV_O = f"advisor-x.{C}.h1", f"advisor-y.{C}.h1", f"advisor.{O}.h1"
@@ -96,9 +96,9 @@ def _closed(gov: Path, project: str, task_id: str, *, title: str, owner: str, go
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from tools.aipos_cli.project_upgrade import clear_badge_cache
+    from tools.aipos_cli import project_upgrade as _pu  # AIPOS-F314 返工 1: clear_badge_cache 随看板升级页删除, 夹具直接清缓存
 
-    clear_badge_cache()
+    _pu._BADGE_CACHE.clear()
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -129,46 +129,14 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return {"home": hroot, "gc": gc, "go": go, "tmp": tmp_path, "user_home": home}
 
 
-@pytest.fixture
-def board(rig):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'], token_ref='owner-fixture')}"
-    serve_root = rig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=rig["home"], session_store=store, connection_paths=[],
-        board_audit_log_path=rig["tmp"] / "board-runtime" / "audit.jsonl"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**rig, "base": f"http://127.0.0.1:{server.server_address[1]}", "cookie": cookie}
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-
-
-def _page(b, path: str) -> str:
-    status, page, _h = _get(b, path)
-    assert status == 200, (path, page[:400])
-    assert "rp-page-error" not in page, page[-800:]
-    return page
-
-
 def _search_json(rig, *argv: str) -> tuple[int, dict]:
     rc, out, err = _cli("history", "search", *argv, "--home-root", str(rig["home"]), "--json")
     assert rc in (0, 1), out + err
     return rc, json.loads(out)
 
 
-def _hits(page: str) -> list[str]:
-    return re.findall(r'<details class="hs-hit" data-task-id="([^"]+)"', page)
-
-
 # ===========================================================================
-# item 1 / 2: CLI search (AND, Chinese substring, filters, audit cards folded in, legacy) + page = same result
+# item 1: CLI search (AND, Chinese substring, filters, audit cards folded in, legacy)
 # ===========================================================================
 
 def test_item1_cli_keywords_and_filters(rig):
@@ -216,81 +184,20 @@ def test_item1_cli_keywords_and_filters(rig):
     assert rc == 0 and "X-10" in out and "做了什么: 解绑再绑定离线跑通" in out and "审计: 审计通过, 共 1 轮" in out
 
 
-def test_item2_page_equals_cli_and_filters(board):
-    for argv, query in (((), ""), (("解绑",), "q=" + quote("解绑")), (("签名",), "q=" + quote("签名")),
-                        (("签名", "--project", C), "q=" + quote("签名") + f"&project={C}"),
-                        (("--rejected-once",), "rejected=1"), (("解绑", "--legacy", "only"), "q=" + quote("解绑") + "&legacy=only"),
-                        (("--advisor", ADV_Y), f"advisor={quote(ADV_Y)}"), (("--since", "30d"), "since=30d")):
-        _rc, res = _search_json(board, *argv)
-        page = _page(board, f"/owner/history?{query}")
-        _show(f"[item2 CLI {argv} = page ?{query}] {[r['task_id'] for r in res['results']]} / {_hits(page)}")
-        assert _hits(page) == [r["task_id"] for r in res["results"]], (argv, query)
-    page = _page(board, "/owner/history?q=" + quote("解绑 再绑定"))
-    hit = re.search(r'<details class="hs-hit".*?</details>', page, re.S).group(0)
-    _show(f"[item2 page hit raw] {hit}")
-    assert ' open>' in hit and "<mark>解绑再绑定</mark>" in hit  # adjacent hits of two keywords merge into one highlight
-    assert "2 天" not in hit and "审计通过" in hit and 'class="hs-id">X-10<' in hit
-    for label in ("做了什么", "怎么验证", "审计", "产物"):
-        assert f"<dt>{label}</dt>" in hit, label
-    assert 'data-nav="history" aria-current="page"' in page and 'name="q" value="解绑 再绑定"' in page
-    none = _page(board, "/owner/history?q=" + quote("没有这个词"))
-    assert 'class="hs-none"' in none and "换个说法" in none and 'data-total="0"' in none
-    chips = _page(board, f"/owner/history?project={C}")
-    adv = re.search(r'<div class="hs-filters" data-filters="advisor">.*?</div>', chips, re.S)
-    assert adv is not None and "advisor=" in adv.group(0)  # two enrolled advisors -> advisor chips for the chosen project
-    bad = _page(board, "/owner/history?since=yesterday")
-    assert "筛选参数不对" in bad
-    en = _page(board, "/owner/history?lang=en&q=" + quote("解绑"))
-    assert "History &amp; audit" in en and "Audit passed" in en
+def test_credential_values_masked_in_history(rig):
+    """Report text shown by the history CLI passes the ingest credential judgement (artifact_ingest.credential_redact = credential_hits'
+    matcher): the value is masked, and the index only holds the masked text (searching the value finds nothing).
+    AIPOS-F314 返工 1(件③①-1): 原用例驱动方为看板 board 夹具(页面断言随 web/ 删除), 现以 rig 夹具驱动, 保留 CLI / 数据层三条打码断言。"""
+    value = "Zq7" + "Kw9mPlq4"
+    rc, res = _search_json(rig, "--project", O)
+    cmd = res["results"][0]["verification"]["entries"][0]["command"]
+    _show(f"[credential mask] {cmd}")
+    assert value not in cmd and "[已打码]" in cmd and "--password=" in cmd
+    rc, res = _search_json(rig, value)
+    assert rc == 1 and res["total"] == 0
+    from tools.aipos_cli.history_search import index_path
 
-
-# ===========================================================================
-# item 3: expanded content = the one derivation (history_search.card_entry over the existing parsers)
-# ===========================================================================
-
-def test_item3_expanded_content_from_the_existing_parsers(board, monkeypatch):
-    from tools.aipos_cli import history_search, next_resolver, roadmap_drift
-
-    calls = {"summary": 0, "evidence": 0}
-    real_summary, real_evidence = next_resolver.extract_return_summary_text, roadmap_drift.card_evidence
-
-    def summary_spy(content, source=None, *, paragraph=False):
-        calls["summary"] += 1
-        return real_summary(content, source, paragraph=paragraph)
-
-    def evidence_spy(root, card, truth, criterion=None):
-        calls["evidence"] += 1
-        return real_evidence(root, card, truth, criterion)
-
-    monkeypatch.setattr(next_resolver, "extract_return_summary_text", summary_spy)
-    monkeypatch.setattr(roadmap_drift, "card_evidence", evidence_spy)
-    from tools.aipos_cli.next_resolver import _verdict_reason_excerpt
-    from tools.aipos_cli.task_loader import find_task_card
-
-    path, state = find_task_card(board["gc"], "X-11")
-    entry = history_search.card_entry(board["gc"], path, state)
-    _show(f"[item3 card_entry X-11] {json.dumps(entry, ensure_ascii=False)} calls={calls}")
-    assert calls["summary"] >= 1 and calls["evidence"] == 1
-    verdict_path = board["gc"] / entry["audit"]["record_ref"]
-    from tools.aipos_cli.frontmatter import require_frontmatter
-
-    assert entry["audit"]["summary"] == history_search._plain(
-        _verdict_reason_excerpt(verdict_path, require_frontmatter(verdict_path)[0], workspace_root=board["gc"]), 400)
-    rc, res = _search_json(board, "SIGNED")
-    cli = res["results"][0]
-    assert {k: cli[k] for k in ("done", "verification", "audit", "artifacts", "return_ref")} == \
-        {k: entry[k] for k in ("done", "verification", "audit", "artifacts", "return_ref")}
-    page = _page(board, "/owner/history?q=SIGNED")
-    assert entry["done"] in visible_text(page) and entry["audit"]["reject_reason"] in visible_text(page)
-    y = _search_json(board, "--advisor", ADV_Y)[1]["results"][0]
-    assert y["verification"]["entries"] == [] and y["verification"]["excerpt"] == "真机录屏 + 日志核对"
-    doc = _page(board, f"/owner/history?project={C}&task=X-11&doc=audit&q=SIGNED")
-    _show(f"[item3 audit report view raw] {re.search(r'<div class=.hs-doc.*?</div>', doc, re.S).group(0)[:600]}")
-    assert 'data-doc="audit"' in doc and "独立重跑构建通过 第 2 轮" in doc and "回到检索结果" in doc
-    ret = _page(board, f"/owner/history?project={C}&task=X-11&doc=return")
-    assert 'data-doc="return"' in ret and "签名包构建成功" in ret and "commit_sha" not in visible_text(ret)
-    nope = _page(board, f"/owner/history?project={C}&task=..%2F..%2Fproject.json&doc=return")
-    assert "这份报告找不到" in nope and "hs-doc" not in nope  # only the report the derivation names, never a path from the URL
+    assert value not in index_path(O, rig["go"]).read_text(encoding="utf-8")
 
 
 # ===========================================================================
@@ -387,67 +294,7 @@ def test_item4_truth_record_keeps_only_the_cards_own_truth(rig):
 
 
 # ===========================================================================
-# item 4 (move): project page no longer lists closed cards; 「历史存量」 only in the history page filters; nav
+# items 2 / 3 / 4 (move) board history page = CLI result, expanded content over the page, project page links,
+# page budget / declarations, credential masking on the page — AIPOS-F314: the board under web/ has been removed entirely, so
+# these page-level cases were removed with it (the CLI search and the index are still covered above).
 # ===========================================================================
-
-def test_item4_project_page_links_history_and_words(board):
-    from tools.aipos_cli.board_home import home_declaration
-
-    cards = _page(board, f"/owner/project?project={C}&view=cards")
-    closed = re.findall(r'<p class="rp-closed" data-closed="(\d+)"><a href="([^"]+)">([^<]+)</a></p>', cards)
-    _show(f"[item4 cards view closed links] {closed}")
-    assert closed and all("/owner/history?project=" in href for _n, href, _t in closed)
-    assert "X-10" not in visible_text(cards) and "rp-row" not in "".join(re.findall(r'<p class="rp-closed".*?</p>', cards))
-    assert 'data-nav="engineering" aria-current="page"' in cards
-    brief = _page(board, f"/owner/project?project={C}")
-    assert 'data-link="history"' in brief and f"/owner/history?project={C}" in brief
-    home = _page(board, "/owner/home")
-    for page in (home, brief, cards):
-        assert "历史存量" not in visible_text(page)
-    nav = re.search(r'<header class="rp-nav">.*?</header>', home, re.S).group(0)
-    assert 'href="/owner/history" data-nav="history"' in nav
-    hist = _page(board, "/owner/history")
-    filters = "".join(re.findall(r'<div class="hs-filters".*?</div>', hist, re.S))
-    outside = hist.replace(filters, "")
-    assert "历史存量" in visible_text(filters) and "历史存量" not in visible_text(outside)
-    words = [w for w in home_declaration()["forbidden_words"] if w != "历史存量"]
-    hits = forbidden_hits(outside, words, include_authored=False)
-    _show(f"[item4 history page interface forbidden words (except the legacy filter)] {hits}")
-    assert hits == []
-
-
-def test_page_budget_and_declarations(board):
-    from tools.aipos_cli.board_pages import pages_declaration
-    from tools.aipos_cli.history_search import declaration, legacy_choices
-
-    decl = pages_declaration()
-    page = _page(board, "/owner/history")
-    assert len(page.encode("utf-8")) <= int(decl["history"]["page_budget_bytes"])
-    assert decl["pages"]["history"] == "/owner/history" and "history" in decl["home"]["nav"]
-    verb = declaration()
-    assert verb["parameters"]["properties"]["legacy"]["$enum"] == "history_legacy_filter"
-    assert sorted(legacy_choices()) == ["exclude", "include", "only"]
-    from web.board.app import _I18N_TEMPLATES
-
-    keys = {k for k in _I18N_TEMPLATES["zh"] if k.startswith("hs_")}
-    assert keys == {k for k in _I18N_TEMPLATES["en"] if k.startswith("hs_")}
-    from tools.aipos_cli.history_search import VERDICT_WORDS
-
-    assert {f"hs_verdict_{w}" for w in VERDICT_WORDS} <= keys
-
-
-def test_credential_values_masked_in_history(board):
-    """Report text shown by the history (CLI and page) passes the ingest credential judgement (artifact_ingest.credential_redact =
-    credential_hits' matcher): the value is masked, and the index only holds the masked text (searching the value finds nothing)."""
-    value = "Zq7" + "Kw9mPlq4"
-    rc, res = _search_json(board, "--project", O)
-    cmd = res["results"][0]["verification"]["entries"][0]["command"]
-    _show(f"[credential mask] {cmd}")
-    assert value not in cmd and "[已打码]" in cmd and "--password=" in cmd
-    page = _page(board, f"/owner/history?project={O}")
-    assert value not in page and "[已打码]" in page
-    rc, res = _search_json(board, value)
-    assert rc == 1 and res["total"] == 0
-    from tools.aipos_cli.history_search import index_path
-
-    assert value not in index_path(O, board["go"]).read_text(encoding="utf-8")

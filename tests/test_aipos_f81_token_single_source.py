@@ -141,17 +141,20 @@ def test_audit_helpers_token_and_metadata_from_same_active_entry(tmp_path, monke
     assert ctx["agent_instance"] == "audit.lybra.kiwiai-dev"
 
 
-def test_board_login_any_role_fallback_skips_retired(tmp_path):
-    from tools.aipos_cli.board_login import load_role_token
+def test_any_role_fallback_skips_retired(tmp_path):
+    """AIPOS-F314 返工 1: board_login.load_role_token 随看板登录客户端整体删除; 其「任意角色兜底」本就委托
+    token_resolver.select_token_entry(any_role=True)(排除 retired), 改为直接测单源。"""
+    from tools.aipos_cli.token_resolver import TOKEN_ENTRY_FIELDS, load_connection_tokens, select_token_entry
 
     old, new = _tok("hbj-old"), _tok("hbj-new")
     conn = _station(tmp_path, [
         _entry(old, role="hbj-coder", instance="exec.chris-huibojin.mac", retired=True),
         _entry(new, role="hbj-coder", instance="exec.chris-huibojin.mac"),
     ]) / ".lybra" / "connection.json"
-    tok, role = load_role_token(conn)
-    print(f"board_login any-role fallback → {fp(tok)} role={role}")
-    assert fp(tok) == fp(new), f"board_login 取到 {fp(tok)}, 期望 {fp(new)}"
+    entry = select_token_entry(load_connection_tokens(conn), any_role=True, source=str(conn))
+    tok, role = str(entry[TOKEN_ENTRY_FIELDS["token"]]).strip(), str(entry.get(TOKEN_ENTRY_FIELDS["role"]))
+    print(f"any-role fallback → {fp(tok)} role={role}")
+    assert fp(tok) == fp(new), f"any-role 兜底取到 {fp(tok)}, 期望 {fp(new)}"
     assert role == "hbj-coder"
 
 

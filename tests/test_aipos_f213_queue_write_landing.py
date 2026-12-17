@@ -201,7 +201,7 @@ def test_item1_one_shell_shared_by_cli_gate_owner_decide() -> None:
     assert "land_after_write" in _calls_in(inbox, "decide") and "land_after_write" in _calls_in(ba, "execute_dry_run")
     assert "land_after_write" in _calls_in(tools, "lybra_queue_withdraw_confirm")
     grep = subprocess.run(["git", "grep", "-n", "-E", r"def (_land_queue_write|_queue_write_paths|_land)\(", "--", "tools/aipos_cli/*.py",
-                           "tools/mcp_server/*.py", "web/board/*.py"],
+                           "tools/mcp_server/*.py"],  # AIPOS-F314: web/board/*.py 已随看板删除
                           cwd=REPO_ROOT, capture_output=True, text=True).stdout
     direct = sorted(f"{p.relative_to(REPO_ROOT)}:{c.lineno}" for p in (cli, inbox, tools)
                     for c in ast.walk(ast.parse(p.read_text(encoding="utf-8"))) if isinstance(c, ast.Call)

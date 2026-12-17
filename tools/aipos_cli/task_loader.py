@@ -503,12 +503,11 @@ def load_task_by_path(task_path: str, repo_root: Path | None = None) -> dict[str
 # Read-scope memos (request_memo / lookup_scope_memo / the card index) keep the truth their value was derived from, so cached
 # derivations sharing one request's memos each still record everything they depend on.
 # One derivation per key at a time (single flight): a request that finds a stale result while it is being re-derived waits for that
-# (bounded) instead of deriving it twice. AIPOS-F249 件②: the board server re-derives the most recently served pages in the
-# background after their truth changed (start_truth_refresher, declared verbs.schema board_readonly_pages.truth_refresh), so a
-# request usually finds the latest result already derived; a request never gets a result whose truth is known to have changed.
-# Off unless the board server process switches it on (enable_truth_cache, web.board.app.run_server): CLI, gate and in-process
-# callers compute every call as before. Process memory only, bounded (least-recently-used), one lock; every caller gets its own
-# deep copy.
+# (bounded) instead of deriving it twice. A request never gets a result whose truth is known to have changed.
+# AIPOS-F314 返工 1: the board server (the only process that switched the cache on: enable_truth_cache / F249 件② background refresher
+# start_truth_refresher, declared board_readonly_pages.truth_refresh) went with web/, so did those entry points; no process switches the
+# in-process result cache on any more (CLI, gate and in-process callers compute every call, as before). Process memory only, bounded
+# (least-recently-used), one lock; every caller gets its own deep copy.
 # ---------------------------------------------------------------------------
 
 import hashlib as _hashlib
@@ -531,8 +530,6 @@ _TRUTH_YOUNG_CONTENT_MAX_BYTES = 4 * 1024 * 1024
 _TRUTH_ENTRIES: "_OrderedDict[tuple[Any, ...], dict[str, Any]]" = _OrderedDict()
 _TRUTH_INFLIGHT: dict[tuple[Any, ...], _threading.Event] = {}
 #: AIPOS-F249 件②: top-level derivations served to requests (most recent last) = what the background refresher keeps fresh
-_TRUTH_PAGES: "_OrderedDict[tuple[Any, ...], Callable[[], Any]]" = _OrderedDict()
-_TRUTH_REFRESH: dict[str, Any] = {"thread": None, "stop": None, "decl": None, "last": {}}
 _TRUTH_STATS: dict[str, Any] = {}
 _REAL_STAT = os.stat
 _MISSING = object()
@@ -744,32 +741,6 @@ def _truth_clock_observer(kind: str, moment: datetime) -> None:
             tracker.valid_until = stamp
 
 
-def enable_truth_cache(enabled: bool = True) -> None:
-    """Board server switch (web.board.app.run_server). Installs the os.stat recorder, the audit hook and the clock observer once per
-    process (audit hooks cannot be removed; all three only read a ContextVar outside a cached derivation); enabled=False = compute
-    every call again, stop the background refresher and drop the stored results, the served pages and the counters."""
-    if enabled:
-        _install_truth_hooks()
-    else:
-        stop_truth_refresher()
-    with _TRUTH_LOCK:
-        _TRUTH_STATE["enabled"] = bool(enabled)
-        if not enabled:
-            _TRUTH_ENTRIES.clear()
-            _TRUTH_PAGES.clear()
-            _TRUTH_REFRESH["last"] = {}
-            _reset_truth_stats()
-
-
-def truth_cache_stats() -> dict[str, Any]:
-    """Counters for the board perf log (hits / misses / stored / not stored and the last reason, the last truth seen changed, entries;
-    AIPOS-F249: waits on an in-flight derivation, background re-derivations and their seconds, results bounded to the minute by a plain
-    clock read and the last such read's call site, served pages kept fresh)."""
-    with _TRUTH_LOCK:
-        return {**_TRUTH_STATS, "entries": len(_TRUTH_ENTRIES), "pages": len(_TRUTH_PAGES), "enabled": bool(_TRUTH_STATE["enabled"]),
-                "refresher": _TRUTH_REFRESH["thread"] is not None}
-
-
 @contextmanager
 def truth_external_read(inputs: Callable[[], Any] | None = None) -> Iterator[None]:
     """Declare the subprocess(es) run inside as accounted for: their outcome is fixed by the paths ``inputs()`` returns (recorded
@@ -973,8 +944,7 @@ def _derive(key: tuple[Any, ...], compute: Callable[[], Any], changed: str | Non
 
 
 def _wait_seconds() -> float:
-    decl = _TRUTH_REFRESH["decl"]
-    return float(decl["max_wait_seconds"]) if decl else 30.0
+    return 30.0  # F245 single-flight bounded wait (F249 件② declared value went with the board refresher, AIPOS-F314 返工 1)
 
 
 def _resolve(key: tuple[Any, ...], compute: Callable[[], Any]) -> tuple[dict[str, Any], Any]:
@@ -1015,10 +985,12 @@ def _resolve(key: tuple[Any, ...], compute: Callable[[], Any]) -> tuple[dict[str
                 event.set()
 
 
-def truth_cached(key: tuple[Any, ...], compute: Callable[[], Any], *, page: bool = False) -> Any:
+def truth_cached(key: tuple[Any, ...], compute: Callable[[], Any]) -> Any:
     """AIPOS-F245 件①: compute() through the truth-fingerprinted result cache (see the section comment). Off = compute().
-    AIPOS-F249: nested inside another cached derivation = that one depends on this result's value; page=True (a board page's data)
-    called from a request (no enclosing derivation, not the refresher) = a served page the background refresher keeps fresh."""
+    AIPOS-F249: nested inside another cached derivation = that one depends on this result's value.
+    AIPOS-F314 返工 1: 看板后台刷新器(F249 件② start_truth_refresher / truth_refresh_pass)与开关 enable_truth_cache 随看板服务删除;
+    本进程内结果缓存自此无进程再开(开关已删, _TRUTH_STATE.enabled 恒 False = 每次照算), 只留 truth_record / truth_identity_changed
+    等真相记录器(F247 历史索引在盘外复用)。"""
     if not _TRUTH_STATE["enabled"]:
         return compute()
     parent = _TRUTH_TRACKER.get()
@@ -1037,116 +1009,7 @@ def truth_cached(key: tuple[Any, ...], compute: Callable[[], Any], *, page: bool
             parent.children.setdefault(key, entry["digest"])
         else:
             parent.refused.extend(entry["refused"] or [f"nested {key[0]} not stored"])
-    elif page and _threading.current_thread() is not _TRUTH_REFRESH["thread"]:
-        _note_page(key, compute)
     return fresh if fresh is not _MISSING else _thaw(entry)
-
-
-# ---------------------------------------------------------------------------
-# AIPOS-F249 件②: background refresher (board server only). The most recently served pages (top-level cached derivations, at most
-# declared max_pages) are checked every check_interval_seconds; a page whose truth changed (or whose time judgment flipped) is derived
-# again in the background, at most once per debounce_seconds (changes inside that window are merged into the next derivation). A
-# request that meets a stale page being re-derived waits for it (at most max_wait_seconds, then derives it itself); a request never
-# gets a result whose truth is known to have changed. Declared in verbs.schema board_readonly_pages.truth_refresh; missing = no
-# refresher (requests derive on demand, as F245).
-# ---------------------------------------------------------------------------
-
-_REFRESH_KEYS = ("check_interval_seconds", "debounce_seconds", "max_wait_seconds", "max_pages")
-
-
-def truth_refresh_declaration(decl: dict[str, Any] | None) -> dict[str, Any] | None:
-    """verbs.schema board_readonly_pages.truth_refresh (fail-closed when present: every key a positive number, max_pages an integer);
-    None / missing = no background refresher."""
-    from tools.schema_loader import SchemaLoadError
-
-    spec = (decl or {}).get("truth_refresh")
-    if spec is None:
-        return None
-    if not isinstance(spec, dict) or any(k not in spec for k in _REFRESH_KEYS):
-        raise SchemaLoadError(f"verbs.schema.json board_readonly_pages.truth_refresh 未声明齐 {list(_REFRESH_KEYS)}")
-    for k in _REFRESH_KEYS:
-        if not isinstance(spec[k], (int, float)) or isinstance(spec[k], bool) or spec[k] <= 0:
-            raise SchemaLoadError(f"board_readonly_pages.truth_refresh.{k} 须为正数")
-    if not isinstance(spec["max_pages"], int):
-        raise SchemaLoadError("board_readonly_pages.truth_refresh.max_pages 须为正整数")
-    return spec
-
-
-def _note_page(key: tuple[Any, ...], compute: Callable[[], Any]) -> None:
-    decl = _TRUTH_REFRESH["decl"]
-    limit = int(decl["max_pages"]) if decl else 8
-    with _TRUTH_LOCK:
-        _TRUTH_PAGES[key] = compute
-        _TRUTH_PAGES.move_to_end(key)
-        while len(_TRUTH_PAGES) > limit:
-            _TRUTH_PAGES.popitem(last=False)
-
-
-def truth_refresh_pass() -> int:
-    """One background pass: every served page still current is left alone; a stale one is derived again (unless it was derived in the
-    background less than debounce_seconds ago). Returns how many pages were derived. One request-level read scope per pass (the pages
-    share the governance roots' card indexes, as one request would)."""
-    decl = _TRUTH_REFRESH["decl"] or {"debounce_seconds": 5}
-    with _TRUTH_LOCK:
-        pages = list(_TRUTH_PAGES.items())
-    derived = 0
-    token = _TRUTH_PASS.set({})
-    try:
-        with read_request_scope():
-            for key, compute in reversed(pages):  # most recently served first
-                with _TRUTH_LOCK:
-                    entry = _TRUTH_ENTRIES.get(key)
-                if entry is not None and _entry_stale(entry, _pass_memo()) is None:
-                    continue
-                last = _TRUTH_REFRESH["last"].get(key)
-                if last is not None and _time.monotonic() - last < float(decl["debounce_seconds"]):
-                    continue
-                started = _time.perf_counter()
-                _resolve(key, compute)
-                _TRUTH_REFRESH["last"][key] = _time.monotonic()
-                derived += 1
-                with _TRUTH_LOCK:
-                    _TRUTH_STATS["refreshed"] += 1
-                    _TRUTH_STATS["refresh_seconds"] = round(_TRUTH_STATS["refresh_seconds"] + _time.perf_counter() - started, 3)
-    finally:
-        _TRUTH_PASS.reset(token)
-    return derived
-
-
-def _refresh_loop(stop: _threading.Event, interval: float) -> None:
-    while not stop.wait(interval):
-        try:
-            truth_refresh_pass()
-        except Exception as exc:  # noqa: BLE001 - the refresher thread must survive; requests still derive on demand (named on stderr)
-            print(f"Warning: board truth refresher pass failed (requests derive on demand): {type(exc).__name__}: {exc}",
-                  file=_sys.stderr, flush=True)
-
-
-def start_truth_refresher(declaration: dict[str, Any] | None) -> bool:
-    """Start the background refresher (board server, after enable_truth_cache). declaration = truth_refresh_declaration(...); None =
-    not started (False). Idempotent."""
-    if declaration is None or not _TRUTH_STATE["enabled"]:
-        return False
-    with _TRUTH_LOCK:
-        if _TRUTH_REFRESH["thread"] is not None:
-            return True
-        _TRUTH_REFRESH["decl"] = dict(declaration)
-        stop = _threading.Event()
-        thread = _threading.Thread(target=_refresh_loop, args=(stop, float(declaration["check_interval_seconds"])),
-                                   name="board-truth-refresh", daemon=True)
-        _TRUTH_REFRESH.update(thread=thread, stop=stop)
-    thread.start()
-    return True
-
-
-def stop_truth_refresher() -> None:
-    with _TRUTH_LOCK:
-        thread, stop = _TRUTH_REFRESH["thread"], _TRUTH_REFRESH["stop"]
-        _TRUTH_REFRESH.update(thread=None, stop=None, decl=None)
-    if stop is not None:
-        stop.set()
-    if thread is not None and thread is not _threading.current_thread():
-        thread.join(timeout=60)
 
 
 # ---------------------------------------------------------------------------

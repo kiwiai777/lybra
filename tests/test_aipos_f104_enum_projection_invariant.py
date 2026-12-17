@@ -45,7 +45,6 @@ WATCHED_SUBSET_THRESHOLD = {"queue_state": 3, "task_class": 2, "role_category": 
 SEMANTIC_SUBSETS: dict[tuple[str, str, tuple[str, ...]], str] = {
     ("tools/aipos_cli/finalize.py", "queue_state", ("claimed", "completed", "pending")): "取卡摘要的查找范围(语义子集)",
     ("tools/aipos_cli/next_resolver.py", "queue_state", ("blocked", "claimed", "pending")): "活跃卡扫描范围(语义子集)",
-    ("tools/aipos_cli/board_login.py", "role_category", ("auditor", "executor", "owner", "owner-dispatch")): "看板登录角色偏好序",
     ("tools/aipos_cli/onboarding.py", "role_category", ("advisor", "auditor", "executor")): "接入向导生成的三工位实例",
     ("tools/aipos_cli/workstation_wiring.py", "role_category", ("advisor", "auditor", "executor")): "有 harness 循环的角色类(LOOP_ROLE_CLASSES)",
 }
@@ -145,13 +144,13 @@ class QueueStateProjectionTest(unittest.TestCase):
                 task_loader._queue_state_projection("queue_dir")
 
     def test_former_copies_reference_projection(self) -> None:
-        """M7 原 7 处副本(+ validator / deployment_authorization 两处同类)已改引用投影, 不再出现手写集合。"""
+        """M7 原 7 处副本(+ validator / deployment_authorization 两处同类)已改引用投影, 不再出现手写集合(AIPOS-F314: 看板副本站点已随 web/ 删除)。"""
         expectations = {
             "tools/aipos_cli/task_loader.py": "QUEUE_STATES = _queue_state_projection(\"queue_dir\")",
             "tools/aipos_cli/workspace_config.py": "for state in QUEUE_SKELETON_STATES:",
             "tools/aipos_cli/orchestration_summary_preview.py": "from tools.aipos_cli.task_loader import QUEUE_STATES",
             "tools/aipos_cli/brief.py": "from tools.aipos_cli.task_loader import QUEUE_STATES",
-            "web/board/app.py": "for state in QUEUE_STATES:",
+            # AIPOS-F314(Phase 5-3): web/board/app.py 副本站点已随 web/ 整体删除
             # flow_description 的队列副本随 AIPOS-F101 件① 删除第二推导核(_infer_task_status 等)一并消失, 不再是副本站点
             # AIPOS-F117 件①: project_structure 导入不再自建队列骨架(委托 scaffold_project, 上一行 workspace_config 站点); 只剩导出计数读投影
             "tools/aipos_cli/project_structure.py": "from tools.aipos_cli.task_loader import QUEUE_STATES, queue_root_for",

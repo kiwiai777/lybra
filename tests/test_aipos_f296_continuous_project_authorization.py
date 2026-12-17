@@ -168,8 +168,7 @@ def test_b_observe_soft_threshold_allows_all_cards_and_emits_non_blocking_notice
 
     rows, _mig = eb._authorization_view(o.gov, now=None)
     assert len(rows) == 1 and rows[0]["quota_mode"] == "observe" and rows[0]["continuous"] is True
-    html_out = eb._authorization_html({"project": "lybra", "authorizations": rows, "migration": None}, owner=False)
-    assert "模式 observe(持续观测)" in html_out and "软观测阈值 2" in html_out and "持续有效" in html_out, html_out
+    # AIPOS-F314 返工 1: 看板授权页 HTML 渲染 _authorization_html(产品零引用)已删 —— 「observe / 软阈值 / 持续有效」人话由上方 CLI grant show 原文覆盖
 
     inbox = collect_project_inbox(o.gov, home_root=o.gov.parent)
     assert not [i for i in inbox["items"] if i["category"] == "envelope_warning"]

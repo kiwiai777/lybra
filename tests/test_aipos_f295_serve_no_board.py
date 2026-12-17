@@ -212,11 +212,11 @@ def test_serve_start_no_board_mcp_only_status_and_stop(tmp_path: Path) -> None:
         )
         _show("---- [(a) serve status zh] ----\n" + st_zh.stdout)
         assert st_zh.returncode == 0
-        assert "Board: (disabled; --no-board)" in st_zh.stdout
+        assert "Board: (retired; see `lybra overview`)" in st_zh.stdout  # AIPOS-F314: 看板已退役(status 不再称 disabled)
         assert f"supervisor pid {proc.pid}" in st_zh.stdout
         assert f"mcp pid {mcp_pid}" in st_zh.stdout
         assert "board pid" not in st_zh.stdout
-        assert "看板已停用(--no-board)" in st_zh.stdout
+        assert "看板已退役(AIPOS-F314; 替代入口 lybra overview)" in st_zh.stdout
 
         st_en = _run_cli(
             ["--lang", "en", "--workspace-root", str(root), "serve", "--connection-json", str(conn), "status"],
@@ -224,8 +224,8 @@ def test_serve_start_no_board_mcp_only_status_and_stop(tmp_path: Path) -> None:
         )
         _show("---- [(a) serve status en] ----\n" + st_en.stdout)
         assert st_en.returncode == 0
-        assert "Board: (disabled; --no-board)" in st_en.stdout
-        assert "board disabled (--no-board)" in st_en.stdout
+        assert "Board: (retired; see `lybra overview`)" in st_en.stdout
+        assert "board retired (AIPOS-F314; replacement: lybra overview)" in st_en.stdout
         assert not CJK_RE.search(st_en.stdout), f"en 输出含 CJK: {st_en.stdout}"
 
         # 5. serve stop 干净停止且零残留
@@ -252,14 +252,15 @@ def test_serve_start_no_board_mcp_only_status_and_stop(tmp_path: Path) -> None:
 # (b) board 端口被占位时 --no-board 仍成功起 MCP；默认模式仍拒；bind/advertise 与 connection.json 兼容
 # ---------------------------------------------------------------------------
 
-def test_occupied_board_port_allows_no_board_but_blocks_default(tmp_path: Path) -> None:
+def test_occupied_board_port_allows_no_board_and_board_mode_is_retired(tmp_path: Path) -> None:
+    """AIPOS-F314: 看板模式(no_board=False)已退役 —— 不再看端口, 先按 BOARD_RETIRED BLOCK(零子进程零写入); --no-board 模式 board 端口被占仍照常起 MCP。"""
     board_port, mcp_port = _free_port(), _free_port()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
         holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         holder.bind(("127.0.0.1", board_port))
         holder.listen(1)
 
-        # 1. 看板模式（no_board=False; AIPOS-F305 起须显式, 缺省已是无看板）：board 端口被占即 BLOCK，不拉起任何子进程
+        # 1. 看板模式（no_board=False; AIPOS-F314 起退役）：fail-closed BLOCK(退役拒因先于端口检查), 不拉起任何子进程
         root_default, conn_default = _workspace(tmp_path, "ws-default")
         blocked = service_mode.start_report(
             root_default,
@@ -271,9 +272,10 @@ def test_occupied_board_port_allows_no_board_but_blocks_default(tmp_path: Path) 
             connection_target=conn_default,
             no_board=False,
         )
-        _show(f"[(b) default mode blocked on board port] {blocked['blocking_reasons']}")
+        _show(f"[(b) board mode blocked: retired] {blocked['blocking_reasons']}")
         assert blocked["ok"] is False and blocked["verdict"] == "BLOCK"
-        assert any(str(board_port) in str(r.get("message", "")) for r in blocked["blocking_reasons"])
+        assert any("Board retired (AIPOS-F314)" in str(r.get("message", "")) for r in blocked["blocking_reasons"])
+        assert all(str(board_port) not in str(r.get("message", "")) for r in blocked["blocking_reasons"])
         assert not (conn_default.parent / "service_state.json").exists()
 
         # 2. --no-board 模式：board 端口被占仍成功拉起 MCP，不影响占位套接字
@@ -392,40 +394,42 @@ def test_serve_install_no_board_dry_run_linux_and_darwin(tmp_path: Path) -> None
     assert "--no-board" in cli_data["unit_text"]
     assert not Path(cli_data["unit_path"]).exists(), "dry-run 必须零写入"
 
-    # 2. Linux systemd 模板渲染：含 --no-board vs 非 --no-board 模式(AIPOS-F305: 缺省已翻转为无看板, 「非 --no-board 模式」= 显式 no_board=False → 单元带 --with-board)
+    # 2. Linux systemd 模板渲染：只有 --no-board 一种单元(AIPOS-F314: no_board=False / 带 --with-board = GateResidentError, 不渲染)
     linux_nb = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199", "--no-board"], platform="linux", env=env
     )
     linux_nb_kw = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=True, platform="linux", env=env
     )
-    linux_default = gate_resident.install(  # AIPOS-F305: 原依赖「缺省拉起看板」, 改为显式 no_board=False(断言保持: 该模式无 --no-board)
-        gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=False, platform="linux", env=env
+    linux_default = gate_resident.install(
+        gov, confirm=False, start_args=["--mcp-port", "7199"], platform="linux", env=env
     )
-    assert linux_nb["ok"] is True and linux_nb["unit_text"] == linux_nb_kw["unit_text"]
+    assert linux_nb["ok"] is True and linux_nb["unit_text"] == linux_nb_kw["unit_text"] == linux_default["unit_text"]
     exec_lines = [ln for ln in linux_nb["unit_text"].splitlines() if ln.startswith("ExecStart=")]
     assert len(exec_lines) == 1 and "--no-board" in exec_lines[0] and "--mcp-port 7199" in exec_lines[0]
-    assert "--no-board" not in linux_default["unit_text"] and "--with-board" in linux_default["unit_text"]
+    for start_args, no_board in ((["--mcp-port", "7199"], False), (["--mcp-port", "7199", "--with-board"], False), (["--mcp-port", "7199", "--with-board"], True)):
+        with pytest.raises(gate_resident.GateResidentError) as retired_info:
+            gate_resident.install(gov, confirm=False, start_args=start_args, no_board=no_board, platform="linux", env=env)
+        assert "AIPOS-F314" in str(retired_info.value.args[0].by_lang["en"]) and not CJK_RE.search(retired_info.value.args[0].by_lang["en"])
     assert not systemd_unit.exists(), "Linux dry-run 必须零写入"
 
-    # 3. macOS launchd plist 渲染：ProgramArguments 含 --no-board vs 非 --no-board 模式(AIPOS-F305: 同上, 显式 no_board=False → --with-board)
+    # 3. macOS launchd plist 渲染：ProgramArguments 只含 --no-board(AIPOS-F314: 同上, 带 --with-board / no_board=False = GateResidentError)
     darwin_nb = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199", "--no-board"], platform="darwin", env=env
     )
     darwin_nb_kw = gate_resident.install(
         gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=True, platform="darwin", env=env
     )
-    darwin_default = gate_resident.install(  # AIPOS-F305: 原依赖「缺省拉起看板」, 改为显式 no_board=False(断言保持: 该模式无 --no-board)
-        gov, confirm=False, start_args=["--mcp-port", "7199"], no_board=False, platform="darwin", env=env
+    darwin_default = gate_resident.install(
+        gov, confirm=False, start_args=["--mcp-port", "7199"], platform="darwin", env=env
     )
-    assert darwin_nb["ok"] is True and darwin_nb["unit_text"] == darwin_nb_kw["unit_text"]
+    assert darwin_nb["ok"] is True and darwin_nb["unit_text"] == darwin_nb_kw["unit_text"] == darwin_default["unit_text"]
     plist_nb = plistlib.loads(darwin_nb["unit_text"].encode("utf-8"))
-    plist_default = plistlib.loads(darwin_default["unit_text"].encode("utf-8"))
     prog_nb = " ".join(str(x) for x in plist_nb["ProgramArguments"])
-    prog_default = " ".join(str(x) for x in plist_default["ProgramArguments"])
     _show(f"[(c) darwin ProgramArguments --no-board] {prog_nb}")
-    assert "--no-board" in prog_nb and "--mcp-port 7199" in prog_nb
-    assert "--no-board" not in prog_default and "--with-board" in prog_default
+    assert "--no-board" in prog_nb and "--mcp-port 7199" in prog_nb and "--with-board" not in prog_nb
+    with pytest.raises(gate_resident.GateResidentError):
+        gate_resident.install(gov, confirm=False, start_args=["--mcp-port", "7199", "--with-board"], no_board=False, platform="darwin", env=env)
     assert not launchd_unit.exists(), "macOS dry-run 必须零写入"
 
     # 4. verbs.schema.json 同步声明 lybra_serve_install.parameters.properties.no_board
@@ -439,28 +443,28 @@ def test_serve_install_no_board_dry_run_linux_and_darwin(tmp_path: Path) -> None
 # ---------------------------------------------------------------------------
 
 def test_default_serve_start_regression_and_legacy_state_and_en_zero_cjk(tmp_path: Path) -> None:
-    """AIPOS-F305 对齐: 缺省 serve start 已翻转为无看板(仅 MCP), 本用例覆盖的「board+mcp 双进程模式」改为显式 --with-board
-    (废弃看板显式启用)——断言集不变(board_enabled True / processes [board, mcp] / web.board.app 子进程 / status 行 / stop PASS)。"""
+    """AIPOS-F314 对齐: 缺省 serve start = 仅 MCP(看板已彻底退役, --with-board = fail-closed rc 1 见 F305); 断言集: board_enabled False /
+    processes [mcp] / 零 web.board.app 子进程 / status 退役行 / stop PASS; 旧 service_state.json(无 board_enabled 键 / 含 board 进程项)向后兼容。"""
     root, conn = _workspace(tmp_path)
     env = _clean_env(tmp_path)
     board_port, mcp_port = _free_port(), _free_port()
-    proc = _spawn_serve(root, conn, board_port, mcp_port, extra_args=["--with-board"], env=env)  # AIPOS-F305: 原依赖「缺省拉起看板」
+    proc = _spawn_serve(root, conn, board_port, mcp_port, extra_args=[], env=env)
     try:
         _wait_port(mcp_port, 30)
-        _wait_port(board_port, 30)
         state = _read_state(conn)
-        assert state.get("board_enabled") is True
-        assert [p["name"] for p in state["processes"]] == ["board", "mcp"]
-        assert any("web.board.app" in cmd for _pid, cmd in fixture_procs.tagged(proc))
+        assert state.get("board_enabled") is False
+        assert [p["name"] for p in state["processes"]] == ["mcp"]
+        assert not any("web.board.app" in cmd for _pid, cmd in fixture_procs.tagged(proc))
+        assert not _port_accepting(board_port), "看板端口不得被占"
 
         st_zh = _run_cli(
             ["--workspace-root", str(root), "serve", "--connection-json", str(conn), "status"],
             env=env,
         )
         assert st_zh.returncode == 0
-        assert f"Board: http://127.0.0.1:{board_port}" in st_zh.stdout
-        assert "board pid" in st_zh.stdout and "mcp pid" in st_zh.stdout
-        assert "看板已停用" not in st_zh.stdout
+        assert "Board: (retired; see `lybra overview`)" in st_zh.stdout
+        assert "board pid" not in st_zh.stdout and "mcp pid" in st_zh.stdout
+        assert "看板已退役(AIPOS-F314; 替代入口 lybra overview)" in st_zh.stdout
 
         stop_proc = _run_cli(["serve", "--connection-json", str(conn), "stop", "--json"], env=env)
         assert stop_proc.returncode == 0
@@ -502,5 +506,5 @@ def test_default_serve_start_regression_and_legacy_state_and_en_zero_cjk(tmp_pat
         return []
 
     en_strings = _walk_strings(en_block)
-    assert "board_disabled" in en_block
+    assert "board_disabled" in en_block and "retired" in en_block["board_disabled"]  # AIPOS-F314: 文案改为退役
     assert all(not CJK_RE.search(s) for s in en_strings), f"serve.texts.en 含 CJK: {en_strings}"

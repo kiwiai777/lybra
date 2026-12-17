@@ -273,13 +273,13 @@ def test_surface_class_allows_capable_instance_only(tmp_path, monkeypatch):
 
 
 # ===========================================================================
-# 验收⑤: loop 手工提示含主机与能力; 看板卡行显示所需能力
+# 验收⑤: loop 手工提示含主机与能力(AIPOS-F314: 看板卡行已随看板删除)
 # ===========================================================================
 
-def test_accept5_loop_manual_hint_and_board_row(tmp_path, monkeypatch):
+def test_accept5_loop_manual_hint_and_card_stats(tmp_path, monkeypatch):
+    """AIPOS-F314: 原用例尾段渲染看板卡行(readonly_pages._card_rows)核能力 chip 中英文案, 看板已整体删除, 该段随删; loop 手工提示与 card_stats 保留。"""
     from tools.aipos_cli.loop_driver import launch_declaration, load_loop_contract, plan_launch
     from tools.aipos_cli.machine_zone import card_stats
-    from web.board.readonly_pages import _card_rows, _Ctx
 
     gov = _capable_gov(tmp_path, monkeypatch)
     monkeypatch.setenv("LYBRA_LANG", "zh")
@@ -293,13 +293,6 @@ def test_accept5_loop_manual_hint_and_board_row(tmp_path, monkeypatch):
     assert f"advisor session on host {HOST}" in plan_en.manual_hint
     rows = [r for r in card_stats(gov)["rows"] if r["task_id"] == TID]
     assert rows and rows[0]["capabilities"] == ["login_keychain"]
-    from tools.aipos_cli.board_pages import pages_declaration
-
-    decl = pages_declaration()
-    zh, en = _card_rows(_Ctx(decl, "zh"), rows), _card_rows(_Ctx(decl, "en"), rows)
-    _show(f"[验收⑤·看板卡行] zh: {re.search(r'<span class=.rp-chip rp-chip-capability.*?</span>', zh).group(0)}\n"
-          f"  en: {re.search(r'<span class=.rp-chip rp-chip-capability.*?</span>', en).group(0)}")
-    assert "所需主机能力: 登录钥匙串(login_keychain)" in zh and "Required host capabilities: login keychain (login_keychain)" in en
 
 
 # ===========================================================================

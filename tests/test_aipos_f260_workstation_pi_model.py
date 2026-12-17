@@ -9,11 +9,14 @@
 靶场 = 临时 HOME + 临时 home 根 + 临时治理根 + 临时产品仓(test_aipos_f198 同一靶场件, 禁第二份): 项目 ① 已按新分工配好(lybra 形); ② 未声明
 pi 执行工位(工位目录在、未接入, Owner 已签覆盖信封); ③ 旧形(带退役键 + pi_executor)。计划命令照抄实跑(真产品命令)。验收原文经 _show 打到
 stdout(RETURN 证据); F260_SNAPSHOT_DIR 设了 = 两种项目的看板工位页另存 HTML 供查看。
+
+AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so acceptance 3 (the board workstation page for two projects)
+was removed with it; its data layer (workstation_plan derivation for a project with / without a declared pi executor) is still covered
+by the CLI cases above, and acceptance 4 keeps scanning tools/aipos_cli/workstation_plan.py only.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import sys
@@ -198,40 +201,17 @@ def test_accept2_undeclared_project_after_plan_has_pi_executor(rig, monkeypatch)
 # 验收③: 看板工位页渲染原文(两种项目)
 # ===========================================================================
 
-def test_accept3_board_page_two_projects(rig):
-    import html
-
-    from web.board.readonly_pages import render_workstation
-
-    pages = {p: render_workstation(rig["hroot"], {"project": [p]}) for p in (PI, NOPI)}
-    snap = os.environ.get("F260_SNAPSHOT_DIR")
-    for project, page in pages.items():
-        status = re.search(r'<section class="ws-status">.*?</section>', page, re.S).group(0)
-        risks = re.search(r'<section class="ws-risks".*?</section>', page, re.S).group(0)
-        form = re.search(r'<section class="ws-choose">.*?</section>', page, re.S).group(0)
-        _show(f"[验收③ {project} 看板工位页 现状表原文] {status}\n[验收③ {project} 风险原文] {risks}\n[验收③ {project} 目标分工表单原文] {form}")
-        assert 'name="pi_mode"' not in form and 'name="plan"' not in form
-        assert f"非代码卡({NONCODE})一律交 pi 执行工位, 不可按项目选配" in html.unescape(form)
-        if snap:
-            Path(snap).mkdir(parents=True, exist_ok=True)
-            (Path(snap) / f"workstation-{project}.html").write_text(page, encoding="utf-8")
-    pi_row = re.search(r'<tr class="ws-row[^"]*" data-row="row_noncode">.*?</tr>', pages[PI], re.S).group(0)
-    assert 'class="ws-row"' in pi_row and f"→ pi 执行工位 {f198._coder(PI)}(不可按项目选配)" in html.unescape(pi_row)
-    nopi_row = re.search(r'<tr class="ws-row[^"]*" data-row="row_noncode">.*?</tr>', pages[NOPI], re.S).group(0)
-    assert 'class="ws-row rp-alert"' in nopi_row and "无法派发: 未声明 pi 执行工位(需接入 pi 执行工位)" in html.unescape(nopi_row)
-    nopi_risks = html.unescape(re.search(r'<section class="ws-risks".*?</section>', pages[NOPI], re.S).group(0))
-    assert "非代码卡" in nopi_risks and "无法派发" in nopi_risks and "下一步: 在下方「选择目标分工」填 pi 执行工位实例" in nopi_risks
-    en = render_workstation(rig["hroot"], {"project": [NOPI], "lang": ["en"]})
-    assert "cannot be dispatched: no pi executor declared" in html.unescape(en)
-
 
 # ===========================================================================
-# 验收④ 守卫: 工位设置的代码面不读不写退役键(只剩兼容读取 / 迁移 / 退役说明处)
+# 验收③ 看板工位页两项目 —— AIPOS-F314: 看板 web/ 已整体删除, 该用例随之移除(数据层由上方 CLI 用例覆盖)
+
+# ===========================================================================
+# ===========================================================================
 # ===========================================================================
 
 def test_accept4_workstation_code_never_touches_retired_key():
     hits = []
-    for rel in ("tools/aipos_cli/workstation_plan.py", "web/board/readonly_pages.py"):
+    for rel in ("tools/aipos_cli/workstation_plan.py",):  # AIPOS-F314: web/board/readonly_pages.py 已随看板删除
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         code = re.sub(r'""".*?"""', "", src, flags=re.S)
         for no, line in enumerate(code.splitlines(), 1):

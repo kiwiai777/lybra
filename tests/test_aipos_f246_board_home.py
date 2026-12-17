@@ -6,18 +6,20 @@ card at all, like a chief advisor) and a single-advisor project whose cards are 
 gate lands them (enrollment_log land events + a governance-root connection file with fixture token values that are not secrets).
 Project / instance / card names are rig values (the product hard-codes none). The board runs in a thread of the test process and is
 shut down afterwards. No real credential, no real governance root, no real gate.
+
+AIPOS-F314 (Phase 5-3): the board under web/ has been removed entirely, so the page-level cases (home cards per advisor and the forbidden-word
+guard, the needs-you top three, project brief sections, nav / engineering page, home hot-and-fresh truth cache, declaration i18n) were removed
+with it. Kept: the CLI/data-layer cases for the advisor headline command, stall judgment, and the envelope superseded-by-newer-authorization
+record (same readers `lybra overview` uses), plus the rig that F249 imports.
 """
 from __future__ import annotations
 
 import json
 import os
-import re
 import socket
 import sys
-import threading
 import time
 from datetime import timedelta
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -29,30 +31,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_aipos_f73d_loop_driver import _write, init_governance_repo  # noqa: E402  - single source of rig helpers
 from test_aipos_f171_roadmap_board_readonly import _cli, _git  # noqa: E402
 from test_aipos_f180_grant_request import _policy  # noqa: E402
-from test_aipos_f181_board_usability import _free_port, _get  # noqa: E402
 
 C, S = "f246-cust", "f246-solo"  # rig project names
 ADV_X, ADV_Y, ADV_S = f"advisor-x.{C}.h1", f"advisor.{C}.h1", f"advisor.{S}.h1"
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
-
-
-def visible_text(page_html: str, *, include_authored: bool = True) -> str:
-    """Page text a reader sees (no <script> / <style> / tags / attributes); include_authored=False also drops the advisor /
-    card-author text marked data-authored (shown as written; the guard covers the interface text)."""
-    import html as _html
-
-    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", page_html)
-    if not include_authored:
-        text = re.sub(r"(?is)<span\b[^>]*\bdata-authored\b[^>]*>.*?</span>", " ", text)
-    text = re.sub(r"(?s)<[^>]+>", " ", text)
-    return _html.unescape(text)
-
-
-def forbidden_hits(page_html: str, words: list[str], *, extra: list[str] | None = None, include_authored: bool = True) -> list[str]:
-    """Home forbidden-word guard: declared board_readonly_pages.home.forbidden_words + extra (e.g. every instance full name)."""
-    text = visible_text(page_html, include_authored=include_authored)
-    return [w for w in list(words) + list(extra or []) if w and w in text]
 
 
 def _show(text: str) -> None:
@@ -114,9 +97,9 @@ def _enroll(gov: Path, advisors: list[str], *, owner: bool) -> None:
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from tools.aipos_cli.clock import utc_now
-    from tools.aipos_cli.project_upgrade import clear_badge_cache
+    from tools.aipos_cli import project_upgrade as _pu  # AIPOS-F314 返工 1: clear_badge_cache 随看板升级页删除, 夹具直接清缓存
 
-    clear_badge_cache()
+    _pu._BADGE_CACHE.clear()
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -169,34 +152,6 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _git(hroot, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "fixture: cards")
     _git(hroot, "push", "-q", "origin", "main")
     return {"home": hroot, "gc": gc, "gs": gs, "tmp": tmp_path, "cards": cards}
-
-
-@pytest.fixture
-def board(rig):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'], token_ref='owner-fixture')}"
-    serve_root = rig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=rig["home"], session_store=store, connection_paths=[],
-        board_audit_log_path=rig["tmp"] / "board-runtime" / "audit.jsonl"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**rig, "base": f"http://127.0.0.1:{server.server_address[1]}", "cookie": cookie}
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-
-
-def _page(b, path: str) -> str:
-    status, page, _h = _get(b, path)
-    assert status == 200, (path, page[:400])
-    assert "rp-page-error" not in page, page[-800:]
-    return page
 
 
 def _headline(gov: Path, instance: str, *, actor: str | None = None, confirm: bool = True, **fields) -> tuple[int, str, str]:
@@ -294,110 +249,6 @@ def test_item3_stall_judgment_threshold_and_no_record(rig):
 
 
 # ===========================================================================
-# item 2: home page (one card per advisor, needs-you, forbidden words) + item 6 budget
-# ===========================================================================
-
-def test_item2_home_one_card_per_advisor_and_forbidden_words(board):
-    from tools.aipos_cli.board_home import home_declaration
-
-    gc = board["gc"]
-    _ok(_headline(gc, ADV_X, title="Cust", stage="delivery", now="Wiring the maintenance page by lock state.",
-                  done="Signed package out."))
-    page = _page(board, "/owner/home")
-    cards = re.findall(r'<a class="hm-proj".*?</a>', page, re.S)
-    _show("[item2 home cards raw]\n" + "\n".join(cards))
-    assert len(cards) == 3  # two advisors of the customer project (the one with no card too) + the solo project
-    x = next(c for c in cards if "Cust" in c)
-    assert "验收标准 0/2" in x and "Wiring the maintenance page by lock state." in x and "Signed package out." in x
-    assert 'data-stalled="2"' in x and "2 件停滞" in x and "Old validation superseded later" in x and "9 天无进展" in x
-    assert 'data-pushing="2"' in x and "X-3" not in x and "刚刚更新" in x
-    y = next(c for c in cards if 'data-headline="false"' in c and C in c)
-    assert "顾问还没写简报" in y and "近 7 天结案 0 件" in y and "卡住</b><span>无" in y
-    solo = next(c for c in cards if S in c)
-    assert 'data-pushing="1"' in solo  # a lane-keyed card of a single-advisor project belongs to that advisor
-    words = home_declaration()["forbidden_words"]
-    instances = [ADV_X, ADV_Y, ADV_S]
-    hits = forbidden_hits(page, words, extra=instances)
-    _show(f"[item2 forbidden words on the fixture home] {hits}")
-    assert hits == []
-    assert 'href="/owner/home" data-nav="home" aria-current="page"' in page
-
-
-def test_item2_needs_you_top_three_plain_titles(board, monkeypatch):
-    from tools.aipos_cli import owner_inbox
-
-    def fake(home_root=None, **_kw):
-        items = []
-        for i, (rank, since) in enumerate(((3, "2026-10-01T00:00:00Z"), (1, "2026-10-20T00:00:00Z"), (2, "2026-10-02T00:00:00Z"),
-                                           (2, "2026-10-01T00:00:00Z"), (1, "2026-10-21T00:00:00Z"))):
-            items.append({"item_id": f"OI-{i}", "project": C, "category": "owner_check" if rank == 2 else "loop_owner_needed",
-                          "rank": rank, "rank_label": str(rank), "since": since, "task_id": "X-1", "title": None, "source": ADV_X,
-                          "facts": {"milestone": "MX", "criterion": "CX1"}, "subject": "标准 CX1 待 Owner 抽查"})
-        return {"items": items, "projects": [C, S]}
-
-    monkeypatch.setattr(owner_inbox, "collect_inbox", fake)
-    page = _page(board, "/owner/home")
-    asks = re.search(r'<section class="hm-asks".*?</section>', page, re.S).group(0)
-    _show(f"[item2 needs-you raw] {asks}")
-    # AIPOS-F248: the two spot checks of one milestone are merged into one "2 acceptance spot checks" (expandable item by item)
-    assert 'data-asks="3" data-asks-total="4"' in asks and "还有 1 件 →" in asks and 'data-group="2"' in asks
-    order = re.findall(r'id="ask-(OI-\d)"', asks)
-    assert order == ["OI-1", "OI-4", "OI-3", "OI-2"]  # rank first, then the longest waiting (group members in place)
-    assert "Android entry wired" in asks and "entry screen shows" in asks and "Wire the maintenance page by lock state" in asks
-    assert "CX1" not in re.sub(r"<[^>]+>", " ", asks) and "X-1" not in re.sub(r"<[^>]+>", " ", asks)
-
-
-# ===========================================================================
-# item 4: project brief per advisor (+ budget), all-cards view kept, engineering details folded
-# ===========================================================================
-
-def test_item4_project_brief_sections_and_budget(board):
-    from tools.aipos_cli.board_home import home_declaration
-
-    page = _page(board, f"/owner/project?project={C}&sub={ADV_X}")
-    _show(f"[item4 brief size] {len(page.encode())} bytes")
-    assert len(page.encode()) <= home_declaration()["page_budget_bytes"]
-    sec = {m.group(1): m.group(0) for m in re.finditer(r'<section class="hm-sec" data-section="(\w+)".*?</section>', page, re.S)}
-    _show("[item4 sections raw]\n" + "\n".join(f"{k}: {v}" for k, v in sec.items()))
-    assert 'data-task-id="X-1"' in sec["pushing"] and 'data-task-id="X-4"' in sec["pushing"] and "X-2" not in sec["pushing"]
-    assert 'data-task-id="X-2"' in sec["stalled"] and "5 天无进展" in sec["stalled"]
-    assert 'data-milestone="MX" data-met="0" data-total="2"' in sec["milestones"] and "已逾期" in sec["milestones"]
-    assert 'data-task-id="X-5"' in sec["deliverables"] and '/owner/artifact?project=' in sec["deliverables"] and "shot.png" in sec["deliverables"]
-    assert "pb_" not in page and "工程详情" in page
-    eng = re.search(r'<details class="hm-eng">.*?</details>', page, re.S).group(0)
-    assert f"/owner/project?project={C}&amp;view=cards" in eng and "lybra queue withdraw" in eng and " open" not in eng.split(">", 1)[0]
-    # thumbnail served through the existing artifact route
-    thumb = re.search(r'src="(/owner/artifact[^"]+)"', page).group(1).replace("&amp;", "&")
-    import urllib.request
-
-    with urllib.request.urlopen(urllib.request.Request(board["base"] + thumb, headers={"Cookie": board["cookie"]}), timeout=60) as resp:
-        assert resp.status == 200 and resp.headers.get("Content-Type") == "image/png" and resp.read() == PNG
-    cards_view = _page(board, f"/owner/project?project={C}&view=cards")
-    # AIPOS-F247: the all-cards view sits under engineering (history & audit is its own page)
-    assert 'data-nav="engineering" aria-current="page"' in cards_view and 'class="rp-subproject"' in cards_view
-    chief = _page(board, f"/owner/project?project={C}&sub={ADV_Y}")
-    assert "没有在推的事" in chief and "没有归这位顾问的里程碑" in chief
-
-
-def test_item5_nav_engineering_page_and_root(board, monkeypatch):
-    from test_aipos_f267_board_setup_check import hermetic_toolchain
-
-    hermetic_toolchain(board["tmp"], monkeypatch)  # AIPOS-F267: the setup check link runs run_setup_check (no real pi / gate)
-    status, _body, headers = _get(board, "/", follow=False)
-    assert status == 302 and headers.get("Location") == "/owner/home"
-    page = _page(board, "/owner/engineering")
-    links = re.findall(r'<li data-link="(\w+)"><a href="([^"]+)"', page)
-    _show(f"[item5 engineering links] {links}")
-    assert [k for k, _u in links] == ["inbox", "overview", "roadmap", "envelopes", "onboarding", "workstation", "upgrade", "cards",
-                                      "setup"]  # AIPOS-F267: + setup check
-    for _k, url in links:  # every collected page still answers (none removed)
-        assert _get(board, url.replace("&amp;", "&"))[0] == 200, url
-    nav = re.search(r'<header class="rp-nav">.*?</header>', _page(board, "/owner/inbox"), re.S).group(0)
-    assert [m for m in re.findall(r'data-nav="(\w+)"', nav)] == ["home", "project", "history", "engineering"]
-    assert 'data-nav="engineering" aria-current="page"' in nav
-
-
-# ===========================================================================
 # item 5: envelope display — an envelope covered by a newer project authorization in use is no longer "in use"
 # ===========================================================================
 
@@ -437,55 +288,6 @@ def test_item5_envelope_covered_by_newer_authorization_is_superseded(rig):
 
 
 # ===========================================================================
-# item 6: home hot ≤ 0.5 s through HTTP with the truth cache; a truth change shows on the next request
+# items 2 / 4 / 6 home page, project brief, nav and truth-cache-over-HTTP cases + declaration i18n — AIPOS-F314: the board under
+# web/ has been removed entirely, so these page-level cases were removed with it (readers shared with `lybra overview` stay covered).
 # ===========================================================================
-
-def test_item6_home_hot_and_fresh_with_truth_cache(board):
-    from tools.aipos_cli import task_loader
-
-    task_loader.enable_truth_cache()
-    try:
-        first = _page(board, "/owner/home")
-        timings = []
-        for _ in range(7):
-            started = time.perf_counter()
-            assert _page(board, "/owner/home") == first
-            timings.append(time.perf_counter() - started)
-        median = sorted(timings)[len(timings) // 2]
-        _show(f"[item6 hot home timings] {[round(t, 4) for t in timings]} median={median:.4f}s")
-        assert median <= 0.5
-        _ok(_headline(board["gc"], ADV_X, title="Cust", now="Changed just now.", done="Something new."))
-        after = _page(board, "/owner/home")
-        assert after != first and "Changed just now." in after
-    finally:
-        task_loader.enable_truth_cache(False)
-
-
-def test_declarations_single_sources():
-    from tools.aipos_cli.advisor_headline import headline_declaration
-    from tools.aipos_cli.board_home import ENGINEERING_LINKS, NAV_ITEMS, home_declaration
-    from tools.aipos_cli.board_pages import pages_declaration
-    from tools.aipos_cli.governance_commit import post_write_landing_declaration
-    from tools.aipos_cli.record_writer import record_location
-    from tools.schema_loader import get_enum_values, load_schema
-    from web.board.app import _I18N_TEMPLATES
-
-    decl = pages_declaration()
-    home = home_declaration(decl)
-    assert decl["root_redirect"] == "home" and tuple(home["nav"]) == NAV_ITEMS and tuple(home["engineering_links"]) == ENGINEERING_LINKS
-    hd = headline_declaration()
-    assert hd["record_type"] in get_enum_values("record_type") and hd["landing_command"] in post_write_landing_declaration()["commands"]
-    assert record_location(hd["record_kind"]).startswith("5_tasks/records/advisor_headlines/{agent_instance}/")
-    assert "project headline" in load_schema("verbs")["governance_root_resolution"]["commands"]
-    zh, en = _I18N_TEMPLATES["zh"], _I18N_TEMPLATES["en"]
-    for cat in home["ask_titles"]["categories"] + ["other"]:
-        assert f"hm_ask_{cat}" in zh and f"hm_ask_{cat}" in en
-    used = set()
-    for rel in ("web/board/readonly_pages.py", "tools/aipos_cli/board_home.py"):
-        src = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        used |= set(re.findall(r"""['"]((?:hm|pb|eng)_[a-z_]+)['"]""", src))
-    missing = sorted(k for k in used if not k.endswith("_") and k not in zh)
-    assert not missing, missing
-    assert set(zh) == set(en)
-    skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "lybra project headline" in skill and "活跃期至少每天一次" in skill

@@ -42,7 +42,6 @@ AIPOS-F175 件③: owner_check 类别 = 路线图推导(roadmap_drift.roadmap_st
 from __future__ import annotations
 
 import hashlib
-import html
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -506,14 +505,6 @@ def apply_card_pause(governance_root: Path, view: dict[str, Any], na: dict[str, 
               "pause": {k: pause[k] for k in ("decision_id", "decided_at", "owner_words", "relayed_by", "record")},
               "inbox_anchor": f"pause:{pause['decision_id']}", "paused_from": {"action": na.get("action"), "reason": na.get("reason")}}
     return apply_owner_ruling(Path(governance_root), view, paused)
-
-
-def revocable_notices(inbox: dict[str, Any], decl: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """AIPOS-F228(设计稿 §5「已自动放行」栏): 收件箱数据(collect_inbox, CLI / 看板同读)中可撤回的第二档事项 = notices 里选项含
-    tiers.tier2.auto_release.revoke_option 的事项(现为 auto_released 类), 保持 notices 原序。看板该栏与撤回按钮只读本函数, 禁第二份判定;
-    路线图偏差 / 信封将尽 / 补审残项等其余告知仍各归其页(不进本栏)。"""
-    revoke = str(auto_release_declaration(decl)["revoke_option"])
-    return [n for n in inbox.get("notices") or [] if any(o.get("key") == revoke for o in n.get("options") or [])]
 
 
 def _auto_release_items(root: Path, project: str, decl: dict[str, Any], home_root: Path | None,
@@ -1796,12 +1787,7 @@ def collect_inbox(home_root: str | Path | None = None, *, project: str | None = 
             return _collect_inbox(home_root, project=project, include_paused=include_paused, categories=categories)
 
     return truth_cached(("owner_inbox.collect_inbox", str(home_root), project, bool(include_paused),
-                         tuple(categories) if categories is not None else None), compute, page=True)
-
-
-def grant_requests(inbox: dict[str, Any]) -> list[dict[str, Any]]:
-    """AIPOS-F180 件②: 收件箱数据中的授权请求(带 grant 建议的事项; 收件箱页 / 信封页「待授权请求」同读)。"""
-    return [item for item in inbox["items"] if item.get("grant")]
+                         tuple(categories) if categories is not None else None), compute)
 
 
 # ---------------------------------------------------------------------------
@@ -2238,39 +2224,6 @@ def relay_lines(group: dict[str, Any], lang: str | None = None) -> list[str]:
     return lines
 
 
-def choice_script(item: dict[str, Any], choice: str, lang: str | None = None) -> list[str]:
-    """件①③ 看板选项话术: Owner 在看板选定该选项后复制给转达对象——owner decide 预演命令(转达人 = 转达对象, Owner 原话 = choice_owner_words)、
-    --confirm 方法与该选项 advisor_next(续跑命令同 loop status)。只生成文字, 不写任何东西。"""
-    import shlex
-
-    from tools.aipos_cli.i18n import default_language, pick
-
-    decl = inbox_declaration()
-    r = relay_declaration(decl)
-    t = relay_texts(lang)
-    code = lang or default_language()  # AIPOS-F277: 话术表那种语言; 插值(选项标签 / 事项 / 顾问下一条)按同一语言取
-    label = next(o["label"] for o in item["options"] if o["key"] == choice)
-    advisor = item.get("relay_to") or t["unknown_advisor"]
-    words = _fmt(t["choice_owner_words"], "relay.texts.choice_owner_words", lang=code, label=label)
-    home = item.get("home_root") or str(Path(item["governance_root"]).parent)
-    preview = _fmt(r["commands"]["decide"], "relay.commands.decide", lang=code, item_id=item["item_id"], choice=shlex.quote(choice),
-                   advisor=shlex.quote(advisor), owner_words=shlex.quote(words), home_root=shlex.quote(home))
-    root = Path(item["governance_root"])
-    resume = _resume_for(root, item.get("task_id"), item.get("relay_to"),
-                         (item.get("facts") or {}).get("envelope") if item["category"] == "loop_owner_needed" else None)
-    nxt = option_next(decl, choice, label, resume=resume, task_id=item.get("task_id"), governance_root=root, decision_id=item.get("decision_id"))
-    return [_fmt(t["tell"], "relay.texts.tell", lang=code, advisor=advisor),
-            _fmt(t["choice_body"], "relay.texts.choice_body", lang=code, project=item["project"], subject=item["subject"], label=label,
-                 preview=preview, advisor_next=nxt),
-            pick(t["notes"], code)]
-
-
-def choice_scripts_offered(item: dict[str, Any], decl: dict[str, Any] | None = None) -> bool:
-    """看板给该事项逐选项话术: 授权请求(有请求卡)与经别处记录的类别(decide_redirect, 如验收抽查)除外。"""
-    d = decl or inbox_declaration()
-    return not item.get("grant") and not d["categories"][item["category"]].get("decide_redirect")
-
-
 def _collect_inbox(home_root: str | Path | None, *, project: str | None, include_paused: bool,
                    categories: tuple[str, ...] | None = None) -> dict[str, Any]:
     decl = inbox_declaration()
@@ -2401,13 +2354,6 @@ def render_inbox_text(inbox: dict[str, Any], lang: str | None = None) -> str:
         out.append(_fmt(texts["errors_header"], "texts.errors_header", count=len(inbox["errors"])))
         out.extend(_fmt(texts["error"], "texts.error", **err) for err in inbox["errors"])
     return "\n".join(lines_in(out, lang))
-
-
-def render_inbox_error_html(message: str) -> str:
-    """看板页错误态(收件箱整体读不出: 声明坏 / home 根解析不了), 拒因原文经 html.escape。"""
-    text = _fmt(inbox_declaration()["texts"]["page_error"], "texts.page_error", error=message)
-    return ("<!doctype html>\n<html lang=\"zh\"><head><meta charset=\"utf-8\"><title>owner inbox</title></head>"
-            f"<body class=\"owner-inbox\"><main><p class=\"owner-inbox-error\">{html.escape(text)}</p></main></body></html>")
 
 
 # ---------------------------------------------------------------------------
@@ -3083,13 +3029,6 @@ def _check_board_verify(spec: dict[str, Any], decl: dict[str, Any], where: str) 
         raise SchemaLoadError(f"{where}.verify.texts 须有非空 preview_lines 与 fix_none / fix_part / fix_blocked / words_required")
 
 
-def board_verification_record(governance_root: Path, item_id: str, decl: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """AIPOS-F248: 该事项在看板一键抽查落下的 owner_verifications 记录(frontmatter inbox_item = 事项 ID; 取最新)或 None。
-    重复确认 = ALREADY_RULED 点名本记录。读不出 = FrontmatterReadError 向上。"""
-    rows = [r for r in board_verification_records(Path(governance_root), decl) if r.get("inbox_item") == item_id]
-    return rows[-1] if rows else None
-
-
 def board_verification_records(governance_root: Path, decl: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """看板一键抽查的 owner_verifications 记录(decided_via = board.decide.verify.decided_via 且带 inbox_item), 按记录时刻旧→新;
     每条 = frontmatter + record(治理根相对路径)。目录不在 = []; 读不出 = FrontmatterReadError 向上。"""
@@ -3108,303 +3047,6 @@ def board_verification_records(governance_root: Path, decl: dict[str, Any] | Non
             out.append({**fm, "record": path.relative_to(root).as_posix()})
     out.sort(key=lambda r: (str(r.get("decided_at") or ""), r["record"]))
     return out
-
-
-def board_decide_capture(session: dict[str, Any], spec: dict[str, Any] | None = None) -> dict[str, str]:
-    """看板 Owner 会话 → 决策记录来源字段(唯一构造): captured_by / evidence_ref = F172 同一模板(envelope_board.session_provenance:
-    captured_by_template / rationale_template; 会话指纹 / 登录方式 / 来源 IP / 凭据引用); capture_surface / capture_method / token_ref 读本写例外声明。"""
-    from tools.aipos_cli.envelope_board import board_envelopes_declaration, session_provenance
-
-    spec = spec or board_decide_declaration()
-    prov = session_provenance(board_envelopes_declaration(), session)
-    return {"captured_by": prov["captured_by"], "evidence_ref": prov["decision_rationale"], "capture_surface": str(spec["capture_surface"]),
-            "capture_method": str(spec["capture_method"]), "token_ref": str(spec["token_ref"])}
-
-
-def board_decide_page_url(item_id: str | None = None, decl: dict[str, Any] | None = None) -> str:
-    """裁决成功后整页刷新的落点: 收件箱页 + ruled_param=<事项ID>(横幅 ruled_banner 据真相判定)。"""
-    from urllib.parse import quote
-
-    d = decl or inbox_declaration()
-    page = str(d["board"]["page"])
-    return f"{page}?{board_decide_declaration(d)['ruled_param']}={quote(str(item_id))}" if item_id else page
-
-
-def _board_owner_words(body: dict[str, Any], label: str | None, spec: dict[str, Any]) -> str:
-    """Owner 可选填的一句原话(单行, ≤ owner_words_max_chars); 未填 = relay.texts.choice_owner_words(缺省语言, 「看板选「<标签>」」)。"""
-    from tools.aipos_cli.envelope_board import MintRequestError
-
-    raw = body.get("owner_words")
-    words = "" if raw is None else str(raw).strip()
-    if "\n" in words or "\r" in words:
-        raise MintRequestError("PARAMS_INVALID", detail="owner_words 须为单行")
-    if len(words) > int(spec["owner_words_max_chars"]):
-        raise MintRequestError("PARAMS_INVALID", detail=f"owner_words 超过 {spec['owner_words_max_chars']} 字")
-    if words:
-        return words
-    return _fmt(relay_texts()["choice_owner_words"], "relay.texts.choice_owner_words", label=label or str(body.get("choice") or ""))
-
-
-def _board_preview_lines(spec: dict[str, Any], item: dict[str, Any], params: dict[str, Any], report: dict[str, Any],
-                         capture: dict[str, str], decl: dict[str, Any]) -> list[str]:
-    texts = spec["texts"]
-    choice = params["choice"]
-    label = next((o["label"] for o in item["options"] if o["key"] == choice), choice)
-    effect = report.get("effect")
-    release = report.get("release")
-    if effect and isinstance(release, dict):
-        release_line = _fmt(texts["release_part"], f"{VERB}.board.decide.texts.release_part", effect=effect, ok=release.get("ok"),
-                            verdict=release.get("verdict"))
-    else:
-        release_line = str(texts["release_none"])
-    root = Path(item["governance_root"])
-    resume = _resume_for(root, item.get("task_id"), item.get("relay_to"),
-                         (item.get("facts") or {}).get("envelope") if item["category"] == "loop_owner_needed" else None)
-    advisor_next = option_next(decl, choice, label, resume=resume, task_id=item.get("task_id"), governance_root=root,
-                               decision_id=item.get("decision_id"))
-    decision = report.get("decision") or {}
-    values = {"item_id": item["item_id"], "project": item["project"], "subject": item["subject"], "category_label": item["category_label"],
-              "choice": choice, "label": label, "owner_words": params["owner_words"], "target_path": decision.get("target_path") or "?",
-              "verdict": decision.get("verdict") or "?", "captured_by": capture["captured_by"], "capture_surface": capture["capture_surface"],
-              "release_line": release_line, "advisor": item.get("relay_to") or relay_texts()["unknown_advisor"], "advisor_next": advisor_next}
-    return [_fmt(line, f"{VERB}.board.decide.texts.preview_lines", **values) for line in texts["preview_lines"]]
-
-
-def _board_report_view(report: dict[str, Any]) -> dict[str, Any]:
-    """decide 报告的应答视图(不含事项全量; 只出决策 / 解除 / 落账要点)。"""
-    landing = report.get("landing") or {}
-    return {"rc_outcome": report.get("rc_outcome"), "effect": report.get("effect"), "decision": report.get("decision"),
-            "release": {k: (report.get("release") or {}).get(k) for k in ("ok", "verdict", "blocking_reasons")} if report.get("release") else None,
-            "written": list(report.get("written") or []),
-            "landing": {k: landing.get(k) for k in ("landed", "verdict", "committed", "pushed", "commit", "exit_code", "line") if k in landing}
-            or None}
-
-
-def _board_blocked_detail(report: dict[str, Any]) -> str:
-    reasons: list[str] = []
-    for entry in report.get("entries") or []:
-        reasons += [str(r) for r in ((entry.get("decision") or {}).get("blocking_reasons") or [])]
-        reasons += [str(r) for r in ((entry.get("release") or {}).get("blocking_reasons") or [])]
-        reasons += [str(r) for r in ((entry.get("decision") or {}).get("errors") or [])]
-    for group in report.get("freeze") or []:
-        reasons += [str(r) for r in group.get("blocking_reasons") or []]
-    return json.dumps(reasons or [report.get("rc_outcome")], ensure_ascii=False)[:800]
-
-
-def board_confirm_line(spec: dict[str, Any], item: dict[str, Any], label: str, owner_words: str | None) -> str:
-    """AIPOS-F248 件②: 看板一行确认条(点按钮 → 预演 → 这一行 → 确认; 文案 board.decide.texts.confirm_line)。"""
-    texts = spec["texts"]
-    words = str(owner_words or "").strip()
-    part = _fmt(texts["confirm_words_part"], f"{VERB}.board.decide.texts.confirm_words_part", owner_words=words) if words else ""
-    return _fmt(texts["confirm_line"], f"{VERB}.board.decide.texts.confirm_line", label=label, words_part=part,
-                advisor=item.get("relay_to") or relay_texts()["unknown_advisor"])
-
-
-def _verify_preview_lines(spec: dict[str, Any], item: dict[str, Any], params: dict[str, Any], outcome: dict[str, Any],
-                          capture: dict[str, str]) -> list[str]:
-    t = spec["verify"]["texts"]
-    where = f"{VERB}.board.decide.verify.texts"
-    if outcome.get("fix"):
-        fix_line = _fmt(t["fix_part"], f"{where}.fix_part", task_id=outcome["fix"]["task_id"], path=outcome["fix"]["path"])
-    elif outcome.get("fix_error"):
-        fix_line = _fmt(t["fix_blocked"], f"{where}.fix_blocked", reason=outcome["fix_error"])
-    else:
-        fix_line = str(t["fix_none"])
-    values = {"item_id": item["item_id"], "project": item["project"], "subject": item["subject"], "result": outcome["result"],
-              "label": outcome["label"], "state_before": outcome["state_before"], "state_after": outcome["state_after"],
-              "owner_words": params["owner_words"], "record_path": (outcome.get("record") or {}).get("path") or "?",
-              "captured_by": capture["captured_by"], "capture_surface": capture["capture_surface"], "fix_line": fix_line,
-              "advisor": item.get("relay_to") or relay_texts()["unknown_advisor"]}
-    return [_fmt(line, f"{where}.preview_lines", **values) for line in t["preview_lines"]]
-
-
-def handle_board_decide(
-    body: dict[str, Any],
-    *,
-    session: dict[str, Any] | None,
-    home_root: str | Path | None,
-    preview_store: Any,
-    audit_log_path: Path | None,
-    origin: str | None = None,
-    host: str | None = None,
-    content_type: str | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """看板写例外③(唯一写路由 board.decide.write_path): 安全判定全在 envelope_board.handle_owner_write(F172 同一框架: Owner 会话 /
-    Origin / JSON / workspace / 本会话一次性预演令牌 / 看板审计日志); 本函数只给三个回调, 裁决本身 = decide 同一实现(预演 / --confirm)。
-    请求体 {workspace, stage, item_id, choice, owner_words?, preview_token?}。actor = 会话 Owner 角色; relayed_by = Owner 本人
-    (lybra_owner_decide.relay.owner_self); 来源字段 = board_decide_capture(会话)。
-    AIPOS-F248 件②①: 验收抽查类(board.decide.verify.categories)走同一路由同一框架, 裁决本身 = `lybra roadmap verify` 同一实现
-    roadmap.apply_owner_verification(记 owner_verifications, relayed_by 同为 owner_self; 记录另带 inbox_item / relay_to / 会话来源);
-    words_required 的选项(不符)须带一句 Owner 原话。预演应答另带 confirm_line(看板一行确认条)。"""
-    from tools.aipos_cli.envelope_board import MintRequestError, handle_owner_write
-    from tools.aipos_cli.roadmap import RoadmapError
-    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
-
-    decl = inbox_declaration()
-    spec = board_decide_declaration(decl)
-    verify = spec["verify"]
-    relay = ((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(DECIDE_VERB) or {}).get("relay") or {}
-    if not isinstance(relay.get("owner_self"), str) or not relay["owner_self"].strip():
-        raise SchemaLoadError(f"verbs.schema.json verbs.{DECIDE_VERB}.relay.owner_self 未声明")
-    owner_self = str(relay["owner_self"]).strip()
-
-    def prepare(body: dict[str, Any], project: str, root: Path, now: Any, session: dict[str, Any]) -> tuple[dict, dict, dict]:
-        iid, choice = str(body.get("item_id") or "").strip(), str(body.get("choice") or "").strip()
-        if not iid or not choice:
-            raise MintRequestError("PARAMS_INVALID", detail="须带 item_id 与 choice")
-        try:
-            item = find_items([iid], home_root=home_root)[0][0]
-        except InboxItemNotFound as exc:
-            ruling = read_ruling(root, iid, decl)  # 已裁决(重复确认 / 他处已裁)= 点名决策记录; 否则 = 真相已变
-            if ruling:
-                raise MintRequestError("ALREADY_RULED", item_id=iid, decision_id=ruling.get("decision_id") or "?",
-                                       choice=ruling.get("allowed_next_action") or "?", decided_at=ruling.get("decided_at") or "?") from exc
-            checked = board_verification_record(root, iid, decl)  # AIPOS-F248: 已在看板抽查过 = 点名抽查记录
-            if checked:
-                raise MintRequestError("ALREADY_RULED", item_id=iid, decision_id=checked["record"], choice=checked.get("result") or "?",
-                                       decided_at=checked.get("decided_at") or "?") from exc
-            raise MintRequestError("ITEM_NOT_FOUND", item_id=iid) from exc
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise MintRequestError("PREVIEW_BLOCKED", detail=f"{type(exc).__name__}: {exc}") from exc
-        if item["project"] != project:
-            raise MintRequestError("PARAMS_INVALID", detail=f"事项 {iid} 属项目 {item['project']}, 不是 workspace {project}")
-        is_verify = item["category"] in verify["categories"]
-        redirect = decl["categories"][item["category"]].get("decide_redirect")
-        if item["category"] in spec["excluded_categories"] or (redirect and not is_verify):
-            raise MintRequestError("CHOICE_INVALID", detail=f"事项 {iid}({item['category']})不在看板裁决: "
-                                                            + _fmt(redirect or "{item_id}", f"categories.{item['category']}.decide_redirect",
-                                                                   item_id=iid, verify_command=(item.get("facts") or {}).get("verify_command") or ""))
-        label = next((o["label"] for o in item["options"] if o["key"] == choice), None)
-        if is_verify:
-            if choice not in verify["results"] or label is None:
-                raise MintRequestError("CHOICE_INVALID", detail=f"事项 {iid} 只认 {sorted(verify['results'])}")
-            if choice in verify["words_required"] and not str(body.get("owner_words") or "").strip():
-                raise MintRequestError("PARAMS_INVALID", detail=_fmt(verify["texts"]["words_required"],
-                                                                    f"{VERB}.board.decide.verify.texts.words_required", label=label))
-        words = _board_owner_words(body, label, spec)
-        params = {"action": str(spec["action"]), "project": project, "governance_root": str(root), "item_id": iid, "choice": choice,
-                  "owner_words": words, "item_hash": item_hash(item)}
-        audit = {"project": project, "item_id": iid, "choice": choice, "category": item["category"], "task_id": item.get("task_id")}
-        return params, audit, {"item": item, "capture": board_decide_capture(session, spec), "actor": str(session["role"]),
-                               "verify": is_verify, "label": label or choice}
-
-    def _verify_run(params: dict[str, Any], context: dict[str, Any], *, confirm: bool) -> dict[str, Any]:
-        from tools.aipos_cli.roadmap import apply_owner_verification
-
-        item, capture = context["item"], context["capture"]
-        board = {"decided_via": str(verify["decided_via"]), "inbox_item": item["item_id"], "relay_to": item.get("relay_to"),
-                 "captured_by": capture["captured_by"], "capture_surface": capture["capture_surface"]}
-        return apply_owner_verification(Path(params["governance_root"]), criterion=str((item.get("facts") or {}).get("criterion") or ""),
-                                        result=str(verify["results"][params["choice"]]), relayed_by=owner_self,
-                                        owner_words=params["owner_words"], card=item.get("task_id"), actor=context["actor"],
-                                        confirm=confirm, project=item["project"], board=board)
-
-    def _run(params: dict[str, Any], context: dict[str, Any], *, confirm: bool) -> dict[str, Any]:
-        return decide(params["item_id"], params["choice"], home_root=home_root, actor=context["actor"], relayed_by=owner_self,
-                      owner_words=params["owner_words"], confirm=confirm, capture=context["capture"])
-
-    def preview(params: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        item = context["item"]
-        confirm_line = board_confirm_line(spec, item, context["label"], params["owner_words"] if body.get("owner_words") else None)
-        if context["verify"]:
-            try:
-                outcome = _verify_run(params, context, confirm=False)
-            except InboxUsageError as exc:
-                raise MintRequestError("CHOICE_INVALID", detail=str(exc)) from exc
-            except (RoadmapError, OSError, ValueError, LookupError, RuntimeError) as exc:
-                raise MintRequestError("PREVIEW_BLOCKED", detail=f"{type(exc).__name__}: {exc}") from exc
-            return {"params": params, "preview_lines": _verify_preview_lines(spec, item, params, outcome, context["capture"]),
-                    "preview": {"result": outcome["result"], "record": (outcome.get("record") or {}).get("path"),
-                                "fix_task_id": outcome.get("fix_task_id"), "fix_error": outcome.get("fix_error")},
-                    "advisor": item.get("relay_to"), "confirm_line": confirm_line}
-        try:
-            report = _run(params, context, confirm=False)
-        except InboxItemNotFound as exc:
-            raise MintRequestError("ITEM_NOT_FOUND", item_id=params["item_id"]) from exc
-        except InboxUsageError as exc:  # 选项不属该事项 / 该队列状态不可用(InboxChoiceInvalid)= decide 同一拒因原文
-            raise MintRequestError("CHOICE_INVALID", detail=str(exc)) from exc
-        except (OSError, ValueError, LookupError, RuntimeError) as exc:
-            raise MintRequestError("PREVIEW_BLOCKED", detail=f"{type(exc).__name__}: {exc}") from exc
-        if report["rc_outcome"] == "blocked":
-            raise MintRequestError("PREVIEW_BLOCKED", detail=_board_blocked_detail(report))
-        return {"params": params, "preview_lines": _board_preview_lines(spec, item, params, report, context["capture"], decl),
-                "preview": _board_report_view(report), "advisor": item.get("relay_to"), "confirm_line": confirm_line}
-
-    def _verify_confirm(params: dict[str, Any], context: dict[str, Any]) -> tuple[dict, dict, Any]:
-        item = context["item"]
-        try:
-            outcome = _verify_run(params, context, confirm=True)
-        except (RoadmapError, InboxUsageError, OSError, ValueError, LookupError, RuntimeError) as exc:
-            detail = f"{type(exc).__name__}: {exc}"
-            return {"outcome": "decide_failed", "error": detail}, {}, MintRequestError("DECIDE_FAILED", detail=detail)
-        landing = outcome.get("landing") or {}
-        record = (outcome.get("record") or {}).get("path")
-        view = {"written": [p for p in [record, (outcome.get("fix") or {}).get("path")] if p],
-                "landing": {k: landing.get(k) for k in ("landed", "verdict", "committed", "pushed", "commit_hash", "exit_code", "line")
-                            if k in landing} or None, "fix_error": outcome.get("fix_error")}
-        fields = {"outcome": "verified", "record": record, "result": outcome["result"], "written": view["written"], "landing": view["landing"],
-                  "captured_by": context["capture"]["captured_by"], "capture_surface": context["capture"]["capture_surface"]}
-        return fields, {"ok": True, "stage": "confirm", "params": params, "item_id": item["item_id"], "decision_id": record,
-                        "choice": params["choice"], "advisor": item.get("relay_to"), "actor": context["actor"],
-                        "captured_by": context["capture"]["captured_by"], "capture_surface": context["capture"]["capture_surface"],
-                        "result": view, "landing_line": landing.get("line"), "state_after": outcome.get("state_after"),
-                        "redirect": board_decide_page_url(item["item_id"], decl)}, None
-
-    def confirm(params: dict[str, Any], context: dict[str, Any]) -> tuple[dict, dict, Any]:
-        if context["verify"]:
-            return _verify_confirm(params, context)
-        item = context["item"]
-        try:
-            report = _run(params, context, confirm=True)
-        except InboxItemNotFound:
-            return {"outcome": "item_not_found"}, {}, MintRequestError("ITEM_NOT_FOUND", item_id=params["item_id"])
-        except InboxUsageError as exc:
-            return {"outcome": "choice_invalid", "error": str(exc)}, {}, MintRequestError("CHOICE_INVALID", detail=str(exc))
-        except (OSError, ValueError, LookupError, RuntimeError) as exc:
-            detail = f"{type(exc).__name__}: {exc}"
-            return {"outcome": "decide_failed", "error": detail}, {}, MintRequestError("DECIDE_FAILED", detail=detail)
-        view = _board_report_view(report)
-        fields = {"outcome": "ruled" if report["ok"] else "decide_failed", "decision_id": item["decision_id"],
-                  "rc_outcome": report["rc_outcome"], "written": view["written"], "landing": view["landing"],
-                  "captured_by": context["capture"]["captured_by"], "capture_surface": context["capture"]["capture_surface"]}
-        if report["rc_outcome"] == "blocked":
-            return fields, {}, MintRequestError("DECIDE_FAILED", detail=_board_blocked_detail(report))
-        return fields, {"ok": True, "stage": "confirm", "params": params, "item_id": item["item_id"], "decision_id": item["decision_id"],
-                        "choice": params["choice"], "advisor": item.get("relay_to"), "actor": context["actor"],
-                        "captured_by": context["capture"]["captured_by"], "capture_surface": context["capture"]["capture_surface"],
-                        "result": view, "landing_line": (view["landing"] or {}).get("line"),
-                        "redirect": board_decide_page_url(item["item_id"], decl)}, None
-
-    return handle_owner_write(body, decl=spec, action=str(spec["action"]), session=session, home_root=home_root,
-                              preview_store=preview_store, audit_log_path=audit_log_path, prepare=prepare, preview=preview,
-                              confirm=confirm, origin=origin, host=host, content_type=content_type)
-
-
-def ruled_banner(inbox: dict[str, Any], item_id: str | None, home_root: str | Path | None = None) -> dict[str, Any] | None:
-    """看板裁决后整页刷新的横幅(只按真相, 不信请求): 事项在「已裁决待接续」(relays 同一推导)= {pending: True, advisor = 该段顾问};
-    已有裁决记录但已接续 / 不需顾问动作 = {pending: False}; 无该事项的裁决记录 = None(不声称未发生的裁决)。"""
-    iid = str(item_id or "").strip()
-    if not iid:
-        return None
-    decl = inbox_declaration()
-    for group in inbox.get("relays") or []:
-        for entry in group.get("entries") or []:
-            if entry.get("item_id") == iid:
-                return {"item_id": iid, "decision_id": entry.get("decision_id"), "label": entry.get("label"), "pending": True,
-                        "advisor": group.get("advisor") or entry.get("advisor"), "project": entry.get("project"),
-                        "task_id": entry.get("task_id")}
-    for proj in home_projects(home_root)["projects"]:
-        ruling = read_ruling(Path(proj["root"]), iid, decl)
-        if ruling:
-            choice = str(ruling.get("allowed_next_action") or "")
-            return {"item_id": iid, "decision_id": ruling.get("decision_id"), "pending": False, "advisor": None, "project": proj["name"],
-                    "task_id": ruling.get("task_id"), "label": str((decl["options"].get(choice) or {}).get("label") or choice)}
-        checked = board_verification_record(Path(proj["root"]), iid, decl)  # AIPOS-F248: 看板一键抽查(记 owner_verifications)
-        if checked:
-            choice = next((k for k, v in board_decide_declaration(decl)["verify"]["results"].items() if v == checked.get("result")), "")
-            return {"item_id": iid, "decision_id": checked["record"], "pending": False, "advisor": None, "project": proj["name"],
-                    "task_id": checked.get("task_id"), "label": str((decl["options"].get(choice) or {}).get("label") or checked.get("result"))}
-    return None
 
 
 # ---------------------------------------------------------------------------

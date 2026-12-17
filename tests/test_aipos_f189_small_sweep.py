@@ -79,8 +79,8 @@ def test_item1_flaky_tests_freeze_the_product_clock_entry():
     assert 'monkeypatch.setattr(onboarding, "utc_now", lambda: moment)' in f129
     assert "def test_item3_guide_codex_vs_claude_code_default(frozen_guide_clock):" in f129
     assert 'monkeypatch.setattr(clock, "utc_now", lambda: rig["now"])' in f180
-    for name in ("test_item1_inbox_auto_suggestion_cli_line(rig, frozen_clock)",
-                 "test_item2_inbox_and_envelope_pages_show_request_cards(board, frozen_clock)"):
+    # AIPOS-F314: 原同时还核 test_item2_inbox_and_envelope_pages_show_request_cards(board, frozen_clock)(看板页用例), 看板 web/ 已整体删除, 该用例随删
+    for name in ("test_item1_inbox_auto_suggestion_cli_line(rig, frozen_clock)",):
         assert f"def {name}:" in f180, name
     assert 'driver=f"advisor.{P}.fresh", now=rig["now"])' in f180  # suggest_grant 既有 now 注入口
 

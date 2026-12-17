@@ -64,9 +64,11 @@ def _probe(tmp_path: Path, rel: str, *extra: str) -> dict:
 
 def test_every_test_dir_is_isolated_by_conftest(tmp_path):
     picked = _one_file_per_test_dir()
-    for must in (".", "tools", "tools/sandbox_runtime/tests", "tests", "web/board/tests"):
+    for must in (".", "tools", "tools/sandbox_runtime/tests", "tests"):  # AIPOS-F314: web/board/tests 已随 web/ 删除
         assert must in picked, f"自动发现集缺测试目录 {must}: {sorted(picked)}"
-    assert any(d.startswith("task_cards/") for d in picked), sorted(picked)
+    # AIPOS-F314: 不再强求 task_cards/* 样本 —— 唯一样本 task_cards/AIPOS-274/test_verify_bench.py 的被测模块已随看板删除,
+    # 该文件在 run-all 声明 exclude(文件在 F314 lane 外, 待顾问裁定删除); 发现集里若再有 task_cards/* 测试, 照样进下面的隔离探针。
+    print(f"[①] task_cards/* 测试目录在执行集: {[d for d in picked if d.startswith('task_cards/')] or '无'}")
     for directory, rel in sorted(picked.items()):
         seen = _probe(tmp_path, rel)
         print(f"[①] {directory:<32} {rel}: 真实形 HOME={seen['real_home']} → 会话 HOME={seen['HOME']} "

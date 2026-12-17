@@ -179,32 +179,32 @@ def _wait_port(port: int, timeout: float) -> None:
 
 @pytest.mark.parametrize("failure", ["timeout", "assertion"])
 def test_item1_real_serve_start_group_reaped_on_failure(tmp_path, failure):
-    """真 `serve start`(supervisor 再派生 web.board.app 与门, F263 孤儿原形): 就绪超时 / 断言失败路径整组回收, 无 ppid=1 孤儿。"""
+    """真 `serve start`(supervisor 再派生子进程, F263 孤儿原形): 就绪超时 / 断言失败路径整组回收, 无 ppid=1 孤儿。
+    AIPOS-F314: 看板已彻底退役(--with-board = fail-closed rc 1) —— 子进程只有门(MCP)一个, 断言随之由 2 改 1; 回收语义不变。"""
     root = tmp_path / "workspace"
     for state in ("pending", "claimed", "completed", "blocked"):
         (root / "5_tasks" / "queue" / state).mkdir(parents=True)
     conn = root / ".lybra" / "connection.json"
-    board_port, mcp_port = _free_port(), _free_port()
+    mcp_port = _free_port()
     env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost,::1"}
     children: list[int] = []
     with pytest.raises(AssertionError):
         with fixture_procs.running(
             [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json", str(conn),
-             "start", "--with-board", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],  # AIPOS-F305: 原依赖「缺省拉起看板」
+             "start", "--mcp-port", str(mcp_port)],
             cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) as proc:
             _wait_port(mcp_port, 30)
-            _wait_port(board_port, 30)
             state = json.loads((conn.parent / "service_state.json").read_text(encoding="utf-8"))
             children = [int(p["pid"]) for p in state["processes"]]
-            assert len(children) == 2 and all(_alive(p) for p in children)
+            assert len(children) == 1 and all(_alive(p) for p in children)
             if failure == "timeout":
                 _wait_port(_free_port(), 1.0)  # 注入: 等一个没人监听的端口 → 就绪超时
             raise AssertionError("注入断言失败")
     survivors = _wait_gone(children + [proc.pid], 0)
     _show(f"[①] 真 serve start({failure}): supervisor {proc.pid} + 看板/门 {children} → 存活 {survivors}; 标签残留 {fixture_procs.tagged(proc)}")
     assert survivors == [] and fixture_procs.tagged(proc) == []
-    for port in (board_port, mcp_port):  # 端口已释放(无孤儿占端口)
+    for port in (mcp_port,):  # 端口已释放(无孤儿占端口; AIPOS-F314 无看板端口)
         with socket.socket() as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", port))
@@ -302,7 +302,7 @@ def test_item2_child_env_carries_run_id_not_leaked_into_isolated_env():
 # ③ 盘点不回潮: 起看板 / 门 / serve 子进程一律经共享助手
 # ===========================================================================
 #: 起看板 / 门 / serve 的 argv 记号(字符串常量整值命中)。
-SERVICE_ARGV_MARKS = {"web.board.app", "serve", "serve-http"}
+SERVICE_ARGV_MARKS = {"web.board.app", "serve", "serve-http"}  # AIPOS-F314: web.board.app 已退役, 保留为旧看板孤儿进程的回收判据
 #: 车道外存量(本卡 lane = tests/ + tools/aipos_cli/tests/ 等, 改不到): 只许删不许加。
 OUT_OF_LANE = {
     "tools/test_aipos_r2_enroll.py": "车道外(tools/ 根测试文件); 单进程门(serve-http 不派生子进程), 自带 terminate → kill 收尾; 迁共享助手另卡",
@@ -329,8 +329,8 @@ def test_item3_service_fixtures_go_through_shared_helper():
     found = raw_service_popens()
     _show(f"[③] 测试里直调 Popen 起看板 / 门 / serve: {found}")
     assert set(found) == set(OUT_OF_LANE), f"改用 tools/aipos_cli/tests/fixture_procs.spawn / running(整组回收): {found}"
-    migrated = ("tools/aipos_cli/tests/test_service_mode.py", "tests/test_aipos_f117_entry_text_cleanup.py",
-                "tests/test_aipos_f27_regression.py", "tests/test_aipos_f92_onboarding_walkthrough.py")
+    # AIPOS-F314: f117 原经共享助手起的看板子进程(登录 URL 用例)已随看板 web/ 删除, 该文件不再起任何子进程, 从「已迁移」清单移出
+    migrated = ("tools/aipos_cli/tests/test_service_mode.py", "tests/test_aipos_f27_regression.py", "tests/test_aipos_f92_onboarding_walkthrough.py")
     for rel in migrated:
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "fixture_procs.spawn(" in text and "fixture_procs.reap(" in text, rel

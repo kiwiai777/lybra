@@ -22,7 +22,7 @@ lybra = "tools.aipos_cli.deploy_runtime:main"
 
 [tool.setuptools]
 # AIPOS-290: explicit package discovery to avoid flat-layout multi-package error.
-# Only include tools.* (CLI/MCP), exclude top-level directories (web, config, etc).
+# Only include tools.* (CLI/MCP), exclude top-level directories (config, etc). AIPOS-F314: the board under web/ is retired and removed.
 # AIPOS-R4B-1 FIX-3: 添加顶层 "tools" 包，使 editable-install 包含顶层模块
 # (schema_loader/distribute_tools/loop_context)，解决 CLI 从项目外运行时的 ModuleNotFoundError。
 packages = ["tools", "tools.aipos_cli", "tools.mcp_server"]  # AIPOS-F91: tools.turn_advancer 随退役删除; AIPOS-F313: tools.lybra_tui 随退役删除

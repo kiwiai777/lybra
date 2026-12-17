@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -329,7 +329,7 @@ def collect_home(home_root: str | Path | None = None, *, show_all: bool = False,
         with read_request_scope():
             return _collect_home(home_root, show_all=show_all, all_asks=all_asks)
 
-    return _finish_time(truth_cached(("board_home.collect_home", str(home_root), bool(show_all), bool(all_asks)), compute, page=True))
+    return _finish_time(truth_cached(("board_home.collect_home", str(home_root), bool(show_all), bool(all_asks)), compute))
 
 
 def _finish_time(data: dict[str, Any]) -> dict[str, Any]:
@@ -523,128 +523,6 @@ def _parse_iso(value: Any) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-
-# ---------------------------------------------------------------------------
-# 项目一页纸(按顾问范围)
-# ---------------------------------------------------------------------------
-
-def collect_project_brief(home_root: str | Path | None = None, *, project: str | None = None, advisor: str | None = None,
-                          show_all: bool = False) -> dict[str, Any]:
-    """项目页缺省视图: 选中项目(缺省 = 首个未暂停)× 选中顾问(query.subproject; 缺省 = 该项目首位顾问)。经真相指纹缓存。"""
-    from tools.aipos_cli.task_loader import read_request_scope, truth_cached
-
-    def compute() -> dict[str, Any]:
-        with read_request_scope():
-            return _collect_project_brief(home_root, project=project, advisor=advisor, show_all=show_all)
-
-    return _finish_time(truth_cached(("board_home.collect_project_brief", str(home_root), project, advisor, bool(show_all)), compute,
-                                     page=True))
-
-
-def _deliverable(f: ProjectFacts, row: dict[str, Any], home: dict[str, Any], decl: dict[str, Any]) -> dict[str, Any]:
-    from tools.aipos_cli.board_pages import artifact_url
-    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
-    from tools.aipos_cli.roadmap import card_artifacts
-    from tools.aipos_cli.task_loader import AmbiguousTaskCard, find_task_card
-
-    thumbs: list[dict[str, str]] = []
-    problem = None
-    try:
-        card_id = str(row.get("card_id") or row["task_id"])
-        path, _state = find_task_card(f.root, card_id)
-        if path is not None:
-            meta, _body = require_frontmatter(path)
-            for entry in card_artifacts(f.root, meta)["entries"]:
-                for item in entry["files"]:
-                    if item["media"] == "image":
-                        thumbs.append({"url": artifact_url(decl, f.name, card_id, item["name"]), "name": item["name"]})
-    except (AmbiguousTaskCard, FrontmatterReadError, OSError, ValueError) as exc:
-        problem = _err(exc)
-    return {"task_id": row["task_id"], "title": human_title(row["task_id"], row.get("title"), int(home["title_chars"])),
-            "closed_at": datetime.fromtimestamp(row["closed_at"], tz=timezone.utc).strftime("%m-%d"), "thumbs": thumbs, "problem": problem}
-
-
-def _collect_project_brief(home_root: str | Path | None, *, project: str | None, advisor: str | None, show_all: bool) -> dict[str, Any]:
-    from tools.aipos_cli.board_pages import _envelope_url, _pick_entry, _with_chosen, roadmap_url
-    from tools.aipos_cli.clock import holds_until, judged_now
-    from tools.aipos_cli.owner_inbox import collect_inbox
-
-    decl = pages_declaration()
-    home = home_declaration(decl)
-    entries = home_entries(home_root)
-    shown, hidden = visible_entries(entries, show_all)
-    chosen = _pick_entry(entries, shown, project)
-    out: dict[str, Any] = {"decl": decl, "home": home, "home_root": str(entries["home_root"]), "hidden": hidden, "show_all": show_all,
-                           "projects": [{"project": e["name"], "paused": e["paused"], "hidden": e["hidden"],
-                                         "url": page_url(decl, "project", project=e["name"])} for e in _with_chosen(shown, chosen)],
-                           "unknown_project": project if project and chosen is None else None, "selected": None}
-    if chosen is None:
-        return out
-    now = judged_now()  # AIPOS-F249: every time judgment made on it reports its flip
-    f = ProjectFacts(chosen, entries["home_root"])
-    got = _project_advisors(f, home, now)
-    groups = got["advisors"]
-    pick = next((g for g in groups if g["instance"] == advisor), None) if advisor else None
-    unknown_advisor = advisor if advisor and pick is None else None
-    pick = pick or (groups[0] if groups else None)
-    sel: dict[str, Any] = {
-        "project": f.name, "paused": chosen["paused"], "hidden": chosen["hidden"], "errors": got["errors"], "unknown_advisor": unknown_advisor,
-        "advisors": [{"instance": g["instance"], "display": g["display"], "paused": g["paused"],
-                      "url": page_url(decl, "project", project=f.name, subproject=g["instance"])} for g in groups],
-        "advisor": None, "governance_root": str(f.root),
-        "links": {"cards": page_url(decl, "project", project=f.name, view=home["cards_view_value"]),
-                  "roadmap": roadmap_url(decl, f.name), "envelopes": _envelope_url(f.name),
-                  "onboarding": page_url(decl, "onboarding") + f"#{f.name}"},
-        "cleanup_commands": [str(c).format(governance_root=str(f.root)) for c in home["stall"]["cleanup_commands"]],
-    }
-    out["selected"] = sel
-    if pick is None:
-        return out
-    limit = int(home["title_chars"])
-    today = str((got["view"] or {}).get("today") or now.date().isoformat())
-    if not (got["view"] or {}).get("today"):  # AIPOS-F249: overdue (target < today) flips when the UTC date changes
-        holds_until(now, datetime(now.year, now.month, now.day, tzinfo=timezone.utc) + timedelta(days=1))
-    milestones = []
-    for ms in pick["milestones"]:
-        prog = ms.get("progress") or {}
-        target = str(ms.get("target_date") or "") or None
-        milestones.append({"id": ms["id"], "title": ms.get("title") or ms["id"], "status": ms.get("status"),
-                           "met": int(prog.get("met") or 0), "total": int(prog.get("total") or 0), "target_date": target,
-                           "overdue": bool(target and ms.get("status") == "active" and target < today
-                                           and int(prog.get("met") or 0) < int(prog.get("total") or 0)),
-                           "owner_pending": sum(1 for c in ms.get("criteria") or [] if c.get("state") == "owner_pending")})
-    milestones.sort(key=lambda m: (m["status"] != "active", m["status"] == "done", m["id"]))
-    asks: list[dict[str, Any]] = []
-    inbox_error = None
-    ms_ids = {m["id"] for m in milestones}
-    try:
-        inbox = collect_inbox(entries["home_root"], project=f.name, include_paused=True)
-        ms_titles = {m["id"]: m["title"] for m in milestones}
-        for item in inbox["items"]:
-            facts = item.get("facts") or {}
-            if item.get("category") != "owner_check" or (ms_ids and str(facts.get("milestone") or "") not in ms_ids):
-                continue
-            asks.append({"title": ms_titles.get(str(facts.get("milestone") or ""), "") or human_title(item.get("task_id"), item.get("title"), limit),
-                         "url": f"{decl['nav_links']['inbox']}#item-{item['item_id']}"})
-    except (OSError, ValueError, LookupError) as exc:
-        inbox_error = _err(exc)
-    headline = pick["headline"]
-
-    def row_view(r: dict[str, Any], state: str) -> dict[str, Any]:
-        return {"task_id": r["task_id"], "title": human_title(r["task_id"], r.get("title"), 2 * limit) or str(r["task_id"]), "state": state,
-                "days": r.get("days")}
-
-    sel["advisor"] = {
-        "instance": pick["instance"], "display": pick["display"], "paused": pick["paused"], "headline": headline,
-        "stage": (headline or {}).get("stage") or "",
-        "pushing": [row_view(r, "inflight") for r in pick["pushing"]] + [row_view(r, "todo") for r in pick["todo"]],
-        "stalled": [row_view(r, "stalled") for r in pick["stalled"]],
-        "milestones": milestones, "progress": pick["progress"],
-        "deliverables": [_deliverable(f, r, home, decl) for r in pick["recent_closed"][: int(home["deliverables_limit"])]],
-        "recent_closed": len(pick["recent_closed"]), "asks": asks, "inbox_error": inbox_error,
-    }
-    return out
 
 
 # AIPOS-316: Guard against direct invocation

@@ -55,7 +55,7 @@ def test_item1_npm_pack_manifest_complete_and_clean(packed):
     _show(pc.manifest_summary(result))
     assert result["ok"], pc.manifest_summary(result)
     files = set(pc.tarball_files(packed["tarball"]))
-    for top in ("schema", "agents", "tools", "web", "config", "bin"):
+    for top in ("schema", "agents", "tools", "config", "bin"):  # AIPOS-F314: web/ 看板已整体删除, 不再是包内顶层
         assert result["tops"].get(top, 0) > 0, f"包内缺顶层 {top}/"
     # 必需件逐项(声明 paths + 分发源): schema 全部、顾问技能、角色章程母本、pi 扩展母本
     for rel in decl["required"]["paths"]:
@@ -71,10 +71,11 @@ def test_item1_npm_pack_manifest_complete_and_clean(packed):
 
 
 def test_item1_check_files_reports_missing_forbidden_untracked():
+    """AIPOS-F314: 原「npm 省略件」样本路径为 web/board/.gitignore, 看板 web/ 已整体删除 → 换成同形的 schema/.gitignore(判定按 basename, 语义不变)。"""
     decl = pc.package_declaration()
     sources = ["schema/verbs.schema.json", "schema/card.schema.json", "agents/skills/x/SKILL.md", "tools/aipos_cli/a.py",
-               "web/board/.gitignore", "tools/aipos_cli/tests/test_a.py", *decl["required"]["paths"]]
-    packed = [p for p in sources if p not in ("schema/verbs.schema.json", "agents/skills/x/SKILL.md", "web/board/.gitignore",
+               "schema/.gitignore", "tools/aipos_cli/tests/test_a.py", *decl["required"]["paths"]]
+    packed = [p for p in sources if p not in ("schema/verbs.schema.json", "agents/skills/x/SKILL.md", "schema/.gitignore",
                                               "tools/aipos_cli/tests/test_a.py")]
     packed += ["tools/test_local.py", "tests/run-all.sh", "task_cards/AIPOS-X/RETURN.md", "lybra-0.2.0.tgz", "tools/aipos_cli/conftest.py",
                ".lybra/connection.json", "tools/scratch_local.py"]
@@ -86,7 +87,7 @@ def test_item1_check_files_reports_missing_forbidden_untracked():
     assert missing["schema/verbs.schema.json"] == "required.paths"
     assert missing["agents/skills/x/SKILL.md"] == "required.trees agents"
     assert missing["agents/harness/pi/go.ts"] == "distributions[].source.path"
-    assert "web/board/.gitignore" not in missing and "tools/aipos_cli/tests/test_a.py" not in missing  # npm 省略件 / 测试件不算缺
+    assert "schema/.gitignore" not in missing and "tools/aipos_cli/tests/test_a.py" not in missing  # npm 省略件 / 测试件不算缺
     forbidden = {f["path"]: f["why"] for f in result["forbidden"]}
     assert forbidden["tools/test_local.py"].startswith("测试文件")
     assert forbidden["tests/run-all.sh"] == "禁入式样 tests/*"

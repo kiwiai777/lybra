@@ -30,7 +30,7 @@ from ratchet_baseline import read_entries  # noqa: E402
 from test_aipos_f214_guard_ratchets import _is_product, product_references  # noqa: E402  — R8 / R9 同一引用计数口
 
 R9_BASELINE = Path(__file__).resolve().parent / "f216_zero_ref_toplevel_baseline.jsonl"
-PRODUCT_PREFIXES = ("tools/", "web/")
+PRODUCT_PREFIXES = ("tools/", "web/")  # AIPOS-F314: web/ 已整体删除(前缀留着 = 零命中)
 
 
 def _show(text: str) -> None:
@@ -272,7 +272,8 @@ def test_item4_f211_baseline_cleared():
 
 def test_item5_old_cjk_guard_node_and_exclude_gone():
     runall = (REPO_ROOT / "tests" / "run-all.sh").read_text(encoding="utf-8")
-    guard = (REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py").read_text(encoding="utf-8")
     assert "test_aipos288_cjk_source_guard.py::test_no_bare_cjk_in_sources" not in runall
-    assert "def test_no_bare_cjk_in_sources(" not in guard and "def scan_file_for_cjk(" in guard
+    # AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 旧 CJK 守卫文件本身也不在了(件⑤「web 尾巴」收口到底), exclude 行同样零引用
+    assert not (REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py").exists()
+    assert "web/board/tests/test_aipos288_cjk_source_guard.py" not in runall
     assert read_entries(Path(__file__).resolve().parent / "f214_cjk_literal_baseline.jsonl") == []

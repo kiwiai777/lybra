@@ -1,4 +1,5 @@
 """AIPOS-F198 — 看板「工位设置」页 + `lybra project workstation-plan`(Owner 10-20: 把 chris 手工切换产品化)。
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 看板线程夹具、看板页用例(件②④ 页面断言)与看板源 CJK / 样式守卫随删; CLI 同源 / 计划命令 / 声明守卫与 rig 夹具保留(F260 / F287 继续取用)。
 
 件① 现状: 子 agent 执行者 / pi 执行工位 / 审计工位(实例、接入、工位、章程状态)/ 非代码卡交给谁(AIPOS-F260: 非代码一律 pi, 不可选配)/
     目标主机 ssh 别名 / 验证根摘要 / 各卡类型派给谁, 缺项标红。
@@ -14,21 +15,14 @@ F198_SNAPSHOT_DIR 设了 = 各页另存独立 HTML(样式内联)供截图。
 """
 from __future__ import annotations
 
-import html
 import json
-import os
 import re
 import shlex
 import socket
 import subprocess
 import sys
-import threading
-import urllib.error
-import urllib.request
 from datetime import timedelta
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
 
 import pytest
 
@@ -277,147 +271,6 @@ def test_plan_commands_are_live_product_commands(rig, monkeypatch):
 # 件②④: 看板页 = CLI 同一计划逐字节; 看板零写入; 输入不合法
 # ===========================================================================
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture
-def board(rig):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'], token_ref='owner-fixture')}"
-    serve_root = rig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=rig["hroot"], session_store=store, connection_paths=[],
-        board_audit_log_path=rig["tmp"] / "board-runtime" / "audit.jsonl"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**rig, "base": f"http://127.0.0.1:{server.server_address[1]}", "cookie": cookie}
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-
-
-def _get(b: dict, path: str, method: str = "GET") -> tuple[int, str]:
-    req = urllib.request.Request(b["base"] + path, headers={"Cookie": b["cookie"]}, method=method,
-                                 data=b"{}" if method == "POST" else None)
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            return resp.status, resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8")
-
-
-def _snapshot(name: str, page: str) -> None:
-    out = os.environ.get("F198_SNAPSHOT_DIR")
-    if not out:
-        return
-    css = (REPO_ROOT / "web" / "board" / "static" / "readonly-pages.css").read_text(encoding="utf-8")
-    Path(out).mkdir(parents=True, exist_ok=True)
-    inline = page.replace('<link rel="stylesheet" href="/readonly-pages.css">', f"<style>{css}</style>")
-    (Path(out) / f"{name}.html").write_text(inline, encoding="utf-8")  # 原样(折叠段收起 = Owner 打开时所见)
-    (Path(out) / f"{name}-open.html").write_text(re.sub(r"<details", "<details open", inline), encoding="utf-8")  # 折叠段展开
-
-
-def _page_url(project: str, *, lang: str | None = None, pi_executor: str | None = None, host: bool = True,
-              legacy_modes: str = "") -> str:
-    """legacy_modes = AIPOS-F260 前书签里的卡类型参数(pi_mode / plan; 现忽略)。"""
-    q: list[tuple[str, str]] = [("project", project)] + ([("plan", "1")] + [("pi_mode", m) for m in legacy_modes.split(",")]
-                                                         if legacy_modes else [])
-    if pi_executor:
-        q.append(("pi_executor", pi_executor))
-    if host:
-        q += [("host", HOST), ("ssh_alias", ALIAS)]
-    if lang:
-        q.append(("lang", lang))
-    return "/owner/workstation?" + urlencode(q)
-
-
-def _pre(page: str) -> str:
-    return html.unescape(re.search(r'<pre class="upgrade-lines ws-plan-text">(.*?)</pre>', page, re.S).group(1))
-
-
-def _fingerprint(r: dict) -> dict[str, dict[str, str]]:
-    return {"home": _tree_digest(r["hroot"]), **{f"ws-{p}-{k}": _tree_digest(d) for p, ws in r["ws"].items() for k, d in ws.items()}}
-
-
-def test_board_page_same_plan_as_cli_and_zero_writes(board):
-    before = _fingerprint(board)
-    for project, lang in ((P1, None), (P2, None), (P3, None), (P2, "en")):
-        status, page = _get(board, _page_url(project, lang=lang, pi_executor=_coder(project)))
-        assert status == 200, page[:500]
-        _snapshot(f"workstation-{project}{'-' + lang if lang else ''}", page)
-        argv = ["--pi-executor", _coder(project), *TARGET] + (["--lang", lang] if lang else [])
-        rc, out, err = _plan_cli(board, project, *argv)
-        assert rc == 0, err
-        same = _pre(page) == out.rstrip("\n")
-        _show(f"[件④ {project} lang={lang or 'zh'} 看板「完整计划」与 CLI 逐字节一致] {same} ({len(out.encode())} 字节)")
-        assert same
-    page = _get(board, _page_url(P2, pi_executor=_coder(P2)))[1]
-    status_block = re.search(r'<section class="ws-status">.*?</section>', page, re.S).group(0)
-    _show(f"[件① P2 现状表原文] {status_block}")
-    assert 'data-row="pi_executor" data-enrollment="" data-charter=""' in status_block
-    assert 'class="ws-row rp-alert" data-row="pi_executor"' in status_block  # 缺项标红
-    steps = re.search(r'<ol class="ws-steps">.*?</ol>', page, re.S).group(0)
-    assert re.findall(r'data-step="([a-z_]+)" data-state="([a-z]+)"', steps) == [
-        ("decision", "pending"), ("envelope", "done"), ("enroll", "pending"), ("charter_adopt", "pending"), ("charter_sync", "na"),
-        ("execution", "pending"), ("ssh_host", "pending"), ("verify", "check"), ("notify", "pending")]
-    form = re.search(r'<form class="ws-form" method="get".*?</form>', page, re.S).group(0)
-    _show(f"[件② 目标分工表单原文(GET, 选择只在 URL)] {form}")
-    assert 'method="get" action="/owner/workstation"' in form and 'name="pi_mode"' not in form  # AIPOS-F260: 无卡类型勾选
-    assert "非代码卡(文档卡、治理卡、环境卡、验证卡)一律交 pi 执行工位, 不可按项目选配" in html.unescape(form)
-    assert f'<option value="{_coder(P2)}">' in form and "method=\"post\"" not in form
-    for key in ("lead", "specialist"):
-        assert f'data-prompt="{key}"' in page
-    assert 'href="/owner/engineering" data-nav="engineering" aria-current="page"' in page  # 顶部导航同一骨架(AIPOS-F246: 工位页归「工程」)
-    proj = _get(board, f"/owner/project?project={P2}")[1]
-    assert f'href="/owner/workstation?project={P2}"' in proj  # 项目页入口(AIPOS-F246: 项目一页纸的「工程详情」内)
-    cards = _get(board, f"/owner/project?project={P2}&view=cards")[1]
-    assert f'class="rp-link rp-workstation-link" href="/owner/workstation?project={P2}"' in cards  # 全部任务卡视图页脚照旧
-    status, refused = _get(board, "/owner/workstation", method="POST")
-    _show(f"[件② 看板零写入: POST 工位页] {status} {refused[:200]}")
-    assert status != 200 or "board_readonly" in refused
-    after = _fingerprint(board)
-    changed = sorted(k for k in before if before[k] != after[k])
-    _show(f"[件② 看板零写入: 请求前后治理根 + 工位目录指纹] 变化 = {changed or '无'}({sum(len(v) for v in before.values())} 个文件)")
-    assert not changed
-
-
-def test_input_errors_and_target_defaults(board):
-    # AIPOS-F260: --pi-modes 退役兼容(照抄旧命令仍可跑): 提示后忽略, 计划与不给时逐字节同一
-    rc, out, err = _plan_cli(board, P1, "--pi-modes", "validation,code")
-    _show(f"[件② --pi-modes 退役兼容] exit {rc}: {err.strip()}")
-    assert rc == 0 and "--pi-modes 已退役(AIPOS-F260)" in err and out == _plan_cli(board, P1)[1]
-    rc, out, err = _plan_cli(board, P1, "--pi-executor", "bad name")
-    assert rc == 2 and "不合命名模板" in err
-    rc, out, err = _plan_cli(board, P1, "--pi-executor", _aud(P1))
-    assert rc == 2 and "不能是审计工位" in err
-    rc, out, err = _plan_cli(board, P1, "--host", HOST)
-    assert rc == 2 and "成对" in err
-    page = _get(board, _page_url(P1, pi_executor="bad name"))[1]
-    _show(f"[件② 看板输入不合法] {re.search(r'<p class=.rp-err ws-input-error.>.*?</p>', page).group(0)}")
-    assert "ws-input-error" in page and "ws-status" in page  # 仍给现状
-    legacy = _get(board, _page_url(P1, legacy_modes="validation,code"))[1]
-    assert "ws-input-error" not in legacy and _pre(legacy) == _pre(_get(board, _page_url(P1))[1])  # 旧书签卡类型参数忽略
-    # 未声明 pi 执行工位且未选: 风险给「无法派发」+ 下一步, 执行方式步不出 --pi-executor; 只给实例 = 工位目录取同父目录候选
-    rc, out, err = _plan_cli(board, P1)
-    assert "⚠ 未声明 pi 执行工位: 非代码卡(文档卡、治理卡、环境卡、验证卡)无法派发(起草即拒 EXECUTOR_PI_UNDECLARED)" in out
-    assert "下一步: 在下方「选择目标分工」填 pi 执行工位实例" in out and "--pi-executor" not in out
-    rc, out, err = _plan_cli(board, P1, "--pi-executor", _coder(P1))
-    assert f"--workspace {board['ws'][P1]['coder']}" in out
-    # 已有 Owner 决策引用 = 决策步已完成, 各步 --owner-ref 用它
-    rc, out, err = _plan_cli(board, P2, "--pi-executor", _coder(P2), *TARGET, "--owner-ref", "coord-fixture-decision")
-    assert "1. [已完成] 决策日志记录 Owner 分工" in out and "--owner-ref coord-fixture-decision" in out
-    rc, out, err = _plan_cli(board, P2, "--pi-executor", _coder(P2), *TARGET, "--json")
-    view = json.loads(out)
-    assert [s["state"] for s in view["steps"]][:3] == ["pending", "done", "pending"] and view["lines"][0].startswith("工位设置 · 项目")
-
 
 # ===========================================================================
 # 声明单源 / 文案中英 / CJK 守卫 / 样式令牌
@@ -433,18 +286,10 @@ def test_declaration_single_source_and_guards():
           f"page={decl['board']['page_path']}")
     assert "offered_pi_modes" not in decl and "routing_modes" not in decl and "pi_mode" not in decl["board"]["params"]
     assert set(decl["texts"]) == {"zh", "en"} and set(decl["texts"]["zh"]) == set(decl["texts"]["en"])
-    spec = importlib.util.spec_from_file_location("f198_cjk_guard", REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    hits = guard.scan_file_for_cjk(REPO_ROOT / "web" / "board" / "readonly_pages.py")
-    _show(f"[CJK 守卫逐行判定 readonly_pages.py] {hits}")
-    assert hits == []
+    # AIPOS-F314: 看板 readonly_pages.py / static/readonly-pages.css 已随 web/ 整体删除, 其 CJK 守卫与样式断言随删; 声明与 CLI 话术单源守卫保留
     src = (REPO_ROOT / "tools" / "aipos_cli" / "workstation_plan.py").read_text(encoding="utf-8")
     code = re.sub(r'""".*?"""', "", src, flags=re.S)
     literal = [line.strip() for line in code.splitlines() if not line.lstrip().startswith("#")
                and re.search(r"[一-鿿]", line.split("  #")[0]) and "raise SchemaLoadError(" not in line]
     _show(f"[话术单源] workstation_plan.py 除声明坏拒因外的中文字面量: {literal or '无'}")
     assert not literal, "话术 / 文案只在 verbs.schema 声明"
-    css = (REPO_ROOT / "web" / "board" / "static" / "readonly-pages.css").read_text(encoding="utf-8")
-    block = css.split("/* workstation page (AIPOS-F198)", 1)[1].split("@media", 1)[0]
-    assert not re.findall(r"#[0-9A-Fa-f]{3,6}\b|rgb|radius|shadow|gradient", block)

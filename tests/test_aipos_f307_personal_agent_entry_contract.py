@@ -308,7 +308,8 @@ def test_item2_json_envelope_shape_and_live_verification(rig: dict[str, Any]):
         assert data[key] == decl[key], key
     assert data["home_root"] == str(rig["home"])
     assert data["active_delegation_count"] == 0
-    assert data["board_retirement"] == {"mode": "headless_default", "default_no_board": True,
+    # AIPOS-F314(Phase 5-3): 看板彻底退役 —— board_retirement.mode 由 headless_default 改 retired; 其余键(替代入口 / 顾问)不变
+    assert data["board_retirement"] == {"mode": "retired", "default_no_board": True,
                                         "replacement_entry": "lybra overview", "replacement_agent": "lybra-advisor"}
     assert data["skill_exists"] is True and data["all_parse_ok"] is True
     rows = _cap_rows(data)
@@ -342,7 +343,7 @@ def test_item2_text_mode_bilingual_and_en_zero_cjk(rig: dict[str, Any], monkeypa
     rc, out, err = _cli("overview", "--view", VIEW, "--home-root", home)
     assert rc == 0, err
     assert "agent-entry" in out and SKILL_NAME in out and "agents/skills/lybra-master-advisor/SKILL.md" in out
-    assert "在位 是" in out and "角色 lybra-advisor" in out and "在册受托 0 份" in out and "headless_default" in out
+    assert "在位 是" in out and "角色 lybra-advisor" in out and "在册受托 0 份" in out and "retired" in out  # AIPOS-F314: mode=retired
     assert "[跨项目查询]" in out and "[安全" not in out and "[离线撤销(仅 Owner)]" in out
     assert "解析 是" in out and out.count("lybra ") >= 20 and "不改写深度规划与架构" in out
     assert not CJK_RE.search(err), err
@@ -353,7 +354,7 @@ def test_item2_text_mode_bilingual_and_en_zero_cjk(rig: dict[str, Any], monkeypa
         assert not CJK_RE.search(out), [l for l in out.splitlines() if CJK_RE.search(l)]
         assert not CJK_RE.search(err), err
         assert "agent-entry" in out and f"Skill: {SKILL_NAME} (agents/skills/lybra-master-advisor/SKILL.md) · present yes" in out
-        assert "role lybra-advisor · driver mode delegated_master_advancer · active delegations 0 · board headless_default" in out
+        assert "role lybra-advisor · driver mode delegated_master_advancer · active delegations 0 · board retired" in out  # AIPOS-F314
         assert "[cross-project query] lybra overview --view agent-entry --home-root <home_root> --json · parses yes · read-only" in out
         assert "[master rebind (Owner only)] lybra owner delegate rebind" in out and "· Owner only" in out
         assert "boundaries: never hold the svc-owner credential" in out and "never rewrite deep planning or architecture" in out

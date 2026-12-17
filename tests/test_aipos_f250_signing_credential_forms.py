@@ -14,13 +14,16 @@ item 2  every consumer goes through the same matcher (ingest refusal, gate-side 
 
 Rig = the AIPOS-F247 rig (temporary HOME + temporary home root built through product commands). Every "password" here is an
 obviously invented value assembled at run time (never a real credential).
+
+AIPOS-F314 (Phase 5-3): the board history page and its report view have been removed with web/, so the page-level masking case was removed
+with it; the remaining item 2 cases run against the F247 rig directly (gate-side refusal, ingest refusal, stock scan CLI, `lybra history
+search`, index rebuilt when the judgement changes; AIPOS-F314 返工 1: 看板报告视图 report_doc 亦随看板历史页删除).
 """
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -29,7 +32,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f171_roadmap_board_readonly import _cli  # noqa: E402
-from test_aipos_f247_history_search import ADV_X, C, _closed, _page, _search_json, board, rig  # noqa: E402,F401  - F247 rig (fixtures)
+from test_aipos_f247_history_search import ADV_X, C, _closed, _search_json, rig  # noqa: E402,F401  — F247 rig (fixtures; AIPOS-F314: 看板夹具 board / _page 已随 web/ 删除)
 from tools.aipos_cli import artifact_ingest as ai  # noqa: E402
 
 PW = "Inv" + "3nted" + "Kq7"  # invented value (assembled at run time; no exempt substring)
@@ -161,10 +164,10 @@ def _signed_card(gov: Path, task_id: str = "X-40") -> None:
             audit="独立重跑签名通过", evidence=APK_CMD, days=0.5)
 
 
-def test_item2_consumers_share_the_matcher(board, monkeypatch):
+def test_item2_consumers_share_the_matcher(rig, monkeypatch):
     from tools.aipos_cli.next_resolver import verdict_artifact_dir
 
-    gov = board["gc"]
+    gov = rig["gc"]
     _signed_card(gov)
     calls: list[str] = []
     from tools.aipos_cli import credential_guard as cg  # AIPOS-F289 件①: 命中判定迁至轻模块 credential_guard(artifact_ingest 原名经其导入)
@@ -200,29 +203,14 @@ def test_item2_consumers_share_the_matcher(board, monkeypatch):
     _show(f"[item2 stock scan] rc={rc} by_kind={data['by_kind']}")
     assert rc == 1 and data["by_kind"].get("signing_pass_arg") and PW not in out and PW2 not in out
     # history expanded content + report view
-    rc, res = _search_json(board, "签名核验")
+    rc, res = _search_json(rig, "签名核验")
     mark("lybra history search")
     cmd = res["results"][0]["verification"]["entries"][0]["command"]
     _show(f"[item2 history command] {cmd}")
     assert PW not in cmd and PW2 not in cmd and "--ks-pass pass:[已打码] --key-pass pass:[已打码]" in cmd
-    from tools.aipos_cli.history_search import report_doc
-
-    doc = report_doc(C, gov, "X-40", "audit")
-    mark("history_search.report_doc")
-    assert doc["problem"] is None and PW not in doc["body"] and "--ks-pass pass:[已打码]" in doc["body"]
+    # AIPOS-F314 返工 1: 看板报告视图 history_search.report_doc(原 mark "history_search.report_doc")随看板历史页删除; 展开内容打码断言(上方)保留。
     _show(f"[item2 consumers through artifact_ingest._credential_matches] {seen}")
     assert all(n > 0 for n in seen.values()), seen
-
-
-def test_item2_history_page_and_report_view_masked(board):
-    """HBLX-110V shape on the page: the expanded hit and the audit report view both show the masked command."""
-    _signed_card(board["gc"])
-    page = _page(board, f"/owner/history?project={C}&q={quote('签名核验')}")
-    doc = _page(board, f"/owner/history?project={C}&task=X-40&doc=audit")
-    excerpt = doc[doc.index('data-doc="audit"'):][:1200]
-    _show(f"[item2 page audit report view] {excerpt}")
-    for text in (page, doc):
-        assert PW not in text and PW2 not in text and "pass:[已打码]" in text
 
 
 def test_item2_index_rebuilt_when_the_judgement_changes(rig, monkeypatch):
@@ -262,7 +250,7 @@ def test_item2_index_rebuilt_when_the_judgement_changes(rig, monkeypatch):
 
 
 @pytest.mark.parametrize("value", [PW])
-def test_item2_value_not_searchable(board, value):
-    _signed_card(board["gc"])
-    rc, res = _search_json(board, value)
+def test_item2_value_not_searchable(rig, value):
+    _signed_card(rig["gc"])
+    rc, res = _search_json(rig, value)
     assert rc == 1 and res["total"] == 0

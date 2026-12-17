@@ -7,8 +7,8 @@
 靶场: 临时治理根 + 临时 connection.json + 临时端口, 不带 LYBRA_HOME_ROOT(门走 --service-connection-json, 不碰真实 home 根);
 所有进程经 F265 共享夹具助手 fixture_procs 起与收(整组回收 + 登记标签), 只对本用例自起的进程发信号。
 
- ① 真 `serve start` → `serve stop`: supervisor / 看板 / 门全停, 之后不被重拉(登记标签下无存活进程), 端口释放; state 记 supervisor。
- ② 先 kill 看板制造重拉: state 原子回写新 pid(restarts=1), 再 stop 能停掉新看板。
+ ① 真 `serve start` → `serve stop`: supervisor / 门全停(AIPOS-F314: 看板子进程已退役, 不再拉起), 之后不被重拉(登记标签下无存活进程), 端口释放; state 记 supervisor。
+ ② 先 kill 门子进程制造重拉: state 原子回写新 pid(restarts=1), 再 stop 能停掉新子进程(AIPOS-F314: 原用看板子进程, 看板已退役)。
  ③ pid 复用防误杀: state 记录的指纹与现进程不符 / 旧 state 命令行不符 = 只报不杀。
  ④ 常驻模式(systemd / launchd 直接拉起的 supervisor): stop 不发信号, 给 systemctl / launchctl 出口; 判定只认「父进程即管理器」。
  ⑤ stop 报告逐个列最终状态; 不理 SIGTERM = SIGKILL 停; 未能停止 = BLOCK; 旧 state(无指纹)按命令行核身。
@@ -92,11 +92,11 @@ def _env() -> dict[str, str]:
     return env
 
 
-def _serve(root: Path, conn: Path, board_port: int, mcp_port: int) -> subprocess.Popen:
-    # AIPOS-F305 对齐: 缺省 serve start 已无看板; 本文件的 stop 语义 = supervisor + 看板 + 门整组, 显式 --with-board 拉起废弃看板(断言集不变)
+def _serve(root: Path, conn: Path, mcp_port: int) -> subprocess.Popen:
+    # AIPOS-F314: 看板已彻底退役(--with-board = fail-closed rc 1) —— stop 语义 = supervisor + 门整组(Headless MCP 单子进程)
     return fixture_procs.spawn(
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json", str(conn),
-         "start", "--with-board", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],
+         "start", "--mcp-port", str(mcp_port)],
         cwd=str(REPO_ROOT), env=_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
 
@@ -127,17 +127,16 @@ def _by_name(report: dict) -> dict[str, dict]:
 # ===========================================================================
 def test_item1_real_serve_stop_stops_supervisor_and_children_without_respawn(tmp_path):
     root, conn = _workspace(tmp_path)
-    board_port, mcp_port = _free_port(), _free_port()
-    proc = _serve(root, conn, board_port, mcp_port)
+    mcp_port = _free_port()
+    proc = _serve(root, conn, mcp_port)
     try:
         _wait_port(mcp_port, 30)
-        _wait_port(board_port, 30)
         state = _state(conn)
         sup = state["supervisor"]
         assert sup["pid"] == proc.pid and sup["fingerprint"] == process_fingerprint(proc.pid)
         assert sup["service_manager"] is None  # 测试进程拉起 = 前台, 不是常驻
         children = {p["name"]: p for p in state["processes"]}
-        assert set(children) == {"board", "mcp"}
+        assert set(children) == {"mcp"}  # AIPOS-F314: 看板子进程不再存在
         for entry in children.values():
             assert entry["fingerprint"] == process_fingerprint(entry["pid"]) and entry["restarts"] == 0
         rc, report = _cli_stop(conn)
@@ -145,49 +144,48 @@ def test_item1_real_serve_stop_stops_supervisor_and_children_without_respawn(tmp
         assert rc == 0 and report["verdict"] == "PASS" and report["ok"] is True
         rows = _by_name(report)
         assert rows["supervisor"]["status"] == "stopped" and rows["supervisor"]["signals"] == ["SIGTERM"]
-        assert rows["board"]["status"] in ("stopped", "gone") and rows["mcp"]["status"] in ("stopped", "gone")
+        assert rows["mcp"]["status"] in ("stopped", "gone") and "board" not in rows
         tracked = [proc.pid] + [e["pid"] for e in children.values()]
         assert _wait_gone(tracked, 10) == []
-        time.sleep(3)  # 跨过首档重拉退避(1 秒)+ 余量: 修前此时看板 / 门已被重拉
+        time.sleep(3)  # 跨过首档重拉退避(1 秒)+ 余量: 修前此时门已被重拉
         survivors = fixture_procs.tagged(proc)
         _show(f"[①] stop 后 3 秒登记标签下存活: {survivors}")
         assert survivors == []
-        assert _port_free(board_port) and _port_free(mcp_port)
+        assert _port_free(mcp_port)
     finally:
         fixture_procs.reap(proc, settle=5)
     assert proc.returncode == 0, proc.fixture_output
 
 
 # ===========================================================================
-# ② 先 kill 看板制造重拉: state 回写新 pid, 再 stop 能停掉
+# ② 先 kill 门子进程制造重拉: state 回写新 pid, 再 stop 能停掉(AIPOS-F314: 原以看板子进程制造, 看板已退役 → 改用门子进程, 语义不变)
 # ===========================================================================
 def test_item2_respawned_child_pid_written_back_and_stopped(tmp_path):
     root, conn = _workspace(tmp_path)
-    board_port, mcp_port = _free_port(), _free_port()
-    proc = _serve(root, conn, board_port, mcp_port)
+    mcp_port = _free_port()
+    proc = _serve(root, conn, mcp_port)
     try:
         _wait_port(mcp_port, 30)
-        _wait_port(board_port, 30)
-        old_board = {p["name"]: p for p in _state(conn)["processes"]}["board"]["pid"]
-        os.kill(old_board, signal.SIGKILL)  # 本用例自起 serve 的看板子进程
+        old_mcp = {p["name"]: p for p in _state(conn)["processes"]}["mcp"]["pid"]
+        os.kill(old_mcp, signal.SIGKILL)  # 本用例自起 serve 的门子进程
         deadline = time.monotonic() + 15
-        board = None
+        mcp = None
         while time.monotonic() < deadline:
-            board = {p["name"]: p for p in _state(conn)["processes"]}["board"]
-            if board["pid"] != old_board:
+            mcp = {p["name"]: p for p in _state(conn)["processes"]}["mcp"]
+            if mcp["pid"] != old_mcp:
                 break
             time.sleep(0.1)
-        _show(f"[②] 看板 {old_board} 被 kill → state 回写 {board}")
-        assert board and board["pid"] != old_board and board["restarts"] == 1
-        assert board["fingerprint"] == process_fingerprint(board["pid"])
+        _show(f"[②] 门 {old_mcp} 被 kill → state 回写 {mcp}")
+        assert mcp and mcp["pid"] != old_mcp and mcp["restarts"] == 1
+        assert mcp["fingerprint"] == process_fingerprint(mcp["pid"])
         assert not list((conn.parent).glob("service_state.json.tmp*"))  # 原子写: 无 .tmp 残留
-        new_board = board["pid"]
-        _wait_port(board_port, 30)
+        new_mcp = mcp["pid"]
+        _wait_port(mcp_port, 30)
         rc, report = _cli_stop(conn)
         _show(f"[②] stop 报告: {report['processes']}")
         assert rc == 0 and report["verdict"] == "PASS"
-        assert new_board in [row["pid"] for row in report["processes"]]
-        assert _wait_gone([proc.pid, new_board], 10) == []
+        assert new_mcp in [row["pid"] for row in report["processes"]]
+        assert _wait_gone([proc.pid, new_mcp], 10) == []
         time.sleep(3)
         assert fixture_procs.tagged(proc) == []
     finally:
@@ -440,11 +438,10 @@ def test_item5_malformed_supervisor_pid_is_treated_as_unrecorded(tmp_path):
 def test_item2_supervisor_interrupt_reaps_children_without_respawn(tmp_path, sig):
     """supervisor 只收到 SIGINT / SIGHUP(停止标志, 不再抛异常): 不重拉, 收子进程后正常退出(退出码 0)。"""
     root, conn = _workspace(tmp_path)
-    board_port, mcp_port = _free_port(), _free_port()
-    proc = _serve(root, conn, board_port, mcp_port)
+    mcp_port = _free_port()
+    proc = _serve(root, conn, mcp_port)
     try:
         _wait_port(mcp_port, 30)
-        _wait_port(board_port, 30)
         children = [p["pid"] for p in _state(conn)["processes"]]
         proc.send_signal(sig)
         assert proc.wait(timeout=20) == 0
