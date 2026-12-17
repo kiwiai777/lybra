@@ -1,7 +1,7 @@
 """AIPOS-F121 件①/③ — 仓根 conftest.py 会话层 HOME 隔离覆盖全部测试目录(复用 F116 唯一隔离函数, 禁第二实现)。
 
 原状(F116 缺口 6): F116 只在 tests/、tools/aipos_cli/、tools/mcp_server/tests/、web/ 放 conftest; 仓根、tools/test_*.py、
-tools/lybra_tui/tests、tools/sandbox_runtime/tests、task_cards/* 的测试直接跑 pytest 时仍借真实 HOME/LYBRA_HOME_ROOT
+tools/sandbox_runtime/tests、task_cards/* 的测试直接跑 pytest 时仍借真实 HOME/LYBRA_HOME_ROOT
 (tools/test_aipos_r1_scope.py 就是在这里读到真实工位凭据)。现: 仓根 conftest.py 调 runall_discovery.isolate_test_session()。
 
 验收(子进程直跑 pytest, 真实形 HOME = tmp 下带 ~/.lybra/config.json 的假家目录, 另设 LYBRA_HOME_ROOT, 不碰真实环境):
@@ -64,7 +64,7 @@ def _probe(tmp_path: Path, rel: str, *extra: str) -> dict:
 
 def test_every_test_dir_is_isolated_by_conftest(tmp_path):
     picked = _one_file_per_test_dir()
-    for must in (".", "tools", "tools/lybra_tui/tests", "tools/sandbox_runtime/tests", "tests", "web/board/tests"):
+    for must in (".", "tools", "tools/sandbox_runtime/tests", "tests", "web/board/tests"):
         assert must in picked, f"自动发现集缺测试目录 {must}: {sorted(picked)}"
     assert any(d.startswith("task_cards/") for d in picked), sorted(picked)
     for directory, rel in sorted(picked.items()):

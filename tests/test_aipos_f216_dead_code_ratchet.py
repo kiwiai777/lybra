@@ -251,12 +251,13 @@ def test_item4_task_mode_is_audit_reads_declaration(monkeypatch):
 
 def test_item4_single_predicate_keeps_finalize_preload_closure_lean():
     """反例(本卡实撞): 低层 autonomy_policy 若导入 audit_derivation, finalize 合并后预载闭包会沿 audit_derivation → … → aipos_cli 牵入
-    tools.lybra_tui(textual 未装 = finalize BLOCK)。判定放 next_resolver(闭包 NO_DESCEND)后闭包不含 audit_derivation / lybra_tui。"""
+    整条 CLI 链(可选依赖未装 = finalize BLOCK)。判定放 next_resolver(闭包 NO_DESCEND)后闭包不含 audit_derivation。(AIPOS-F313: 原 tools.lybra_tui
+    不在闭包的断言随 TUI 客户端退役删除)"""
     from tools.aipos_cli.finalize import _post_merge_import_closure
 
     closure = _post_merge_import_closure()
     _show(f"[件④·finalize 预载闭包] {len(closure)} 个模块")
-    assert "tools.aipos_cli.audit_derivation" not in closure and not [m for m in closure if m.startswith("tools.lybra_tui")]
+    assert "tools.aipos_cli.audit_derivation" not in closure
     src = (REPO_ROOT / "tools" / "aipos_cli" / "autonomy_policy.py").read_text(encoding="utf-8")
     assert "audit_derivation" not in src and "task_mode_is_audit(" in src
 

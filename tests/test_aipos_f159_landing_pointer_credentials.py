@@ -419,11 +419,10 @@ def test_item3_tui_sessions_and_confined_worker_refuse_multi_instance(tmp_path, 
 
 
 def test_item3_ratchet_role_first_selection_gone_from_four_call_sites():
-    """棘轮: gap #143 四处(ConnectionResolver / TUI 两会话 / confined_worker)不再自行按角色挑凭据——
-    loop_context / lybra_tui / sandbox_runtime 里不得出现 load_owner_token( 调用、带 role= 的 select_token_entry( 或带角色实参的
-    get_token_for_role_and_project(; 取凭据经 load_role_token / load_client_token。"""
-    files = [REPO_ROOT / "tools/loop_context.py", *sorted((REPO_ROOT / "tools/lybra_tui").glob("*.py")),
-             *sorted((REPO_ROOT / "tools/sandbox_runtime").glob("*.py"))]
+    """棘轮: gap #143 四处(ConnectionResolver / confined_worker 等)不再自行按角色挑凭据——
+    loop_context / sandbox_runtime 里不得出现 load_owner_token( 调用、带 role= 的 select_token_entry( 或带角色实参的
+    get_token_for_role_and_project(; 取凭据经 load_role_token / load_client_token。(AIPOS-F313: TUI 会话已随 tools/lybra_tui 退役删除)"""
+    files = [REPO_ROOT / "tools/loop_context.py", *sorted((REPO_ROOT / "tools/sandbox_runtime").glob("*.py"))]
     bad = re.compile(r"\bload_owner_token\(|\bselect_token_entry\([^)]*\brole=|\bget_token_for_role_and_project\((?![^,]*,\s*None)")
     hits = []
     for path in files:
@@ -434,8 +433,7 @@ def test_item3_ratchet_role_first_selection_gone_from_four_call_sites():
     _show("[件③·棘轮] 按角色自挑凭据调用点: " + ("\n  ".join(hits) or "0"))
     assert hits == []
     src = {p: (REPO_ROOT / p).read_text(encoding="utf-8") for p in
-           ("tools/lybra_tui/state.py", "tools/lybra_tui/copilot.py", "tools/sandbox_runtime/confined_worker.py", "tools/loop_context.py")}
-    assert "load_client_token(" in src["tools/lybra_tui/state.py"] and "load_client_token(" in src["tools/lybra_tui/copilot.py"]
+           ("tools/sandbox_runtime/confined_worker.py", "tools/loop_context.py")}
     assert "load_role_token(" in src["tools/sandbox_runtime/confined_worker.py"] and "load_role_token(" in src["tools/loop_context.py"]
 
 

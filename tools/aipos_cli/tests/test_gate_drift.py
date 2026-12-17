@@ -35,7 +35,6 @@ def test_classify_changed_paths_cli_side():
     """Test classification of CLI-side changes."""
     changed_paths = [
         "tools/aipos_cli/finalize.py",
-        "tools/lybra_tui/main.py",
         "bin/lybra",
     ]
     
@@ -43,7 +42,7 @@ def test_classify_changed_paths_cli_side():
     
     assert result["has_gate_side_changes"] is False
     assert len(result["gate_side"]) == 0
-    assert len(result["cli_side"]) == 3
+    assert len(result["cli_side"]) == 2
     assert "tools/aipos_cli/finalize.py" in result["cli_side"]
 
 

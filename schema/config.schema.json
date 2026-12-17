@@ -834,7 +834,7 @@
       }
     },
     "global_config": {
-      "description": "AIPOS-226 home 级运行时配置(机器级, 不进治理真相、无密钥; HOME 下 .lybra/config.json)。读口 workspace_config.load_global_config(global_config_path 按 HOME 定位, 显式 env 无 HOME = 不读真实 home); 写口 workspace_config.set_global_config_value(唯一写路径; set_active_project / i18n.set_language 同调, 保留其余键)。AIPOS-F276: 新键 language(用户语言)= 语言选择第 3 档, 缺键 = 行为不变(落到看板 locale.default)。",
+      "description": "AIPOS-226 home 级运行时配置(机器级, 不进治理真相、无密钥; HOME 下 .lybra/config.json)。读口 workspace_config.load_global_config(global_config_path 按 HOME 定位, 显式 env 无 HOME = 不读真实 home); 写口 workspace_config.set_global_config_value(唯一写路径; i18n.set_language 同调, 保留其余键)。AIPOS-F276: 新键 language(用户语言)= 语言选择第 3 档, 缺键 = 行为不变(落到看板 locale.default)。",
       "source_file": "~/.lybra/config.json",
       "schema": {
         "config_version": {
@@ -853,7 +853,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "description": "活动项目名(workspace_config.resolve_active_project 第 4 档; 写口 set_active_project)"
+          "description": "活动项目名(workspace_config.resolve_active_project 第 4 档; 写口 workspace_config.set_global_config_value)"
         },
         "language": {
           "type": "string",

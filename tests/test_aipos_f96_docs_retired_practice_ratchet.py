@@ -244,7 +244,6 @@ def test_patterns_hit_retired_forms_and_spare_current_forms():
         "lybra agent watch --workspace-root /g --timeout 600",
         "lybra sync --harness-root ~/w --workspace-root /g --dry-run",
         "Owner 在工位只敲 /go",
-        "lybra tui --gate-url http://127.0.0.1:7118",
         "lybra governance-commit --task-id X --actor a",
         "lybra queue amend --task-id X",
         "lybra roles enroll-deliver --role executor --governance-root /g --workspace ~/w --owner-authorization-ref p --dry-run",

@@ -36,7 +36,6 @@
 {"file": "tools/aipos_cli/workspace_config.py", "kind": "def", "name": "default_dispatch_mode", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
 {"file": "tools/distribute_tools.py", "kind": "def", "name": "_fingerprint_diff", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
 {"file": "tools/distribution_manifest.py", "kind": "def", "name": "write_manifest", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
-{"file": "tools/lybra_tui/copilot.py", "kind": "def", "name": "build_llm", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
 {"file": "tools/mcp_server/tools.py", "kind": "def", "name": "_draft_publish_owner_reasons", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
 {"file": "tools/sandbox_runtime/local_docker.py", "kind": "def", "name": "provider_descriptor", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}
 {"file": "tools/schema_loader.py", "kind": "def", "name": "get_advisor_zone_fields", "reason": "存量(AIPOS-F216 R9 起始盘点): 产品代码零引用(AST + 分派指针); 归后续卡定夺删除或接上产品调用方, 只剩测试调用 = 连同测试改调现行入口或删除"}

@@ -21,7 +21,7 @@ from tools.aipos_cli.workspace_config import (
     resolve_project_root,
     resolve_workspace_context,
     resolve_workspace_root,
-    set_active_project,
+    set_global_config_value,
 )
 
 
@@ -309,7 +309,8 @@ class WorkspaceContextTests(unittest.TestCase):
 
 class ActiveProjectSequentialFallbackTests(unittest.TestCase):
     """AIPOS-230 §1a — resolve_active_project sequential fallback reaches the GLOBAL active_project
-    even when an empty in-workspace config is passed; set_active_project round-trips through it."""
+    even when an empty in-workspace config is passed; the global value is written through the unique
+    write path set_global_config_value (AIPOS-F313: the TUI-only set_active_project wrapper is retired)."""
 
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -336,29 +337,32 @@ class ActiveProjectSequentialFallbackTests(unittest.TestCase):
             resolve_active_project(self.home, env=self.env, config={})
         self.assertIn("PROJECT_AMBIGUOUS", str(cm.exception))
 
-    def test_set_active_project_roundtrip_resolves_via_global(self) -> None:
+    def _set_global_active_project(self, name: str) -> Path:
+        return set_global_config_value("active_project", name, env=self.env)
+
+    def test_global_active_project_roundtrip_resolves_via_global(self) -> None:
         # ★ crux (catches the v1 false-pass): empty in-workspace config MUST fall through to the
         # global active_project. ≥2 projects so a single-project fallback can't mask it.
-        path = set_active_project("beta", env=self.env)
+        path = self._set_global_active_project("beta")
         self.assertTrue(path.exists())
         self.assertEqual(resolve_active_project(self.home, env=self.env, config={}), "beta")
 
-    def test_set_active_project_preserves_home_root(self) -> None:
-        set_active_project("beta", env=self.env)
+    def test_set_global_active_project_preserves_home_root(self) -> None:
+        self._set_global_active_project("beta")
         cfg = json.loads((self.fake_home / ".lybra" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["active_project"], "beta")
         self.assertEqual(cfg["home_root"], str(self.home))  # preserved, not clobbered
 
     def test_inworkspace_active_wins_over_global_byte_compat(self) -> None:
         # AIPOS-225 Slice-1 byte-compat: an in-workspace config with active_project still wins.
-        set_active_project("beta", env=self.env)
+        self._set_global_active_project("beta")
         self.assertEqual(
             resolve_active_project(self.home, env=self.env, config={"active_project": "alpha"}),
             "alpha",
         )
 
     def test_env_wins_over_global(self) -> None:
-        set_active_project("beta", env=self.env)
+        self._set_global_active_project("beta")
         env = dict(self.env, LYBRA_ACTIVE_PROJECT="alpha")
         self.assertEqual(resolve_active_project(self.home, env=env, config={}), "alpha")
 
