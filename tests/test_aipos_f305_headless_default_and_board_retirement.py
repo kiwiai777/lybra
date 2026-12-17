@@ -1,10 +1,12 @@
-"""AIPOS-F305 (P3-3 默认无看板 + 看板退役声明, P0-B): serve start / install 缺省无看板(MCP 门 only), 看板 web.board.app 退役声明单源。
+"""AIPOS-F305 (P3-3 默认无看板 + 看板退役声明, P0-B) → AIPOS-F314 (Phase 5-3 彻底退役): serve start / install 缺省无看板(MCP 门 only), 看板 web.board.app
+退役声明单源。F314 起 mode=retired: 产品仓 web/ 目录已删除, --with-board 不再拉起看板 —— 先出单源退役提示(stderr), 再 fail-closed 退出码 1(零进程零写入)。
 
-件① verbs.schema verbs.lybra_overview.board_retirement(mode=headless_default / default_no_board / legacy_opt_in_flag=--with-board / compat_flag=--no-board /
+件① verbs.schema verbs.lybra_overview.board_retirement(mode=retired / default_no_board / legacy_opt_in_flag=--with-board / compat_flag=--no-board /
    replacement_entry=lybra overview / replacement_agent=lybra-advisor / deprecation_notice 中英)经 agent_cli_contract.board_retirement 唯一读取口,
-   parity 视图输出 data.board_retirement; 件② serve start|install 缺省 no_board=True, --no-board 兼容, --with-board 显式启用 + stderr 单源废弃提示,
-   两旗同传 rc=2, lybra board 顶层子命令同一提示(stderr; stdout / 退出码不动); 件③ 本文件。
-靶场: 全部在 pytest tmp_path(临时 HOME / 临时治理根 / 临时端口), 子进程经 fixture_procs 登记并回收; 不连门、不读真实凭据、不碰 web/board/ 源码。
+   parity 视图输出 data.board_retirement; 件② serve start|install 缺省 no_board=True, --no-board 兼容, --with-board = 退役提示 + rc 1(serve start 由库层
+   start_report(no_board=False) BLOCK, serve install 由 board_retired_report 拒, 两路都不渲染不写入), 两旗同传 rc=2, lybra board 顶层子命令同一提示 + rc 1;
+   件③ 本文件。
+靶场: 全部在 pytest tmp_path(临时 HOME / 临时治理根 / 临时端口), 子进程经 fixture_procs 登记并回收; 不连门、不读真实凭据、不碰 web/board/ 源码(已不存在)。
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ from tools.aipos_cli.tests import fixture_procs  # noqa: E402
 
 CJK_RE = re.compile(r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 NOTICE_MARKS = ("--with-board", "lybra overview", "lybra-advisor", "AIPOS-F305")
+RETIRED_MARKS = ("AIPOS-F314",)  # AIPOS-F314: 提示须点名彻底退役卡
 VIEWS = ["home", "projects", "onboarding", "project", "envelopes", "setup", "parity"]
 
 
@@ -125,48 +128,65 @@ def test_serve_install_default_unit_carries_no_board_and_matches_explicit_flag(t
     assert "--no-board" in outs["default"][0] and "--with-board" not in outs["default"][0]
     assert "AIPOS-F305" not in outs["default"][1]
 # ---------------------------------------------------------------------------
-# 件② (c) --with-board 显式启用 + 单源废弃提示(stderr, 双语)
+# 件② (c) AIPOS-F314: --with-board = 看板已退役 —— 单源退役提示(stderr, 双语) + fail-closed rc 1, 零进程零写入
 # ---------------------------------------------------------------------------
 
+def _assert_refused_zero_side_effects(conn: Path, board_port: int, mcp_port: int, proc) -> str:
+    """--with-board 子进程: rc 1, 不起 MCP / 看板, 不写 state, 夹具进程组零残留; 返回 stderr 全文。"""
+    rc = proc.wait(timeout=60)
+    stdout = proc.stdout.read() if proc.stdout is not None else ""
+    err_text = Path(proc.f305_err.name).read_text(encoding="utf-8")  # type: ignore[attr-defined]
+    proc.f305_err.close()  # type: ignore[attr-defined]
+    assert rc == 1, (rc, stdout, err_text)
+    assert "AIPOS-F314" in stdout and "web.board.app" not in " ".join(cmd for _pid, cmd in fixture_procs.tagged(proc))  # 文本面 BLOCK 报告在 stdout
+    assert fixture_procs.tagged(proc) == [] and not _port_bound(mcp_port) and not _port_bound(board_port)
+    assert not (conn.parent / "service_state.json").exists()
+    return err_text
+
+
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_serve_start_with_board_opts_into_deprecated_board_and_prints_notice(tmp_path: Path, lang: str) -> None:
+def test_serve_start_with_board_is_refused_retired_and_prints_notice(tmp_path: Path, lang: str) -> None:
     root, conn = _workspace(tmp_path)
     env = _clean_env(tmp_path)
     board_port, mcp_port = _free_port(), _free_port()
     proc = _spawn(root, conn, board_port, mcp_port, extra_args=["--with-board"], env=env, stderr_path=tmp_path / "serve.err",
                   global_args=["--lang", lang])
     try:
-        _wait_port(mcp_port, 30)
-        _wait_port(board_port, 60)
-        state = _read_state(conn)
-        assert state["board_enabled"] is True
-        assert [p["name"] for p in state["processes"]] == ["board", "mcp"]
-        assert any("web.board.app" in cmd for _pid, cmd in fixture_procs.tagged(proc))
-        err_text = _stop_and_assert_clean(proc, conn, env)
+        err_text = _assert_refused_zero_side_effects(conn, board_port, mcp_port, proc)
     finally:
         fixture_procs.reap(proc, settle=2)
     notice = [ln for ln in err_text.splitlines() if ln.startswith("lybra serve start: ")]
     assert len(notice) == 1, err_text
-    assert all(mark in notice[0] for mark in NOTICE_MARKS), notice[0]
+    assert all(mark in notice[0] for mark in NOTICE_MARKS + RETIRED_MARKS), notice[0]
     if lang == "en":
         assert not CJK_RE.search(err_text), f"--lang en stderr 零 CJK:\n{err_text}"
-        assert "deprecated" in notice[0]
+        assert "retired" in notice[0]
     else:
-        assert "废弃" in notice[0] and "看板" in notice[0]
-    _show(f"[serve start --with-board --lang {lang}] board_enabled=True processes=[board, mcp] board port {board_port} bound\n{notice[0]}")
+        assert "退役" in notice[0] and "看板" in notice[0]
+    _show(f"[serve start --with-board --lang {lang}] rc=1 zero children, no state file, board/mcp ports unbound\n{notice[0]}")
 
 
-def test_serve_install_with_board_opts_in_and_prints_same_notice(tmp_path: Path) -> None:
+@pytest.mark.parametrize("phase", ["dry_run", "confirm"], ids=["dry-run", "confirm"])
+def test_serve_install_with_board_is_refused_retired_and_prints_same_notice(tmp_path: Path, phase: str) -> None:
     from tools.aipos_cli.agent_cli_contract import board_deprecation_notice
 
     root, _conn = _workspace(tmp_path)
     env = _clean_env(tmp_path)
-    res = _run_cli(["--lang", "en", "serve", "--workspace-root", str(root), "install", "--dry-run", "--with-board", "--json"], env=env)
-    assert res.returncode == 0, res.stderr
-    unit_text = json.loads(res.stdout)["unit_text"]
-    assert "--with-board" in unit_text and "--no-board" not in unit_text
+    tail = ["--dry-run"] if phase == "dry_run" else ["--confirm"]
+    res = _run_cli(["--lang", "en", "serve", "--workspace-root", str(root), "install", *tail, "--with-board", "--json"], env=env)
+    assert res.returncode == 1, (res.returncode, res.stdout, res.stderr)
+    data = json.loads(res.stdout)
+    assert data["ok"] is False and data["board_retired"] is True and data["phase"] == phase and data["operation"] == "serve_install"
+    assert [r["code"] for r in data["refusals"]] == ["BOARD_RETIRED"] and data["refusals"][0]["exit"] == "lybra overview"
+    assert data["notes"] == [] and "unit_text" not in data, "退役拒因不渲染单元"
+    assert not Path(data["workspace_root"]).joinpath(".config").exists() and not list(root.rglob("*.service")), "confirm 也零写入"
     assert res.stderr.strip() == f"lybra serve install: {board_deprecation_notice('en')}"
-    assert not CJK_RE.search(res.stderr) and all(mark in res.stderr for mark in NOTICE_MARKS)
+    assert not CJK_RE.search(res.stderr) and all(mark in res.stderr for mark in NOTICE_MARKS + RETIRED_MARKS)
+    # 文本面(en): 拒因 + 出口两行, 同一拒码
+    text = _run_cli(["--lang", "en", "serve", "--workspace-root", str(root), "install", "--dry-run", "--with-board"], env=env)
+    assert text.returncode == 1 and text.stdout.startswith("✗ Refused BOARD_RETIRED: ") and "Exit: lybra overview" in text.stdout, text.stdout
+    assert not CJK_RE.search(text.stdout + text.stderr) and not list(root.rglob("*.service"))
+    _show(f"[serve install {phase} --with-board --lang en] rc=1 refusals=[BOARD_RETIRED] exit=lybra overview; no unit written\n{res.stderr.strip()}")
 
 
 # ---------------------------------------------------------------------------
@@ -187,27 +207,32 @@ def test_both_board_flags_together_is_refused_rc2(tmp_path: Path, verb: str) -> 
 
 
 def test_gate_resident_unit_flags_fail_closed_on_conflict(tmp_path: Path) -> None:
-    """gate_resident 库层: 单元始终显式带一种模式旗标; start_args 旗标与 no_board 相悖 / 两旗同传 = GateResidentError(不猜)。"""
+    """gate_resident 库层: 单元始终显式带 --no-board; AIPOS-F314: 任何带 --with-board / no_board=False 的安装 = GateResidentError(看板已退役, 不猜不渲染)。"""
     from tools.aipos_cli import gate_resident
     from tools.aipos_cli.i18n import Localized
 
     root, _conn = _workspace(tmp_path)
     env = _clean_env(tmp_path)
-    for start_args, no_board, expect in ((None, True, "--no-board"), (["--no-board"], True, "--no-board"), (["--with-board"], False, "--with-board"),
-                                         (["--mcp-port", "7199"], True, "--no-board")):
-        argv = gate_resident.lybra_exec_argv(root, start_args=start_args, no_board=no_board)
-        assert argv[-1] == expect and argv.count("--no-board") + argv.count("--with-board") == 1, argv
-    for start_args, no_board in ((["--with-board"], True), (["--no-board"], False), (["--no-board", "--with-board"], True),
-                                 (["--no-board", "--with-board"], False)):
+    for start_args in (None, ["--no-board"], ["--mcp-port", "7199"]):
+        argv = gate_resident.lybra_exec_argv(root, start_args=start_args, no_board=True)
+        assert argv[-1] == "--no-board" and argv.count("--no-board") + argv.count("--with-board") == 1, argv
+    retired = ((None, False), (["--with-board"], False), (["--with-board"], True), (["--no-board"], False), (["--no-board", "--with-board"], True),
+               (["--no-board", "--with-board"], False), (["--mcp-port", "7199"], False))
+    for start_args, no_board in retired:
         with pytest.raises(gate_resident.GateResidentError) as info:
             gate_resident.plan_install(root, start_args=start_args, no_board=no_board, platform="linux", env=env)
-        assert isinstance(info.value.args[0], Localized) and info.value.args[0].by_lang["en"].strip()
-        assert not CJK_RE.search(info.value.args[0].by_lang["en"]), info.value.args[0].by_lang["en"]
-        _show(f"[conflict start_args={start_args} no_board={no_board}] {info.value.args[0].by_lang['en']}")
+        reason = info.value.args[0]
+        assert isinstance(reason, Localized) and reason.by_lang["en"].strip() and "--with-board" in reason.by_lang["en"] and "retired" in reason.by_lang["en"]
+        assert not CJK_RE.search(reason.by_lang["en"]), reason.by_lang["en"]
+        assert "AIPOS-F314" in reason.by_lang["zh"] and "退役" in reason.by_lang["zh"]
+        _show(f"[retired start_args={start_args} no_board={no_board}] {reason.by_lang['en']}")
+    with pytest.raises(gate_resident.GateResidentError):
+        gate_resident.lybra_exec_argv(root, start_args=["--with-board"], no_board=False)
     # 缺省 install(no_board 未传)= 无看板单元(ExecStart 显式 --no-board, 无 --with-board)
     plan = gate_resident.install(root, confirm=False, start_args=["--mcp-port", "7199"], platform="linux", env=env)
     exec_lines = [ln for ln in plan["unit_text"].splitlines() if ln.startswith("ExecStart=")]
     assert plan["ok"] is True and len(exec_lines) == 1 and exec_lines[0].endswith("--no-board") and "--with-board" not in plan["unit_text"]
+    assert "board + MCP" not in plan["unit_text"] and "MCP" in plan["unit_text"].split("Description=", 1)[1].splitlines()[0]  # AIPOS-F314: 单元描述不再称 board + MCP
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +250,7 @@ def test_parity_view_declares_board_retirement(tmp_path: Path, lang: str) -> Non
     env = json.loads(out)
     assert env["ok"] is True and env["request"]["view"] == "parity" and env["data"]["all_parse_ok"] is True
     ret = env["data"]["board_retirement"]
-    assert ret["mode"] == "headless_default" and ret["default_no_board"] is True
+    assert ret["mode"] == "retired" and ret["default_no_board"] is True  # AIPOS-F314: 彻底退役
     assert ret["legacy_opt_in_flag"] == "--with-board" and ret["compat_flag"] == "--no-board"
     assert ret["replacement_entry"] == "lybra overview" and ret["replacement_agent"] == "lybra-advisor"
     assert ret["opt_in_flag_parse_ok"] is True and ret["compat_flag_parse_ok"] is True
@@ -240,7 +265,7 @@ def test_parity_view_declares_board_retirement(tmp_path: Path, lang: str) -> Non
         for blob in (text_out, text_err, notice, json.dumps(ret["deprecation_notice"]["en"], ensure_ascii=False)):
             assert not CJK_RE.search(blob), blob
     else:
-        assert "废弃" in notice and "看板" in notice
+        assert "退役" in notice and "看板" in notice and "AIPOS-F314" in notice
     _show(f"[parity --lang {lang} board_retirement] mode={ret['mode']} default_no_board={ret['default_no_board']} "
           f"opt_in={ret['legacy_opt_in_flag']} compat={ret['compat_flag']}\n{[ln for ln in text_out.splitlines() if label in ln][0]}")
 
@@ -279,24 +304,27 @@ def test_board_retirement_reader_fails_closed(monkeypatch: pytest.MonkeyPatch, m
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_lybra_board_entry_prints_notice_to_stderr_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lang: str) -> None:
+def test_lybra_board_entry_is_retired_fail_closed(tmp_path: Path, lang: str) -> None:
+    """AIPOS-F314: lybra board(及 start / open / approve 子命令)= 退役提示(stderr 单行) + rc 1, stdout 空; 处理函数与 web 导入已不存在, 产品仓 web/ 已删除。"""
+    import ast
+    import inspect
+
     from tools.aipos_cli import aipos_cli
 
-    def fake_board(args):
-        print("BOARD-STDOUT")
-        return 7
-
-    monkeypatch.setattr(aipos_cli, "_run_board_command", fake_board)
-    monkeypatch.setattr(aipos_cli, "_run_board_open", fake_board)
-    monkeypatch.setattr(aipos_cli, "_run_board_approve", fake_board)
-    for argv in (["board"], ["board", "start"], ["board", "open"], ["--lang", lang, "board"], ["--lang", lang, "board", "open"]):
+    for name in ("_run_board_command", "_run_board_open", "_run_board_approve", "_board_login_target"):
+        assert not hasattr(aipos_cli, name), f"看板处理函数 {name} 应随 web/ 删除"
+    imported = {alias.name for node in ast.walk(ast.parse(inspect.getsource(aipos_cli))) if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module or "" for node in ast.walk(ast.parse(inspect.getsource(aipos_cli))) if isinstance(node, ast.ImportFrom)}
+    assert not any(mod == "web" or mod.startswith("web.") for mod in imported), f"aipos_cli 不得再导入 web.board.app: {sorted(m for m in imported if m.startswith('web'))}"
+    assert not (REPO_ROOT / "web").exists() and not (REPO_ROOT / "web").is_dir(), "产品仓 web/ 目录须整体 git rm"
+    for argv in (["board"], ["board", "start"], ["board", "open"], ["board", "approve", "123456"], ["--lang", lang, "board"], ["--lang", lang, "board", "open"]):
         rc, out, err = _cli(*argv)
-        assert rc == 7 and out == "BOARD-STDOUT\n", (argv, rc, out, err)
+        assert rc == 1 and out == "", (argv, rc, out, err)
         lines = [ln for ln in err.splitlines() if ln.strip()]
-        assert len(lines) == 1 and lines[0].startswith("lybra board: ") and all(mark in lines[0] for mark in NOTICE_MARKS), lines
+        assert len(lines) == 1 and lines[0].startswith("lybra board: ") and all(mark in lines[0] for mark in NOTICE_MARKS + RETIRED_MARKS), lines
         if "--lang" in argv:  # 显式语言生效; 不带 --lang = 缺省语言(同一次运行里语言一致)
-            assert (not CJK_RE.search(err)) if lang == "en" else ("废弃" in err), err
-    _show(f"[lybra board --lang {lang}] stdout/exit code unchanged; stderr: {[ln for ln in err.splitlines() if ln.strip()][0]}")
+            assert (not CJK_RE.search(err)) if lang == "en" else ("退役" in err), err
+    _show(f"[lybra board --lang {lang}] rc=1 stdout empty; handlers absent; web/ removed; stderr: {[ln for ln in err.splitlines() if ln.strip()][0]}")
 
 
 # ---------------------------------------------------------------------------
@@ -351,8 +379,8 @@ def test_f_full_chain_smoke_on_temp_home(tmp_path: Path, monkeypatch: pytest.Mon
         rc, out, err = _cli(*text_argv)
         assert rc == 0 and not CJK_RE.search(out + err), (v, [ln for ln in (out + err).splitlines() if CJK_RE.search(ln)])
     rc, out, _ = _cli("--lang", "en", "overview", "--view", "parity", "--home-root", str(home), "--json")
-    assert json.loads(out)["data"]["board_retirement"]["mode"] == "headless_default"
-    _show("[(f) overview] 7 views ok (en json + text zero CJK); parity board_retirement.mode=headless_default")
+    assert json.loads(out)["data"]["board_retirement"]["mode"] == "retired"
+    _show("[(f) overview] 7 views ok (en json + text zero CJK); parity board_retirement.mode=retired (AIPOS-F314)")
 
     # 2. owner delegate issue --dry-run(预演零写入; 门地址不可达也不影响预演)
     before = _snapshot(home)

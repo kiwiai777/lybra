@@ -4,12 +4,14 @@
 靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; `lybra project new` 建靶场项目, 治理根在仓内子目录)。路线图经产品命令
 `lybra roadmap add-milestone / add-criterion --confirm` 写; 卡 / 门裁决记录 / 审计报告按声明落点造; 卡面 artifacts 声明的产物文件放进
 卡产物落点(roadmap.card_artifact_dir = card.schema card_artifacts.dir); Owner 抽查经 `lybra roadmap verify` 写(真记录 + 真落账)。
-项目名 / 实例名 / 卡号均为靶场值(产品不写死)。看板 = 测试进程内线程起的 ThreadingHTTPServer(测试客户端 urllib), 用完即 shutdown。
+项目名 / 实例名 / 卡号均为靶场值(产品不写死)。
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 原「看板 = 测试进程内线程起的 ThreadingHTTPServer」靶场、件③ 看板路线图页用例
+(test_item3_board_roadmap_page_states_and_artifacts)与看板只读渲染源断言随之删除; 件①②④ 与声明 / 单一实现不变量(数据层)全部保留。
 全程不读真实凭据、不碰真实治理根、不对真实门写、不起子进程(git 除外: 靶场仓落账)。
 
 验收(卡面 ★验收): ① 五态各一原文 + 缺产物停未验证并说明原文 ② 收件箱 owner_check 项原文、verify confirm / mismatch 预演 / 确认 /
 落账原文、mismatch 自动起草修复卡挂同一标准原文、缺 --relayed-by / --owner-words 拒原文 ③ 看板路线图页五态与产物缩略 / 摘录
-(测试客户端 HTML)原文 ④ 章程渲染含新条款原文; 另: 声明 / 单一实现不变量。
+(测试客户端 HTML)原文(AIPOS-F314: 看板已删, 本项随删) ④ 章程渲染含新条款原文; 另: 声明 / 单一实现不变量。
 """
 from __future__ import annotations
 
@@ -17,11 +19,7 @@ import json
 import re
 import socket
 import sys
-import threading
-import urllib.error
-import urllib.request
 from datetime import timedelta
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -387,6 +385,220 @@ def test_item2_artifact_declaration_refused_at_draft_and_amend(rig):
     assert "criterion 'C9' 不在本卡 criteria" in resp["blocking_reasons"][0]
 
 
+def _verify(rig, *argv: str) -> tuple[int, str, str]:
+    return _cli("roadmap", "verify", *rig["ws"], *argv)
+
+
+# ===========================================================================
+# ① 五态各一原文 + 缺产物停未验证
+# ===========================================================================
+
+def test_item1_five_states_and_missing_artifacts(rig):
+    crit = _status(rig["gov"])
+    for cid in ("C1", "C2", "C3", "C4", "C5", "C6"):
+        c = crit[cid]
+        _show(f"[①·{cid} {c['verify']}] state={c['state']}({c['state_label']}) satisfied={c['satisfied']}\n"
+              f"        reason={c['reason']}\n        basis={c['basis']}")
+    assert crit["C1"]["state"] == "auto_passed" and crit["C1"]["satisfied"] and "运行证据见 out/audit/K-1R/RETURN.md" in crit["C1"]["basis"]
+    assert crit["C2"]["state"] == "auto_passed" and crit["C2"]["satisfied"]
+    assert "产物 task_cards/K-2/artifacts/export-1.csv" in crit["C2"]["basis"]
+    assert crit["C3"]["state"] == "unverified" and not crit["C3"]["satisfied"]
+    assert "卡 K-3 声明的产物不在落点 task_cards/K-3/artifacts: [screenshot] export.png" == crit["C3"]["reason"]
+    assert crit["C6"]["state"] == "unverified" and "卡面 artifacts 未声明标准 C6 的产物" in crit["C6"]["reason"]
+    assert crit["C4"]["state"] == "owner_pending" and crit["C4"]["verify_target"] == "K-4" and not crit["C4"]["satisfied"]
+    assert "等 Owner 看产物后抽查" in crit["C4"]["reason"]
+    art = crit["C4"]["evidence"][0]["artifacts"]
+    _show(f"[①·C4 产物解析] {json.dumps(art, ensure_ascii=False)}")
+    assert [f["name"] for e in art["entries"] for f in e["files"]] == ["home.png", "steps.txt"]
+    assert art["entries"][1]["files"][0]["excerpt"].startswith("1. 打开首页")
+
+    # Owner 已确认 / 不符(经顾问命令记录)
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", *RELAY, "--confirm", "--actor", "owner")
+    assert rc == 0, out + err
+    rc, out, err = _verify(rig, "--criterion", "C5", "--result", "mismatch", "--relayed-by", ADVISOR, "--owner-words",
+                           "列表页分页位置不对", "--note", "分页应在右下", "--confirm", "--actor", "owner")
+    assert rc == 0, out + err
+    crit = _status(rig["gov"])
+    for cid in ("C4", "C5"):
+        c = crit[cid]
+        _show(f"[①·{cid} 记录后] state={c['state']}({c['state_label']}) satisfied={c['satisfied']}\n        basis={c['basis']}\n"
+              f"        verifications={json.dumps(c['verifications'], ensure_ascii=False)}")
+    assert crit["C4"]["state"] == "owner_confirmed" and crit["C4"]["satisfied"] and crit["C4"]["met_cards"] == ["K-4"]
+    assert "Owner 判符合" in crit["C4"]["basis"] and f"经 {ADVISOR} 转达" in crit["C4"]["basis"] and "首页看过了, 符合" in crit["C4"]["basis"]
+    assert crit["C5"]["state"] == "mismatch" and not crit["C5"]["satisfied"]
+    assert crit["C5"]["fix_cards"] == [{"task_id": "K-5-oc1", "queue_state": None, "draft": True, "text": "K-5-oc1(草稿待发布)"}]
+    assert "修复卡 K-5-oc1(草稿待发布)" in crit["C5"]["reason"]
+    rc, out, err = _cli("roadmap", "status", *rig["ws"])
+    _show(f"---- ① lybra roadmap status 原文(记录后) exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "✓ C4 [owner_check] 首页符合设计 — Owner 已确认(卡 K-4)" in out
+    assert "· C5 [owner_check] 列表页符合设计 — 不符:" in out and "· C3 [artifact] 导出页有截图 — 未验证: 卡 K-3 声明的产物不在落点" in out
+    assert "产物 K-4 [screenshot] home.png: task_cards/K-4/artifacts/home.png" in out
+    assert "产物 K-3 [screenshot] export.png: (落点 task_cards/K-3/artifacts 无匹配文件)" in out
+    # C1 C2 C4 满足
+    assert "进度 [#####-----] 3/6" in out
+
+
+def test_item1_fix_card_closed_returns_to_owner_pending(rig):
+    """状态变化可追溯: 不符 → 修复卡(挂同一标准、引用抽查记录)结案审计通过 + 产物齐 → 回到待 Owner 抽查(复查), 历史记录不丢。"""
+    rc, out, err = _verify(rig, "--criterion", "C5", "--result", "mismatch", "--relayed-by", ADVISOR, "--owner-words", "分页不对",
+                           "--confirm", "--actor", "owner")
+    assert rc == 0, out + err
+    from tools.aipos_cli.draft_validator import expected_draft_relative_path
+    from tools.aipos_cli.frontmatter import require_frontmatter
+
+    meta, body = require_frontmatter(rig["gov"] / expected_draft_relative_path("K-5-oc1"))
+    # 修复卡由顾问发布、执行、审计通过后结案(靶场直接按落点造结案卡 + 裁决 + 新截图)
+    meta = {k: v for k, v in meta.items() if not k.startswith("draft_")}
+    _card(rig["gov"], "completed", "K-5-oc1", criteria=meta["criteria"], completed_at=_iso(0),
+          **{k: meta[k] for k in ("owner_check_ref", "artifacts")})
+    _verdict(rig["gov"], "K-5-oc1")
+    _artifact(rig["gov"], "K-5-oc1", "list.png", PNG)
+    crit = _status(rig["gov"])
+    c5 = crit["C5"]
+    _show(f"[①·修复卡结案后 C5] state={c5['state']}({c5['state_label']}) target={c5['verify_target']}\n        basis={c5['basis']}\n"
+          f"        历史 {[(v['task_id'], v['result'], v['decided_at']) for v in c5['verifications']]}")
+    assert c5["state"] == "owner_pending" and c5["verify_target"] == "K-5-oc1" and "上次判不符后修复卡 K-5-oc1 已自动验证通过" in c5["basis"]
+    assert [v["result"] for v in c5["verifications"]] == ["mismatch"]
+    rc, out, err = _verify(rig, "--criterion", "C5", "--result", "confirm", "--relayed-by", ADVISOR, "--owner-words", "这回对了",
+                           "--confirm", "--actor", "owner")
+    assert rc == 0, out + err
+    c5 = _status(rig["gov"])["C5"]
+    _show(f"[①·复查后 C5] state={c5['state_label']} 历史 {[(v['task_id'], v['result']) for v in c5['verifications']]}")
+    assert c5["state"] == "owner_confirmed" and [(v["task_id"], v["result"]) for v in c5["verifications"]] == [("K-5", "mismatch"),
+                                                                                                             ("K-5-oc1", "confirm")]
+
+
+# ===========================================================================
+# ② 收件箱 owner_check + verify 两阶段 + 拒因
+# ===========================================================================
+
+def test_item2_inbox_owner_check_items_and_decide_redirect(rig):
+    from tools.aipos_cli.owner_inbox import collect_inbox, render_inbox_text
+
+    inbox = collect_inbox(rig["home"])
+    items = [i for i in inbox["items"] if i["category"] == "owner_check"]
+    text = render_inbox_text(inbox)
+    _show(f"---- ② lybra owner inbox(owner_check)原文 ----\n{text}")
+    assert sorted(i["subject"] for i in items) == ["标准 C4 待 Owner 抽查", "标准 C5 待 Owner 抽查"]
+    c4 = next(i for i in items if i["subject"] == "标准 C4 待 Owner 抽查")
+    assert c4["source"] == ADVISOR and "K-4[screenshot] task_cards/K-4/artifacts/home.png" in c4["ask"]
+    assert "K-4[output] task_cards/K-4/artifacts/steps.txt" in c4["ask"]
+    assert f"Owner 看完产物告诉 {ADVISOR}: 「C4 符合」或「C4 不符: <哪里不对>」" == c4["recommend"]
+    assert "lybra roadmap verify --workspace-root" in c4["decide_line"] and "--criterion C4" in c4["decide_line"]
+    assert c4["board_url"] == f"/owner/roadmap?project={PROJECT}&milestone=M1"
+    # 未验证不进收件箱
+    assert not [i for i in inbox["items"] if i["category"] == "owner_check" and "C6" in i["subject"]]
+    rc, out, err = _cli("owner", "decide", "--item", c4["item_id"], "--choice", "owner_confirm", "--home-root", str(rig["home"]),
+                        "--relayed-by", ADVISOR, "--owner-words", "符合", "--confirm")
+    _show(f"---- ② 对 owner_check 事项敲 owner decide(拒, 指路 roadmap verify)exit {rc} ----\n{out}{err}")
+    assert rc == 2 and "不经 owner decide 裁决" in err and "lybra roadmap verify" in err
+    # 记录后事项自行消失
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", *RELAY, "--confirm", "--actor", "owner")
+    assert rc == 0, out + err
+    left = sorted(i["subject"] for i in collect_inbox(rig["home"])["items"] if i["category"] == "owner_check")
+    _show(f"[②·C4 记录后收件箱 owner_check] {left}")
+    assert left == ["标准 C5 待 Owner 抽查"]
+
+
+def test_item2_verify_preview_confirm_and_landing(rig):
+    before = _tree_digest(rig["home"])
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", *RELAY)
+    _show(f"---- ② roadmap verify confirm 预演原文 exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "roadmap verify C4: " in out and "Owner 抽查记录(将写): 5_tasks/records/owner_verifications/K-4/verify_K-4_" in out
+    assert "标准状态: 待 Owner 抽查 → Owner 已确认" in out
+    assert _tree_digest(rig["home"]) == before, "预演零写入"
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", *RELAY, "--confirm", "--actor", "owner")
+    _show(f"---- ② roadmap verify confirm --confirm 原文 exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "Owner 抽查记录: 5_tasks/records/owner_verifications/K-4/verify_K-4_" in out
+    assert "落账: verdict=PASS committed=True pushed=True" in out
+    rec_path = next((rig["gov"] / "5_tasks" / "records" / "owner_verifications" / "K-4").glob("verify_K-4_*.md"))
+    record = rec_path.read_text(encoding="utf-8")
+    _show(f"---- ② 写出的 owner_verifications 记录原文 ----\n{record}")
+    for line in ("record_type: owner_verification", "decision: approve", "decided_by: owner", f"workspace: {PROJECT}", "criterion: C4",
+                 "result: confirm", f"relayed_by: {ADVISOR}", "owner_words: '夹具: 首页看过了, 符合'"):
+        assert line in record, line
+    log = _git(rig["home"], "log", "-1", "--format=%s%n%b", "--name-only")
+    _show(f"---- ② 落账提交原文 ----\n{log}")
+    assert "路线图变更落账 verify C4 f175-probe" in log and "Command: lybra roadmap verify --confirm" in log
+    assert _git(rig["home"], "status", "--porcelain") == ""
+
+
+def test_item2_mismatch_drafts_fix_card_on_same_criterion(rig):
+    before = _tree_digest(rig["home"])
+    argv = ("--criterion", "C5", "--result", "mismatch", "--relayed-by", ADVISOR, "--owner-words", "列表页分页位置不对",
+            "--note", "分页应在右下")
+    rc, out, err = _verify(rig, *argv)
+    _show(f"---- ② roadmap verify mismatch 预演原文 exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "修复卡草稿(将写): K-5-oc1 → 5_tasks/drafts/" in out and "标准状态: 待 Owner 抽查 → 不符" in out
+    assert _tree_digest(rig["home"]) == before, "预演零写入"
+    rc, out, err = _verify(rig, *argv, "--confirm", "--actor", "owner")
+    _show(f"---- ② roadmap verify mismatch --confirm 原文 exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "修复卡草稿: K-5-oc1" in out and "draft publish --path 5_tasks/drafts/" in out
+    from tools.aipos_cli.draft_validator import expected_draft_relative_path, validate_draft_file
+    from tools.aipos_cli.frontmatter import require_frontmatter
+
+    draft = rig["gov"] / expected_draft_relative_path("K-5-oc1")
+    meta, body = require_frontmatter(draft)
+    _show(f"---- ② 自动起草的修复卡草稿原文 ----\n{draft.read_text(encoding='utf-8')}")
+    rec = next((rig["gov"] / "5_tasks" / "records" / "owner_verifications" / "K-5").glob("verify_K-5_*.md"))
+    assert meta["milestone"] == "M1" and meta["criteria"] == ["C5"] and meta["owner_check_ref"] == rec.stem
+    assert meta["created_by"] == ADVISOR and meta["assigned_to"] == EXEC
+    assert meta["artifacts"] == [{"criterion": "C5", "path_glob": "list.png", "kind": "screenshot"}]
+    assert "列表页分页位置不对" in body and "分页应在右下" in body and rec.relative_to(rig["gov"]).as_posix() in body
+    record = rec.read_text(encoding="utf-8")
+    assert "result: mismatch" in record and "decision: reject" in record and "fix_task_id: K-5-oc1" in record
+    checked = validate_draft_file(rig["gov"], draft.relative_to(rig["gov"]).as_posix())
+    _show(f"[②·草稿校验(顾问发布前预演同一判据)] verdict={checked['verdict']} blocking={checked['blocking_reasons']}")
+    assert checked["verdict"] != "BLOCK", checked
+    log = _git(rig["home"], "log", "-1", "--name-only", "--format=%s")
+    _show(f"---- ② 落账提交(记录 + 草稿)原文 ----\n{log}")
+    assert rec.relative_to(rig["home"]).as_posix() in log and draft.relative_to(rig["home"]).as_posix() in log
+
+
+def test_item2_verify_refusals(rig):
+    before = _tree_digest(rig["home"])
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", "--owner-words", "符合", "--confirm")
+    _show(f"---- ② 缺 --relayed-by 拒原文 exit {rc} ----\n{out}{err}")
+    assert rc == 2 and "--relayed-by" in err
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", "--relayed-by", ADVISOR, "--confirm")
+    _show(f"---- ② 缺 --owner-words 拒原文 exit {rc} ----\n{out}{err}")
+    assert rc == 2 and "--owner-words" in err
+    rc, out, err = _verify(rig, "--criterion", "C1", "--result", "confirm", *RELAY, "--confirm")
+    _show(f"---- ② auto 标准走抽查 拒原文 exit {rc} ----\n{err}")
+    assert rc == 1 and "VERIFY_NOT_OWNER_CHECK" in err
+    rc, out, err = _verify(rig, "--criterion", "C6", "--result", "confirm", *RELAY, "--confirm")
+    _show(f"---- ② 未到待抽查(缺产物)拒原文 exit {rc} ----\n{err}")
+    assert rc == 1 and "VERIFY_NOT_READY" in err and "未声明标准 C6 的产物" in err
+    rc, out, err = _verify(rig, "--criterion", "C4", "--result", "confirm", *RELAY, "--card", "K-1", "--confirm")
+    _show(f"---- ② --card 非该标准已通过卡 拒原文 exit {rc} ----\n{err}")
+    assert rc == 1 and "VERIFY_CARD_INVALID" in err
+    rc, out, err = _verify(rig, "--criterion", "ZZ", "--result", "confirm", *RELAY, "--confirm")
+    assert rc == 1 and "VERIFY_CRITERION_UNKNOWN" in err
+    assert _tree_digest(rig["home"]) == before, "被拒零写入"
+
+
+def test_item2_artifact_declaration_refused_at_draft_and_amend(rig):
+    from tools.aipos_cli.board_adapter import amend_task
+    from tools.aipos_cli.draft_writer import create_draft
+
+    meta = {"task_id": "K-9", "title": "probe", "project": PROJECT, "assigned_to": EXEC, "agent_instance": EXEC, "context_bundle": EXEC,
+            "task_mode": "code", "priority": "high", "created_by": ADVISOR, "output_target": "src/", "artifact_policy": "formal_write",
+            "milestone": "M1", "criteria": ["C4"],
+            "artifacts": [{"criterion": "C5", "path_glob": "../x.png", "kind": "photo"}, {"criterion": "C4", "path_glob": "/etc/x"}]}
+    res = create_draft(rig["gov"], dict(meta), "# K-9\n", dry_run=True)
+    reasons = [r for r in res["blocking_reasons"] if "CARD_ARTIFACTS_INVALID" in r]
+    _show(f"---- ② 卡稿 artifacts 不合 出卡拒原文 ----\n{reasons}")
+    assert res["verdict"] == "BLOCK" and len(reasons) == 1
+    for part in ("criterion 'C5' 不在本卡 criteria", "不得含 ..", "kind='photo' 不在值域", "artifacts[1] 缺 'kind'", "禁绝对路径"):
+        assert part in reasons[0], part
+    _card(rig["gov"], "pending", "K-8", criteria=["C4"])
+    resp = amend_task(task_id="K-8", actor=ADVISOR, amendments={"artifacts": [{"criterion": "C9", "path_glob": "a.png", "kind": "screenshot"}]},
+                      amendment_reason="probe", dry_run=True, repo_root=rig["gov"])
+    _show(f"---- ② amend 卡面 artifacts 不合 拒原文 ---- {resp['blocking_reasons']}")
+    assert resp["verdict"] == "BLOCK" and "CARD_ARTIFACTS_INVALID" in resp["blocking_reasons"][0]
+    assert "criterion 'C9' 不在本卡 criteria" in resp["blocking_reasons"][0]
+
+
 # ===========================================================================
 # ③ 看板路线图页: 五态 + 产物缩略图 / 摘录(测试客户端 HTML)
 # ===========================================================================
@@ -397,107 +609,8 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def board(rig):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'], token_ref='owner-fixture')}"
-    serve_root = rig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=rig["home"], session_store=store, connection_paths=[],
-        board_audit_log_path=rig["tmp"] / "board-runtime" / "audit.jsonl"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**rig, "base": f"http://127.0.0.1:{server.server_address[1]}", "cookie": cookie}
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):  # noqa: ANN002, ANN003
-        return None
-
-
-def _request(b, path: str, method: str = "GET", *, cookie: bool = True) -> tuple[int, bytes, dict]:
-    data = b"{}" if method != "GET" else None
-    req = urllib.request.Request(b["base"] + path, data=data, method=method, headers={"Content-Type": "application/json"})
-    if cookie:
-        req.add_header("Cookie", b["cookie"])
-    opener = urllib.request.build_opener(_NoRedirect)
-    try:
-        with opener.open(req, timeout=60) as resp:
-            return resp.status, resp.read(), dict(resp.headers)
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read(), dict(exc.headers)
-
-
 def _criterion_block(page: str, cid: str) -> str:
     return re.search(rf'<article class="vb-station rp-criterion[^"]*" data-criterion="{cid}".*?</article>', page, re.S).group(0)
-
-
-def test_item3_board_roadmap_page_states_and_artifacts(board):
-    import html as _html
-
-    status, raw, _h = _request(board, f"/owner/roadmap?project={PROJECT}&milestone=M1")
-    page = raw.decode("utf-8")
-    assert status == 200
-    states = dict(re.findall(r'<article class="vb-station rp-criterion[^"]*" data-criterion="(\w+)".*?data-state="(\w+)"', page, re.S))
-    _show(f"[③·各标准 data-state] {states}")
-    assert states == {"C1": "auto_passed", "C2": "auto_passed", "C3": "unverified", "C4": "owner_pending", "C5": "owner_pending",
-                      "C6": "unverified"}
-    c4 = _criterion_block(page, "C4")
-    _show(f"---- ③ 标准 C4(待 Owner 抽查: 缩略图 + 摘录 + 告诉顾问 + 命令)HTML 原文 ----\n{c4}")
-    plain = _html.unescape(c4)
-    assert "验证状态:待 Owner 抽查" in plain
-    img = f'/owner/artifact?project={PROJECT}&amp;task=K-4&amp;file=home.png'
-    assert f'<img src="{img}" alt="task_cards/K-4/artifacts/home.png" loading="lazy">' in c4
-    assert '<pre class="rp-artifact-excerpt">1. 打开首页\n2. 看顶部导航与卡片布局\n</pre>' in c4
-    assert f"告诉 {ADVISOR}:看完标准 C4 的产物后,告诉我「C4 符合」或「C4 不符:哪里不对」" in plain
-    assert "<code>lybra roadmap verify --workspace-root " in c4 and "--criterion C4 --result confirm|mismatch" in plain
-    c3 = _html.unescape(_criterion_block(page, "C3"))
-    assert "验证状态:未验证" in c3 and "落点 task_cards/K-3/artifacts 里没有匹配的文件" in c3 and "未满足:卡 K-3 声明的产物不在落点" in c3
-    c2 = _html.unescape(_criterion_block(page, "C2"))
-    assert "验证状态:自动验证通过" in c2 and "id,name\n1,alpha" in c2
-    # 缩略图取图(只读 GET): 声明且在落点内的图 = 200 image/png; 未声明 / 越界 / 文本 / 未知项目 = 404
-    status, body, headers = _request(board, img.replace("&amp;", "&"))
-    _show(f"[③·取图 home.png] status={status} type={headers.get('Content-Type')} bytes={len(body)} nosniff={headers.get('X-Content-Type-Options')}")
-    assert status == 200 and body == PNG and headers.get("Content-Type") == "image/png" and headers.get("X-Content-Type-Options") == "nosniff"
-    for bad in (f"/owner/artifact?project={PROJECT}&task=K-4&file=secret.png",
-                f"/owner/artifact?project={PROJECT}&task=K-4&file=../../K-5/artifacts/list.png",
-                f"/owner/artifact?project={PROJECT}&task=K-4&file=steps.txt",
-                f"/owner/artifact?project=nope&task=K-4&file=home.png"):
-        status, body, _h = _request(board, bad)
-        _show(f"[③·取图拒] {bad} → {status}")
-        assert status == 404
-    status, body, _h = _request(board, img.replace("&amp;", "&"), cookie=False)
-    # 未登录 = 跳登录(与三页同一鉴权闸门)
-    assert status == 302
-    status, body, _h = _request(board, img.replace("&amp;", "&"), method="POST")
-    _show(f"[③·取图 POST] {status} {body.decode('utf-8')[:160]}")
-    assert status == 405
-
-    # 记录后: Owner 已确认 / 不符 + 修复卡在页上可见
-    rc, out, err = _verify(board, "--criterion", "C4", "--result", "confirm", *RELAY, "--confirm", "--actor", "owner")
-    assert rc == 0, out + err
-    rc, out, err = _verify(board, "--criterion", "C5", "--result", "mismatch", "--relayed-by", ADVISOR, "--owner-words", "分页不对",
-                           "--confirm", "--actor", "owner")
-    assert rc == 0, out + err
-    status, raw, _h = _request(board, f"/owner/roadmap?project={PROJECT}&milestone=M1")
-    page = raw.decode("utf-8")
-    c4, c5 = _criterion_block(page, "C4"), _criterion_block(page, "C5")
-    _show(f"---- ③ 记录后 标准 C4 HTML 原文 ----\n{c4}\n---- ③ 记录后 标准 C5 HTML 原文 ----\n{c5}")
-    assert 'data-state="owner_confirmed"' in c4 and 'data-result="confirm"' in c4
-    assert f"Owner 抽查:符合 · " in _html.unescape(c4) and f"经 {ADVISOR} 转达 · 原话「夹具: 首页看过了, 符合」" in _html.unescape(c4)
-    assert 'data-state="mismatch"' in c5 and 'data-fix="K-5-oc1"' in c5 and "修复卡:K-5-oc1(草稿待发布)" in _html.unescape(c5)
-    assert "rp-tell" not in c4 and "<form" not in page and "<button" not in page
-    status, raw, _h = _request(board, f"/owner/roadmap?project={PROJECT}&milestone=M1&lang=en")
-    en = _html.unescape(_criterion_block(raw.decode("utf-8"), "C4"))
-    _show(f"[③·英文 C4 文本] {re.sub(r'<[^>]+>', ' ', en)[:300]}")
-    assert "Verification: confirmed by Owner" in en and "Owner spot check: 符合" in en
 
 
 # ===========================================================================
@@ -571,13 +684,6 @@ def test_declarations_and_single_implementation(tmp_path):
     again = build_owner_verification_record(tmp_path, {"task_id": "K-1", "decision": "approve", "decided_via": "cli"}, dry_run=False)
     if again["target_path"] == ok["target_path"]:
         assert again["verdict"] == "BLOCK" and not again["wrote"]
-    # 看板只渲染: 渲染模块不读文件、不另判状态; 取图判定唯一在 roadmap.artifact_file
-    render = (REPO_ROOT / "web" / "board" / "readonly_pages.py").read_text(encoding="utf-8")
+    # AIPOS-F314: 看板 web/ 已整体删除 —— 数据层仍只读(不读文件、不另判状态), 取图判定唯一在 roadmap.artifact_file
     pages = (REPO_ROOT / "tools" / "aipos_cli" / "board_pages.py").read_text(encoding="utf-8")
-    assert "artifact_file(" in pages and "artifact_file(" not in render and "card_artifacts(" not in render
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("f175_cjk_guard", REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    assert guard.scan_file_for_cjk(REPO_ROOT / "web" / "board" / "readonly_pages.py") == []
+    assert "artifact_file(" in pages and "open(" not in pages and "write_text(" not in pages

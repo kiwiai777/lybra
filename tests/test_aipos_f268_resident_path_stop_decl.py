@@ -373,21 +373,21 @@ def test_item5_supervisor_normal_exit_marks_state_stopped_and_status_not_running
     for state in ("pending", "claimed", "completed", "blocked"):
         (root / "5_tasks" / "queue" / state).mkdir(parents=True)
     conn = root / ".lybra" / "connection.json"
-    board_port, mcp_port = _free_port(), _free_port()
+    mcp_port = _free_port()
     env = _serve_env(tmp_path)
+    # AIPOS-F314: 看板已彻底退役(--with-board = fail-closed rc 1) —— 常驻 serve start 只拉门(MCP)一个子进程
     proc = fixture_procs.spawn(
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json", str(conn),
-         "start", "--with-board", "--board-port", str(board_port), "--mcp-port", str(mcp_port)],  # AIPOS-F305: 原依赖「缺省拉起看板」
+         "start", "--mcp-port", str(mcp_port)],
         cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     status_cmd = [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--workspace-root", str(root), "serve", "--connection-json",
                   str(conn), "status"]
     try:
         _wait_port(mcp_port, 30)
-        _wait_port(board_port, 30)
         running = subprocess.run(status_cmd, cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=60)
         _show("---- ⑤ serve status · 在跑 原文 ----\n" + running.stdout + running.stderr)
-        assert f"门进程: 已记录在跑(supervisor pid {proc.pid}, board pid" in running.stdout
+        assert f"门进程: 已记录在跑(supervisor pid {proc.pid}, mcp pid" in running.stdout  # AIPOS-F314: 子进程只有门
         before = json.loads((conn.parent / "service_state.json").read_text(encoding="utf-8"))
         proc.send_signal(signal.SIGTERM)
         assert proc.wait(timeout=30) == 0

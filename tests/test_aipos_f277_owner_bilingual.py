@@ -47,7 +47,9 @@ ZH_DIGESTS = {
     "guide_after_new": "bd18a9bd17ab8b8cd9130f0a697d41b6373b7971a4230e307dc2ac62179a7ce2",
     "onboarding_check": "8f292a54605a675404291be970436a75ba6bfd07eeaae2199202a7eeff6797a1",
     # AIPOS-F305: serve install 缺省无看板——预演单元 ExecStart 末尾多出显式 `--no-board`(其余逐字不变, F277_RECORD 复核仅此一行差异)
-    "serve_install": "4308e995f39960328bee91306dddd01bfeabcbd3c7f16af9d55cf7b588a0ef13",
+    # AIPOS-F314(Phase 5-3): 看板彻底退役 —— 预演单元 Description 由 "Lybra gate (board + MCP) for …" 改为
+    # "Lybra gate (MCP; board retired by AIPOS-F314) for …"(基线 worktree 与本分支各跑 F277_RECORD 对比, 仅此一行差异; 其余 10 份逐字不变)
+    "serve_install": "fc826e7d0c9a42cf022c279880eb6049f1034b720eddfc8a2388933b90ca61e9",
     "serve_uninstall": "5bfe047723acb8fb7fe96915db3e37af397a8132c8fbbf4957c705411dc24792",
     # AIPOS-F283 件①: 「卡待 Owner」要定改一句话决定、原文降为「详情」行, 选项行给推荐的选项标【推荐】; 另 _norm 归一裸日期(授权请求缺省到期 =
     # 今天 + N 天, 原摘要次日即不成立); inbox / inbox_decided / inbox_stale 三份摘要随之更新(遗留视图除日期归一外逐字不变)
@@ -265,34 +267,8 @@ def test_owner_recommend_cli_follows_language(rig):
 
 
 # ===========================================================================
-# 件③ 看板登录页纳入 i18n 通道
+# 件③ 看板登录页纳入 i18n 通道(AIPOS-F314: 看板已整体删除, 本件用例随删)
 # ===========================================================================
-
-def test_login_page_joins_board_i18n_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from web.board import app as board_app
-
-    page = (REPO_ROOT / "web" / "board" / "static" / "login.html").read_text(encoding="utf-8")
-    script = (REPO_ROOT / "web" / "board" / "static" / "i18n.js").read_text(encoding="utf-8")
-    keys = sorted(set(re.findall(r'data-i18n(?:-attr)?="(?:placeholder:)?(login\.[a-z0-9_]+)"', page))
-                  | set(re.findall(r'T\("(login\.[a-z0-9_]+)"\)', page)))
-    _show(f"[件③ 登录页文案键] {keys}")
-    assert 'src="/i18n.js"' in page and len(keys) >= 25
-    zh_part, en_part = script.split("\n  en: {", 1)
-    for key in keys:
-        assert f"'{key}':" in zh_part and f"'{key}':" in en_part, key
-        en_value = re.search(rf"'{re.escape(key)}': '((?:[^'\\]|\\.)*)'", en_part).group(1)
-        assert not CJK.search(en_value), (key, en_value)
-    visible = re.sub(r"<!--.*?-->|//[^\n]*|/\*.*?\*/", "", page, flags=re.S)
-    assert not CJK.search(visible), CJK.findall(visible)
-    # 服务端给登录页注入看板缺省语言(home 配置 language=en)
-    home = tmp_path / "home"
-    (home / ".lybra").mkdir(parents=True)
-    (home / ".lybra" / "config.json").write_text(json.dumps({"language": "en"}), encoding="utf-8")
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("LYBRA_LANG", raising=False)
-    served = board_app._with_board_default_lang(page.encode("utf-8")).decode("utf-8")
-    _show("---- 件③ 登录页(home 配置 language=en)首行 ----\n" + served.splitlines()[1])
-    assert 'data-board-default-lang="en"' in served
 
 
 # ===========================================================================
@@ -332,8 +308,7 @@ def test_bilingual_blocks_overlays_and_glossary():
     english = [i18n._leaf(b["en"], p) for b in blocks.values() for p in i18n._key_paths(b["en"])]
     for decl in (inbox_declaration(), recommend_declaration(), status):
         english += list(i18n._string_leaves(decl["translations"]["en"]).values())
-    english += [line for line in (REPO_ROOT / "web" / "board" / "static" / "i18n.js").read_text(encoding="utf-8")
-                .split("\n  en: {", 1)[1].splitlines() if "'login." in line]
+    # AIPOS-F314: 看板 static/i18n.js 的 login.* 英文译文已随看板删除, 不再入术语表核验
     # AIPOS-F287: 命中判定与仓根文档全文守卫同一实现(tests/glossary_terms.avoid_hits: 子串匹配 + 声明的 avoid_except 短语)
     from glossary_terms import avoid_hits
 

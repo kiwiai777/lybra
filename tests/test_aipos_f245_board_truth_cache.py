@@ -13,14 +13,15 @@ Items covered:
      request; the minute rolls = served (AIPOS-F249: time judgments report their flips, tests/test_aipos_f249_*); young truth = stored
      with a content fingerprint (AIPOS-F249); an undeclared subprocess = not stored; a declared external read is stored;
      /proc liveness is fingerprinted by content (a process that died is seen next request although its /proc file kept its identity);
-     the inbox cached inside the overview is a nested dependency of the overview (AIPOS-F249: by value digest); off unless the board
-     server switches it on; the board
-     HTTP pages reflect a change on the next GET;
-  2. de-duplication: the inbox declaration checked once per page request (was 7000+), schema files parsed at most once per request
-     (was 500+), project paths / repos / rulings computed once per request inside a request scope and every call outside one;
+     the inbox cached inside the overview is a nested dependency of the overview (AIPOS-F249: by value digest); off unless the
+     reader process switches it on;
+  2. de-duplication: project paths / repos / rulings computed once per request inside a request scope and every call outside one;
   3. read paths quiet: no [ENVELOPE_TRACE] inside a request-level read scope; outside (claim / match diagnostics) and with the
-     debug switch unchanged;
-  4. perf log line carries the truth cache counters.
+     debug switch unchanged.
+
+AIPOS-F314(Phase 5-3): the board (web/board/app.py, readonly pages) is removed; its HTTP-page / perf-log / run_server-switch cases went
+with it. The "same bytes as computing again" and "every truth change is seen by the next request" cases now read the data layer
+(`lybra overview` collectors: collect_overview / collect_onboarding / roadmap_status / get_owner_inbox) through the same truth cache.
 """
 from __future__ import annotations
 
@@ -31,8 +32,6 @@ import re
 import shutil
 import subprocess
 import sys
-import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -45,7 +44,7 @@ from tools.aipos_cli import frontmatter as fm  # noqa: E402
 from tools.aipos_cli import task_loader  # noqa: E402
 from tools.aipos_cli.records import clear_records_cache  # noqa: E402
 # the F174 rig (3 probe projects) and its helpers are reused as-is
-from test_aipos_f174_board_readonly_pages import P1, _card, _free_port, _policy, _request, rig  # noqa: E402,F401
+from test_aipos_f174_board_readonly_pages import P1, _card, _policy, rig
 
 
 def _show(text: str) -> None:
@@ -86,27 +85,25 @@ def _stats() -> dict:
     return task_loader.truth_cache_stats()
 
 
-def _pages(home: Path) -> dict[str, str]:
-    from tools.aipos_cli import board_pages
-    from web.board.readonly_pages import render_owner_inbox, render_page
-
-    decl = board_pages.pages_declaration()
-    return {"overview": render_page("overview", home, {}), "onboarding": render_page("onboarding", home, {}),
-            "roadmap": render_page("roadmap", home, {decl["query"]["project"]: [P1]}),
-            "inbox": render_owner_inbox(home, {}, owner=True)}
-
-
 def _api(home: Path) -> dict[str, str]:
+    """Data-layer reads behind the former board pages (AIPOS-F314: web/ removed; the truth cache under test is the same code path
+    `lybra overview` uses): overview / onboarding collectors, roadmap status, owner inbox. JSON-normalised like the former API probes."""
     from tools.aipos_cli.board_adapter import get_owner_inbox
-    from web.board.app import get_overview
+    from tools.aipos_cli.board_pages import collect_onboarding, collect_overview
+    from tools.aipos_cli.roadmap_drift import roadmap_status
+
+    def norm(obj: object) -> str:
+        return json.dumps(obj, ensure_ascii=False, sort_keys=True, default=str)
 
     inbox = get_owner_inbox(home)
     inbox.pop("timestamp", None)  # response time stamp (made per response, never cached)
-    return {"api_overview": json.dumps(get_overview(home_root=home), ensure_ascii=False, sort_keys=True, default=str),
-            "api_inbox": json.dumps(inbox, ensure_ascii=False, sort_keys=True, default=str)}
+    return {"overview": norm(collect_overview(home)),
+            "onboarding": norm(collect_onboarding(home)),
+            "roadmap": norm(roadmap_status(home / P1, project=P1)),
+            "inbox": norm(inbox)}
 
 
-#: the only clock-derived text on these pages: suggested authorization commands carry "now + validity" to the second (a cached page
+#: the only clock-derived text on these reads: suggested authorization commands carry "now + validity" to the second (a cached read
 #: shows the value of the minute it was derived in; the comparison masks it)
 _SUGGESTED_EXPIRY = re.compile(r"(--expires-at )\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
@@ -116,7 +113,7 @@ def _mask(text: str) -> str:
 
 
 def _everything(home: Path) -> dict[str, str]:
-    return {k: _mask(v) for k, v in {**_pages(home), **_api(home)}.items()}
+    return {k: _mask(v) for k, v in _api(home).items()}
 
 
 # ---------------------------------------------------------------------------
@@ -334,56 +331,6 @@ def test_item1_off_unless_the_board_server_switches_it_on(rig):
     assert _stats()["enabled"] is False and _stats()["entries"] == 0 and _stats()["hits"] == 0
 
 
-def test_item1_run_server_switches_it_on(monkeypatch):
-    import web.board.app as app
-
-    class _Stub:
-        def __init__(self, *_args, **_kwargs) -> None:
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_exc) -> None:
-            return None
-
-        def serve_forever(self) -> None:
-            return None
-
-    monkeypatch.setattr(app, "ThreadingHTTPServer", _Stub)
-    task_loader.enable_truth_cache(False)
-    app.run_server(host="127.0.0.1", port=0, prewarm=False)
-    assert _stats()["enabled"] is True
-
-
-def test_item1_board_http_reflects_a_change_on_the_next_get(cached):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'], token_ref='owner-fixture')}"
-    serve_root = cached["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=cached["home"], session_store=store, connection_paths=[],
-        board_audit_log_path=cached["tmp"] / "board-runtime" / "audit.jsonl"))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    b = {"base": f"http://127.0.0.1:{server.server_address[1]}", "cookie": cookie}
-    try:
-        status, first, _ = _request(b, "/owner/overview")
-        assert status == 200
-        hits, misses = _stats()["hits"], _stats()["misses"]
-        # served: nothing derived again (AIPOS-F249: hits also count the nested results checked on the way)
-        assert _request(b, "/owner/overview")[1] == first and _stats()["hits"] > hits and _stats()["misses"] == misses
-        _card(cached["g1"], P1, "pending", "F245-HTTP", created_days_ago=0)
-        status, after, _ = _request(b, "/owner/overview")
-        assert status == 200 and after != first
-        with _uncached():
-            assert _mask(after) == _mask(_request(b, "/owner/overview")[1])
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
 # ---------------------------------------------------------------------------
 # item 2: de-duplication
 # ---------------------------------------------------------------------------
@@ -398,24 +345,6 @@ def _count(monkeypatch, module, name: str) -> list[int]:
 
     monkeypatch.setattr(module, name, spy)
     return calls
-
-
-@pytest.mark.parametrize("page", ["overview", "inbox"])
-def test_item2_inbox_declaration_checked_once_and_schemas_parsed_once_per_request(rig, monkeypatch, page):
-    import tools.schema_loader as schema_loader
-    from tools.aipos_cli import owner_inbox
-    from web.board.readonly_pages import render_owner_inbox, render_page
-
-    def render() -> str:
-        return render_page("overview", rig["home"], {}) if page == "overview" else render_owner_inbox(rig["home"], {}, owner=False)
-
-    render()  # warm process
-    checks = _count(monkeypatch, owner_inbox, "_check_tiers")
-    reads = _count(monkeypatch, schema_loader, "_load_json_file")
-    render()
-    _show(f"{page}: inbox declaration checks = {checks[0]}, schema file parses = {reads[0]} (one request)")
-    assert checks[0] == 1
-    assert reads[0] <= 7  # at most each schema file once (the read-only per-card "fresh" schema reload = once per request)
 
 
 def test_item2_request_memos_inside_a_scope_only(rig, monkeypatch):
@@ -505,12 +434,3 @@ def test_item3_declaration_key_missing_keeps_old_behaviour(monkeypatch):
 # item 4: perf log
 # ---------------------------------------------------------------------------
 
-def test_item4_perf_log_line_carries_truth_cache_counters(tmp_path):
-    import time
-
-    from web.board.app import _append_perf_line
-
-    log = tmp_path / "perf.jsonl"
-    _append_perf_line(log, "GET", "/owner/overview", time.perf_counter())
-    line = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
-    assert set(line["truth_cache"]) >= {"hits", "misses", "stored", "not_stored", "last_not_stored", "entries", "enabled"}

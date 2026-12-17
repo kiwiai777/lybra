@@ -646,8 +646,8 @@ def render_connection_table(report: dict[str, Any], lang: str | None = None) -> 
     board_enabled = True if raw_board_enabled is None else bool(raw_board_enabled)
     board_line = (
         f"Board: {board.get('url') or '(missing)'}"
-        if board_enabled
-        else "Board: (disabled; --no-board)"
+        if board_enabled  # 旧 state(F314 前起的服务, board_enabled=True)照旧显示其看板地址
+        else "Board: (retired; see `lybra overview`)"  # AIPOS-F314: 看板已退役, --no-board 只是兼容旗标
     )
 
     lines = [
@@ -1041,9 +1041,13 @@ def start_report(
     #    or the call BLOCKs fail-closed (a 0.0.0.0 URL is unusable by clients).
     # AIPOS-F295: no_board=True (MCP-only mode) skips board bind/advertise blocking checks and board
     # port probes while preserving connection.json format compatibility.
-    # AIPOS-F305: no_board defaults to True (headless default, board retired): serve start / install no longer start
-    # web.board.app and never touch the board port unless the caller explicitly passes no_board=False (--with-board,
-    # deprecated opt-in whose single-source notice lives in verbs.lybra_overview.board_retirement).
+    # AIPOS-F305: no_board defaults to True (headless default): serve start / install no longer start web.board.app.
+    # AIPOS-F314: the board is RETIRED (web/ removed). no_board=False (the old --with-board opt-in) is refused
+    # fail-closed at this library layer too: zero children, zero writes, BLOCK with the single-source retirement
+    # notice (verbs.lybra_overview.board_retirement). The parameter stays for signature compatibility; the CLI
+    # layer (serve start / install --with-board, lybra board) prints the localized notice before refusing.
+    if not no_board:
+        return _blocked("serve_start", workspace_root, [_board_retired_reason(workspace_root)], [], connection_target=connection_target)
     blocking, warnings = check_service_permissions(
         workspace_root, for_secret_use=True, connection_target=connection_target
     )
@@ -1056,27 +1060,20 @@ def start_report(
     )
     stored_board = stored.get("board") if isinstance(stored, dict) and isinstance(stored.get("board"), dict) else {}
     stored_mcp = stored.get("mcp") if isinstance(stored, dict) and isinstance(stored.get("mcp"), dict) else {}
-    if no_board:
-        board_bind = _normalize_host(board_host) or _normalize_host(stored_board.get("host")) or DEFAULT_BOARD_HOST
-        board_adv_raw = _normalize_host(board_advertise_host) or (
-            _normalize_host(stored_board.get("advertise_host")) if board_host is None else ""
-        )
-        board_adv = _advertise_or_bind(board_bind, board_adv_raw)
-        board_block = None
-    else:
-        board_bind, board_adv, board_block = _resolve_bind_advertise(
-            label="board", workspace_root=workspace_root, param_host=board_host,
-            param_advertise=board_advertise_host, stored_host=stored_board.get("host"),
-            stored_advertise=stored_board.get("advertise_host"), default_host=DEFAULT_BOARD_HOST,
-        )
+    # AIPOS-F314: the board surface stays in connection.json for format compatibility (old clients / status renderers
+    # read it), but it is never bound, probed nor started: no wildcard-bind check, no port probe.
+    board_bind = _normalize_host(board_host) or _normalize_host(stored_board.get("host")) or DEFAULT_BOARD_HOST
+    board_adv_raw = _normalize_host(board_advertise_host) or (
+        _normalize_host(stored_board.get("advertise_host")) if board_host is None else ""
+    )
+    board_adv = _advertise_or_bind(board_bind, board_adv_raw)
     mcp_bind, mcp_adv, mcp_block = _resolve_bind_advertise(
         label="mcp", workspace_root=workspace_root, param_host=mcp_host,
         param_advertise=mcp_advertise_host, stored_host=stored_mcp.get("host"),
         stored_advertise=stored_mcp.get("advertise_host"), default_host=DEFAULT_MCP_HOST,
     )
-    advertise_blocks = [b for b in (board_block, mcp_block) if b]
-    if advertise_blocks:
-        return _blocked("serve_start", workspace_root, advertise_blocks, warnings, connection_target=connection_target)
+    if mcp_block:
+        return _blocked("serve_start", workspace_root, [mcp_block], warnings, connection_target=connection_target)
     # F-258-1: a host/advertise param appearing -> it overrides the stored value and is written
     # back (the process leaves a trail: `serve status` then shows the new host). No param at all
     # -> the stored config is untouched (byte-identical, S1).
@@ -1084,7 +1081,7 @@ def start_report(
     if conn_exists:
         config = stored
         if host_param_given:
-            if not no_board or board_host is not None or board_advertise_host is not None:
+            if board_host is not None or board_advertise_host is not None:
                 config["board"] = _board_block(board_bind, board_adv, int(stored_board.get("port") or DEFAULT_BOARD_PORT))
             config["mcp"] = _mcp_block(mcp_bind, mcp_adv, int(stored_mcp.get("port") or DEFAULT_MCP_PORT))
             write_connection_config(workspace_root, config, connection_target=connection_target)
@@ -1105,7 +1102,7 @@ def start_report(
             "ok": True,
             "verdict": Verdict.PASS,
             "workspace_root": str(workspace_root),
-            "board_enabled": not no_board,
+            "board_enabled": False,  # AIPOS-F314: 看板已退役, 恒为 False(键保留: 旧读方按缺键=True 兼容)
             "connection_path": str(connection_path(workspace_root, connection_target=connection_target)),
             "connection": redacted_connection(config),
             "service_state": None,
@@ -1119,8 +1116,25 @@ def start_report(
         warnings=warnings,
         connection_target=connection_target,
         reuse_port=reuse_port,
-        no_board=no_board,
     )
+
+
+def _board_retired_reason(workspace_root: Path) -> dict[str, Any]:
+    """AIPOS-F314: 看板已退役的拒因(文案单源 verbs.lybra_overview.board_retirement; 英文面, 与本模块其余 blocking message 同)。
+    拒 = 不起任何子进程、不写任何文件(CLI 层另按用户语言向 stderr 出同一声明的退役提示)。
+    直接读 schema(不经 agent_cli_contract.board_retirement): 本模块在 finalize 预载闭包内(F216 件④), 不得牵入整条 CLI 链。"""
+    from tools.schema_loader import SchemaLoadError, load_schema
+
+    block = ((load_schema("verbs").get("verbs") or {}).get("lybra_overview") or {}).get("board_retirement")
+    notice = (block or {}).get("deprecation_notice", {}).get("en", {}).get("notice") if isinstance(block, dict) else None
+    replacement = (block or {}).get("replacement_entry") if isinstance(block, dict) else None
+    if not isinstance(notice, str) or not notice.strip() or not isinstance(replacement, str) or not replacement.strip():
+        raise SchemaLoadError("verbs.schema verbs.lybra_overview.board_retirement 未声明(看板退役拒因单源)")
+    return {
+        "message": f"Board retired (AIPOS-F314): {notice} No process was started and nothing was written.",
+        "path": str(workspace_root),
+        "fix_command": replacement,
+    }
 
 
 def _build_child_commands(
@@ -1129,27 +1143,15 @@ def _build_child_commands(
     child_workspace_root: Path,
     connection_path_str: str,
     reuse_port: bool = False,
-) -> tuple[list[str], list[str]]:
-    """Build the (board, mcp) child-process argv from the connection config.
+) -> list[str]:
+    """Build the MCP child-process argv from the connection config.
 
-    Pure/testable: AIPOS-258 asserts --mcp-host/--board-host reach the child --host flags
-    without spawning a real subprocess. Defaults to DEFAULT_*_HOST when config omits a value
-    (byte-identical to the prior inline construction).
+    Pure/testable: AIPOS-258 asserts --mcp-host reaches the child --host flag without spawning a real
+    subprocess. Defaults to DEFAULT_MCP_HOST when config omits a value.
     AIPOS-356: reuse_port threads --reuse-port through to the MCP child for SO_REUSEPORT.
+    AIPOS-F314: the board child (web.board.app) is retired — this function returns the MCP argv only.
     """
-    board = config.get("board") if isinstance(config.get("board"), dict) else {}
     mcp = config.get("mcp") if isinstance(config.get("mcp"), dict) else {}
-    board_cmd = [
-        sys.executable,
-        "-m",
-        "web.board.app",
-        "--host",
-        str(board.get("host") or DEFAULT_BOARD_HOST),
-        "--port",
-        str(board.get("port") or DEFAULT_BOARD_PORT),
-        "--repo-root",
-        str(child_workspace_root),
-    ]
     mcp_cmd = [
         sys.executable,
         "-m",
@@ -1170,7 +1172,7 @@ def _build_child_commands(
         mcp_cmd += ["--service-connection-json", connection_path_str]
     if reuse_port:
         mcp_cmd.append("--reuse-port")
-    return board_cmd, mcp_cmd
+    return mcp_cmd
 
 
 def _run_supervisor(
@@ -1180,39 +1182,31 @@ def _run_supervisor(
     warnings: list[dict[str, Any]],
     connection_target: Path | None = None,
     reuse_port: bool = False,
-    no_board: bool = True,
 ) -> dict[str, Any]:
-    board = config.get("board") if isinstance(config.get("board"), dict) else {}
     mcp = config.get("mcp") if isinstance(config.get("mcp"), dict) else {}
-    board_enabled = not no_board
+    board_enabled = False  # AIPOS-F314: 看板已退役(web/ 删除), supervisor 只管 MCP 子进程; 键保留给旧读方
     child_workspace_root = Path(str(config.get("workspace_root") or workspace_root)).expanduser().resolve()
     env = os.environ.copy()
     # AIPOS-F106 件③: 子进程只带新名 LYBRA_WORKSPACE_ROOT; 继承来的废弃旧名剔除(免子进程重复告警/歧义)
     env.pop(LEGACY_WORKSPACE_ROOT_ENV, None)
     env[WORKSPACE_ROOT_ENV] = str(child_workspace_root)
-    board_cmd, mcp_cmd = _build_child_commands(
+    mcp_cmd = _build_child_commands(
         config,
         child_workspace_root=child_workspace_root,
         connection_path_str=str(connection_path(workspace_root, connection_target=connection_target)),
         reuse_port=reuse_port,
     )
     # AIPOS-238 (F-o3-13 D1): refuse an already-OCCUPIED port up front. A stale serve still answering
-    # would otherwise keep OLD tokens (→ downstream 401) while we falsely report success. Probe BOTH
-    # board + mcp with a connect() active-listener test (see _ports_in_use).
+    # would otherwise keep OLD tokens (→ downstream 401) while we falsely report success. Probe the MCP
+    # port with a connect() active-listener test (see _ports_in_use).
     # AIPOS-356: skip the port-in-use check when reuse_port is True — the whole point is that
     # another process is already listening on the same port (graceful deploy handoff).
-    # AIPOS-F295: when no_board=True, only probe MCP port (board port may be occupied without blocking).
-    board_host_v = str(board.get("host") or DEFAULT_BOARD_HOST)
-    board_port_v = int(board.get("port") or DEFAULT_BOARD_PORT)
+    # AIPOS-F295/F314: only the MCP port is probed (the board is retired; its port is never touched).
     mcp_host_v = str(mcp.get("host") or DEFAULT_MCP_HOST)
     mcp_port_v = int(mcp.get("port") or DEFAULT_MCP_PORT)
     # AIPOS-356: skip port-in-use check when reuse_port is True (graceful handoff).
     if not reuse_port:
-        probe_targets = (
-            [(board_host_v, board_port_v, "board"), (mcp_host_v, mcp_port_v, "mcp")]
-            if board_enabled
-            else [(mcp_host_v, mcp_port_v, "mcp")]
-        )
+        probe_targets = [(mcp_host_v, mcp_port_v, "mcp")]
         occupied = _ports_in_use(probe_targets)
         if occupied:
             names = ", ".join(f"{n} {h}:{p}" for h, p, n in occupied)
@@ -1223,7 +1217,7 @@ def _run_supervisor(
                     {
                         "message": (
                             f"Port already in use: {names}. A serve is likely already running — stop it "
-                            "with `lybra serve stop`, or start on a different --mcp-port/--board-port."
+                            "with `lybra serve stop`, or start on a different --mcp-port."
                         ),
                         "path": str(workspace_root),
                         "fix_command": "lybra serve stop",
@@ -1257,7 +1251,7 @@ def _run_supervisor(
     # 也跑这段; `serve stop` 先停 supervisor 再停子进程(AIPOS-F266), 常驻模式的 stop 交给 systemctl / launchctl。
     MAX_RESTARTS = 5
     BACKOFF_DELAYS = [1, 2, 4, 8, 16]
-    child_specs = [("board", board_cmd), ("mcp", mcp_cmd)] if board_enabled else [("mcp", mcp_cmd)]
+    child_specs = [("mcp", mcp_cmd)]  # AIPOS-F314: 看板子进程已退役, 只剩 MCP 门
     restart_counts = {name: 0 for name, _cmd in child_specs}
     child_started = {name: started_at for name, _cmd in child_specs}
     should_exit = False
@@ -1540,10 +1534,15 @@ def _child_record(name: str, proc: subprocess.Popen[Any], *, started_at: str, re
             "fingerprint": _process_fingerprint(proc.pid), "restarts": restarts}
 
 
+_LEGACY_BOARD_MODULE = "web.board.app"  # AIPOS-F314: 已删除的看板子进程模块名, 仅用于核身 / 停掉 F314 前起的旧进程(见 _child_module_markers)
+
+
 def _child_module_markers() -> dict[str, str]:
-    """旧 state(F266 前, 无指纹)核身用: 子进程命令行里的模块名(取自 _build_child_commands, 不另写一份)。"""
-    board_cmd, mcp_cmd = _build_child_commands({}, child_workspace_root=Path("."), connection_path_str="")
-    return {"board": board_cmd[2], "mcp": mcp_cmd[2]}
+    """旧 state(F266 前, 无指纹)核身用: 子进程命令行里的模块名(取自 _build_child_commands, 不另写一份)。
+    AIPOS-F314: 现役子进程只有 mcp; board 一项是**退役前**的模块名常量 —— 只为让 `lybra serve stop` 仍能核身并停掉
+    F314 前起的旧看板进程(看板已删, 不得留下孤儿进程), 不再作为任何启动路径。"""
+    mcp_cmd = _build_child_commands({}, child_workspace_root=Path("."), connection_path_str="")
+    return {"mcp": mcp_cmd[2], "board": _LEGACY_BOARD_MODULE}
 
 
 def _cmdline_of(pid: int) -> str | None:
@@ -1583,7 +1582,10 @@ def _identify(entry: dict[str, Any], *, marker: str | None) -> tuple[str | None,
     cmdline = _cmdline_of(pid)
     if cmdline is None:
         return None, {"status": "failed", "reason": "旧 state 无启动时刻指纹且读不出命令行, 无法核身, 未发信号"}
-    if not marker or marker not in cmdline:
+    if not marker:
+        # AIPOS-F314: 未知子进程类型 —— 无核身标记 = 不发信号, 只报(退役的 board 另有 _LEGACY_BOARD_MODULE 标记, 仍可停)
+        return None, {"status": "gone", "reason": "旧 state 无启动时刻指纹, 子进程类型未知, 未发信号"}
+    if marker not in cmdline:
         return None, {"status": "gone", "reason": f"旧 state 无启动时刻指纹, 该 pid 命令行不含 {marker!r}(已被复用), 未发信号"}
     return current, None
 

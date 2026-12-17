@@ -42,7 +42,7 @@ PROBE_PATHS = {
     "verdict_root": "out/verdicts",
     "task_cards_root": "out/ledger",
 }
-LANE_CODE = ("tools/aipos_cli", "tools/mcp_server", "web/board")
+LANE_CODE = ("tools/aipos_cli", "tools/mcp_server")  # AIPOS-F314: web/board 已随看板整体删除
 LANE_FILES = ("tools/schema_loader.py", "tools/worktree_manager.py")
 
 
@@ -153,17 +153,16 @@ def test_item1_probe_shape_claim_return_verdict_ledger_queue_all_on_declared_roo
     ledger = check_governance_completeness(gov, task_id)
     assert ledger["details"]["task_cards"]["path"] == str(gov / "out" / "ledger" / task_id)
 
-    # 纪律段报告落点 / state lint 队列扫描 / watch 子树 / 看板只读路由白名单: 同一声明
+    # 纪律段报告落点 / state lint 队列扫描 / watch 子树: 同一声明
+    # AIPOS-F314: 原另核「看板只读路由白名单」(web/board/md_source.allowed_roots), 看板已整体删除, 该断言随删
     from tools.aipos_cli.machine_zone import derive_machine_zone_纪律段
     from tools.aipos_cli.state_lint import _list_all_task_ids
     from tools.aipos_cli.agent_watch_fs import snapshot
-    from web.board.md_source import allowed_roots
 
     section = derive_machine_zone_纪律段(task_id, {"task_mode": "code"}, gov)
     assert f"out/returns/{task_id}/RETURN.md" in section and "task_cards" not in section
     assert task_id in _list_all_task_ids(gov)
     assert any(k.startswith("work/queue/claimed/") for k in snapshot(gov))
-    assert allowed_roots(gov) == ("work/queue", "5_tasks/records")
 
 
 def test_item1_audit_report_display_reads_verdict_root(tmp_path, monkeypatch):

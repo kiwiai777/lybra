@@ -15,11 +15,12 @@ Items covered:
      3 queue loads per project) and returns the same data as without the scope; a new card / record is seen by the very next request;
      a lookup-scope re-entry with the already resolved root skips the realpath walk; the code repo root is resolved once per process;
   4. board prewarm at start: read-only, fills the caches, a failure is reported (not swallowed); switch --no-prewarm;
+     (AIPOS-F314: item 4 and the get_overview page cases were removed with the board web/board/app.py; the cache / scope
+     data-layer cases below stay)
   5. single implementation: the per-file cache and its helpers live only in frontmatter.py.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import subprocess
@@ -37,7 +38,6 @@ from tools.aipos_cli import records as records_mod  # noqa: E402
 from tools.aipos_cli import task_loader  # noqa: E402
 from tools.aipos_cli.records import clear_records_cache, load_records  # noqa: E402
 # the F174 rig (3 probe projects with roadmap, cards, verdicts, envelopes, enrollment) is reused as-is
-from test_aipos_f174_board_readonly_pages import P1, rig  # noqa: E402,F401
 
 
 def _show(text: str) -> None:
@@ -314,37 +314,6 @@ def _overview_projects(result: dict) -> dict:
     return {w["project"]: w for w in result["workspaces"]}
 
 
-def test_item3_get_overview_one_scope_same_data_and_fewer_loads(rig, monkeypatch):
-    from web.board import app
-
-    home = rig["home"]
-    records_calls = _count(monkeypatch, records_mod, "_load_records")
-    task_calls = _count(monkeypatch, task_loader, "load_task_file")
-    fast = app.get_overview(home_root=home)
-    fast_counts = (records_calls["n"], task_calls["n"])
-    projects = [w for w in fast["workspaces"] if w["status"] == "ok"]
-    monkeypatch.setattr(task_loader, "read_request_scope", contextlib.nullcontext)  # pre-F229: no request scope
-    records_calls["n"] = task_calls["n"] = 0
-    plain = app.get_overview(home_root=home)
-    plain_counts = (records_calls["n"], task_calls["n"])
-    _show(f"get_overview over {len(projects)} projects: (_load_records, load_task_file) calls with one request scope {fast_counts}, "
-          f"without {plain_counts}")
-    assert fast == plain
-    assert fast_counts[0] == len(projects)  # one full records load per project
-    assert plain_counts[0] >= 4 * len(projects) and plain_counts[1] >= 2 * fast_counts[1] > 0
-
-
-def test_item3_get_overview_next_request_sees_a_new_card(rig):
-    from web.board import app
-
-    home = rig["home"]
-    before = _overview_projects(app.get_overview(home_root=home))[P1]["queue_counts"]["pending"]
-    _card(rig["g1"], "pending", "F229-NEWCARD")
-    after = _overview_projects(app.get_overview(home_root=home))[P1]["queue_counts"]["pending"]
-    _show(f"{P1} pending before / after adding one card: {before} / {after}")
-    assert after == before + 1
-
-
 def test_item3_lookup_scope_reentry_same_root_any_spelling_shares_one_index(tmp_path, monkeypatch):
     from tools.aipos_cli.task_loader import find_task_card, task_card_lookup_scope
 
@@ -369,50 +338,6 @@ def test_item3_code_repo_schema_root_resolved_once_same_value():
 
 
 # ---------------------------------------------------------------------------
-# item 4: board prewarm
-# ---------------------------------------------------------------------------
-
-def test_item4_prewarm_fills_caches_read_only(rig):
-    from web.board import app
-
-    home = rig["home"]
-    before = subprocess.run(["git", "status", "--porcelain"], cwd=home, capture_output=True, text=True).stdout
-    res = app.prewarm_read_caches(home_root=home)
-    stats = fm.frontmatter_memo_stats()
-    _show(f"prewarm: {res}; caches after: {stats}")
-    assert res["ok"] is True and res["error"] is None and isinstance(res["seconds"], float)
-    assert stats["file"]["misses"] > 0 and stats["text"]["entries"] > 0
-    assert subprocess.run(["git", "status", "--porcelain"], cwd=home, capture_output=True, text=True).stdout == before
-
-
-def test_item4_prewarm_failure_reported_not_swallowed(rig, monkeypatch, capsys):
-    from tools.aipos_cli import board_pages
-    from web.board import app
-
-    def boom(*_a, **_k):
-        raise RuntimeError("f229 prewarm probe")
-
-    monkeypatch.setattr(board_pages, "collect_overview", boom)
-    res = app.prewarm_read_caches(home_root=rig["home"])
-    err = capsys.readouterr().err
-    assert res["ok"] is False and res["error"] == "RuntimeError: f229 prewarm probe"
-    assert "board read-cache prewarm failed" in err and "f229 prewarm probe" in err
-
-
-def test_item4_prewarm_switch(monkeypatch):
-    from web.board import app
-
-    monkeypatch.setattr(sys, "argv", ["web.board.app", "--no-prewarm"])
-    assert app.parse_args().no_prewarm is True
-    monkeypatch.setattr(sys, "argv", ["web.board.app"])
-    assert app.parse_args().no_prewarm is False
-    seen: dict = {}
-    monkeypatch.setattr(app, "run_server", lambda **kw: seen.update(kw))
-    monkeypatch.setattr(sys, "argv", ["web.board.app", "--no-prewarm", "--port", "0"])
-    assert app.main() == 0 and seen["prewarm"] is False
-
-
-# ---------------------------------------------------------------------------
 # item 5: single implementation
 # ---------------------------------------------------------------------------
 
@@ -422,7 +347,6 @@ def test_item4_prewarm_switch(monkeypatch):
     ("def _file_cache_get", "tools/aipos_cli/frontmatter.py"),
     ("def _file_cache_put", "tools/aipos_cli/frontmatter.py"),
     ("def request_scope_active", "tools/aipos_cli/task_loader.py"),
-    ("def prewarm_read_caches", "web/board/app.py"),
     ("_CODE_REPO_ROOT_CACHE", "tools/schema_loader.py"),
 ])
 def test_item5_single_implementation(symbol, owner):

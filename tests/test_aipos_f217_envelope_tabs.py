@@ -10,13 +10,11 @@
 另: 刷新链接保留标签 / 测试项目开关 / 语言; 声明 fail-closed。
 
 靶场 = F172 同一靶场(临时 home 根 + 进程内门替身 + 测试进程内看板; 构件从 F172 测试导入, 不另写)。全程不读真实凭据、不碰真实治理根。
+
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— ③④⑤ 页面级用例随之移除, 保留 ② 数据层单测与声明 fail-closed。
 """
 from __future__ import annotations
 
-import html
-import json
-import re
-import shutil
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -27,24 +25,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_aipos_f172_board_envelopes import (P1, P2, _claims, _iso, _mint, _policy, _renew_body, _request, _show,  # noqa: E402,F401
-                                             board, rig)
-from test_aipos_f180_grant_request import _run_client  # noqa: E402  — 真实页脚本 node 驱动唯一来源
+from test_aipos_f172_board_envelopes import _claims, _iso, _policy, _show  # noqa: E402  — 信封构件(禁第二份)
 from test_aipos_f73d_loop_driver import _write  # noqa: E402
-
-
-def _tab_links(page: str) -> list[tuple[str, str, str, bool]]:
-    nav = re.search(r'<nav class="env-tabs"[^>]*>.*?</nav>', page, re.S).group(0)
-    return [(m.group(1), html.unescape(m.group(3)), html.unescape(m.group(5)), bool(m.group(4)))
-            for m in re.finditer(r'<a class="env-tab" data-tab="(\w+)" data-count="(\d+)" href="([^"]*)"( aria-current="page")?>(.*?)</a>', nav)]
-
-
-def _refresh(page: str) -> str:
-    return html.unescape(re.search(r'<a class="env-refresh" href="([^"]*)">', page).group(1))
-
-
-def _conf(page: str) -> dict:
-    return json.loads(html.unescape(re.search(r'data-gr-texts="([^"]*)"', page).group(1)))
 
 
 # ===========================================================================
@@ -151,112 +133,7 @@ def test_tabs_declaration_fail_closed(monkeypatch: pytest.MonkeyPatch):
 
 
 # ===========================================================================
-# ⑤ 缺省标签两种情形 + 显式参数
+# ③④⑤ 看板信封页(标签 / 刷新 / 非 Owner / 签发后整页刷新 / 真实页脚本)—— AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除,
+# 页面级用例随之移除; 保留 ② 分类判定唯一函数 envelope_board.envelope_placement / envelope_tabs 与声明 fail-closed 的数据层单测
+# (`lybra overview` 的信封区读同一推导)。
 # ===========================================================================
-
-def test_item5_default_tab_two_cases(rig):
-    from tools.aipos_cli.envelope_board import resolve_tab
-    from web.board.readonly_pages import render_envelopes
-
-    page = render_envelopes(rig["home"], {}, owner=True)
-    links = _tab_links(page)
-    _show(f"[⑤·有待签内容 → 缺省标签] {[(t, label, cur) for t, _h, label, cur in links]}")
-    assert [t for t, _h, _l, cur in links if cur] == ["pending"] and links[0][2] == "待签(2)"
-    # 让待签清空: 将尽的 audit_1 与用尽的 two_loop_1 都撤掉已放行认领(used=0 不预警, F201 件④)
-    for pid in ("pol_one_audit_1", "pol_two_loop_1"):
-        shutil.rmtree(rig["g1" if "one" in pid else "g2"] / "5_tasks" / "records" / "claims", ignore_errors=True)
-    page = render_envelopes(rig["home"], {}, owner=True)
-    links = _tab_links(page)
-    _show(f"[⑤·无待签内容 → 缺省标签] {[(t, label, cur) for t, _h, label, cur in links]}")
-    assert [t for t, _h, _l, cur in links if cur] == ["current"] and links[0][2] == "待签(0)"
-    pending = render_envelopes(rig["home"], {"tab": ["pending"]}, owner=True)
-    assert "没有待签的事项。" in pending and [t for t, _h, _l, cur in _tab_links(pending) if cur] == ["pending"]
-    assert resolve_tab({"tab": ["history"]}, pending_count=3, relays=0) == "history"
-    assert resolve_tab({"tab": ["bogus"]}, pending_count=3, relays=0) == "pending"
-    assert resolve_tab({}, pending_count=0, relays=1) == "pending", "只有待转达段 = 待签有内容"
-    assert resolve_tab({}, pending_count=0, relays=0) == "current"
-
-
-# ===========================================================================
-# ④ 非 Owner 会话 + 刷新链接
-# ===========================================================================
-
-def test_item4_non_owner_tabs_and_refresh_without_forms_or_buttons(board):
-    for tab in ("pending", "current", "history"):
-        status, page = _request(board, f"/owner/envelopes?tab={tab}", who="advisor")
-        links = _tab_links(page)
-        _show(f"[④·非 Owner tab={tab}] 标签={[(t, label, cur) for t, _h, label, cur in links]} 刷新={_refresh(page)} "
-              f"表单={page.count('<form')} 按钮={page.count('<button')}")
-        assert status == 200 and [t for t, _h, _l, _c in links] == ["pending", "current", "history"]
-        assert [t for t, _h, _l, cur in links if cur] == [tab] and _refresh(page) == f"/owner/envelopes?tab={tab}"
-        assert "<form" not in page and "<button" not in page and "envelopes.js" not in page and "data-gr-texts" not in page
-
-
-def test_refresh_keeps_tab_switch_and_language(board):
-    status, page = _request(board, "/owner/envelopes?tab=history&show=all&lang=en")
-    links = _tab_links(page)
-    _show(f"[刷新·en + show=all] 刷新={_refresh(page)} 标签={[(t, h, label) for t, h, label, _c in links]}")
-    assert status == 200 and _refresh(page) == "/owner/envelopes?tab=history&show=all&lang=en"
-    assert [label for _t, _h, label, _c in links] == ["To sign (2)", "In use (4)", "History (3)"]
-    assert all(h.endswith("&show=all&lang=en") for _t, h, _l, _c in links)
-    assert _conf(page)["after_sign"]["renew"] == "/owner/envelopes?tab=current&show=all&lang=en&signed={policy_id}#{policy_id}"
-
-
-# ===========================================================================
-# ③ 签发后整页刷新: 续签 / 新签(真实页脚本)→ 在用页 + 横幅 + 高亮
-# ===========================================================================
-
-def _sign_with_script(board, tmp_path: Path, page: str, body: dict, form: dict) -> tuple[dict, dict]:
-    status, pre = _mint(board, {**body, "stage": "preview"})
-    assert status == 200 and pre["ok"], pre
-    status, done = _mint(board, {**body, "stage": "confirm", "preview_token": pre["preview_token"]})
-    assert status == 200 and done["ok"], done
-    out = _run_client(tmp_path, page, None, [{"status": 200, "data": pre}, {"status": 200, "data": done}], form=form)
-    return out, done
-
-
-def test_item3_renew_and_new_land_on_in_use_with_banner_and_highlight(board, tmp_path: Path):
-    from tools.aipos_cli.clock import utc_now
-
-    status, page = _request(board, "/owner/envelopes?tab=current")
-    conf = _conf(page)
-    _show(f"[③·页脚本跳转模板] {conf['after_sign']}")
-    assert conf["after_sign"] == {"request": "/owner/envelopes?tab=pending&signed={policy_id}#{policy_id}",
-                                  "renew": "/owner/envelopes?tab=current&signed={policy_id}#{policy_id}",
-                                  "new": "/owner/envelopes?tab=current&signed={policy_id}#{policy_id}"}
-    # 续签(在用行折叠的续签表单)
-    body = _renew_body()
-    form = {"mode": "renew", "workspace": P1, "template": "pol_one_loop_9",
-            "inputs": {"max_tasks": str(body["max_tasks"]), "expires_at": body["expires_at"]}}
-    (tmp_path / "renew").mkdir()
-    out, done = _sign_with_script(board, tmp_path / "renew", page, body, form)
-    _show(f"[③·续签 真实脚本] 面板={out['after_confirm']['heading']} / {out['after_confirm']['lines']} 跳转={out['navigated']}")
-    assert out["calls"][0]["stage"] == "preview" and out["after_confirm"]["lines"] == ["已签发, 正在刷新页面…"]
-    assert out["navigated"] == {"assigned": "/owner/envelopes?tab=current&signed=pol_one_loop_10#pol_one_loop_10", "reloaded": False}
-    status, landed = _request(board, out["navigated"]["assigned"])
-    banner = re.search(r'<p class="env-banner" data-signed="([^"]+)">(.*?)</p>', landed).group(0)
-    row = re.search(r'<tr id="pol_one_loop_10"[^>]*>', landed).group(0)
-    _show(f"[③·续签落地页] 横幅={banner}\n  高亮行={row}\n  标签={[(t, label, cur) for t, _h, label, cur in _tab_links(landed)]}")
-    assert status == 200 and 'data-signed="pol_one_loop_10"' in banner and "已签发 pol_one_loop_10, 页面已按最新真相刷新。" in banner
-    assert "envelope-row-signed" in row and 'data-signed="true"' in row and landed.count('data-signed="true"') == 1
-    assert [t for t, _h, _l, cur in _tab_links(landed) if cur] == ["current"]
-    assert 'id="pol_one_loop_9"' not in landed, "被新签接替的旧信封随刷新离开「在用」"
-    # 新签(在用页项目底部的新签表单)
-    new_body = {"workspace": P2, "mode": "new", "agent_or_role": f"advisor.{P2}.h1", "task_mode": "code", "lane_repo": "", "launch_harness": "",
-                "max_tasks": "12", "expires_at": _iso(utc_now() + timedelta(days=5)), "policy_id": ""}
-    form = {"mode": "new", "workspace": P2, "template": None,
-            "inputs": {k: new_body[k] for k in ("agent_or_role", "task_mode", "lane_repo", "launch_harness", "max_tasks", "expires_at", "policy_id")}}
-    (tmp_path / "new").mkdir()
-    out, done = _sign_with_script(board, tmp_path / "new", page, new_body, form)
-    pid = done["signed"][0]["policy_id"]
-    _show(f"[③·新签 真实脚本] 跳转={out['navigated']}")
-    assert out["navigated"]["assigned"] == f"/owner/envelopes?tab=current&signed={pid}#{pid}"
-    status, landed = _request(board, out["navigated"]["assigned"])
-    assert f'<p class="env-banner" data-signed="{pid}">' in landed and re.search(rf'<tr id="{pid}"[^>]*envelope-row-signed', landed)
-    # 横幅只认页面上真实存在的信封(参数乱填 = 不出横幅)
-    status, odd = _request(board, "/owner/envelopes?tab=current&signed=pol_not_there_1")
-    assert "env-banner" not in odd and 'data-signed="true"' not in odd
-    # 待签页上的横幅: 指向「在用」该行
-    status, on_pending = _request(board, f"/owner/envelopes?tab=pending&signed={pid}")
-    link = re.search(r'<p class="env-banner"[^>]*>.*?<a href="([^"]+)">(.*?)</a></p>', on_pending)
-    assert link and html.unescape(link.group(1)) == f"/owner/envelopes?tab=current#{pid}" and link.group(2) == "在「在用」中查看"

@@ -1,4 +1,6 @@
 """AIPOS-F201 — Owner 授权小事看板闭环。
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 看板线程夹具 / 看板页用例 / 看「告诉顾问」话术的看板段已删; 收件箱数据层、CLI 人话行、
+CLI「已定待转达」与声明守卫全部保留(F276 / F277 继续从本文件取 rig 夹具)。
 
 件① needs_owner 卡收件箱「放行继续」(release): Owner 定后由顾问 owner decide 落记录并经既有 amend 出口解除 needs_owner(修订理由带决策记录 ID
     与 Owner 原话), 自动落账; 已认领 / 已阻塞的卡选 release = 声明拒因(零写入)。
@@ -12,15 +14,11 @@
 """
 from __future__ import annotations
 
-import html
 import json
-import os
 import re
 import subprocess
 import sys
-import threading
 from datetime import timedelta
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -30,9 +28,10 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f73d_loop_driver import _fm, _write, init_governance_repo  # noqa: E402  — single source of rig helpers
-from test_aipos_f158_envelope_landing_record_type_migration import InProcessGate  # noqa: E402  — single source of the gate double
-from test_aipos_f180_grant_request import (  # noqa: E402  — single source of the F180 board client helpers
-    _card_html, _card_request, _cli, _free_port, _git, _mint, _request, _show, _tree_digest)
+from test_aipos_f180_grant_request import _cli, _show, _tree_digest
+# AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 原 F180 看板客户端件(_card_html / _card_request / _free_port / _mint / _request)、
+# 本文件 board 夹具(线程内 ThreadingHTTPServer)与看板页用例(item1 签发闭环 / item2 看板按建议签发 / item3 看板已定段合并 /
+# board_inbox_stays_read_only)随删; 件② 授权建议(数据层)+ CLI 人话行、件③ CLI「已定待转达」、件② 路由 / 件③ skip / 件④ 预警与声明守卫保留。
 
 P = "f201-relay"
 OWNER = "owner"
@@ -145,32 +144,6 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return {"home": hroot, "gov": gov, "remote": remote, "conn": conn, "tmp": tmp_path, "now": now}
 
 
-@pytest.fixture
-def board(rig, monkeypatch: pytest.MonkeyPatch):
-    import tools.aipos_cli.confirm_client as confirm_client
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-    from web.board.auth_otc import PreviewTokenStore
-
-    monkeypatch.setattr(confirm_client, "GateClient", InProcessGate)
-    store = SessionStore()
-    owner_sid = store.create(role="owner", scopes=["owner_confirm"], token_ref="owner-fixture", login_method="device_code")
-    advisor_sid = store.create(role="advisor", scopes=["queue_publish"], token_ref="advisor-fixture", login_method="token")
-    serve_root = rig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=rig["home"], session_store=store, preview_store=PreviewTokenStore(ttl_seconds=300),
-        mint_connection_json=rig["conn"], board_audit_log_path=rig["tmp"] / "board-runtime" / "board-audit-log.jsonl"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**rig, "base": f"http://127.0.0.1:{server.server_address[1]}", "owner": f"{SESSION_COOKIE_NAME}={owner_sid}",
-               "advisor": f"{SESSION_COOKIE_NAME}={advisor_sid}"}
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
-
-
 def _inbox(rig, *extra: str) -> tuple[int, str]:
     return _cli("owner", "inbox", "--home-root", str(rig["home"]), *extra)
 
@@ -189,11 +162,6 @@ def _relay_block(text: str) -> str:
     return text.partition(SEP)[2]
 
 
-def _board_relays(page: str) -> dict[str, str]:
-    return {html.unescape(m.group(1)): html.unescape(m.group(2)) for m in re.finditer(
-        r'<article class="ib-relay" data-advisor="([^"]*)"[^>]*>.*?<pre class="upgrade-lines ib-relay-text">(.*?)</pre></article>', page, re.S)}
-
-
 def _cli_relays(text: str) -> dict[str, str]:
     """CLI 段: 每段首行「告诉 X:」, 段内行前缀两格(去前缀后与看板 <pre> 逐字比较)。"""
     out: dict[str, str] = {}
@@ -204,92 +172,9 @@ def _cli_relays(text: str) -> dict[str, str]:
     return out
 
 
-def _snapshot(name: str, page: str) -> None:
-    out = os.environ.get("F201_SNAPSHOT_DIR")
-    if not out:
-        return
-    css = (REPO_ROOT / "web" / "board" / "static" / "readonly-pages.css").read_text(encoding="utf-8")
-    doc = page.replace('<link rel="stylesheet" href="/readonly-pages.css">', f"<style>{css}</style>")
-    doc = re.sub(r'<script src="[^"]+"></script>', "", doc)
-    Path(out).mkdir(parents=True, exist_ok=True)
-    (Path(out) / name).write_text(doc, encoding="utf-8")
-
-
 # ===========================================================================
 # 件① 放行继续
 # ===========================================================================
-
-def test_item1_release_option_choice_message_and_decide_lands(board):
-    home, gov = board["home"], board["gov"]
-    data = _inbox_json(board)
-    item = _item(data, "OTA-61V", "needs_owner_card")
-    assert item, data
-    opts = [(o["key"], o["label"]) for o in item["options"]]
-    _show(f"[件①·61V 形收件箱选项] {opts} 转达对象={item['relay_to']}")
-    assert opts[0] == ("release", "放行继续(解除 needs_owner, 按现状推进)") and item["relay_to"] == ADV_OTA
-    rc, text = _inbox(board)
-    block = text[text.index(item["item_id"]):].split("\n\n")[0]
-    _show(f"---- 件①·CLI 收件箱该项原文 ----\n{block}")
-    assert f"  转达对象: {ADV_OTA}" in block and "release=放行继续" in block
-    # 看板: 该项每个选项一段话术(只读, 无按钮无表单); release =「同意放行」给卡的驱动顾问
-    status, page = _request(board, "/owner/inbox")
-    section = re.search(r'<section class="owner-inbox-item[^>]*data-item-id="' + item["item_id"] + r'".*?</section>', page, re.S).group(0)
-    choices = re.findall(r'<details class="rp-cmd ib-choice" data-choice="(\w+)"><summary class="rp-cmd-label">(.*?)</summary>'
-                         r'<pre class="upgrade-lines ib-choice-text">(.*?)</pre></details>', section, re.S)
-    assert status == 200 and [c[0] for c in choices] == ["release", "withdraw", "freeze_legacy", "acknowledge"]
-    # AIPOS-F226: Owner session = one ruling button per option (write exception 3); the messages are folded as the fallback, no form
-    assert "<form" not in section and re.findall(r'data-ib-choice="(\w+)"', section) == [c[0] for c in choices]
-    assert '<details class="ib-fallback">' in section
-    summary, script = html.unescape(choices[0][1]), html.unescape(choices[0][2])
-    _show(f"[件①·看板「同意放行」话术原文] {summary}\n{script}")
-    assert summary == f"选「放行继续(解除 needs_owner, 按现状推进)」→ 给 {ADV_OTA} 的话术"
-    assert script.startswith(f"告诉 {ADV_OTA}:\nOwner 在看板对 {P} 卡 OTA-61V [pending] 选了「放行继续(解除 needs_owner, 按现状推进)」。")
-    preview = re.search(r"`(lybra owner decide [^`]+)`", script).group(1)
-    assert preview == (f"lybra owner decide --item {item['item_id']} --choice release --relayed-by {ADV_OTA} "
-                       f"--owner-words '看板选「放行继续(解除 needs_owner, 按现状推进)」' --home-root {home}")
-    assert "核对预演无误后同一命令末尾加 --confirm" in script
-    assert f"`lybra loop --task-id OTA-61V --workspace-root {gov} --actor {ADV_OTA}`" in script
-    _snapshot("01-inbox-choice-messages.html", page)
-    # 顾问按话术: 预演(零写入)→ 确认(决策记录 + amend 解除 + 自动落账)
-    before = _tree_digest(home)
-    words = "前提满足, 同意放行 61V"
-    argv = ("owner", "decide", "--item", item["item_id"], "--choice", "release", "--relayed-by", ADV_OTA, "--owner-words", words,
-            "--home-root", str(home))
-    rc, out = _cli(*argv)
-    _show(f"---- 件①·decide release 预演原文 exit {rc} ----\n{out}")
-    assert rc == 0 and "解除动作 release_needs_owner(既有队列出口): ok=True" in out and _tree_digest(home) == before
-    rc, out = _cli(*argv, "--confirm")
-    _show(f"---- 件①·decide release --confirm 原文 exit {rc} ----\n{out}")
-    assert rc == 0 and "落账: verdict=PASS" in out
-    card = (gov / "5_tasks" / "queue" / "pending" / "ota-61v.md").read_text(encoding="utf-8")
-    amend = sorted((gov / "5_tasks" / "records" / "amendments" / "OTA-61V").glob("*.md"))
-    amend_text = amend[0].read_text(encoding="utf-8")
-    reason = re.search(r"^reason: (.*)$", amend_text, re.M).group(1)
-    decision = (gov / "5_tasks" / "records" / "owner_decisions" / f"{item['decision_id']}.md").read_text(encoding="utf-8")
-    _show(f"[件①·卡面 needs_owner] {re.search(r'^needs_owner: .*$', card, re.M).group(0)}\n[件①·修订理由原文] {reason}\n"
-          f"[件①·决策记录 frontmatter 节选] " + " | ".join(ln for ln in decision.splitlines()
-                                                      if ln.startswith(("decision_id:", "allowed_next_action:", "captured_by:"))))
-    assert "needs_owner: false" in card and len(amend) == 1
-    assert item["decision_id"] in reason and f"Owner 原话: {words}" in reason
-    assert "allowed_next_action: release" in decision and f"captured_by: {ADV_OTA}" in decision
-    assert _git(home, "status", "--porcelain", "-uall") == "" and _git(home, "rev-parse", "HEAD") == _git(board["remote"], "rev-parse", "main")
-    # 件③(b): 已放行而驱动顾问还没推进 = 已定待转达(CLI 与看板同文), 点名卡的驱动顾问
-    rc, text = _inbox(board)
-    after = _inbox_json(board)
-    assert _item(after, "OTA-61V", "needs_owner_card") is None
-    cli = _cli_relays(text)
-    status, page = _request(board, "/owner/inbox")
-    shown = _board_relays(page)
-    _show(f"---- 件③·放行后「已定待转达」CLI 段原文 ----\n{cli.get(ADV_OTA)}")
-    assert shown[ADV_OTA] == cli[ADV_OTA], "看板与 CLI 同文"
-    assert (f"1. {P} 卡 OTA-61V [pending]: Owner 已定「放行继续(解除 needs_owner, 按现状推进)」(决策记录 {item['decision_id']}; "
-            f"Owner 原话「{words}」)。下一步: 卡已由裁决放行") in cli[ADV_OTA]
-    assert f"`lybra loop --task-id OTA-61V --workspace-root {gov} --actor {ADV_OTA}`" in cli[ADV_OTA]
-    _snapshot("02-inbox-released-relay.html", page)
-    # 顾问接着做(本卡起了新 loop 运行)= 自动消失
-    _ended_run(gov, "OTA-61V", ADV_OTA, reason="no_envelope", message="无有效 autonomy 信封")
-    rc, text = _inbox(board)
-    assert ADV_OTA not in _cli_relays(text), _relay_block(text)
 
 
 def test_item1_release_refused_for_claimed_card(rig):
@@ -308,9 +193,10 @@ def test_item1_release_refused_for_claimed_card(rig):
 # 件② 验证卡授权建议: 仓 + pi + 1 张
 # ===========================================================================
 
-def test_item2_validation_grant_suggests_repo_pi_one_card_and_board_signs(board):
-    gov = board["gov"]
-    data = _inbox_json(board)
+def test_item2_validation_grant_suggests_repo_pi_one_card(rig):
+    """AIPOS-F314: 原用例后半(看板按建议签发 → 落盘信封 → 已定待转达)依赖已删除的看板签发接口, 随看板删除; 授权建议与 CLI 人话行保留。"""
+    gov = rig["gov"]
+    data = _inbox_json(rig)
     item = _item(data, "LX-20CV", "loop_owner_needed")
     g = item["grant"]
     _show("[件②·20CV 形授权建议] " + json.dumps({k: g[k] for k in ("agent_or_role", "task_mode", "lane_repos", "launch_harnesses", "max_tasks",
@@ -320,49 +206,11 @@ def test_item2_validation_grant_suggests_repo_pi_one_card_and_board_signs(board)
     assert g["sources"]["launch_harnesses"] == "card_execution" and g["sources"]["lane_repos"] == "card"
     assert g["sources"]["max_tasks"] == "card_need" and g["previous_policy_id"] == "pol_f201_lx_loop_3"
     assert g["policy_id"] == "pol_f201_lx_loop_4"
-    rc, text = _inbox(board)
+    rc, text = _inbox(rig)
     line = next(ln.strip() for ln in text.splitlines() if "授权请求:" in ln and "LX-20CV" in ln)
     _show(f"[件②·CLI 人话行原文] {line}")
     assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(理想Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
                     f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 理想Android固定候选App构建与55项界面验证")
-    status, page = _request(board, "/owner/inbox")
-    card = _card_html(page, item["item_id"])
-    sentence = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", re.search(r'<p class="gr-sentence">.*?</p>', card).group(0))).split())
-    _show(f"[件②·看板请求卡人话] {sentence}")
-    assert ",仅 android-x,允许 loop 拉起 pi 工位,1 张业务卡" in sentence
-    req = _card_request(card)
-    assert req["payload"]["launch_harness"] == ["pi"] and req["payload"]["lane_repo"] == ["android-x"] and req["payload"]["max_tasks"] == 1
-    # AIPOS-F217: the request card no longer carries a relay paragraph; after signing the page reloads and the server's
-    # "decided, to relay" section gives it (asserted below on the page the script lands on)
-    assert "relay" not in req and "relay_note" not in req
-    status, pre = _mint(board, {**req["payload"], "stage": "preview"})
-    assert status == 200 and pre["ok"], pre
-    status, done = _mint(board, {**req["payload"], "stage": "confirm", "preview_token": pre["preview_token"]})
-    assert status == 200 and done["ok"] and done["signed"][0]["policy_id"] == "pol_f201_lx_loop_4", done
-    policy = (gov / "5_tasks" / "policies" / "pol_f201_lx_loop_4.md").read_text(encoding="utf-8").split("---")[1].strip()
-    _show(f"[件②·按建议签发落盘信封 frontmatter]\n{policy}")
-    for want in (f"agent_or_role: {ADV_LX}", "task_selector_task_mode: validation", "max_tasks: 1", "launch_harnesses:\n- pi",
-                 "task_selector_lane_repo:\n- android-x"):
-        assert want in policy, want
-    # 件③(c): 签发生效 → 请求项消失, 转入「已定待转达」(驱动顾问未续跑); 件④: 新签 used=0 不报剩余预警
-    after = _inbox_json(board)
-    assert _item(after, "LX-20CV", "loop_owner_needed") is None
-    assert not [i for i in after["items"] if i["category"] == "envelope_warning" and i.get("policy_id") == "pol_f201_lx_loop_4"]
-    rc, text = _inbox(board)
-    cli = _cli_relays(text)
-    _show(f"---- 件③·签发后「已定待转达」CLI 段原文 ----\n{cli.get(ADV_LX)}")
-    assert (f"1. {P} 卡 LX-20CV: Owner 已签发信封 pol_f201_lx_loop_4(覆盖 {ADV_LX}; 允许 loop 拉起 pi 工位)。下一步: "
-            f"`lybra loop --task-id LX-20CV --workspace-root {gov} --actor {ADV_LX} --envelope pol_f201_lx_loop_4`") in cli[ADV_LX]
-    status, page = _request(board, "/owner/inbox")
-    assert _board_relays(page)[ADV_LX] == cli[ADV_LX]
-    _snapshot("03-inbox-after-signing-relay.html", page)
-    # AIPOS-F217: the envelope page the sign script lands on after a request (to sign tab + signed banner) keeps the same paragraph
-    status, env_page = _request(board, "/owner/envelopes")
-    target = json.loads(html.unescape(re.search(r'data-gr-texts="([^"]*)"', env_page).group(1)))["after_sign"]["request"]
-    assert target == "/owner/envelopes?tab=pending&signed={policy_id}#{policy_id}"
-    status, env_page = _request(board, target.replace("{policy_id}", "pol_f201_lx_loop_4"))
-    _show(f"---- AIPOS-F217·签后落地页(待签)「已定待转达」原文 ----\n{_board_relays(env_page).get(ADV_LX)}")
-    assert status == 200 and _board_relays(env_page)[ADV_LX] == cli[ADV_LX] and 'data-signed="pol_f201_lx_loop_4"' in env_page
 
 
 def test_item2_routing_reads_card_execution_mode(rig):
@@ -381,43 +229,6 @@ def test_item2_routing_reads_card_execution_mode(rig):
 # ===========================================================================
 # 件③ 定夺后话术: 同一顾问合并一段; 顾问续跑后消失
 # ===========================================================================
-
-def test_item3_decided_items_merge_per_advisor_and_disappear(board):
-    from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
-    from tools.aipos_cli.clock import utc_now
-
-    home, gov = board["home"], board["gov"]
-    data = _inbox_json(board)
-    fork = _item(data, "LX-21B", "loop_owner_needed")
-    assert fork["relay_to"] == ADV_LX and [o["key"] for o in fork["options"]] == ["continue", "rework", "pause"]
-    # Lybra 顾问代录 Owner 定夺(转达人 ≠ 驱动顾问)
-    rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "continue", "--relayed-by", LYBRA_ADV, "--owner-words",
-                   "按方案 A 继续", "--home-root", str(home), "--confirm")
-    assert rc == 0, out
-    # 同一驱动顾问另一件: 信封签发生效(Owner 已签, 驱动方覆盖本卡)
-    now = utc_now()
-    _write(gov / "5_tasks" / "policies" / "pol_f201_lx_loop_4.md", build_autonomy_policy_markdown(
-        policy_id="pol_f201_lx_loop_4", agent_or_role=ADV_LX, active_from=_iso(now - timedelta(minutes=5)),
-        expires_at=_iso(now + timedelta(days=7)), max_tasks=1, owner_approval_ref="fixture", task_selector_task_mode="validation",
-        launch_harnesses=["pi"], task_selector_lane_repo=["android-x"]))
-    rc, text = _inbox(board)
-    data = _inbox_json(board)
-    group = next(g for g in data["relays"] if g["advisor"] == ADV_LX)
-    _show(f"---- 件③·同一顾问合并一段(CLI 原文) ----\n" + "\n".join(group["lines"]))
-    assert [e["kind"] for e in group["entries"]] == ["envelope", "decision"] and group["lines"][1].startswith("Owner 已处理下面 2 件事")
-    assert group["lines"][3] == (f"2. {P} 卡 LX-21B: Owner 已定「按顾问建议继续推进」(决策记录 {fork['decision_id']}; Owner 原话「按方案 A 继续」)。"
-                                 f"下一步: 按 Owner 裁决继续: lybra loop --task-id LX-21B --workspace-root {gov} --actor {ADV_LX} "
-                                 f"--envelope pol_f201_lx_loop_3")
-    assert group["lines"][-1].startswith("注意: 只用产品命令推进") and data["relay_count"] == len(data["relays"])
-    assert _cli_relays(text)[ADV_LX] == "\n".join(group["lines"])
-    status, page = _request(board, "/owner/inbox?lang=en")
-    en = _board_relays(page)[ADV_LX]
-    _show(f"---- 件③·看板英文同段 ----\n{en}")
-    assert en.startswith(f"Tell {ADV_LX}:\nThe Owner has handled the 2 thing(s) below") and fork["decision_id"] in en
-    # 驱动顾问续跑两张卡(新 loop 运行)= 这一段消失
-    for task_id in ("LX-20CV", "LX-21B"):
-        _ended_run(gov, task_id, ADV_LX, reason="completed", message="夹具: 续跑")
-    assert ADV_LX not in [g["advisor"] for g in _inbox_json(board)["relays"]]
 
 
 def test_item3_skip_choices_and_window(rig, monkeypatch: pytest.MonkeyPatch):
@@ -482,12 +293,7 @@ def test_declaration_bilingual_guards_and_styles():
     assert set(r["texts"]["zh"]) == set(r["texts"]["en"]) and r["window_days"] == 7
     assert decl["options"]["release"]["label"] == "放行继续(解除 needs_owner, 按现状推进)"
     assert set(decl["categories"]["needs_owner_card"]["choice_refused_by_queue_state"]["release"]) == {"claimed", "blocked"}
-    spec = importlib.util.spec_from_file_location("f201_cjk_guard", REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    hits = {name: guard.scan_file_for_cjk(REPO_ROOT / "web" / "board" / name) for name in ("readonly_pages.py", "static/envelopes.js")}
-    _show(f"[CJK 守卫逐行判定] {hits}")
-    assert hits == {"readonly_pages.py": [], "static/envelopes.js": []}
+    # AIPOS-F314: 看板只读页 / envelopes.js 已随 web/ 删除, 其 CJK 守卫与样式断言随之删除; owner_inbox 话术段单源守卫保留
     src = (REPO_ROOT / "tools" / "aipos_cli" / "owner_inbox.py").read_text(encoding="utf-8")
     relay_src = src[src.index("# AIPOS-F201 件①③"):src.index("def _collect_inbox(")]
     code = re.sub(r'""".*?"""', "", relay_src, flags=re.S)
@@ -495,18 +301,5 @@ def test_declaration_bilingual_guards_and_styles():
                and "SchemaLoadError(" not in ln and "errors.append(" not in ln]
     _show(f"[话术单源] owner_inbox 话术段除声明坏拒因 / 读不出点名外的中文字面量: {literal or '无'}")
     assert not literal
-    css = (REPO_ROOT / "web" / "board" / "static" / "readonly-pages.css").read_text(encoding="utf-8")
-    block = css.split("/* AIPOS-F201:", 1)[1].split("/* upgrade page */", 1)[0]
-    assert not re.findall(r"#[0-9A-Fa-f]{3,6}\b|rgb|radius|shadow|gradient", block), block
 
 
-def test_board_inbox_stays_read_only_for_relays(board):
-    from tools.aipos_cli.board_pages import pages_declaration
-
-    status, page = _request(board, "/owner/inbox", who="advisor")
-    assert status == 200 and "ib-choice" in page and "envelopes.js" not in page and "<form" not in page
-    for path in ("/api/owner/inbox", "/owner/inbox"):
-        status, _text = _request(board, path, "POST", {"choice": "release"})
-        _show(f"[看板只读] POST {path} → {status}")
-        assert status in (403, 404, 405), path
-    assert pages_declaration()["nav_links"]["inbox"] == "/owner/inbox"

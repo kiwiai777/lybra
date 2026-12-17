@@ -332,12 +332,7 @@ def test_item4_renew_and_grant_suggestions_count_business_cards(rig):
     assert g["max_tasks"] == 1 and g["sources"]["max_tasks"] == "card_need" and g["previous_policy_id"] == "pol_probe_loop_4"
     assert "1 张业务卡(每张含其审计与返工)" in line
 
-    from web.board.app import _I18N_TEMPLATES as _TEXTS  # board i18n (zh / en same keys)
-
-    texts = {lang: {k: _TEXTS[lang][k] for k in ("gr_sentence", "gr_edit_max", "gr_confirm_count")} for lang in ("zh", "en")}
-    _show("---- ④ 看板签发确认页计数口径文案 ----\n" + json.dumps(texts, ensure_ascii=False, indent=1))
-    assert "张业务卡" in texts["zh"]["gr_sentence"] and "不另扣" in texts["zh"]["gr_confirm_count"]
-    assert "business card" in texts["en"]["gr_sentence"] and "not counted again" in texts["en"]["gr_confirm_count"]
+    # AIPOS-F314: 看板签发确认页(web/board/app.py _I18N_TEMPLATES)已随看板删除 —— 计数口径文案只在 CLI 面核
     from tools.aipos_cli.aipos_cli import build_parser
 
     help_text = subprocess.run([sys.executable, "-m", "tools.aipos_cli", "envelope", "mint", "--help"], cwd=str(REPO_ROOT),
@@ -357,7 +352,8 @@ def test_single_implementation_and_declaration():
                  "envelope_card_need", "_preauthorized_claim_roots"):
         assert src.count(f"def {name}(") == 1, name
     proc = subprocess.run(["git", "grep", "-l", "-e", "def envelope_root_task_id(", "-e", "def envelope_card_need(", "-e",
-                           "def card_released_by_envelope(", "--", "tools", "web"], cwd=REPO_ROOT, capture_output=True, text=True)
+                           "def card_released_by_envelope(", "--", "tools"],  # AIPOS-F314: web/ 已整体删除, 不再入 pathspec
+                           cwd=REPO_ROOT, capture_output=True, text=True)
     assert proc.stdout.split() == ["tools/aipos_cli/autonomy_policy.py"], proc.stdout
     # 门侧: 用量与放行判据一次读出(envelope_quota_state), 两条门路径都把 card_released 交给唯一 matcher
     assert "count_preauthorized_claims(" not in gate and gate.count("envelope_quota_state(repo_root, ") == 2

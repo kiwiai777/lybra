@@ -1,7 +1,7 @@
 """AIPOS-F276 — P4 双语机制: 语言选择键 + 双语 texts 标准与唯一读取器 + 开工稿 / 顾问启动稿「用户语言」行 + 看板缺省语言读 home 配置。
 
 靶场(禁真门 / 真治理根 / 真工位 / 真 home 配置): 临时 HOME(monkeypatch)+ 临时 home 根 + 临时治理根 + 临时产品仓;
-CLI 一律进程内 main(); 看板为进程内线程服务(F201 board 夹具, 门替身 InProcessGate), 不起子进程。
+CLI 一律进程内 main(); 门替身 InProcessGate(F201 rig 夹具), 不起子进程。AIPOS-F314: 看板已整体删除, 件②③④ 的看板部分随删。
 
 件① 优先序 --lang > LYBRA_LANG > home 配置 language > locale.default, 四档各一用例 + 每档非法值(拒因带来源与出口, 不回退);
    `lybra config set-language` 写 home 配置(保留其余键 / 值不变不改写 / 非法拒不写); 全局 --lang 只在根解析器注册一处。
@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import inspect
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -27,8 +26,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_aipos_f201_owner_relay import (  # noqa: E402,F401  — F201 靶场(home 根 + 治理根 + 进程内门 + 看板线程)唯一来源
-    ADV_LX, LYBRA_ADV, SEP, _board_relays, _item, _request, board, rig)
+from test_aipos_f201_owner_relay import ADV_LX, LYBRA_ADV, SEP, _item, rig  # noqa: E402,F401  — F201 靶场(home 根 + 治理根 + 进程内门)唯一来源
+# AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 件② 看板英文段比对、件③ 看板顾问启动稿、件④ 看板缺省语言(看板首页)用例随删;
+# 件①②③ 的 CLI / 数据层 / 守卫用例全部保留。
 from test_aipos_f180_grant_request import _cli, _show  # noqa: E402  — 进程内 CLI 单源
 from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
@@ -204,8 +204,8 @@ def test_item2_single_reader_fails_closed_and_migrated_callers_use_it():
         assert "bilingual_texts(" in src and "table[" not in src, fn.__name__
 
 
-def test_item2_owner_inbox_relay_follows_user_language(board, clean_lang_env):
-    home = board["home"]
+def test_item2_owner_inbox_relay_follows_user_language(rig, clean_lang_env):
+    home = rig["home"]
     data = json.loads(_cli("owner", "inbox", "--home-root", str(home), "--json")[1])
     fork = _item(data, "LX-21B", "loop_owner_needed")
     rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "continue", "--relayed-by", LYBRA_ADV, "--owner-words",
@@ -233,9 +233,7 @@ def test_item2_owner_inbox_relay_follows_user_language(board, clean_lang_env):
 
     en_head = inbox_declaration()["translations"]["en"]["texts"]["header"].split("{", 1)[0]
     assert en.splitlines()[0].startswith(en_head) and not zh.splitlines()[0].startswith(en_head)
-    # 看板英文同段(浏览器选 en)与 CLI --lang en 逐字一致
-    status, page = _request(board, "/owner/inbox?lang=en")
-    assert status == 200 and _board_relays(page)[ADV_LX] == relay(en, "Tell")
+    # AIPOS-F314: 看板英文段(readonly_pages /owner/inbox?lang=en)已随看板删除, 只核 CLI --lang en 的 JSON 转达段
     js = json.loads(_cli("--lang", "en", "owner", "inbox", "--home-root", str(home), "--json")[1])
     assert next(g for g in js["relays"] if g["advisor"] == ADV_LX)["lines"][0] == f"Tell {ADV_LX}:"
     # 同一解析: 环境变量 / home 配置 / --lang 覆盖
@@ -309,44 +307,7 @@ def test_item3_kickoff_user_language_line(tmp_path, clean_lang_env):
     assert data["values"]["user_language_line"] == en_lines[1]
 
 
-def test_item3_board_advisor_prompt_user_language_line(board, clean_lang_env):
-    status, body = _request(board, "/api/generate/advisor-prompt?workspace=0&locale=zh")
-    zh = json.loads(body)["data"]["prompt"]
-    status_d, body_d = _request(board, "/api/generate/advisor-prompt?workspace=0")
-    default = json.loads(body_d)["data"]["prompt"]
-    assert _cli("config", "set-language", "en")[0] == 0
-    en = json.loads(_request(board, "/api/generate/advisor-prompt?workspace=0")[1])["data"]["prompt"]
-    _show(f"---- 件③ 看板顾问启动稿头两行(locale=zh) ----\n{chr(10).join(zh.splitlines()[:2])}\n"
-          f"---- 件③ 同上(无 locale, home 配置 language=en) ----\n{chr(10).join(en.splitlines()[:2])}")
-    assert status == status_d == 200 and zh.splitlines()[1] == "用户语言 = 中文(zh); 对用户(Owner)说话一律用该语言" and default == zh
-    assert en.splitlines()[1] == "User language = English (en); always speak to the user (Owner) in this language"
-    assert en.startswith("You are the Advisor")
-
-
 # ===========================================================================
 # 件④ 看板缺省语言读 home 配置(浏览器已选仍优先)
 # ===========================================================================
 
-def test_item4_board_default_language_reads_home_config(board, clean_lang_env):
-    def head(page: str) -> str:
-        return re.search(r"<html[^>]*>.*?<nav>.*?</nav>", page, re.S).group(0)
-
-    status, zh = _request(board, "/owner/home")
-    assert status == 200 and '<html lang="zh">' in zh and ",d=\"zh\"" in zh
-    rc, out = _cli("config", "set-language", "en")
-    assert rc == 0, out
-    status, en = _request(board, "/owner/home")
-    _show(f"---- 件④ home 配置 language=en 后看板首页(无 lang 参数)头部原文 ----\n{head(en)}")
-    assert status == 200 and '<html lang="en">' in en and 'data-nav="home" aria-current="page">Home</a>' in en and ",d=\"en\"" in en
-    assert 'data-set-lang="zh" href="?lang=zh">中文</a>' in en  # 切换链接 = 另一种语言
-    assert 'href="/owner/project"' in en  # 站内链接不带缺省语言参数
-    status, chosen = _request(board, "/owner/home?lang=zh")
-    _show(f"---- 件④ 浏览器已选 zh(?lang=zh)仍优先 ----\n{head(chosen)}")
-    assert '<html lang="zh">' in chosen and 'href="/owner/project?lang=zh"' in chosen
-    clean_lang_env.setenv("LYBRA_LANG", "zh")
-    assert '<html lang="zh">' in _request(board, "/owner/home")[1]  # 环境变量覆盖 home 配置
-    clean_lang_env.delenv("LYBRA_LANG")
-    legacy = _request(board, "/overview.html")[1]
-    assert 'data-board-default-lang="en"' in legacy.split("\n", 3)[1]  # i18n.js 驱动的旧页: 浏览器未选时用该缺省
-    i18n_js = (REPO_ROOT / "web" / "board" / "static" / "i18n.js").read_text(encoding="utf-8")
-    assert "localStorage.getItem('lybra_lang') || document.documentElement.getAttribute('data-board-default-lang') || 'zh'" in i18n_js

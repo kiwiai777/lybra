@@ -18,7 +18,6 @@ import json
 import socket
 import subprocess
 import sys
-import threading
 import urllib.request
 from datetime import timedelta
 from pathlib import Path
@@ -385,49 +384,6 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
-
-def test_item3_board_owner_inbox_page_and_api_same_data(rig, monkeypatch: pytest.MonkeyPatch):
-    from http.server import ThreadingHTTPServer
-
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    monkeypatch.setenv("LYBRA_HOME_ROOT", str(rig["home"]))
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'])}"
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(repo_root=rig["alpha"], session_store=store))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    try:
-        def get(path: str) -> tuple[int, str, str]:
-            req = urllib.request.Request(base + path, headers={"Cookie": cookie})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8")
-
-        status, ctype, page = get("/owner/inbox")
-        _show(f"---- ③ 看板 GET /owner/inbox HTML 原文(status {status}, {ctype}) ----\n{page}")
-        assert status == 200 and ctype.startswith("text/html")
-        cli = _inbox_json(rig)
-        # AIPOS-F181: page title in plain words (no home root); the CLI lines are folded per item under "show details"
-        assert f'data-owner-inbox-count="{cli["count"]}"' in page and "待你决定 · 4 件" in page and str(rig["home"]) not in page.split("<details", 1)[0]
-        for item in cli["items"]:
-            assert f'data-item-id="{item["item_id"]}"' in page
-        # AIPOS-F180: 页面套 F174 骨架(含语言切换内联脚本); 无授权请求 = 不载签发脚本、无表单(仍是只读展示)
-        assert "GATE_DESIGN_FORK" in page and "lybra owner decide --item" in page
-        assert 'src="/envelopes.js"' not in page and "<form" not in page and "data-gr-action" not in page
-        status, _ctype, api = get("/api/owner/inbox")
-        data = json.loads(api)
-        assert data["ok"] and [i["item_id"] for i in data["data"]["items"]] == [i["item_id"] for i in cli["items"]], "API 与 CLI 同一数据"
-        unauth = urllib.request.Request(base + "/owner/inbox")
-        opener = urllib.request.build_opener(_NoRedirect)
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            opener.open(unauth, timeout=10)
-        assert exc.value.code in (302, 401), "页面受看板鉴权闸门保护"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

@@ -1,4 +1,5 @@
 """AIPOS-F176 — 项目升级: `lybra project upgrade` 预演 / 确认 + 看板升级按钮(写例外②) + 「告诉顾问」引导。
+AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 验收②(看板升级按钮 / 非 Owner / 令牌六拒 / 405)与看板源 CJK 守卫用例随删; 验收①③ 与防碎片化守卫保留。
 
 验收(卡面 ★验收):
  ① 临时 home(旧版治理根: 缺 record_type 快照 / 缺决策指针 / 章程过期工位 / 缺新配置键 / 无 roadmap / 未声明模型):
@@ -13,15 +14,9 @@
 """
 from __future__ import annotations
 
-import html
 import json
 import re
-import socket
 import sys
-import threading
-import urllib.error
-import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -289,190 +284,17 @@ def test_item3_guidance_per_advisor_then_disappears_when_done(urig):
 # ② 看板: 升级页 + 写例外②(F172 同一安全框架)
 # ===========================================================================
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture
-def board(urig):
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-    from web.board.auth_otc import PreviewTokenStore
-
-    store = SessionStore()
-    owner_sid = store.create(role="owner", scopes=["owner_confirm"], token_ref="owner-fixture", login_method="device_code")
-    owner2_sid = store.create(role="owner", scopes=["owner_confirm"], token_ref="owner-fixture", login_method="otc")
-    advisor_sid = store.create(role="advisor", scopes=["queue_publish"], token_ref="advisor-fixture", login_method="token")
-    previews = PreviewTokenStore(ttl_seconds=300)
-    serve_root = urig["tmp"] / "serve-root"
-    (serve_root / "5_tasks" / "queue" / "pending").mkdir(parents=True)
-    audit_log = urig["tmp"] / "board-runtime" / "board-audit-log.jsonl"
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(
-        repo_root=serve_root, home_root=urig["home"], session_store=store, preview_store=previews,
-        mint_connection_json=urig["conn"], board_audit_log_path=audit_log))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {**urig, "base": f"http://127.0.0.1:{server.server_address[1]}", "previews": previews, "audit_log": audit_log,
-               "owner": f"{SESSION_COOKIE_NAME}={owner_sid}", "owner2": f"{SESSION_COOKIE_NAME}={owner2_sid}",
-               "advisor": f"{SESSION_COOKIE_NAME}={advisor_sid}", "server": server}
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def _request(b, path: str, method: str = "GET", body: dict | None = None, who: str | None = "owner",
-             headers: dict | None = None) -> tuple[int, str]:
-    data = json.dumps(body or {}).encode("utf-8") if method != "GET" else None
-    req = urllib.request.Request(b["base"] + path, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
-    if who:
-        req.add_header("Cookie", b[who])
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            return resp.status, resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8")
-
-
-def _post(b, body: dict, who: str = "owner", headers: dict | None = None) -> tuple[int, dict]:
-    status, text = _request(b, "/api/owner/projects/upgrade", "POST", body, who=who, headers=headers)
-    return status, json.loads(text)
-
-
-def test_item2_board_page_badge_preview_confirm(board):
-    home = board["home"]
-    status, page = _request(board, f"/owner/upgrade?project={PROJECT}")
-    _show(f"[②·升级页 Owner GET] {status}\n{page[:3000]}")
-    assert status == 200 and 'data-owner="true"' in page and 'class="upgrade-preview-button"' in page
-    # 章程步取记录真相: 无判定记录 = 待现核, 不计数
-    assert re.search(r'<h2 data-pending="3" data-guidance="\d+">', page)
-    assert "[2/5] 工位章程同步: 待现核" in html.unescape(page)
-    assert html.escape(f"告诉 {ADV}: {NOTICE_ACTION}") in page
-    status, ro = _request(board, f"/owner/upgrade?project={PROJECT}", who="advisor")
-    assert status == 200 and 'data-owner="false"' in ro and "upgrade-preview-button" not in ro and "只读视图" in ro
-    status, overview = _request(board, "/owner/overview")
-    badge = re.search(r'<li class="rp-upgrade[^"]*" data-upgrade-pending="(\d+)"><a href="([^"]+)">([^<]+)</a></li>', overview)
-    _show(f"[②·总览角标] {badge.group(0) if badge else overview[:2000]}")
-    assert status == 200 and badge and badge.group(1) == "3" and badge.group(2) == f"/owner/upgrade?project={PROJECT}"
-    assert badge.group(3) == "可升级(3 项)"
-    status, onboarding = _request(board, "/owner/onboarding")
-    assert status == 200 and f'href="/owner/upgrade?project={PROJECT}"' in onboarding
-
-    before = _snapshot(home)
-    status, pre = _post(board, {"workspace": PROJECT, "stage": "preview"})
-    _show(f"[②·Owner 预演] {status}\n" + "\n".join(pre.get("preview_lines") or [json.dumps(pre, ensure_ascii=False)]))
-    assert status == 200 and pre["ok"] and pre["preview_token"] and pre["params"]["pending"] == [
-        "config_defaults", "workstation_charter", "record_type", "decision_log_pointers"]
-    assert any("[2/5] 工位章程同步: 待升级" in ln for ln in pre["preview_lines"])
-    assert _snapshot(home) == before, "预演零写入"
-    status, done = _post(board, {"workspace": PROJECT, "stage": "confirm", "preview_token": pre["preview_token"]})
-    _show(f"[②·Owner 确认] {status}\n" + "\n".join(done.get("result_lines") or [json.dumps(done, ensure_ascii=False)]))
-    assert status == 200 and done["ok"] and done["capture_surface"] == "board"
-    assert done["actor"].startswith("board:owner:owner-fixture:session-sha256:")
-    assert "结果: 已执行 4 步 · 跳过 1 步 · 失败 0 步 · 未执行 0 步" in done["result_lines"]
-    msg = _git(home, "log", "-1", "--format=%B")
-    _show(f"[②·git log -1]\n{msg}")
-    assert f"Actor: {done['actor']}" in msg
-    audit = [json.loads(ln) for ln in board["audit_log"].read_text(encoding="utf-8").splitlines()]
-    _show(f"[②·看板审计日志] {[(a['action'], a['stage'], a['outcome'], a.get('capture_surface')) for a in audit]}")
-    assert [(a["action"], a["outcome"]) for a in audit] == [("project_upgrade", "previewed"), ("project_upgrade", "confirming"),
-                                                           ("project_upgrade", "upgraded")]
-    assert audit[-1]["actor"] == done["actor"] and audit[-1]["capture_surface"] == "board" and audit[-1]["role"] == "owner"
-    status, page2 = _request(board, f"/owner/upgrade?project={PROJECT}")
-    assert re.search(r'<h2 data-pending="0" ', page2), "升级后角标归零"
-
-
-def test_item2_non_owner_workspace_and_six_token_refusals(board):
-    home = board["home"]
-    before = _snapshot(home)
-    lines = []
-    status, resp = _post(board, {"workspace": PROJECT, "stage": "preview"}, who="advisor")
-    lines.append(f"非 Owner 会话 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "OWNER_ONLY"
-    status, resp = _post(board, {"stage": "preview"})
-    lines.append(f"缺 workspace → {status} {resp['error']} {resp['message']}")
-    assert status == 400 and resp["error"] == "WORKSPACE_REQUIRED"
-    for bad in ("no-such-project", "../" + PROJECT, str(board["gov"])):
-        status, resp = _post(board, {"workspace": bad, "stage": "preview"})
-        lines.append(f"workspace={bad!r} → {status} {resp['error']} {resp['message']}")
-        assert status == 400 and resp["error"] == "WORKSPACE_NOT_IN_HOME"
-    status, resp = _post(board, {"workspace": PROJECT, "stage": "preview"}, headers={"Origin": "http://evil.example"})
-    lines.append(f"跨站 Origin → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "ORIGIN_MISMATCH"
-    _show("[②·拒绝原文]\n" + "\n".join(lines))
-
-    lines = []
-
-    def confirm(token, who="owner"):
-        body = {"workspace": PROJECT, "stage": "confirm"}
-        if token is not None:
-            body["preview_token"] = token
-        return _post(board, body, who=who)
-
-    status, resp = confirm(None)
-    lines.append(f"① 无令牌 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_TOKEN_REQUIRED"
-    status, resp = confirm("not-a-real-token")
-    lines.append(f"② 错令牌 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_TOKEN_INVALID"
-    _s, other = _post(board, {"workspace": PROJECT, "stage": "preview"}, who="owner2")
-    status, resp = confirm(other["preview_token"])
-    lines.append(f"③ 他会话令牌 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_SESSION_MISMATCH"
-    # ④ 预演后待升级步骤变了(工位章程已被别人 sync)= 参数摘要不符
-    _s, pre = _post(board, {"workspace": PROJECT, "stage": "preview"})
-    from tools.aipos_cli import distribution_sync as ds
-
-    assert ds.sync_workstation_charter(board["ws_audit"], board["gov"])["ok"]
-    status, resp = confirm(pre["preview_token"])
-    lines.append(f"④ 预演后待升级步骤已变 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_PARAMS_MISMATCH"
-    status, resp = confirm(pre["preview_token"])
-    lines.append(f"⑤ 同一令牌再用(单次即焚) → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_TOKEN_INVALID"
-    _s, pre = _post(board, {"workspace": PROJECT, "stage": "preview"})
-    store = board["previews"]
-    real_now = store._now
-    store._now = lambda: real_now() + 301
-    try:
-        status, resp = confirm(pre["preview_token"])
-    finally:
-        store._now = real_now
-    lines.append(f"⑥ 过期令牌 → {status} {resp['error']} {resp['message']}")
-    assert status == 403 and resp["error"] == "PREVIEW_TOKEN_EXPIRED"
-    _show("[②·令牌校验六类拒原文]\n" + "\n".join(lines))
-    assert _git(home, "rev-parse", "HEAD") == before[2], "被拒请求不落账"
-    outcomes = [json.loads(ln)["outcome"] for ln in board["audit_log"].read_text(encoding="utf-8").splitlines()]
-    _show(f"[②·审计日志 outcome 序列] {outcomes}")
-    assert "upgraded" not in outcomes and "confirming" not in outcomes and outcomes.count("PREVIEW_TOKEN_INVALID") == 2
-
-
-def test_item2_other_write_routes_still_405(board):
-    before = _snapshot(board["home"])
-    lines = []
-    for route in STILL_READONLY_POSTS:
-        status, text = _request(board, route, "POST", {"workspace": PROJECT, "stage": "confirm"})
-        lines.append(f"POST {route} -> {status} {json.loads(text)['error']}")
-        assert status == 405 and json.loads(text)["error"] == "BOARD_READ_ONLY", route
-    for method in ("PUT", "PATCH", "DELETE"):
-        status, text = _request(board, "/api/owner/projects/upgrade", method, {"stage": "confirm"})
-        lines.append(f"{method} /api/owner/projects/upgrade -> {status} {json.loads(text)['error']}")
-        assert status == 405
-    _show("[②·其余写路由仍 405(测试客户端)]\n" + "\n".join(lines))
-    assert _snapshot(board["home"]) == before
-
 
 # ===========================================================================
 # 防碎片化 / 声明
 # ===========================================================================
 
 def test_single_implementations_and_declarations():
-    """步骤清单读声明且各步函数 = 既有命令函数; 看板只多一条写路由且经 F172 同一框架; 新配置键只进既有 schema。"""
+    """步骤清单读声明且各步函数 = 既有命令函数; 新配置键只进既有 schema。
+    AIPOS-F314: 原另核「看板只多一条写路由且经 F172 同一框架」(读 web/board/app.py do_POST), 看板已整体删除, 该段随删。"""
     from tools.aipos_cli import project_upgrade as pu
     from tools.aipos_cli.board_pages import ONBOARDING_CHECKS
     from tools.aipos_cli.workspace_config import upgrade_fill_defaults
-    from web.board.app import board_readonly_declaration
 
     decl = pu.upgrade_declaration()
     steps = {s["name"]: (s["preview"], s["execute"], s["landing"]) for s in decl["upgrade_steps"]}
@@ -491,12 +313,6 @@ def test_single_implementations_and_declarations():
     for banned in ("git\", \"commit", "write_text(", "load_role_token(", "GateClient(", "subprocess.run("):
         assert banned not in src, banned
     assert "handle_owner_write(" in src and "land_written_paths(" in src
-    board_src = (REPO_ROOT / "web" / "board" / "app.py").read_text(encoding="utf-8")
-    do_post = board_src[board_src.index("def do_POST(self)"):board_src.index("def do_PUT(self)")]
-    # 鉴权通道 + 写例外①(信封)②(项目升级)
-    # AIPOS-F226: + 写例外③ 收件箱裁决; AIPOS-F269: + ④ 新建项目; AIPOS-F270: + ⑤ 签注册码
-    assert do_post.count("if path == ") == len(board_readonly_declaration()["allowed_post_paths"]) + 7  # AIPOS-F272: + 写例外⑥⑦
-    assert 'if path == self._upgrade_paths["write_path"]' in do_post
     env_src = (REPO_ROOT / "tools" / "aipos_cli" / "envelope_board.py").read_text(encoding="utf-8")
     assert env_src.count("preview_store.take(") == 1 and "return handle_owner_write(" in env_src
     verbs = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))
@@ -504,12 +320,3 @@ def test_single_implementations_and_declarations():
     assert "upgrade" in verbs["verbs"]["lybra_governance_commit"]["post_write_landing"]["commands"]["project_writers"]["subcommands"]
 
 
-def test_new_board_sources_pass_cjk_guard():
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("f176_cjk_guard", REPO_ROOT / "web" / "board" / "tests" / "test_aipos288_cjk_source_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    hits = {name: guard.scan_file_for_cjk(REPO_ROOT / "web" / "board" / name) for name in ("static/upgrade.js", "readonly_pages.py")}
-    _show(f"[CJK 守卫逐行判定] {hits}")
-    assert all(v == [] for v in hits.values())

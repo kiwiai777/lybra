@@ -506,7 +506,7 @@ def load_task_by_path(task_path: str, repo_root: Path | None = None) -> dict[str
 # (bounded) instead of deriving it twice. AIPOS-F249 件②: the board server re-derives the most recently served pages in the
 # background after their truth changed (start_truth_refresher, declared verbs.schema board_readonly_pages.truth_refresh), so a
 # request usually finds the latest result already derived; a request never gets a result whose truth is known to have changed.
-# Off unless the board server process switches it on (enable_truth_cache, web.board.app.run_server): CLI, gate and in-process
+# Off unless a process switches it on (enable_truth_cache; its former caller web.board.app.run_server went with web/ in AIPOS-F314): CLI, gate and in-process
 # callers compute every call as before. Process memory only, bounded (least-recently-used), one lock; every caller gets its own
 # deep copy.
 # ---------------------------------------------------------------------------
@@ -745,7 +745,8 @@ def _truth_clock_observer(kind: str, moment: datetime) -> None:
 
 
 def enable_truth_cache(enabled: bool = True) -> None:
-    """Board server switch (web.board.app.run_server). Installs the os.stat recorder, the audit hook and the clock observer once per
+    """Truth-cache switch. AIPOS-F314: the former only caller (the retired board server, removed with web/) no longer exists; the data-layer
+    capability is kept as-is. Installs the os.stat recorder, the audit hook and the clock observer once per
     process (audit hooks cannot be removed; all three only read a ContextVar outside a cached derivation); enabled=False = compute
     every call again, stop the background refresher and drop the stored results, the served pages and the counters."""
     if enabled:

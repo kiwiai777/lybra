@@ -317,7 +317,9 @@ sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", {target!r}]))
 
 
 def test_item4_dumper_built_before_i18n_then_one_click_recommend_green(tmp_path):
-    target = str(REPO_ROOT / "tests" / "test_aipos_f248_needs_you_one_click.py")
+    # AIPOS-F314: 原靶 = test_aipos_f248_needs_you_one_click.py(纯看板一键推荐用例, 随 web/ 删除); 改靶 F283(同一条「一键推荐」写入路径:
+    # owner_recommend 推荐 → record_writer 写双语 Localized 值, 含 CLI --recommend 入口), 件④ 加载顺序前提不变
+    target = str(REPO_ROOT / "tests" / "test_aipos_f283_owner_inbox_blocked_headline.py")
     script = _ORDER_SCRIPT.format(repo=str(REPO_ROOT), target=target)
     env = {k: v for k, v in os.environ.items() if k not in ("LYBRA_CONNECTION_JSON", "AIPOS_WORKSPACE_ROOT", "LYBRA_LANG")}
     with fixture_procs.running([sys.executable, "-c", script], cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE,

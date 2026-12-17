@@ -233,13 +233,9 @@ def test_reaudit_entry_end_to_end(rig, monkeypatch):
     assert item2["reaudit_hint"] and f"{COMMIT_OLD[:7]} → {COMMIT_NEW[:7]}" in item2["reaudit_hint"], item2
     assert f"  提示: {item2['reaudit_hint']}" in text_inbox and "reaudit=环境 / 产品已修好, 重新派审" in text_inbox
 
-    # 件③: 看板该项给转达话术(F201 relay 机制; 只生成文字)与提示行
-    from web.board.readonly_pages import render_owner_inbox
-
-    page = render_owner_inbox(str(_home(rig)), {}, owner=False)
+    # 件③: 该项给转达话术(F201 relay 机制; 只生成文字)。AIPOS-F314: 看板页(readonly_pages.render_owner_inbox)已随看板删除, 话术仍由 owner_inbox 单源生成
     script = "\n".join(oi.choice_script(item2, "reaudit"))
-    _show("---- ④ 看板「重新派审」转达话术 ----\n" + script)
-    assert 'data-choice="reaudit"' in page and "ib-hint" in page
+    _show("---- ④ 「重新派审」转达话术 ----\n" + script)
     assert f"lybra owner decide --item {item2['item_id']} --choice reaudit --relayed-by {DRIVER}" in script
     assert "原命令重跑 loop" in script and "连续 BLOCK 以本裁决为界重新计数" in script
 

@@ -11,7 +11,7 @@
   件⑤ draft publish 不再读 governance/project-map.md(地图文件不删)。
   件⑥ 退役守卫只看产品文件集 runall_discovery.repo_files(被 git 忽略的 __pycache__ 残留不算)。
 
-靶场: F90 进程内真门 + loop 全链靶场(rig), F78 治理根骨架, AIPOS-271 进程内真看板(_Boardd)。无真实凭据、不连真门、不读写真实治理根。
+靶场: F90 进程内真门 + loop 全链靶场(rig), F78 治理根骨架, AIPOS-271 进程内真看板(_Boardd; AIPOS-F314 看板退役后件④靶场用例移除)。无真实凭据、不连真门、不读写真实治理根。
 """
 from __future__ import annotations
 
@@ -261,67 +261,19 @@ def test_item3_supersession_single_function():
 
 # ===========================================================================
 # 件④ board approve / open 凭据走 F144 治理根解析梯
+# AIPOS-F314(Phase 5-3): 看板 web.board.app 已随产品仓 web/ 整体删除, `lybra board open / approve` 处理函数(_run_board_open /
+# _run_board_approve / _board_login_target)同步删除 —— 原靶场看板(_Boardd / _make_conn, 来自 test_board_login)不再存在,
+# 本件「治理根内 approve 用其凭据」「--workspace-root 旗标与人话拒因」两条用例随之移除(F305 test_lybra_board_entry_is_retired_fail_closed
+# 覆盖退役提示 + rc 1)。保留: board_login.py 无隐式缺省凭据路径(只读能力件, workspace_config 仍引用 resolve_board_url)。
 # ===========================================================================
-
-@pytest.fixture
-def board_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from tools.aipos_cli.tests.test_board_login import _Boardd, _make_conn
-
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="lybra")
-    for var in ("LYBRA_WORKSPACE_ROOT", "AIPOS_WORKSPACE_ROOT", "LYBRA_CONNECTION_JSON", "LYBRA_HOME_ROOT"):
-        monkeypatch.delenv(var, raising=False)
-    (gov / ".lybra").mkdir(exist_ok=True)
-    conn = _make_conn(gov / ".lybra", "fixture-owner-f185-not-a-secret")
-    boardd = _Boardd(conn)
-    try:
-        yield {"gov": gov, "conn": conn, "boardd": boardd, "tmp": tmp_path}
-    finally:
-        boardd.shutdown()
-
-
-def test_item4_approve_in_governance_root_uses_its_credential(board_gov, monkeypatch):
-    gov, boardd = board_gov["gov"], board_gov["boardd"]
-    code = boardd.device_code()
-    monkeypatch.chdir(gov / "5_tasks")  # 治理根内任意目录(F144 所在治理根)
-    rc, out, err = _cli("board", "approve", code, "--url", boardd.base_url)
-    _show(f"---- 件④·治理根目录下 lybra board approve(靶场看板)rc={rc} ----\n{out}{err}")
-    assert rc == 0, out + err
-    assert f"凭据文件: {board_gov['conn'].resolve()}(治理根 .lybra/connection.json(治理根解析: " in out
-    assert "fixture-owner-f185-not-a-secret" not in out + err
-    _s, _sc, body = boardd.device_poll(code)
-    assert body.get("status") == "approved"
-
-
-def test_item4_workspace_root_flag_and_human_refusals(board_gov, monkeypatch):
-    gov, boardd, tmp = board_gov["gov"], board_gov["boardd"], board_gov["tmp"]
-    elsewhere = tmp / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    code = boardd.device_code()
-    rc, out, err = _cli("board", "approve", code, "--workspace-root", str(gov), "--url", boardd.base_url)
-    assert rc == 0 and f"凭据文件: {board_gov['conn'].resolve()}" in out, out + err
-    # 不在治理根、也没给 --workspace-root / --connection-json = 人话拒因(该在哪运行 / 用哪个参数)
-    rc, out, err = _cli("board", "approve", "123456", "--url", boardd.base_url)
-    _show(f"---- 件④·治理根外运行 rc={rc} ----\n{out}{err}")
-    assert rc == 1 and "找不到看板登录用的凭据文件: 治理根解析不出" in err and "--workspace-root <治理根>" in err and "--connection-json" in err
-    # 治理根下没有凭据文件 = 点名该放哪
-    board_gov["conn"].unlink()
-    monkeypatch.chdir(gov)
-    rc, out, err = _cli("board", "open", "--no-browser", "--url", boardd.base_url)
-    _show(f"---- 件④·治理根无 .lybra/connection.json rc={rc} ----\n{out}{err}")
-    assert rc == 1 and f"治理根 {gov.resolve()} 下没有凭据文件 {(gov / '.lybra' / 'connection.json').resolve()}" in err
-    assert "该文件应放在治理根的 .lybra/connection.json" in err and "--connection-json <路径>" in err
-
 
 def test_item4_no_hidden_default_credential_path():
     src = (REPO_ROOT / "tools" / "aipos_cli" / "board_login.py").read_text(encoding="utf-8")
     assert not re.search(r"^DEFAULT_CONNECTION_JSON\s*=", src, re.M) and "agent_credentials.json\"" not in src
     cli = (REPO_ROOT / "tools" / "aipos_cli" / "aipos_cli.py").read_text(encoding="utf-8")
-    for fn in ("def _run_board_open(", "def _run_board_approve("):
-        body = cli[cli.index(fn):]
-        body = body[:body.index("\ndef ", 1)]
-        # 原「except Exception: workspace_root = None(降级到 connection.json)」静默吞拒因已删
-        assert "_board_login_target(args)" in body and "降级到 connection.json" not in body, fn
+    for fn in ("def _run_board_open(", "def _run_board_approve(", "def _board_login_target(", "def _run_board_command("):
+        assert fn not in cli, f"AIPOS-F314: 看板处理函数应随 web/ 删除: {fn}"
+    assert not re.search(r"^\s*from\s+web\b", cli, re.M), "aipos_cli 不得再导入 web.board.app"
 
 
 # ===========================================================================

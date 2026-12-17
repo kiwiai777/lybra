@@ -172,7 +172,7 @@ def _scan_branch_hardcodes() -> list[str]:
     """产品代码(tools/aipos_cli 非测试 + web 下 .py)中分支名 / 基线写死: f-string 以 card/ 起头接占位、
     字面量 "card/{task_id}"(回落缺省)、含 main.. / main... 的 diff 区间、基线变量赋 "main"、git 命令参数 "main"。docstring 不计。"""
     files = [p for p in (REPO_ROOT / "tools" / "aipos_cli").glob("*.py") if not p.name.startswith("test_")]
-    files += [p for p in (REPO_ROOT / "web").rglob("*.py") if "tests" not in p.parts and not p.name.startswith("test_")]
+    # AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 原「web 下非测试 .py」一并扫描随之消失, 只扫 tools/aipos_cli 非测试。
     hits: list[str] = []
     for path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -367,8 +367,7 @@ def test_item3_cli_and_board_carry_no_project_default():
     parser = build_parser()
     args = parser.parse_args(["draft", "create", "--from-template", "basic", "--task-id", "X"])
     assert args.project is None
-    app_js = (REPO_ROOT / "web" / "board" / "static" / "app.js").read_text(encoding="utf-8")
-    assert '"ai-project-os"' not in app_js
+    # AIPOS-F314(Phase 5-3): 看板 static/app.js 已随 web/ 整体删除 —— 原「前端不带项目缺省」断言随之移除。
     for rel in ("tools/aipos_cli/draft_writer.py", "tools/aipos_cli/aipos_cli.py"):
         tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         assert not any(isinstance(n, ast.Constant) and n.value == "ai-project-os" for n in ast.walk(tree)), rel

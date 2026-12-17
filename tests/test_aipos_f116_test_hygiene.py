@@ -8,7 +8,7 @@
  ② HOME 隔离(gap #56): 各测试目录 conftest.py 会话层隔离 HOME/LYBRA_*/AIPOS_*(唯一实现 isolate_test_session, 与执行器子进程
     同一环境构造 isolated_test_env); 直接跑 pytest(真实形 HOME + LYBRA_HOME_ROOT)也拿到临时 HOME。
  ③ 孤儿进程守卫(gap #12/#25/#55): 测试子进程带本轮标记变量; 文件结束后仍带标记的存活进程(另起会话逃出进程组收尸的
-    web.board.app)= 泄漏 → SIGKILL 并判红。
+    web.board.app, AIPOS-F314 后为同形监听进程)= 泄漏 → SIGKILL 并判红。
  ④ 全局 /tmp 扫描(gap #76): 见 tests/test_governance_commit_f79c.py(残留判据只看本用例私有临时目录 + 全局同前缀诱饵用例)。
  ⑤ 撤并集合并(gap #83): 仓根 .gitattributes 的 `tests/run-all.sh merge=union` 已撤(git check-attr = unspecified);
     run-all.sh 可执行段不得再出现逐卡登记(自动发现执行器为唯一入口)。
@@ -36,7 +36,7 @@ from tools.aipos_cli import runall_discovery  # noqa: E402
 from tools.aipos_cli.workspace_config import default_test_contract, discover_test_files  # noqa: E402
 
 RUNALL = "tests/run-all.sh"
-CONFTESTS = ("tests/conftest.py", "tools/aipos_cli/conftest.py", "tools/mcp_server/tests/conftest.py", "web/conftest.py")
+CONFTESTS = ("tests/conftest.py", "tools/aipos_cli/conftest.py", "tools/mcp_server/tests/conftest.py")  # AIPOS-F314: web/conftest.py 已随 web/ 删除
 
 
 def _show(text: str) -> None:
@@ -254,18 +254,20 @@ def _free_port() -> int:
 
 
 def test_item3_orphan_guard_kills_escaped_board_and_fails_the_file(tmp_path):
+    # AIPOS-F314(Phase 5-3): 看板 web.board.app 已随 web/ 整体删除 —— 注入演示改为同形的「另起会话监听端口且不收尾」进程
+    # (原形 = 起看板子进程逃出 killpg; 守卫判据只看本轮标记变量与存活, 不看命令名)。
     home, _root = _fake_real_home(tmp_path)
-    board_root = tmp_path / "board-repo-root"
-    board_root.mkdir()
     port = _free_port()
+    mark = f"f116-leak-{port}"
+    leak_code = (f"import time; MARK={mark!r}; s=__import__('socket').socket(); s.bind(('127.0.0.1', {port})); "
+                 "s.listen(8); time.sleep(600)")
     repo = _product_repo(tmp_path, {
         "test_ok.py": "def test_ok():\n    pass\n",
-        # 注入演示: 起 web.board.app 另起会话(逃出 killpg)且不收尾(gap #12/#25/#55 形)
+        # 注入演示: 起监听进程另起会话(逃出 killpg)且不收尾(gap #12/#25/#55 形)
         "test_leaky_board.py": (
             "import socket, subprocess, sys, time\n\n"
             "def test_leaks_board():\n"
-            f"    subprocess.Popen([sys.executable, '-m', 'web.board.app', '--host', '127.0.0.1', '--port', '{port}',"
-            f" '--repo-root', {str(board_root)!r}], cwd={str(REPO_ROOT)!r}, start_new_session=True,"
+            f"    subprocess.Popen([sys.executable, '-c', {leak_code!r}], cwd={str(REPO_ROOT)!r}, start_new_session=True,"
             " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
             "    for _ in range(200):\n"
             "        try:\n"
@@ -273,7 +275,7 @@ def test_item3_orphan_guard_kills_escaped_board_and_fails_the_file(tmp_path):
             "            return\n"
             "        except OSError:\n"
             "            time.sleep(0.1)\n"
-            "    raise AssertionError('board did not listen')\n"
+            "    raise AssertionError('leaky listener did not listen')\n"
         ),
     })
     rc, text = _run_executor(repo, home)
@@ -282,9 +284,9 @@ def test_item3_orphan_guard_kills_escaped_board_and_fails_the_file(tmp_path):
     assert rc == 1
     assert _verdict(text, "tests/test_ok.py") == "PASS" and _verdict(text, "tests/test_leaky_board.py") == "FAIL"
     leak_lines = [ln for ln in lines if "已 SIGKILL" in ln]
-    assert len(leak_lines) == 1 and "web.board.app" in leak_lines[0] and str(board_root) in leak_lines[0]
+    assert len(leak_lines) == 1 and mark in leak_lines[0], leak_lines
     assert "孤儿进程守卫汇总: 泄漏进程 1 个" in text
-    survivors = subprocess.run(["pgrep", "-f", f"web.board.app.*{board_root}"], capture_output=True, text=True)
+    survivors = subprocess.run(["pgrep", "-f", mark], capture_output=True, text=True)
     assert survivors.stdout.strip() == "", survivors.stdout  # 已被守卫清掉, 无孤儿
 
 

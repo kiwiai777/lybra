@@ -860,8 +860,6 @@
         "tools/aipos_cli/deploy_runtime.py",
         "tools/aipos_cli/package_check.py",
         "tools/mcp_server/server.py",
-        "web/board/app.py",
-        "web/board/static/index.html",
         "config/runtime_cmds.yaml",
         "schema/card.schema.json",
         "schema/config.schema.json",
@@ -875,7 +873,6 @@
         "schema",
         "agents",
         "tools",
-        "web/board",
         "config",
         "0_control_plane",
         "3_context_bundles"

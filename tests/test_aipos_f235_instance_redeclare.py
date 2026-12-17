@@ -363,7 +363,7 @@ def test_item3_mismatch_next_and_kickoff_give_amend_exit(tmp_path, monkeypatch):
 
 
 # ===========================================================================
-# 件④ 看板工位页 / workstation-plan 显示登记
+# 件④ 工位登记显示(workstation-plan 数据层 + CLI; AIPOS-F314: 看板工位页已随看板删除)
 # ===========================================================================
 
 def test_item4_workstation_plan_shows_registration(tmp_path, monkeypatch):
@@ -381,13 +381,4 @@ def test_item4_workstation_plan_shows_registration(tmp_path, monkeypatch):
     rc, out, err = _cli("project", "workstation-plan", "--workspace-root", str(gov))
     _show(f"---- 件④·lybra project workstation-plan 原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "顾问登记" in out and f"claude-code@{LOCAL}" in out
-    import html
-
-    from web.board.readonly_pages import render_workstation
-
-    page = render_workstation(gov.parent, {"project": [gov.name]})
-    row = re.search(r'<tr class="ws-row" data-row="row_advisors">.*?</tr>', page, re.S)
-    _show(f"[件④·看板工位页顾问登记行原文] {row.group(0) if row else page[:800]}")
-    assert row and f"登记 claude-code@{LOCAL}:{gov}(redeclare@" in html.unescape(row.group(0))
-    sub = re.search(r'<tr class="ws-row[^"]*" data-row="subagent".*?</tr>', page, re.S)
-    assert sub and f"登记 codex@{MAC}(land@" in html.unescape(sub.group(0))
+    # AIPOS-F314: 看板工位页(readonly_pages.render_workstation)已随看板删除 —— 登记行只在数据层(status_rows)与 CLI 面核

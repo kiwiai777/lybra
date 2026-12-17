@@ -16,8 +16,6 @@ import json
 import shutil
 import subprocess
 import sys
-import threading
-import urllib.request
 from pathlib import Path
 
 import pytest
@@ -27,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402  — 靶场治理仓唯一来源
-from test_aipos_f168_owner_inbox import _card, _cli, _free_port, _git, _owner_needed_run, _show, _tree_digest  # noqa: E402
+from test_aipos_f168_owner_inbox import _card, _cli, _git, _owner_needed_run, _show, _tree_digest
 from test_aipos_f167_advisor_updates import ADV_A, PROJECT as F167_PROJECT  # noqa: E402
 from test_aipos_f167_advisor_updates import _card as _f167_card  # noqa: E402
 from test_aipos_f167_advisor_updates import rig as f167_rig  # noqa: E402,F401  — 章程渲染 / 部署库靶场(F167 同一夹具)
@@ -294,45 +292,6 @@ def _f167_cli(argv: list[str]):
     from test_aipos_f131_loop_run_status import _cli as cli3
 
     return cli3(argv)
-
-
-def test_item4_board_overview_has_readonly_inbox_entry(home, monkeypatch: pytest.MonkeyPatch):
-    from http.server import ThreadingHTTPServer
-
-    from web.board.app import SESSION_COOKIE_NAME, SessionStore, make_handler
-
-    monkeypatch.setenv("LYBRA_HOME_ROOT", str(home["home"]))
-    store = SessionStore()
-    cookie = f"{SESSION_COOKIE_NAME}={store.create(role='owner', scopes=['owner_confirm'])}"
-    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), make_handler(repo_root=home["alpha"], session_store=store))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    try:
-        def get(path: str) -> str:
-            with urllib.request.urlopen(urllib.request.Request(base + path, headers={"Cookie": cookie}), timeout=30) as resp:
-                assert resp.status == 200
-                return resp.read().decode("utf-8")
-
-        # AIPOS-F181: the board root redirects to the read-only start page; AIPOS-F246: = the home page, whose "needs you" section
-        # links into the inbox (the full inbox sits under the engineering entry of the top nav)
-        root = get("/")
-        assert '<body class="rp-page rp-home"' in root and 'href="/owner/inbox' in root.split("</header>", 1)[1]
-        assert 'href="/owner/inbox"' in get("/owner/engineering")
-        overview = get("/overview.html")  # former home stays reachable
-        entry = next(ln.strip() for ln in overview.splitlines() if "owner-inbox-link" in ln and "<a " in ln)
-        _show(f"---- ④ 看板 GET / overview 入口原文 ----\n{entry}")
-        assert 'href="/owner/inbox"' in entry and 'data-owner-inbox-entry="readonly"' in entry
-        assert "i18n.t('overview.owner_inbox')" in overview
-        i18n = get("/i18n.js")
-        assert "'overview.owner_inbox': 'Owner 待决收件箱'" in i18n and "'overview.owner_inbox': 'Owner inbox'" in i18n
-        page = get("/owner/inbox")
-        # AIPOS-F180: 页面套 F174 骨架(含语言切换内联脚本); 无授权请求 = 不载签发脚本(仍是只读页)
-        assert "<form" not in page and 'src="/envelopes.js"' not in page and "data-owner-inbox-count=" in page, "入口指向只读页"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=10)
 
 
 # ===========================================================================

@@ -108,22 +108,37 @@ def install_command(workspace_root: str | Path, phase: str) -> str:
     return shlex.join(["lybra", "serve", "--workspace-root", str(workspace_root), "install", f"--{phase}"])
 
 
-NO_BOARD_FLAG = "--no-board"  # AIPOS-F295: 无看板旗标; AIPOS-F305 起 = 兼容旗标(与缺省同义)
-OPT_IN_BOARD_FLAG = "--with-board"  # AIPOS-F305: 显式启用已废弃看板(单源声明 verbs.lybra_overview.board_retirement.legacy_opt_in_flag)
+NO_BOARD_FLAG = "--no-board"  # AIPOS-F295: 无看板旗标; AIPOS-F305 起 = 兼容旗标(与缺省同义); AIPOS-F314 起 = 单元唯一模式旗标
+OPT_IN_BOARD_FLAG = "--with-board"  # AIPOS-F305: 曾是显式启用废弃看板的旗标; AIPOS-F314: 看板已退役, 带它的 install 一律拒(fail-closed)
 _BOARD_FLAGS = (NO_BOARD_FLAG, OPT_IN_BOARD_FLAG)
 
 
 def _normalize_start_args(start_args: list[str] | None = None, *, no_board: bool = True) -> list[str]:
-    """透传给 `serve start` 的旗标清单(AIPOS-F295: 汇总 start_args 与 no_board 布尔参数; AIPOS-F305: 缺省无看板, 单元始终显式带
-    `--no-board` 或 `--with-board` 之一。start_args 所含看板旗标与 no_board 布尔参数相悖 / 两旗同传 = GateResidentError fail-closed, 不猜)。"""
+    """透传给 `serve start` 的旗标清单(AIPOS-F295: 汇总 start_args 与 no_board 布尔参数; 单元始终显式带 `--no-board`)。
+    AIPOS-F314: 看板已退役 —— start_args 含 `--with-board` / 两旗同传 / no_board=False 一律 GateResidentError fail-closed
+    (不渲染带 --with-board 的单元、不写入; 文案 config.schema gate_resident.texts.plan.board_retired)。"""
     args = [str(a) for a in (start_args or [])]
     present = [flag for flag in _BOARD_FLAGS if flag in args]
-    expected = NO_BOARD_FLAG if no_board else OPT_IN_BOARD_FLAG
-    if [flag for flag in present if flag != expected]:
-        raise GateResidentError(_t("plan.start_flags_conflict", found=", ".join(present), no_board=no_board))
-    if expected not in args:
-        args.append(expected)
+    if not no_board or OPT_IN_BOARD_FLAG in present:
+        raise GateResidentError(_t("plan.board_retired", flag=OPT_IN_BOARD_FLAG, no_board=no_board))
+    if NO_BOARD_FLAG not in args:
+        args.append(NO_BOARD_FLAG)
     return args
+
+
+def board_retired_report(operation: str, *, phase: str, workspace_root: Path) -> dict[str, Any]:
+    """AIPOS-F314: `serve install --with-board` 的 fail-closed 报告(零写入、零渲染): 与 install 报告同形(ok=False + refusals 一条
+    BOARD_RETIRED), 人读走 render_resident_report(只印拒因与出口), JSON 面原样; 拒因文案 = plan.board_retired(单源)。"""
+    reason = _t("plan.board_retired", flag=OPT_IN_BOARD_FLAG, no_board=False)
+    return {
+        "operation": operation,
+        "phase": phase,
+        "ok": False,
+        "board_retired": True,
+        "workspace_root": str(workspace_root),
+        "refusals": [{"code": "BOARD_RETIRED", "reason": reason, "exit": f"lybra overview"}],
+        "notes": [],
+    }
 
 
 def lybra_exec_argv(
@@ -341,7 +356,7 @@ def resident_status(*, platform: str | None = None, env: Mapping[str, str] | Non
 def plan_install(workspace_root: Path, *, connection_json: str | None = None, start_args: list[str] | None = None,
                  no_board: bool = True, platform: str | None = None, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """预演(零写入): 将写的文件与全文、将执行的命令、拒因(同名 / 手写单元)与提示。AIPOS-F305: no_board 缺省 True(单元带 --no-board);
-    start_args 看板旗标与 no_board 相悖 / 两旗同传 = GateResidentError(单元只写一种模式, 不猜)。"""
+    AIPOS-F314: start_args 含 --with-board / no_board=False = GateResidentError(看板已退役, 单元只渲染无看板一种模式)。"""
     from tools.aipos_cli.workspace_config import resolve_home_root_with_source
 
     ws = Path(workspace_root).expanduser().resolve()
@@ -481,6 +496,10 @@ def render_resident_report(report: dict[str, Any], lang: str | None = None) -> s
     from tools.aipos_cli.i18n import lines_in
 
     op, phase = report.get("operation"), report.get("phase")
+    if report.get("board_retired"):  # AIPOS-F314: 看板退役拒因(零写入, 无单元 / 平台 / 命令可报)
+        ref = (report.get("refusals") or [{}])[0]
+        return "\n".join(lines_in([_t("report.refusal", code=ref.get("code"), reason=ref.get("reason")),
+                                    _t("report.refusal_exit", exit=ref.get("exit"))], lang))
     lines = [_t("report.head", op=op, phase=_t("report.phase_dry_run" if phase == "dry_run" else "report.phase_confirm"),
                 platform=report.get("platform"), unit_path=report.get("unit_path"))]
     if op == "serve_install":

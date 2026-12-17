@@ -407,9 +407,9 @@ def _deploy_resolver(conn: Path) -> subprocess.CompletedProcess:
 
 
 def test_item3_retired_then_new_all_three_callers(tmp_path):
-    """[retired, new]: confined_worker 取 new; lybra-deploy(bash→token_resolver CLI)取 new; 看板登录拒 retired、收 new。"""
+    """[retired, new]: confined_worker 取 new; lybra-deploy(bash→token_resolver CLI)取 new。
+    AIPOS-F314: 看板登录(原第三处调用方 web.board.app.verify_login_token)已随看板 web/ 整体删除, 本用例只核前两处。"""
     from tools.sandbox_runtime import confined_worker as cw
-    from web.board.app import verify_login_token
 
     old, new = _secret("executor", "-old"), _secret("executor", "-new")
     conn = _conn(tmp_path / "connection.json", [
@@ -419,20 +419,16 @@ def test_item3_retired_then_new_all_three_callers(tmp_path):
     ])
     got_cw = cw.executor_token(conn)
     dep = _deploy_resolver(conn)
-    board_old, board_new = verify_login_token(old, [conn]), verify_login_token(new, [conn])
     print(f"old={fp(old)} new={fp(new)}")
     print(f"confined_worker.executor_token → {fp(got_cw)}")
     print(f"lybra-deploy resolve_executor_token → exit={dep.returncode} {fp(dep.stdout.strip())} stderr={dep.stderr.strip()!r}")
-    print(f"board verify_login_token(old) → {board_old}; (new) → role={(board_new or {}).get('role')}")
     assert got_cw == new
     assert dep.returncode == 0 and dep.stdout.strip() == new and dep.stderr == ""
-    assert board_old is None and board_new and board_new["role"] == "executor"
 
 
 def test_item3_all_retired_fail_closed_with_reenroll_exit(tmp_path):
-    """全 retired: 三处均 fail-closed(不取旧 token), 拒因带重签出口且不含 token 值。"""
+    """全 retired: 两处均 fail-closed(不取旧 token), 拒因带重签出口且不含 token 值(AIPOS-F314: 看板登录一处已随看板删除)。"""
     from tools.sandbox_runtime import confined_worker as cw
-    from web.board.app import verify_login_token
 
     old = _secret("executor", "-old")
     conn = _conn(tmp_path / "connection.json", [{"role": "executor", "agent_instance": EXEC, "token": old, "retired": True}])
@@ -443,7 +439,6 @@ def test_item3_all_retired_fail_closed_with_reenroll_exit(tmp_path):
     print(f"lybra-deploy exit={dep.returncode} stdout={dep.stdout!r} stderr={dep.stderr.strip()}")
     assert TOKEN_REENROLL_EXIT in str(ei.value) and old not in str(ei.value)
     assert dep.returncode == 3 and dep.stdout == "" and TOKEN_REENROLL_EXIT in dep.stderr and old not in dep.stderr
-    assert verify_login_token(old, [conn]) is None
 
 
 def test_item3_token_resolver_cli_contract(tmp_path):
@@ -461,7 +456,7 @@ def test_item3_token_resolver_cli_contract(tmp_path):
 
 
 def test_item3_no_inline_selection_left_in_off_lane_callers():
-    """静态: lybra-deploy 无内嵌挑选(tokens[0]); confined_worker 不再自遍历挑 executor; 看板登录经退役判据单源。"""
+    """静态: lybra-deploy 无内嵌挑选(tokens[0]); confined_worker 不再自遍历挑 executor(AIPOS-F314: 看板登录段已随看板删除)。"""
     deploy = (REPO_ROOT / "tools" / "lybra-deploy").read_text(encoding="utf-8")
     assert "tokens[0]" not in deploy and "t.get('role')=='executor'" not in deploy
     assert deploy.count("resolve_executor_token \"$conn_json\"") == 2
@@ -469,5 +464,3 @@ def test_item3_no_inline_selection_left_in_off_lane_callers():
     body = cw_src[cw_src.index("def executor_token"):cw_src.index("def all_raw_secrets")]
     # AIPOS-F159 件③: 经 F134/F154 唯一口 load_role_token(其按角色取仍委托 token_resolver 单源), 不自遍历挑选
     assert "load_role_token(" in body and "for item in" not in body
-    board = (REPO_ROOT / "web" / "board" / "app.py").read_text(encoding="utf-8")
-    assert "is_token_entry_retired(item)" in board

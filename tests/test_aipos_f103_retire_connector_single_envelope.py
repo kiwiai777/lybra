@@ -355,7 +355,6 @@ def test_docs_ratchet_baseline_shrunk_and_scope_covers_skills():
 def test_readme_quickstart_board_teach_only_current_practice():
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     quick = (REPO_ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
-    board = (REPO_ROOT / "web/board/app.py").read_text(encoding="utf-8")
     assert "Legacy entry points" not in readme and "旧入口(待退役)" not in quick
     assert "lybra agent watch --workspace-root" in readme and "lybra agent watch --workspace-root" in quick
-    assert "--gate-url {gate_url} --token" not in board and "lybra agent watch --workspace-root {workspace_root}" in board
+    # AIPOS-F314(Phase 5-3): 看板 web/board/app.py 已随 web/ 整体删除 —— 原「看板接入页只教现行做法」断言随之移除, 只查 README / QUICKSTART。

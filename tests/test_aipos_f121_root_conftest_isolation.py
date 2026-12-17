@@ -64,7 +64,7 @@ def _probe(tmp_path: Path, rel: str, *extra: str) -> dict:
 
 def test_every_test_dir_is_isolated_by_conftest(tmp_path):
     picked = _one_file_per_test_dir()
-    for must in (".", "tools", "tools/sandbox_runtime/tests", "tests", "web/board/tests"):
+    for must in (".", "tools", "tools/sandbox_runtime/tests", "tests"):  # AIPOS-F314: web/board/tests 已随 web/ 删除
         assert must in picked, f"自动发现集缺测试目录 {must}: {sorted(picked)}"
     assert any(d.startswith("task_cards/") for d in picked), sorted(picked)
     for directory, rel in sorted(picked.items()):

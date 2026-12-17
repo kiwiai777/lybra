@@ -345,10 +345,11 @@ class ServiceModeTests(unittest.TestCase):
         config = build_connection_config(
             self.root, board_host="127.0.0.1", board_port=7117, mcp_host="127.0.0.1", mcp_port=7118,
         )
-        board_cmd, mcp_cmd = _build_child_commands(
+        # AIPOS-F314: only the MCP child is built (web.board.app retired)
+        mcp_cmd = _build_child_commands(
             config, child_workspace_root=self.root, connection_path_str=str(self.root / "connection.json"),
         )
-        self.assertEqual(board_cmd[board_cmd.index("--host") + 1], "127.0.0.1")
+        self.assertNotIn("web.board.app", mcp_cmd)
         self.assertEqual(mcp_cmd[mcp_cmd.index("--host") + 1], "127.0.0.1")
 
     def test_child_command_passes_through_non_loopback_host(self) -> None:
@@ -358,14 +359,12 @@ class ServiceModeTests(unittest.TestCase):
         config = build_connection_config(
             self.root, board_host="100.64.0.1", board_port=7117, mcp_host="0.0.0.0", mcp_port=7118,
         )
-        board_cmd, mcp_cmd = _build_child_commands(
+        # AIPOS-F314: --board-host is compat-only (recorded in connection.json, no child); mcp binds all interfaces
+        mcp_cmd = _build_child_commands(
             config, child_workspace_root=self.root, connection_path_str=str(self.root / "connection.json"),
         )
-        # board binds the tailnet address, mcp binds all interfaces
-        self.assertEqual(board_cmd[board_cmd.index("--host") + 1], "100.64.0.1")
         self.assertEqual(mcp_cmd[mcp_cmd.index("--host") + 1], "0.0.0.0")
-        # argv shape unchanged: still --host <value>, --port <value>, --repo-root/--service-connection-json
-        self.assertEqual(board_cmd[board_cmd.index("--port") + 1], "7117")
+        # argv shape unchanged: still --host <value>, --port <value>, --service-connection-json
         self.assertEqual(mcp_cmd[mcp_cmd.index("--port") + 1], "7118")
 
     def test_start_host_param_overrides_stored_config_and_reaches_child(self) -> None:
@@ -386,7 +385,7 @@ class ServiceModeTests(unittest.TestCase):
         self.assertEqual(on_disk["mcp"]["host"], "100.64.0.1")
         self.assertEqual(on_disk["mcp"]["rpc_url"], "http://100.64.0.1:7118/mcp")
         # the child the supervisor WOULD spawn carries the NEW host (the 258 blind spot)
-        _, mcp_cmd = _build_child_commands(
+        mcp_cmd = _build_child_commands(
             on_disk, child_workspace_root=self.root, connection_path_str=str(connection_path(self.root)),
         )
         self.assertEqual(mcp_cmd[mcp_cmd.index("--host") + 1], "100.64.0.1")
@@ -404,7 +403,7 @@ class ServiceModeTests(unittest.TestCase):
         self.assertEqual(connection_path(self.root).read_bytes(), before)  # file untouched
         on_disk = json.loads(connection_path(self.root).read_text(encoding="utf-8"))
         self.assertEqual(on_disk["mcp"]["host"], "127.0.0.2")  # stored, not the 127.0.0.1 default
-        _, mcp_cmd = _build_child_commands(
+        mcp_cmd = _build_child_commands(
             on_disk, child_workspace_root=self.root, connection_path_str=str(connection_path(self.root)),
         )
         self.assertEqual(mcp_cmd[mcp_cmd.index("--host") + 1], "127.0.0.2")
@@ -732,7 +731,7 @@ class ServiceModeTests(unittest.TestCase):
         self.assertEqual(mcp["rpc_url"], "http://tailnet.example:7118/mcp")
         self.assertEqual(connection_path(self.root).read_bytes(), before)  # no param -> byte-identical
         on_disk = json.loads(connection_path(self.root).read_text(encoding="utf-8"))
-        _, mcp_cmd = _build_child_commands(
+        mcp_cmd = _build_child_commands(
             on_disk, child_workspace_root=self.root, connection_path_str=str(connection_path(self.root)),
         )
         self.assertEqual(mcp_cmd[mcp_cmd.index("--host") + 1], "0.0.0.0")  # bind preserved
