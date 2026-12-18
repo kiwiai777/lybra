@@ -61,10 +61,15 @@ def _show(text: str) -> None:
 # Helpers: set up a fixed-release zero-commit card scenario
 # ---------------------------------------------------------------------------
 
-def _make_config_card(gov: Path, task_id: str, code_repo: Path, *, queue: str = "claimed") -> Path:
+def _make_config_card(gov: Path, task_id: str, code_repo: Path, *, queue: str = "claimed",
+                      lane_paths: list[str] | None = None) -> Path:
     """Create a task_mode:config card with lane.repo pointing to the product repo.
     This makes card_needs_worktree=True (lane.repo resolves to product repo != governance root),
-    so a card branch is created, but no code is written."""
+    so a card branch is created, but no code is written.
+    AIPOS-F317A: optional lane_paths to test governance-only vs product source path distinction."""
+    lane_dict: dict = {"repo": str(code_repo), "roles": ["executor"]}
+    if lane_paths is not None:
+        lane_dict["paths"] = lane_paths
     meta = {
         "task_id": task_id,
         "title": f"{task_id} fixed release test",
@@ -82,7 +87,7 @@ def _make_config_card(gov: Path, task_id: str, code_repo: Path, *, queue: str = 
         "context_bundle": "t",
         "artifact_policy": "formal_write",
         "harness": "pi",
-        "lane": {"repo": str(code_repo), "roles": ["executor"]},
+        "lane": lane_dict,
     }
     path = gov / "5_tasks" / "queue" / queue / f"{task_id.lower()}.md"
     _write(path, _fm(meta, f"# {task_id}\n\n## Goal\nRelease a fixed version.\n\n## Acceptance\n- Release records bound\n"))
@@ -362,6 +367,109 @@ class TestFixedReleaseZeroCommitEligible:
         assert result["eligible"] is False
         reason_keys = " ".join(result["reasons"])
         assert "RETURN_BRANCH_MISMATCH" in reason_keys, reason_keys
+
+    # -- AIPOS-F317A: lane.paths governance-only vs product source code path distinction --
+
+    def test_eligible_with_governance_only_lane_paths(self, rig):
+        """AIPOS-F317A (a): lane.paths = ['task_cards/<ID>/artifacts/release-evidence.txt']
+        (pure governance/task-card artifact path) with all other conditions met -> eligible=True."""
+        gov_path = f"task_cards/{TASK}/artifacts/release-evidence.txt"
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=[gov_path])
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is True, f"Expected eligible but got reasons: {result['reasons']}"
+
+    def test_eligible_with_multiple_governance_lane_paths(self, rig):
+        """AIPOS-F317A: multiple governance-only paths (task_cards/ + governance/ + 5_tasks/) -> eligible=True."""
+        paths = [
+            f"task_cards/{TASK}/artifacts/release-evidence.txt",
+            "governance/some-doc.md",
+            "5_tasks/queue/claimed/something.md",
+        ]
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=paths)
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is True, f"Expected eligible but got reasons: {result['reasons']}"
+
+    def test_reject_mixed_governance_and_product_source_paths(self, rig):
+        """AIPOS-F317A (b): lane.paths = ['task_cards/<ID>/artifacts/a.txt', 'src/app.py']
+        (mixed governance + product source) -> LANE_PATHS_DECLARED listing the product path."""
+        paths = [f"task_cards/{TASK}/artifacts/a.txt", "src/app.py"]
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=paths)
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is False
+        reason_keys = " ".join(result["reasons"])
+        assert "LANE_PATHS_DECLARED" in reason_keys, reason_keys
+        # The product source path must appear in the reason
+        assert any("src/app.py" in r for r in result["reasons"]), result["reasons"]
+
+    def test_reject_path_traversal_in_lane_paths(self, rig):
+        """AIPOS-F317A (b): lane.paths with '..' traversal (e.g. 'task_cards/../src/app.py')
+        -> LANE_PATHS_DECLARED (fail-closed, path traversal is not governance-only)."""
+        paths = [f"task_cards/{TASK}/../src/app.py"]
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=paths)
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is False
+        reason_keys = " ".join(result["reasons"])
+        assert "LANE_PATHS_DECLARED" in reason_keys, reason_keys
+
+    def test_reject_product_source_only_lane_paths(self, rig):
+        """AIPOS-F317A: lane.paths = ['tools/aipos_cli/next_resolver.py'] (pure product source)
+        -> LANE_PATHS_DECLARED."""
+        paths = ["tools/aipos_cli/next_resolver.py"]
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=paths)
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is False
+        reason_keys = " ".join(result["reasons"])
+        assert "LANE_PATHS_DECLARED" in reason_keys, reason_keys
+
+    def test_eligible_with_leading_dot_slash_governance_path(self, rig):
+        """AIPOS-F317A: lane.paths = ['./task_cards/<ID>/artifacts/a.txt'] (leading ./ normalized away)
+        -> eligible=True (normalization strips leading './')."""
+        paths = [f"./task_cards/{TASK}/artifacts/a.txt"]
+        _make_config_card(rig.gov, TASK, rig.code_repo, queue="claimed", lane_paths=paths)
+        sha, tree = _create_card_branch(rig.code_repo, TASK)
+        _write_claim_record(rig.gov, TASK, EXEC)
+        plan_hash, plan_record = _write_release_plan(rig.gov, TASK, sha, tree)
+        _write_deployment_record(rig.gov, TASK, sha, tree, plan_hash, plan_record)
+        ret = _write_return(rig.gov, TASK, sha, tree)
+        card_fm = nr._read_frontmatter(rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        return_fm = nr._read_frontmatter(ret, allow_missing_block=True)
+        result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
+        assert result["eligible"] is True, f"Expected eligible but got reasons: {result['reasons']}"
 
 
 # ---------------------------------------------------------------------------

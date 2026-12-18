@@ -956,7 +956,23 @@ def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_
     lane = fm.get("lane") if isinstance(fm.get("lane"), dict) else {}
     lane_paths = [str(p).strip() for p in (lane.get("paths") or []) if str(p).strip()] if isinstance(lane.get("paths"), list) else []
     if lane_paths:
-        reasons.append(f"LANE_PATHS_DECLARED: {tid} lane.paths 声明了写路径 {lane_paths}, 不属固定发布零提交卡")
+        # AIPOS-F317A: distinguish governance/task-card artifact paths from product source code paths.
+        # Governance prefixes: task_cards/, governance/, 5_tasks/ (no project-name hardcoding).
+        # A path is governance-only if normalized (strip leading './', '\\' -> '/') it starts with
+        # one of these prefixes AND contains no '..' path traversal component.
+        _GOV_PREFIXES = ("task_cards/", "governance/", "5_tasks/")
+
+        def _is_governance_only_path(raw: str) -> bool:
+            normalized = raw.replace("\\", "/").lstrip("./")
+            # Reject any path with '..' component (path traversal)
+            parts = normalized.split("/")
+            if ".." in parts:
+                return False
+            return any(normalized.startswith(pfx) for pfx in _GOV_PREFIXES)
+
+        product_write_paths = [p for p in lane_paths if not _is_governance_only_path(p)]
+        if product_write_paths:
+            reasons.append(f"LANE_PATHS_DECLARED: {tid} lane.paths 声明了产品源码写路径 {product_write_paths}, 不属固定发布零提交卡")
     for key in ("commit_sha", "tree_hash"):
         if not re.fullmatch(r"[0-9a-f]{40}", ev[key]):
             reasons.append(f"RETURN_KEY_INVALID: Return {key} 须为 40 位小写十六进制(得 {ev[key]!r})")
