@@ -13,6 +13,8 @@ run-all 之外直接跑 pytest 时没有执行器的进程组收尸兜底。
   会话退出兜底(atexit): 本进程拉起而未 reap 的夹具一律 reap(测试忘了收尾也不留孤儿; 被 SIGKILL 的测试进程走不到这里,
                                由 run-all 结束时的残留报告按登记标签兜底, runall_discovery.fixture_residual_report)。
 只认本助手登记标签精确识别的进程, 不按命令行全机匹配(并行 run-all / 生产门 / 他方进程一概不碰)。
+AIPOS-F315: 登记表 _LIVE 的增删 / 快照加锁(run-all 文件级并发后多个 pytest 进程各自一份登记表; 同一进程内多线程 spawn / reap 也安全;
+同一夹具仍由拉起它的线程 reap, 不做跨线程并发收尾)。
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ import contextlib
 import os
 import secrets
 import subprocess
+import threading
 from typing import Any, Iterator, Sequence
 
 from tools.aipos_cli.runall_discovery import (
@@ -32,8 +35,9 @@ from tools.aipos_cli.runall_discovery import (
     terminate_pids,
 )
 
-#: 本进程拉起、尚未 reap 的夹具 {pid: Popen}(atexit 兜底用)。
+#: 本进程拉起、尚未 reap 的夹具 {pid: Popen}(atexit 兜底用); AIPOS-F315: 增删 / 快照一律经 _LIVE_LOCK(线程安全)。
 _LIVE: dict[int, subprocess.Popen] = {}
+_LIVE_LOCK = threading.Lock()
 #: 调用方不得自行指定的 Popen 参数(会让夹具不在自己的新进程组里, 整组回收失效)。
 _FORBIDDEN_KWARGS = ("start_new_session", "process_group")
 
@@ -53,7 +57,8 @@ def spawn(argv: Sequence[str], *, env: dict[str, str] | None = None, **popen_kwa
     child_env[FIXTURE_TAG_ENV] = tag
     proc = subprocess.Popen(list(argv), env=child_env, start_new_session=True, **popen_kwargs)
     proc.fixture_tag = tag  # type: ignore[attr-defined]
-    _LIVE[proc.pid] = proc
+    with _LIVE_LOCK:
+        _LIVE[proc.pid] = proc
     return proc
 
 
@@ -90,7 +95,8 @@ def reap(proc: subprocess.Popen, *, grace: float = FIXTURE_GRACE_SECONDS, settle
             for stream in _open_pipes(proc):  # 仍有未登记的写端占着管道: 不再等, 关掉本端(出声由调用方的断言负责)
                 stream.close()
     proc.fixture_output = output  # type: ignore[attr-defined]
-    _LIVE.pop(proc.pid, None)
+    with _LIVE_LOCK:
+        _LIVE.pop(proc.pid, None)
     return outcome
 
 
@@ -105,7 +111,9 @@ def running(argv: Sequence[str], **kwargs: Any) -> Iterator[subprocess.Popen]:
 
 
 def _reap_all_live() -> None:
-    for proc in list(_LIVE.values()):
+    with _LIVE_LOCK:
+        procs = list(_LIVE.values())
+    for proc in procs:
         reap(proc)
 
 

@@ -17,6 +17,8 @@
 #   「隔离:无, 降级为快照守卫」), 真实 home 根只读, 测试写入当场失败; 沙箱生效时上面的快照守卫只作信息输出, 不判红。
 # AIPOS-F265 夹具回收: 测试起看板 / 门 / serve 子进程一律经共享助手 tools/aipos_cli/tests/fixture_procs(新进程组, 失败 / 超时整组回收);
 #   本清单跑完, 执行器在总结末尾报本轮登记仍存活的夹具进程(有 = ⚠ pid / 命令 / cwd 并回收本轮登记的; 无 = 明示「无」)。
+# AIPOS-F315 受控并发: 本脚本参数原样透传执行器(--jobs N = 文件级并发度; 1 = 串行回退路径; 未给 = 读 LYBRA_RUNALL_JOBS, 再缺省按 CPU
+#   自适应 min(6, max(1, cpu//2))); 开工前打印「并发度: jobs=N」预告, 决议值与来源以执行器头部「并发度:」行为准(非法值 = 不跑测试, 退出码 1)。
 # 依赖: Python 3 + pytest; Node ≥ 22(TS 夹具类型剥离, 纯 node 内置模块, 无需 npm install)。
 # 输出: 每文件「── <文件> ──」段 + `✓ <文件> PASS` / `✗ <文件> FAIL` 行(与原清单同式样, 基线 grep 不变)。
 set -u
@@ -38,7 +40,24 @@ else
   overall=1
 fi
 
-if ! PYTHONPATH="$REPO_ROOT" python3 -m tools.aipos_cli.runall_discovery --runall tests/run-all.sh; then
+# AIPOS-F315: 并发度预告(--jobs N > --jobs=N > LYBRA_RUNALL_JOBS > 执行器同一公式 default_jobs); 只预告不决议, 决议与来源以执行器头部「并发度:」行为准
+#   (本行不引执行器模块: 自动发现执行器 = 唯一入口, F116 件⑤)。
+jobs_preview=""
+args=("$@")
+i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  case "${args[$i]}" in
+    --jobs=*) jobs_preview="${args[$i]#--jobs=}" ;;
+    --jobs)
+      if [ $((i + 1)) -lt "${#args[@]}" ]; then jobs_preview="${args[$((i + 1))]}"; fi
+      i=$((i + 1)) ;;
+  esac
+  i=$((i + 1))
+done
+jobs_preview="${jobs_preview:-${LYBRA_RUNALL_JOBS:-auto}}"
+echo "并发度: jobs=${jobs_preview}(--jobs N 优先, 未给读 LYBRA_RUNALL_JOBS, auto = 按 CPU 自适应; 决议以执行器头部行为准)"
+
+if ! PYTHONPATH="$REPO_ROOT" python3 -m tools.aipos_cli.runall_discovery --runall tests/run-all.sh "$@"; then
   overall=1
 fi
 
@@ -54,9 +73,6 @@ exit "$overall"
 
 # ---- 声明行(只减不增; 一行一条, 按目标排序, 便于并行卡各删不同行时 git 行级合并) ----
 # lybra-runall: discover
-# AIPOS-F314 返工 1: 本仓残留的 task_cards/AIPOS-274/test_verify_bench.py 直接测试已随看板删除的 tools/aipos_cli/verify_bench.py(被测模块已不存在, 收集即错);
-#   该文件不在本卡 lane.paths(lane = web/ tools/ schema/ pyproject.toml tests/), 执行体无权删 → 暂以 exclude 声明(不静默, 执行器逐条打印), 待顾问裁定 git rm 该文件后删本行。
-# lybra-runall: exclude task_cards/AIPOS-274/test_verify_bench.py 被测模块 tools/aipos_cli/verify_bench.py 已随看板删除(AIPOS-F314); 文件在本卡 lane 外, 待顾问裁定删除
 # ---- 已知存量失败(gap #59; AIPOS-F109 盘点: main bf7623c 隔离 HOME 下同败; 只许删——转绿即红, 删行) ----
 # lybra-runall: known-failure tests/test_aipos_316_guards.py::test_internal_modules_reject_direct_invocation
 # lybra-runall: known-failure tests/test_aipos_316_guards.py::test_rotate_blocks_on_lost_bindings

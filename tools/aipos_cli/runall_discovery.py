@@ -34,8 +34,16 @@ AIPOS-F116 防护夹具(执行器内建, 每个测试文件前后各取一次, �
     run-all 结束时按本轮运行号查仍存活的登记夹具进程(fixture_residuals), 有 = 总结末尾逐个列 pid / 命令 / cwd 并标 ⚠,
     本轮登记的回收(terminate_pids); 无 = 明示「无」。不带本轮登记标签的进程一概不碰(他方 / 生产门 / 别的 run-all)。
 
+  AIPOS-F315 受控并发: 文件级并发度 --jobs N > 环境变量 LYBRA_RUNALL_JOBS > 缺省 min(6, max(1, cpu_count // 2))(parse_jobs /
+    resolve_jobs 唯一实现; 非法值 = 不跑测试, 退出码 1)。jobs=1 = 精确串行回退路径; jobs>1 = 线程池, 每个测试文件独立 HOME(临时根下
+    <序号>)与文件级孤儿进程守卫标记(前缀 RUNALL_FILE_MARK_, 值 "1"; 轮级标记 LEAK_MARK_PREFIX 仍打在每个子进程上), 文件结束只回收带
+    本文件标记的存活进程(别的 worker / 别的全量一概不碰); 文件输出段整段缓冲、主线程按计划顺序写出(段内永不交错, 段间顺序 = 串行),
+    进度行(▶ 开始 / ✔ 完成)只在并发模式出现。真实治理根快照: 串行 = 每文件前后各一次 + 归因复核(原判定不变); 并发 = 整轮前后各一次
+    全局快照——沙箱生效 = 仅信息; 无沙箱 = 变动即红并提示 --jobs 1 定位单文件(并发下无法归因)。程序化 / 嵌套调用 run(jobs=None)
+    一律串行(测试子进程环境本就剥掉 LYBRA_*, 外层并发度不漏进嵌套执行)。
+
 用法(由 tests/run-all.sh 调用, cwd = 产品仓根):
-  python3 -m tools.aipos_cli.runall_discovery --runall tests/run-all.sh [--governance-root <治理根>] [--list] [--isolation <mode>]
+  python3 -m tools.aipos_cli.runall_discovery --runall tests/run-all.sh [--governance-root <治理根>] [--list] [--isolation <mode>] [--jobs N]
 """
 from __future__ import annotations
 
@@ -52,7 +60,9 @@ import site
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -531,15 +541,273 @@ def failure_set(output: str, exit_code: int | None, runall_rel: str) -> list[str
     return sorted(failures)
 
 
-def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
-        guard_env: Mapping[str, str] | None = None) -> int:
+# ---------------------------------------------------------------------------
+# AIPOS-F315: 受控并发(并发度决议唯一实现; 执行轮 _Round)
+# ---------------------------------------------------------------------------
+#: 并发度环境变量名(--jobs 未给时读; config.schema environment_variables 声明同名, F106 件③)。
+JOBS_ENV = "LYBRA_RUNALL_JOBS"
+#: 并发度取值上限: 缺省 min(MAX_JOBS, max(1, cpu_count // 2)); 显式给的 --jobs / LYBRA_RUNALL_JOBS 超出 1..MAX_JOBS = 非法, fail-closed。
+MAX_JOBS = 6
+#: 文件级孤儿进程守卫标记前缀(后接 <本轮运行号>_<文件序号>, 值 "1"): 每个测试文件各自唯一, 文件结束只回收带本文件标记的存活进程,
+#: 不碰其他并行 worker 的子进程。与轮级标记 LEAK_MARK_PREFIX 分属两个命名空间——post_merge_regression.concurrent_full_runs 按
+#: 轮级标记计「本机在跑的全量数」, 文件级标记不得混入; 轮级标记仍打在每个测试子进程上(SIGTERM 整轮收尸 / 上游计数用)。
+FILE_LEAK_MARK_PREFIX = "RUNALL_FILE_MARK_"
+_JOBS_RE = re.compile(r"[1-9][0-9]*")
+
+
+def parse_jobs(raw: str, *, source: str) -> int:
+    """AIPOS-F315: 并发度取值解析(唯一实现): 正则 [1-9][0-9]* 且 ≤ MAX_JOBS; 空 / 带符号 / 小数 / 0 / 超界 = ValueError(调用方 fail-closed)。"""
+    text = raw.strip()
+    if not _JOBS_RE.fullmatch(text) or int(text) > MAX_JOBS:
+        raise ValueError(f"并发度取值非法: {source}={raw!r}(须为 1..{MAX_JOBS} 的整数), 不跑测试")
+    return int(text)
+
+
+def default_jobs(cpu_count: int | None = None) -> int:
+    """卡面缺省并发度: min(MAX_JOBS, max(1, cpu_count // 2))(cpu_count 缺 = os.cpu_count(); 低配 1–2 核机器自动落 1 = 串行)。"""
+    cpus = (os.cpu_count() if cpu_count is None else cpu_count) or 1
+    return min(MAX_JOBS, max(1, cpus // 2))
+
+
+def resolve_jobs(cli_value: str | None = None, env: Mapping[str, str] | None = None,
+                 cpu_count: int | None = None) -> tuple[int, str]:
+    """AIPOS-F315: 并发度决议(唯一实现): --jobs N > LYBRA_RUNALL_JOBS > CPU 自适应缺省。返回 (jobs, 来源); 非法值 = ValueError。"""
+    source_env = os.environ if env is None else env
+    if cli_value is not None:
+        return parse_jobs(cli_value, source="--jobs"), "--jobs"
+    if JOBS_ENV in source_env:
+        return parse_jobs(source_env[JOBS_ENV], source=JOBS_ENV), JOBS_ENV
+    cpus = (os.cpu_count() if cpu_count is None else cpu_count) or 1
+    return default_jobs(cpus), f"缺省 min({MAX_JOBS}, max(1, cpu_count {cpus} // 2))"
+
+
+def _file_mark(run_id: str, seq: int) -> str:
+    """第 seq 个测试文件的孤儿进程守卫标记(本轮运行号 + 文件序号; 一轮内唯一, 跨轮不撞)。"""
+    return f"{FILE_LEAK_MARK_PREFIX}{run_id}_{seq:04d}"
+
+
+class _Round:
+    """一轮执行(AIPOS-F315)。
+    串行 jobs=1(精确回退路径): 主线程逐个执行, 每文件前后快照 + 时间窗归因复核(F116 / F124 原判定不变)。
+    并发 jobs>1: 线程池执行; 每个测试文件独立 HOME(临时根下 <序号>)与文件级孤儿进程守卫标记, 文件结束只回收带本文件标记的存活进程;
+      文件输出段由执行线程整段缓冲返回, 主线程按计划顺序一次性写出(emit 加锁 → 段内永不交错, 段间顺序 = 串行输出顺序, 基线 grep 不变);
+      真实治理根快照改为整轮前后各一次(沙箱生效 = 仅信息; 无沙箱 = 变动即红并提示 --jobs 1 定位单文件)。
+    只在主线程读写的状态: snapshot(串行判定用)/ 三个计数; 工作线程只读 plan / env_base / isolation, 经 emit(加锁)写进度行。"""
+
+    def __init__(self, repo_root: Path, plan: dict[str, Any], env_base: Mapping[str, str], home_root: Path, *, leak_mark: str,
+                 run_id: str, isolation: Any, targets: dict[str, Any], out: Any, jobs: int, jobs_source: str) -> None:
+        self.repo_root = repo_root
+        self.plan = plan
+        self.env_base = dict(env_base)
+        self.home_root = home_root
+        self.leak_mark = leak_mark
+        self.run_id = run_id
+        self.isolation = isolation
+        self.targets = targets
+        self.out = out
+        self.jobs = jobs
+        self.jobs_source = jobs_source
+        self.parallel = jobs > 1
+        self.stopping = False
+        self._lock = threading.Lock()
+        self.snapshot = governance_snapshot(targets)
+        self.started = time.monotonic()
+        self.guard_changes = 0
+        self.guard_concurrent = 0
+        self.leaks_total = 0
+
+    def emit(self, text: str = "") -> None:
+        with self._lock:
+            print(text, file=self.out, flush=True)
+
+    def stop(self) -> None:
+        """被上游 SIGTERM(finalize 合并后回归超时整组终止): 带轮级标记的测试进程(独立会话, 上游 killpg 够不着)与本轮登记夹具一律清掉;
+        并发 worker 见 stopping 不再起新文件。判定与文件结束后的孤儿收尸同一实现 reap_marked, 不另设进程组登记。"""
+        self.stopping = True
+        reap_marked(self.leak_mark)
+        terminate_pids([pid for pid, _cmd in processes_with_env(f"{FIXTURE_TAG_ENV}={self.run_id}:", prefix=True)])
+
+    def _per_file_guard(self, seq: int, path: str, cmd: list[str], env: Mapping[str, str], ok: bool,
+                        notes: list[str]) -> tuple[bool, list[str]]:
+        """串行模式每文件快照守卫(主线程): 文件执行前后各一次快照; 沙箱生效 = 变动只作信息; 无沙箱 = 时间窗归因复核(单独重跑本文件一次,
+        AIPOS-F124 件④ attribute_rerun 判定)。返回 (通过?, 说明行)。"""
+        file_mark = _file_mark(self.run_id, seq)
+        after = governance_snapshot(self.targets)
+        before_file = self.snapshot
+        changed = snapshot_changes(self.snapshot, after)
+        self.snapshot = after
+        if changed and self.isolation.active:
+            # AIPOS-F126 件③: 沙箱内测试写不进只读路径 → 期间变动只可能来自沙箱外的他方(门/顾问/别的项目), 只列不判红, 不重跑。
+            self.guard_concurrent += len(changed)
+            notes += [f"真实治理根守卫(信息): 沙箱({self.isolation.backend})生效, 本文件执行期间的变动来自沙箱外他方写入, 不判红: {c}"
+                      for c in changed]
+        elif changed:
+            _rc_again, _out_again = _run(cmd, self.repo_root, env, self.isolation)
+            leaked_again = reap_marked(file_mark)
+            if leaked_again:
+                ok = False
+                self.leaks_total += len(leaked_again)
+                notes += [f"孤儿进程守卫(复核重跑): 已 SIGKILL: pid {pid} {line}" for pid, line in leaked_again]
+            again = governance_snapshot(self.targets)
+            rerun_keys = changed_keys(self.snapshot, again)
+            rerun_line = dict(zip(rerun_keys, snapshot_changes(self.snapshot, again)))
+            mine, elsewhere = attribute_rerun(changed_keys(before_file, after), rerun_keys)
+            self.snapshot = again
+            if mine:
+                ok = False
+                self.guard_changes += len(mine)
+                notes += [f"真实治理根守卫: 本文件执行期间真实治理根变动: {c}" for c in changed]
+                notes += [f"真实治理根守卫: 单独重跑本文件复现变动(判为本文件所致): {rerun_line[k]}" for k in mine]
+                self.guard_concurrent += len(elsewhere)
+                notes += [f"真实治理根守卫: 单独重跑期间他处变动(落点与本文件首轮变动不重合) → 判为同时段他方写入, 不计本文件: "
+                          f"{rerun_line[k]}" for k in elsewhere]
+            elif elsewhere:
+                self.guard_concurrent += len(changed) + len(elsewhere)
+                notes += [f"真实治理根守卫: 本文件执行期间有变动, 单独重跑未在同一落点复现 → 判为同时段他方写入(门/顾问), 不计本文件: {c}"
+                          for c in changed]
+                notes += [f"真实治理根守卫: 单独重跑期间他处变动(落点与本文件首轮变动不重合) → 判为同时段他方写入, 不计本文件: "
+                          f"{rerun_line[k]}" for k in elsewhere]
+            else:
+                self.guard_concurrent += len(changed)
+                notes += [f"真实治理根守卫: 本文件执行期间有变动, 单独重跑未复现 → 判为同时段他方写入(门/顾问), 不计本文件: {c}"
+                          for c in changed]
+        return ok, notes
+
+    def execute(self, seq: int, path: str) -> tuple[bool, list[str], int]:
+        """执行计划里第 seq 个测试文件 → (通过?, 本文件输出段各行(段头起, 不含前导空行), 判红的孤儿进程数)。
+        每文件独立 HOME(临时根下 <序号>)与文件级标记; 结束后只回收带本文件标记的存活进程(其他 worker 的子进程一概不碰)。
+        串行模式顺带做每文件快照守卫(主线程)。"""
+        file_home = self.home_root / f"{seq:04d}"
+        file_home.mkdir()
+        file_mark = _file_mark(self.run_id, seq)
+        # 外层(本执行器自己是被某个 run-all 跑出来的测试, 嵌套)的标记不往下传: 每个测试进程只带本轮 1 个 run 级标记 + 本文件 1 个文件级标记
+        env = {k: v for k, v in self.env_base.items() if not k.startswith((LEAK_MARK_PREFIX, FILE_LEAK_MARK_PREFIX))}
+        env.update({"HOME": str(file_home), ISOLATED_HOME_ENV: str(file_home), self.leak_mark: "1", file_mark: "1"})
+        lines = [f"── {path} {_RULE}"]
+        runner = runner_for(path)
+        if runner is None:
+            lines += [f"无执行器(文件名不命中 {[p for p, _r in RUNNERS]}); 补执行器或在清单 exclude 并写理由", f"✗ {path} FAIL"]
+            return False, lines, 0
+        node_excludes = [t for t in self.plan["node_excluded"] if t.startswith(path + "::")]
+        cmd = _command(path, runner, node_excludes)
+        rc, output = _run(cmd, self.repo_root, env, self.isolation)
+        if runner == "pytest" and rc == PYTEST_NO_TESTS_COLLECTED:
+            lines.append("[runall_discovery] pytest 未收集到用例 → 脚本式夹具, 以 python3 直跑")
+            runner, cmd = "script", [sys.executable, path]
+            rc, output = _run(cmd, self.repo_root, env, self.isolation)
+        lines.append(output.rstrip("\n"))
+        ok, notes = judge(path, runner, rc, output, self.plan["known_failures"])
+        if self.isolation.active and rc != 0:
+            hits = [str(p) for p in self.isolation.protected if str(p) in output]
+            denied = [err for err in WRITE_DENIED_ERRORS if err in output]
+            if hits and denied:
+                notes.append(f"隔离: 本文件失败输出含只读路径 {hits} 与写拒错误 {denied}(沙箱当场拦下写真实根, 归本文件)")
+        leaked = reap_marked(file_mark)
+        leaks = len(leaked)
+        if leaked:
+            ok = False
+            notes += [f"孤儿进程守卫: 测试结束后仍存活(逃出进程组收尸), 已 SIGKILL: pid {pid} {line}" for pid, line in leaked]
+        if not self.parallel:
+            ok, notes = self._per_file_guard(seq, path, cmd, env, ok, notes)
+        lines += [f"[runall_discovery] {note}" for note in notes]
+        lines.append(f"✓ {path} PASS" if ok else f"✗ {path} FAIL")
+        return ok, lines, leaks
+
+    def _execute_announced(self, seq: int, path: str) -> tuple[bool, list[str], int]:
+        """并发 worker 入口: 进度行(▶ 开始 / ✔ 完成)只在自己的段之外出现(主线程整段写出同样经 emit 加锁), 段内永不夹杂。"""
+        if self.stopping:
+            return False, [f"── {path} {_RULE}", "[runall_discovery] 执行器已被终止, 本文件未执行", f"✗ {path} FAIL"], 0
+        self.emit(f"[runall_discovery] ▶ 开始 {path}")
+        result = self.execute(seq, path)
+        if not self.stopping:
+            self.emit(f"[runall_discovery] ✔ 完成 {path}")
+        return result
+
+    def _take(self, ok: bool, lines: list[str], leaks: int) -> int:
+        """主线程: 一个文件的结果整段写出(一次 print, 加锁)并累计。返回该文件对 overall 的贡献(0 / 1)。"""
+        self.leaks_total += leaks
+        self.emit()
+        self.emit("\n".join(lines))
+        return 0 if ok else 1
+
+    def run_all(self, initial: int = 0) -> int:
+        """按计划执行全部待跑文件。串行 = 主线程逐个; 并发 = 线程池, 结果按计划顺序消费(先完成的后出也不乱序)。
+        中途被终止(SIGTERM / Ctrl-C / worker 异常): 取消未开始的文件, 再按轮级标记清掉在跑 worker 的测试子进程, 等 worker 收尾后再抛。"""
+        overall = initial  # 声明行失效等进入执行前已判红的项(plan.problems)保留到最终退出码
+        if not self.parallel:
+            for seq, path in enumerate(self.plan["to_run"]):
+                overall |= self._take(*self.execute(seq, path))  # |= 不短路: 每个文件都要消费 / 写出(or 会在首个红后跳过后面的文件)
+            return overall
+        pool = ThreadPoolExecutor(max_workers=self.jobs, thread_name_prefix="runall")
+        try:
+            futures = [pool.submit(self._execute_announced, seq, path) for seq, path in enumerate(self.plan["to_run"])]
+            for future in futures:
+                overall |= self._take(*future.result())
+        except BaseException:
+            self.stopping = True
+            pool.shutdown(wait=False, cancel_futures=True)
+            reap_marked(self.leak_mark)
+            pool.shutdown(wait=True)
+            raise
+        pool.shutdown(wait=True)
+        return overall
+
+    def finish(self, overall: int) -> int:
+        """收尾: 真实治理根守卫汇总(并发 = 整轮前后各一次全局快照, 此处拍后者) → 孤儿进程守卫汇总 → 用时 → 残留夹具报告(末尾)。"""
+        self.emit()
+        if self.parallel:
+            after = governance_snapshot(self.targets)
+            changed = snapshot_changes(self.snapshot, after)
+            self.snapshot = after
+            if self.isolation.active:
+                # 沙箱内测试写不进只读路径 → 整轮期间的变动只可能来自沙箱外的他方(门/顾问/别的项目): 只列不判红(F126 件③ info-only 语义)。
+                self.guard_concurrent += len(changed)
+                for c in changed:
+                    self.emit(f"[runall_discovery] 真实治理根守卫(信息): 沙箱({self.isolation.backend})生效, 整轮执行期间的变动来自沙箱外他方写入, 不判红: {c}")
+                self.emit(f"[runall_discovery] 真实治理根守卫汇总(沙箱 {self.isolation.backend} 生效, 仅信息; 并发 jobs={self.jobs}, 整轮前后各一次快照): "
+                         f"同时段他方写入 {self.guard_concurrent} 处(不判红); 测试直接写只读路径已在沙箱内当场失败并归各文件")
+            else:
+                if changed:
+                    overall = 1
+                    self.guard_changes = len(changed)
+                    for c in changed:
+                        self.emit(f"[runall_discovery] 真实治理根守卫: 整轮(并发 jobs={self.jobs}, 无沙箱)前后真实治理根变动: {c}")
+                    self.emit(f"✗ 真实治理根守卫: 并发轮前后真实治理根变动 {len(changed)} 处(无沙箱, 并发下无法归因到单文件; 定位请用 --jobs 1) FAIL")
+                self.emit(f"[runall_discovery] 真实治理根守卫汇总(无沙箱, 并发 jobs={self.jobs}, 整轮前后各一次快照): 整轮前后变动 {self.guard_changes} 处"
+                          + ("(无变动)" if not self.guard_changes else " → 红: 并发下无法归因到单文件(--jobs 1 串行 = 每文件快照 + 单独重跑归因)"))
+        else:
+            if self.isolation.active:
+                self.emit(f"[runall_discovery] 真实治理根守卫汇总(沙箱 {self.isolation.backend} 生效, 仅信息): 同时段他方写入 {self.guard_concurrent} 处(不判红); "
+                          "测试直接写只读路径已在沙箱内当场失败并归各文件")
+            else:
+                self.emit(f"[runall_discovery] 真实治理根守卫汇总: 测试所致变动 {self.guard_changes} 处"
+                          + ("" if self.guard_changes else "(无测试写入真实治理根)")
+                          + f"; 同时段他方写入(重跑未复现, 不计) {self.guard_concurrent} 处")
+        self.emit(f"[runall_discovery] 孤儿进程守卫汇总: 泄漏进程 {self.leaks_total} 个" + ("" if self.leaks_total else "(无带本轮标记的存活进程)"))
+        self.emit(f"[runall_discovery] 用时 {time.monotonic() - self.started:.0f}s(并发度 jobs={self.jobs}, 来源 {self.jobs_source}; "
+                  f"执行 {len(self.plan['to_run'])} 个文件)")
+        for line in fixture_residual_report(self.run_id):  # AIPOS-F265 件②: 总结末尾报残留夹具进程(有 / 无)
+            self.emit(line)
+        return overall
+
+
+def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None, guard_env: Mapping[str, str] | None = None,
+        jobs: int | None = None, jobs_source: str | None = None) -> int:
     """guard_env: 真实治理根守卫解析 home 根所用环境(缺省 = 执行器自身 os.environ, 即测试子进程隔离之前的真实环境)。
     AIPOS-F126: 隔离声明取 contract["isolation"](workspace_config.project_test_contract / default_test_contract 的结果键;
-    缺 = config.schema 缺省)。只读路径 = 守卫同一梯解析的 home 根 + 被守卫 git 仓根(runall_isolation.protected_paths)。"""
+    缺 = config.schema 缺省)。只读路径 = 守卫同一梯解析的 home 根 + 被守卫 git 仓根(runall_isolation.protected_paths)。
+    AIPOS-F315: jobs = 文件级并发度。None = 1(串行: 程序化 / 嵌套调用一律串行, 不读环境变量——测试子进程的隔离环境本就剥掉 LYBRA_*,
+    外层并发度不该漏进嵌套执行); 命令行入口 main 传 resolve_jobs 决议值(--jobs N > LYBRA_RUNALL_JOBS > CPU 自适应)。
+    1 = 精确串行回退路径; >1 = 线程池并发(每文件独立 HOME + 文件级孤儿进程守卫标记, 输出按计划顺序整段写出, 见 _Round)。"""
     from tools.aipos_cli import runall_isolation
     from tools.aipos_cli.workspace_config import default_test_contract
 
     out = out or sys.stdout
+    given = jobs is not None
+    jobs = parse_jobs(str(jobs), source="jobs") if given else 1
+    if jobs_source is None:
+        jobs_source = "参数 jobs" if given else "程序化调用缺省(串行)"
+    parallel = jobs > 1
     plan = build_plan(repo_root, runall_rel, contract)
 
     def emit(text: str = "") -> None:
@@ -551,10 +819,8 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
     emit(f"[runall_discovery] 式样 {plan['globs']}(来源 {plan['globs_source']}); 发现 {len(plan['discovered'])} 个测试文件, "
          f"执行 {len(plan['to_run'])}, 声明排除 {len(plan['file_excluded'])} 个文件 + {len(plan['node_excluded'])} 个节点, "
          f"已知存量失败声明 {len(plan['known_failures'])} 条")
-    overall = 0
     for problem in plan["problems"]:
         emit(f"✗ 声明行失效: {problem}")
-        overall = 1
     for target, reason in sorted({**plan["file_excluded"], **plan["node_excluded"]}.items()):
         emit(f"⊘ 未执行(声明 exclude): {target} —— {reason}")
     targets = governance_guard_targets(os.environ if guard_env is None else guard_env)
@@ -580,112 +846,31 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
         emit(f"✗ 隔离声明 mode={isolation.declared.get('mode')} 不可用, 不跑测试(改声明 auto / none 或补齐该后端) FAIL")
         return 1
     if isolation.active:
-        emit(f"[runall_discovery] 真实治理根守卫: 沙箱({isolation.backend})生效 → 快照只作信息输出(列同时段他方写入, 永不判红, 不重跑归因); "
-             "测试直接写只读路径在沙箱内当场失败, 归本文件")
-    snapshot = governance_snapshot(targets)
-    guard_changes = 0
-    guard_concurrent = 0
-    leaks_total = 0
+        if parallel:
+            emit(f"[runall_discovery] 真实治理根守卫: 沙箱({isolation.backend})生效 → 快照只作信息输出(并发 jobs={jobs}: 整轮前后各一次全局快照, "
+                 "列同时段他方写入, 永不判红, 不重跑归因); 测试直接写只读路径在沙箱内当场失败, 归本文件")
+        else:
+            emit(f"[runall_discovery] 真实治理根守卫: 沙箱({isolation.backend})生效 → 快照只作信息输出(列同时段他方写入, 永不判红, 不重跑归因); "
+                 "测试直接写只读路径在沙箱内当场失败, 归本文件")
+    elif parallel:
+        emit(f"[runall_discovery] 真实治理根守卫: 无沙箱 + 并发 jobs={jobs} → 整轮前后各拍一次全局快照, 有变动即红(并发下无法归因到单文件; "
+             "定位单文件用 --jobs 1 = 每文件快照 + 单独重跑归因)")
+    emit(f"[runall_discovery] 并发度: jobs={jobs}(来源 {jobs_source}); "
+         + ("文件级并发执行: 每文件独立 HOME 与孤儿进程守卫标记, 输出按计划顺序整段写出" if parallel else "串行执行(精确回退路径)"))
+    env_base = _child_env(home, leak_mark)
+    env_base[FIXTURE_RUN_ENV] = run_id  # AIPOS-F265: 夹具助手据此打本轮登记标签
+    round_ = _Round(repo_root, plan, env_base, Path(home), leak_mark=leak_mark, run_id=run_id, isolation=isolation,
+                    targets=targets, out=out, jobs=jobs, jobs_source=jobs_source)
 
     def _on_sigterm(signum: int, _frame: Any) -> None:
         # AIPOS-F118: 被上游终止(finalize 合并后回归超时先 SIGTERM 整组)时, 在跑的测试子进程在独立会话里、上游 killpg 够不着——
         # 清理与文件结束后的孤儿收尸同一实现(reap_marked: 带本轮标记的存活进程一律 SIGKILL), 不另设进程组登记。
-        reap_marked(leak_mark)
-        terminate_pids([pid for pid, _cmd in processes_with_env(f"{FIXTURE_TAG_ENV}={run_id}:", prefix=True)])  # AIPOS-F265: 本轮登记夹具
+        round_.stop()
         raise SystemExit(128 + signum)
 
     previous_handler = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
-        env = _child_env(home, leak_mark)
-        env[FIXTURE_RUN_ENV] = run_id  # AIPOS-F265: 夹具助手据此打本轮登记标签
-        for path in plan["to_run"]:
-            emit()
-            emit(f"── {path} {_RULE}")
-            runner = runner_for(path)
-            if runner is None:
-                emit(f"无执行器(文件名不命中 {[p for p, _r in RUNNERS]}); 补执行器或在清单 exclude 并写理由")
-                emit(f"✗ {path} FAIL")
-                overall = 1
-                continue
-            node_excludes = [t for t in plan["node_excluded"] if t.startswith(path + "::")]
-            cmd = _command(path, runner, node_excludes)
-            rc, output = _run(cmd, repo_root, env, isolation)
-            if runner == "pytest" and rc == PYTEST_NO_TESTS_COLLECTED:
-                emit("[runall_discovery] pytest 未收集到用例 → 脚本式夹具, 以 python3 直跑")
-                runner = "script"
-                cmd = [sys.executable, path]
-                rc, output = _run(cmd, repo_root, env, isolation)
-            emit(output.rstrip("\n"))
-            ok, notes = judge(path, runner, rc, output, plan["known_failures"])
-            if isolation.active and rc != 0:
-                hits = [str(p) for p in isolation.protected if str(p) in output]
-                denied = [err for err in WRITE_DENIED_ERRORS if err in output]
-                if hits and denied:
-                    notes.append(f"隔离: 本文件失败输出含只读路径 {hits} 与写拒错误 {denied}(沙箱当场拦下写真实根, 归本文件)")
-            leaked = reap_marked(leak_mark)
-            if leaked:
-                ok = False
-                leaks_total += len(leaked)
-                notes += [f"孤儿进程守卫: 测试结束后仍存活(逃出进程组收尸), 已 SIGKILL: pid {pid} {line}" for pid, line in leaked]
-            after = governance_snapshot(targets)
-            before_file = snapshot
-            changed = snapshot_changes(snapshot, after)
-            snapshot = after
-            if changed and isolation.active:
-                # AIPOS-F126 件③: 沙箱内测试写不进只读路径 → 期间变动只可能来自沙箱外的他方(门/顾问/别的项目), 只列不判红, 不重跑。
-                guard_concurrent += len(changed)
-                notes += [f"真实治理根守卫(信息): 沙箱({isolation.backend})生效, 本文件执行期间的变动来自沙箱外他方写入, 不判红: {c}"
-                          for c in changed]
-            elif changed:
-                # 时间窗归因复核: 单独重跑本文件一次(测试结果不计, 只看守卫), 前后再快照。在首轮同一落点复现 = 本文件所致 → 红;
-                # 不复现 / 只在他处变动 = 同时段他方(门/顾问)的正常写入 → 照列不判红(判定 attribute_rerun, AIPOS-F124 件④)。
-                _rc_again, _out_again = _run(cmd, repo_root, env, isolation)
-                leaked_again = reap_marked(leak_mark)
-                if leaked_again:
-                    ok = False
-                    leaks_total += len(leaked_again)
-                    notes += [f"孤儿进程守卫(复核重跑): 已 SIGKILL: pid {pid} {line}" for pid, line in leaked_again]
-                again = governance_snapshot(targets)
-                rerun_keys = changed_keys(snapshot, again)
-                rerun_line = dict(zip(rerun_keys, snapshot_changes(snapshot, again)))
-                mine, elsewhere = attribute_rerun(changed_keys(before_file, after), rerun_keys)
-                snapshot = again
-                if mine:
-                    ok = False
-                    guard_changes += len(mine)
-                    notes += [f"真实治理根守卫: 本文件执行期间真实治理根变动: {c}" for c in changed]
-                    notes += [f"真实治理根守卫: 单独重跑本文件复现变动(判为本文件所致): {rerun_line[k]}" for k in mine]
-                    guard_concurrent += len(elsewhere)
-                    notes += [f"真实治理根守卫: 单独重跑期间他处变动(落点与本文件首轮变动不重合) → 判为同时段他方写入, 不计本文件: "
-                              f"{rerun_line[k]}" for k in elsewhere]
-                elif elsewhere:
-                    guard_concurrent += len(changed) + len(elsewhere)
-                    notes += [f"真实治理根守卫: 本文件执行期间有变动, 单独重跑未在同一落点复现 → 判为同时段他方写入(门/顾问), 不计本文件: {c}"
-                              for c in changed]
-                    notes += [f"真实治理根守卫: 单独重跑期间他处变动(落点与本文件首轮变动不重合) → 判为同时段他方写入, 不计本文件: "
-                              f"{rerun_line[k]}" for k in elsewhere]
-                else:
-                    guard_concurrent += len(changed)
-                    notes += [f"真实治理根守卫: 本文件执行期间有变动, 单独重跑未复现 → 判为同时段他方写入(门/顾问), 不计本文件: {c}"
-                              for c in changed]
-            for note in notes:
-                emit(f"[runall_discovery] {note}")
-            if ok:
-                emit(f"✓ {path} PASS")
-            else:
-                emit(f"✗ {path} FAIL")
-                overall = 1
-        emit()
-        if isolation.active:
-            emit(f"[runall_discovery] 真实治理根守卫汇总(沙箱 {isolation.backend} 生效, 仅信息): 同时段他方写入 {guard_concurrent} 处(不判红); "
-                 "测试直接写只读路径已在沙箱内当场失败并归各文件")
-        else:
-            emit(f"[runall_discovery] 真实治理根守卫汇总: 测试所致变动 {guard_changes} 处"
-                 + ("" if guard_changes else "(无测试写入真实治理根)")
-                 + f"; 同时段他方写入(重跑未复现, 不计) {guard_concurrent} 处")
-        emit(f"[runall_discovery] 孤儿进程守卫汇总: 泄漏进程 {leaks_total} 个" + ("" if leaks_total else "(无带本轮标记的存活进程)"))
-        for line in fixture_residual_report(run_id):  # AIPOS-F265 件②: 总结末尾报残留夹具进程(有 / 无)
-            emit(line)
+        return round_.finish(round_.run_all(initial=1 if plan["problems"] else 0))
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
         isolation.close()
@@ -693,17 +878,23 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
             shutil.rmtree(home)
         except OSError as exc:  # 清理失败出声, 不吞
             print(f"[runall_discovery] 警告: 临时 HOME {home} 未能清理: {exc}", file=sys.stderr)
-    return overall
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AIPOS-F109: run-all 自动发现执行器")
+    parser = argparse.ArgumentParser(description="AIPOS-F109: run-all 自动发现执行器(AIPOS-F315: --jobs 文件级并发)")
     parser.add_argument("--runall", required=True, help="测试清单文件(相对产品仓根; = 项目 test_contract.runall_path)")
     parser.add_argument("--repo-root", default=".", help="产品仓根(缺省 cwd)")
     parser.add_argument("--governance-root", help="治理根: 给了按项目 project.json test_contract 取式样, 否则取 config.schema 缺省")
     parser.add_argument("--list", action="store_true", help="只打印执行计划(发现集/排除/已知失败), 不执行")
     parser.add_argument("--isolation", help="AIPOS-F126: 本次指定隔离 mode(值域 = config.schema test_contract.isolation.mode), 覆盖声明")
+    parser.add_argument("--jobs", help="AIPOS-F315: 文件级并发度(1..6 的整数; 1 = 串行回退路径)。缺省读环境变量 LYBRA_RUNALL_JOBS, "
+                        "再缺省按 CPU 数自适应 min(6, max(1, cpu_count // 2)); 非法值 = 不跑测试, 退出码 1")
     args = parser.parse_args(argv)
+    try:
+        jobs, jobs_source = resolve_jobs(args.jobs)
+    except ValueError as exc:  # fail-closed: 并发度非法 = 一个测试都不跑, 不猜不退化为缺省
+        print(f"✗ {exc} FAIL", flush=True)
+        return 1
     from tools.aipos_cli.workspace_config import apply_isolation_override, default_test_contract, project_test_contract
 
     repo_root = Path(args.repo_root).resolve()
@@ -721,7 +912,7 @@ def main(argv: list[str] | None = None) -> int:
         for problem in plan["problems"]:
             print(f"problem\t{problem}")
         return 1 if plan["problems"] or not plan["discover"] else 0
-    return run(repo_root, args.runall, contract)
+    return run(repo_root, args.runall, contract, jobs=jobs, jobs_source=jobs_source)
 
 
 if __name__ == "__main__":

@@ -318,5 +318,18 @@ def test_item4_timestamped_polluter_still_red(tmp_path):
 
 
 def test_item4_runner_uses_single_attribution():
-    fn = _fn("tools/aipos_cli/runall_discovery.py", "run")
-    assert "attribute_rerun" in _calls(fn)
+    """AIPOS-F315: 每文件归因复核从 run() 移入 _Round._per_file_guard(串行 / 并发同一定义; 串行路径 run() → _Round.run_all → execute → _per_file_guard)。
+    判据不变: 执行器的归因只走唯一实现 attribute_rerun, 且串行执行确实经过 _per_file_guard。"""
+    tree = ast.parse((REPO_ROOT / "tools/aipos_cli/runall_discovery.py").read_text(encoding="utf-8"))
+    calls = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            calls |= _calls(node)
+        elif isinstance(node, ast.ClassDef) and node.name == "_Round":
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef):
+                    calls |= _calls(item)
+    assert "attribute_rerun" in calls
+    round_class = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_Round")
+    execute = next(m for m in round_class.body if isinstance(m, ast.FunctionDef) and m.name == "execute")
+    assert "_per_file_guard" in _calls(execute)
