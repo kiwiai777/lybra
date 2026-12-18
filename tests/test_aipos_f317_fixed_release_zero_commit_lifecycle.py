@@ -729,9 +729,10 @@ class TestActualEntryExecuteDerivedAction:
         self._claimed_card(vrig, with_deployment=False)
         result = self._thin_shell_return(gov)
         assert result["ok"] is False and result["exit_code"] != 0, result
-        output = str(result.get("output") or "")
-        assert "has no commits relative to main" in output, result  # the original guard sentence stays
-        assert "DEPLOY_RECORD_MISSING" in output and nr.fixed_release_declaration()["reject_category"] in output, result  # + the predicate's reasons / exits
+        assert "has no commits relative to main" in str(result.get("output") or ""), result  # the original guard sentence stays
+        message = str(result.get("message") or "")  # + the predicate's reasons and the declared exits travel with the refusal
+        assert "DEPLOY_RECORD_MISSING" in message and nr.fixed_release_declaration()["reject_category"] in message, result
+        assert str(nr.fixed_release_declaration()["exits"]) in message, result
         assert f90._records(gov, "returns", TASK) == []
         assert (gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md").is_file()
 

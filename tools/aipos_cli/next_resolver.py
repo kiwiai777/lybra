@@ -8194,10 +8194,10 @@ def _execute_derived_action(
                 return {
                     "ok": False,
                     "action_type": "return",
-                    "message": "return 阻塞: 分支无提交",
+                    "message": f"return 阻塞: 分支无提交: {_detail}",  # 判据拒因与出口随命令输出自带(AIPOS-F317)
                     "command": command,
                     "exit_code": 1,
-                    "output": f"Branch {card_branch_name(task_id)} has no commits relative to {card_base_branch()}. Cannot return without commits. {_detail}",
+                    "output": f"Branch {card_branch_name(task_id)} has no commits relative to {card_base_branch()}. Cannot return without commits.",
                 }
 
     # AIPOS-F78 件③: return/verdict 步经产物入口(artifact_ingest.ingest_task_artifact): 读项目声明落点找 Return/裁决报告,

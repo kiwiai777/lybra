@@ -1895,7 +1895,7 @@
       },
       "fixed_release_zero_commit": {
         "description": "AIPOS-F317(12-18 ski SKI-017 实撞: task_mode=config 的固定版本受控发布卡, lane.repo 指向产品仓 → 建卡分支, 卡面只要求 lybra release plan → apply → verify 不写一行工程代码 → 卡分支零提交; 产物入口预演 PASS、实际 return 在 execute_derived_action 被「分支无提交」拒, 正式交回落不了盘): 固定发布零提交卡的交回 / 审计 / finalize / 结案契约——预演与实际入口、门交回自检⑤、next 派生 finalize、finalize 全问唯一判据 next_resolver.fixed_release_zero_commit_eligible, 不给 config 模式全局豁免, 普通零提交卡照旧拒。",
-        "single_implementation": "tools/aipos_cli.next_resolver.fixed_release_zero_commit_eligible(governance_root, task_id, card_frontmatter, return_frontmatter) → {eligible, evidence, reasons}",
+        "single_implementation": "tools/aipos_cli/next_resolver.fixed_release_zero_commit_eligible(governance_root, task_id, card_frontmatter, return_frontmatter) → {eligible, evidence, reasons}",
         "eligible_conditions": [
           "① task_mode 不写产品仓源码(enums.schema task_mode.values[].writes_product_repo=false; 非固定候选 / 审计模式)且卡面 lane.paths 未声明写路径(声明改源码的卡恒不适用)",
           "② 卡建卡分支(card_needs_worktree 唯一判据)且分支当前相对基线零提交(有提交的卡走正常合入, 恒不适用)",
