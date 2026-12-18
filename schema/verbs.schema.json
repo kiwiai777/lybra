@@ -13372,7 +13372,13 @@
           "<harness>": "pi",
           "<zone>": "production",
           "<handoff_id>": "handoff_PROJ-1_20261218_083650_abcd1234",
-          "<summary>": "Platform API rate limit hit"
+          "<summary>": "Platform API rate limit hit",
+          "<阻塞摘要>": "Platform API rate limit hit",
+          "<解决摘要>": "Rate limit resolved by upgrading plan",
+          "<总顾问实例>": "ops.lybra.kiwiai-dev",
+          "<交接ID>": "handoff_PROJ-1_20261218_083650_abcd1234",
+          "<home根>": "/home/kiwi/ai-project-os",
+          "<治理根>": "/home/kiwi/ai-project-os/2_projects/lybra"
         },
         "texts": {
           "zh": {
@@ -13391,7 +13397,32 @@
               "project_advisor_rebind": "项目顾问换绑",
               "master_rebind_owner_only": "总顾问换绑(仅 Owner)",
               "tier3_owner_confirm": "Tier3 确认(仅 Owner)",
-              "offline_revoke": "离线撤销(仅 Owner)"
+              "offline_revoke": "离线撤销(仅 Owner)",
+              "advisor_handoff": {
+                "title": "跨顾问交接",
+                "items": [
+                  {
+                    "key": "handoff_write_escalation",
+                    "label": "阻塞升级写交接"
+                  },
+                  {
+                    "key": "handoff_write_resolved",
+                    "label": "解阻写交接"
+                  },
+                  {
+                    "key": "handoff_list_pending",
+                    "label": "查未签收交接"
+                  },
+                  {
+                    "key": "handoff_list_cross_project",
+                    "label": "跨项目查交接"
+                  },
+                  {
+                    "key": "handoff_ack",
+                    "label": "签收交接"
+                  }
+                ]
+              }
             },
             "access": {
               "read": "只读",
@@ -13426,7 +13457,32 @@
               "project_advisor_rebind": "project-advisor rebind",
               "master_rebind_owner_only": "master rebind (Owner only)",
               "tier3_owner_confirm": "Tier3 confirm (Owner only)",
-              "offline_revoke": "offline revocation (Owner only)"
+              "offline_revoke": "offline revocation (Owner only)",
+              "advisor_handoff": {
+                "title": "Cross-advisor handoff",
+                "items": [
+                  {
+                    "key": "handoff_write_escalation",
+                    "label": "Write escalation handoff"
+                  },
+                  {
+                    "key": "handoff_write_resolved",
+                    "label": "Write resolved handoff"
+                  },
+                  {
+                    "key": "handoff_list_pending",
+                    "label": "List pending handoffs"
+                  },
+                  {
+                    "key": "handoff_list_cross_project",
+                    "label": "Cross-project handoff list"
+                  },
+                  {
+                    "key": "handoff_ack",
+                    "label": "Acknowledge handoff"
+                  }
+                ]
+              }
             },
             "access": {
               "read": "read-only",
