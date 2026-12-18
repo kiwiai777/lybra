@@ -78,8 +78,9 @@ def valid_to_roles() -> list[str]:
 # ---------------------------------------------------------------------------
 
 def _handoffs_root(governance_root: Path) -> Path:
-    """交接记录根目录: <governance_root>/5_tasks/records/handoffs/"""
-    return governance_root / "5_tasks" / "records" / "handoffs"
+    """交接记录根目录: 经 record_writer.record_dir 解析(AIPOS-F109 件①)"""
+    from tools.aipos_cli.record_writer import record_dir
+    return record_dir(governance_root, "handoffs")
 
 
 def _task_handoffs_dir(governance_root: Path, task_id: str) -> Path:
