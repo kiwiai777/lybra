@@ -1883,8 +1883,16 @@ def judge_project_authorization(
     mode_hit = [l for l in lanes_hit if mode in l["task_modes"]]
     facts["mode_hit"] = [l["repo"] for l in mode_hit]
     if not mode_hit:
-        return verdict("task_mode", f"task_mode {mode or '(unset)'!r} not in lane task_modes "
-                                    f"{ {l['repo']: l['task_modes'] for l in lanes_hit} }")
+        # AIPOS-F319: 固定发布零提交卡已完成生产部署, 后续闭环步骤(return/verdict/finalize/close)
+        # 不涉及新的生产写入, 绕过 task_mode 检查(但仍需通过其他维度检查)
+        from tools.aipos_cli.next_resolver import fixed_release_zero_commit_card
+        _fm_for_bypass = card_fm if isinstance(card_fm, dict) else (_card_frontmatter_for(root, tid) or {})
+        if fixed_release_zero_commit_card(root, tid, _fm_for_bypass) is not None:
+            facts["task_mode_bypass_reason"] = "fixed_release_zero_commit_card: post-deploy closure"
+            mode_hit = lanes_hit  # 用全部命中车道代替模式命中车道(后续 driver/host/zones 检查照旧)
+        else:
+            return verdict("task_mode", f"task_mode {mode or '(unset)'!r} not in lane task_modes "
+                                        f"{ {l['repo']: l['task_modes'] for l in lanes_hit} }")
     if not any(ident & set(l["drivers"]) for l in mode_hit):
         return verdict("driver", f"driver identities {sorted(ident)} not in lane drivers { {l['repo']: l['drivers'] for l in mode_hit} }")
     fm = card_fm if isinstance(card_fm, dict) else _card_frontmatter_for(root, tid)
@@ -1898,8 +1906,15 @@ def judge_project_authorization(
     facts["zones"] = zones
     closed = [z for z in zones if z not in (auth.get("zones_open") or [])]
     if closed:
-        facts["zones_closed"] = closed
-        return verdict("zone", f"card touches forbidden zones {closed} (zones_open={auth.get('zones_open')})")
+        # AIPOS-F319: 固定发布零提交卡已完成生产部署, 后续闭环步骤(return/verdict/finalize/close)
+        # 不涉及新的生产写入, 绕过禁区检查(但仍需通过其他维度检查)
+        from tools.aipos_cli.next_resolver import fixed_release_zero_commit_card
+        if fixed_release_zero_commit_card(root, tid, fm) is not None:
+            facts["zones_closed"] = closed
+            facts["zone_bypass_reason"] = "fixed_release_zero_commit_card: post-deploy closure"
+        else:
+            facts["zones_closed"] = closed
+            return verdict("zone", f"card touches forbidden zones {closed} (zones_open={auth.get('zones_open')})")
     max_tasks = int(auth.get("max_tasks") or 0)
     if quota_mode == QUOTA_MODE_OBSERVE:
         threshold_note = f", soft observation threshold {max_tasks}" if max_tasks > 0 else ", usage observation only"

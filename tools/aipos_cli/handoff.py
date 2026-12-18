@@ -172,6 +172,7 @@ def write_handoff(
 
     # 构造 frontmatter
     metadata: dict[str, Any] = {
+        "record_type": "handoff",
         "handoff_id": handoff_id,
         "task_id": task_id,
         "kind": kind,
@@ -420,6 +421,7 @@ def ack_handoff(
     ack_path = task_dir / ack_filename
 
     metadata: dict[str, Any] = {
+        "record_type": "handoff_ack",
         "handoff_id": handoff_id,
         "task_id": task_id,
         "acked_by": actor,

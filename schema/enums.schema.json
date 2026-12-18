@@ -261,6 +261,14 @@
         {
           "value": "claim_identity_correction",
           "description": "AIPOS-F308: 已认领任务认领身份补正的不可变追加记录(records/claim_identity_corrections/<task_id>/corr_<ts>_<short>.md, 只追加不改史, 原卡 / 原认领记录 / 分支 / 工作树一律保留; `lybra queue fix-claim-identity --confirm` 写出; 声明 verbs.schema lybra_queue_fix_claim_identity 与 transitions.schema record_locations.kinds.claim_identity_corrections; 唯一实现 claim_identity.fix_claim_identity; 唯一有效身份推导 claim_identity.effective_claim_identity)"
+        },
+        {
+          "value": "handoff",
+          "description": "AIPOS-F319: 任务交接记录(records/handoffs/<task_id>/handoff_*.md; `lybra handoff write` 写出; 声明 config.schema file_declarations.handoff)"
+        },
+        {
+          "value": "handoff_ack",
+          "description": "AIPOS-F319: 任务交接确认记录(records/handoffs/<task_id>/ack_*.md; `lybra handoff ack` 写出; 声明 config.schema file_declarations.handoff_ack)"
         }
       ]
     },
