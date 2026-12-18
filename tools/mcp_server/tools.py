@@ -7206,7 +7206,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
             "properties": {
                 "delegate_instance": {"type": "string", "description": "Target lybra-advisor instance (lybra-advisor.<project>.<host>)."},
                 "projects": {"type": "array", "items": {"type": "string"}, "description": "Covered projects (or ['*'])."},
-                "allowed_ops": {"type": "array", "items": {"type": "string"}, "description": "Tier1/2 ops the delegate may perform (default: all Tier1/2 ops declared in verbs.schema lybra_owner_delegation)."},
+                "allowed_ops": {"type": "array", "items": {"type": "string"}, "description": "Tier1/2 ops the delegate may perform (default: all Tier1/2 ops declared in verbs.schema lybra_owner_delegation). AIPOS-F316: an Owner credential may additionally list ops.owner_grantable_tier3 (grant_open_forbidden_zone) so the delegate opens forbidden zones without a Tier3 challenge; an advisor asking for it = DELEGATION_TIER3_OP_OWNER_ONLY."},
                 "expires_at": {"type": "string", "description": "Optional expiry, ISO 8601 (unparseable = DELEGATION_EXPIRES_AT_INVALID)."},
                 "owner_intent_ref": {"type": "string", "description": "Owner intent summary (three-factor provenance; credential_guard checked)."},
                 "delegation_id": {"type": "string", "description": "Existing delegation id to revise / expand."},

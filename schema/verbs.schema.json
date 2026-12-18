@@ -8820,7 +8820,7 @@
       }
     },
     "lybra_owner_delegation": {
-      "description": "AIPOS-F303 (P3-1, P0-B): Formal lybra-advisor role and Owner graded delegation — declarative delegation archive, deterministic gate verification (Tier1/2 delegated execution with three-factor provenance; Tier3 one-time challenge requiring Owner credential confirmation), and offline immediate local revocation.",
+      "description": "AIPOS-F303 (P3-1, P0-B): Formal lybra-advisor role and Owner graded delegation — declarative delegation archive, deterministic gate verification (Tier1/2 delegated execution with three-factor provenance; Tier3 one-time challenge requiring Owner credential confirmation), and offline immediate local revocation. AIPOS-F316(Owner 2026-12-18 裁定): 件① Owner 签发委托时可显式授予 ops.owner_grantable_tier3(当前仅 grant_open_forbidden_zone; CLI 一键 = --full-project-authority), 受托凭该 op 执行开放禁区不经 Tier3 挑战(tier=delegated_tier3, 三要素追溯不变), 未显式授予 = 缺省仍 Tier3 挑战(零回归); Tier3 op 只能由 Owner 签发时授予, 顾问自申请扩权(DELEGATION_EXPAND 挑战)仍限 Tier1/2。件② owner delegate issue / rebind 与 owner confirm 薄壳取门凭据的确定性顺序(命中即停): 显式 --connection-json > (a) --workspace-root 给出时 <workspace_root>/.lybra/connection.json > (b) cwd 工位文件 > (c) --home-root 下自动发现工位 connection.json(open_gate_client.discover_connection_json; 同门地址时优先取 home 级, 不同门地址一律拒 = gate_connection_ambiguous)。件③ challenge_ttl_seconds 900 → 3600(一次性挑战仍绑定 op / 参数摘要 / 委托修订, 只放宽 Owner 确认的时间窗)。",
       "phase": "control",
       "surface": [
         "cli"
@@ -8832,7 +8832,7 @@
       "id_prefix": "deleg_",
       "challenge_id_prefix": "chal_",
       "revision_file_template": "r{revision:04d}.md",
-      "challenge_ttl_seconds": 900,
+      "challenge_ttl_seconds": 3600,
       "trace_fields": [
         "delegate_actor",
         "owner_intent_ref",
@@ -8871,7 +8871,25 @@
           "owner_credential_rotate",
           "owner_credential_revoke",
           "safety_override"
-        ]
+        ],
+        "owner_grantable_tier3": [
+          "grant_open_forbidden_zone"
+        ],
+        "owner_grantable_tier3_note": "AIPOS-F316 件①: Owner(门侧 is_owner_credential)签发 / 修订委托时可显式写进 allowed_ops 的 Tier3 op 子集(须同时列在 ops.tier3)。受托持有效委托且 allowed_ops 含该 op → check_delegated_op 直接放行(tier=delegated_tier3, 不造挑战, 三要素追溯 delegate_actor / owner_intent_ref / delegation_id 照写); 未显式授予 = 仍走 Tier3 一次性挑战(零回归)。非 Owner(受托顾问扩权申请)带该 op = DELEGATION_TIER3_OP_OWNER_ONLY, 不建挑战; 不在 ops.tier1_2 ∪ owner_grantable_tier3 的 op = DELEGATION_OP_NOT_ALLOWED(不变)。其它 Tier3 op(delegation_expand / owner_credential_* / safety_override)不可授予。"
+      },
+      "full_project_authority": {
+        "description": "AIPOS-F316 件①: `lybra owner delegate issue --delegate <实例> --projects <项目|*> --owner-intent-ref <意图> --full-project-authority` = allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(与 --ops 互斥 = 用法错 exit 2; --projects 仍须显式给出, 可给 *); 缺省(不给该旗标 / 不给 --ops grant_open_forbidden_zone)= 仅 Tier1/2, 开放禁区仍 Tier3 挑战。同一旗标也挂在 `lybra owner delegate rebind`(返工 F-2): 新委托 allowed_ops 同样一键置为全集, 其余字段照旧继承旧委托(不给 = 继承旧 ops, 零回归), 同一实现不另开。",
+        "commands": [
+          "lybra owner delegate issue",
+          "lybra owner delegate rebind"
+        ],
+        "cli_flag": "--full-project-authority",
+        "ops_from": [
+          "ops.tier1_2",
+          "ops.owner_grantable_tier3"
+        ],
+        "mutually_exclusive_with": "--ops",
+        "single_implementation": "tools/aipos_cli/owner_delegation.full_project_authority_ops"
       },
       "gate_verbs": {
         "lybra_owner_delegation_issue_dry_run": "签发 / 修订(Owner 全量; 受托顾问仅就自己名下委托申请扩权 → Tier3 挑战)",
@@ -8904,7 +8922,7 @@
         "delegated_mode_note": "受托代位(lybra-advisor + 有效委托): 记录 / 回执写 driver_mode + delegation_id, session continue 的 authorization_ref = 委托 ID"
       },
       "rebind": {
-        "description": "AIPOS-F306 件③: `lybra owner delegate rebind --from-delegation <旧ID> --to-instance <新lybra-advisor实例> --owner-intent-ref <原因>`(缺省预演零写入, --confirm 经门两跳) = 撤销旧委托 + 签发新委托(新档记 rebound_from=旧 ID, 继承旧档 projects / allowed_ops / expires_at, 显式参数可覆盖) + 新受托接入指引。只认 Owner 凭据(门侧 is_owner_credential; 核心实现再核一次, lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER 零写入零撤销); 目标须 lybra-advisor 角色类; 新旧受托同实例 = REBIND_SAME_INSTANCE; --no-revoke-old = 只签新不撤旧。凭据永不落指引(只按名引用)。",
+        "description": "AIPOS-F306 件③: `lybra owner delegate rebind --from-delegation <旧ID> --to-instance <新lybra-advisor实例> --owner-intent-ref <原因>`(缺省预演零写入, --confirm 经门两跳) = 撤销旧委托 + 签发新委托(新档记 rebound_from=旧 ID, 继承旧档 projects / allowed_ops / expires_at, 显式参数可覆盖) + 新受托接入指引。只认 Owner 凭据(门侧 is_owner_credential; 核心实现再核一次, lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER 零写入零撤销); 目标须 lybra-advisor 角色类; 新旧受托同实例 = REBIND_SAME_INSTANCE; --no-revoke-old = 只签新不撤旧。--full-project-authority(AIPOS-F316, 与 --ops 互斥 = 用法错 exit 2)= 新委托 allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(新受托开禁区免 Tier3 挑战; Owner-only 不变, 门侧与核心实现仍核 Owner); --ops 亦可显式列 Owner 可授予 Tier3 op。凭据永不落指引(只按名引用)。",
         "single_implementation": "tools/aipos_cli/owner_delegation.rebind_delegation",
         "inherits_from_old": [
           "projects",
@@ -8922,7 +8940,7 @@
         "inbox_decide": "同 grant_sign(inbox decide 同一门动词)",
         "enroll_code": "门动词 lybra_enroll_code_dry_run/_confirm + lybra_roles_enroll_code(check_delegated_op; 禁签 owner / lybra-advisor 类)",
         "delegation_expand": "门动词 lybra_owner_delegation_issue_dry_run/_confirm(受托顾问扩自己名下委托 → Tier3 挑战 → Owner 确认 → 带 challenge_id 重跑; 返工 F-1/F-2: 非 active 委托一律 DELEGATION_REVOKED / 零写入, 既有委托不属于调用方 = DELEGATION_EXPAND_SELF_ONLY, 挑战绑定 base_revision, 撤销同步置 superseded)",
-        "grant_open_forbidden_zone": "门动词 lybra_owner_decision_record_dry_run/_confirm → Tier3 挑战(预演即出 challenge_id, 确认后带 --challenge-id 重跑; 返工 F-3: 摘要绑定规范化完整 payload)",
+        "grant_open_forbidden_zone": "门动词 lybra_owner_decision_record_dry_run/_confirm → 缺省 Tier3 挑战(预演即出 challenge_id, 确认后带 --challenge-id 重跑; 返工 F-3: 摘要绑定规范化完整 payload); AIPOS-F316 件①: 委托 allowed_ops 显式含本 op(Owner 签发时授予 / --full-project-authority)= 直接放行 tier=delegated_tier3, 零挑战",
         "project_new": "声明覆盖、无门执法点: `lybra project new` 为本地脚手架(AIPOS-F216 已删门动词), 委托对它只作意图记录, 不拦截",
         "queue_recover": "声明覆盖、无门执法点: 本版无 queue recover 命令(队列修复走既有 queue repair 路径, 不在委托面)",
         "project_advance": "AIPOS-F306: 无独立门动词, 执法点 = 代位驱动入口本地核(owner_delegation.resolve_driver_delegation 唯一判定): lybra loop 起跑前(loop_driver.run_loop, 拒 = exit 4 not_derivable 零写入)与 lybra session continue 第 2 步(session_control.continue_session, 拒 = SESSION_CONTINUE_UNAUTHORIZED 零写入零拉起); 通过后下游账务动词仍走各自动词的门侧 scope / 信封执法, 本 op 不绕过任何门检查",
@@ -8947,6 +8965,7 @@
         "DELEGATION_ISSUE_REQUIRES_OWNER",
         "DELEGATION_EXPIRES_AT_INVALID",
         "DELEGATION_EXPAND_SELF_ONLY",
+        "DELEGATION_TIER3_OP_OWNER_ONLY",
         "REBIND_REQUIRES_OWNER",
         "REBIND_SAME_INSTANCE",
         "CREDENTIAL_LEAK_REFUSED"
@@ -8976,6 +8995,7 @@
           "DELEGATION_ISSUE_REQUIRES_OWNER": "签发 Owner 委托只能由 Owner 凭据执行（当前角色：{role} 被拒）。",
           "CREDENTIAL_LEAK_REFUSED": "输入字段 {field} 疑似包含凭据/密钥，已拒绝落盘。",
           "issue_preview": "委托签发预演（零写入；加 --confirm 落盘）：id={delegation_id} delegate={delegate} projects={projects} ops={ops}",
+          "full_project_authority_conflict": "--full-project-authority 与 --ops 互斥：前者一键把允许操作置为 Tier1/2 ∪ {tier3_ops}；要自定义范围请只用 --ops（含 {tier3_ops} 时只能由 Owner 签发）。",
           "issue_confirmed": "已签发 Owner 委托：{delegation_id}（修订 r{revision:04d}）→ {delegate}，覆盖项目={projects}。",
           "revoke_preview": "委托撤销预演（零写入）：id={delegation_id} reason={reason}",
           "revoke_confirmed": "已本地即时撤销委托：{delegation_id}（修订 r{revision:04d}，不依赖门/网络）。",
@@ -8989,6 +9009,7 @@
           "challenges_empty": "当前 home 根下无挑战记录。",
           "DELEGATION_EXPIRES_AT_INVALID": "委托到期时间无法解析（ISO 8601，例 2026-12-31T00:00:00Z）：{value}",
           "DELEGATION_EXPAND_SELF_ONLY": "顾问只能申请扩权自己名下的委托（delegation_id={delegation_id} 不属于当前实例）。",
+          "DELEGATION_TIER3_OP_OWNER_ONLY": "Tier3 操作 {op} 只能由 Owner 在签发 / 修订委托时显式授予（--ops {op} 或 --full-project-authority）；顾问不得自申请（当前角色：{role} 被拒）。",
           "REBIND_REQUIRES_OWNER": "委托改绑只能由 Owner 凭据执行（当前角色：{role} 被拒）；lybra-advisor 不得自改绑。",
           "REBIND_SAME_INSTANCE": "改绑目标实例 {to_instance} 与原受托实例相同，拒绝改绑。",
           "rebind_preview": "委托改绑预演（零写入；加 --confirm 经门落盘）：{from_delegation}（受托 {from_delegate}）→ {to_instance}；继承 projects={projects} ops={ops} expires_at={expires_at}{revoke_note}",
@@ -9002,7 +9023,9 @@
           "rebind_keep_note": "；旧委托保留（--no-revoke-old）",
           "rebind_old_revoked": " {from_delegation} 已同步撤销",
           "rebind_old_kept": "保留未撤销（--no-revoke-old）",
-          "gate_connection_missing": "未找到门连接文件 {path}（取 {role} 凭据所需）；请改用 --connection-json 指向工位 .lybra/connection.json。授权写入只经门，不做本地自断。",
+          "gate_connection_missing": "未找到门连接文件 {path}（取 {role} 凭据所需）；请在工位目录下执行，或给 --workspace-root <工作区根> 优先用其 .lybra/connection.json，或给 --home-root <home根> 自动发现其下工位的 .lybra/connection.json，或改用 --connection-json 显式指定。授权写入只经门，不做本地自断。",
+          "gate_connection_discovered": "已自动发现门连接文件 {path}（--home-root 下工位 {role} 凭据，按名引用）。",
+          "gate_connection_ambiguous": "--home-root 下发现多份门连接文件且门地址不一致：{paths}；请用 --connection-json 指定其一（授权写入只经门，不做本地自断）。",
           "gate_credential_unreadable": "无法从 {path} 读取 {role} 凭据：{error}",
           "gate_address_unresolved": "门地址未声明，无法触门：{error}",
           "gate_unreachable": "门不可达（{gate_url}）：{error}；授权写入只经门，未做本地自断。撤销委托可离线：lybra owner delegate revoke。",
@@ -9027,6 +9050,7 @@
           "DELEGATION_ISSUE_REQUIRES_OWNER": "Issuing an Owner delegation requires an Owner credential (role {role} refused).",
           "CREDENTIAL_LEAK_REFUSED": "Field {field} contains suspected credential material and was refused.",
           "issue_preview": "Delegation issue preview (zero writes; pass --confirm to write): id={delegation_id} delegate={delegate} projects={projects} ops={ops}",
+          "full_project_authority_conflict": "--full-project-authority and --ops are mutually exclusive: the former sets the allowed ops to Tier1/2 plus {tier3_ops} in one step; to customize the scope use --ops only ({tier3_ops} can only be granted by the Owner).",
           "issue_confirmed": "Issued Owner delegation: {delegation_id} (rev r{revision:04d}) -> {delegate}, projects={projects}.",
           "revoke_preview": "Delegation revoke preview (zero writes): id={delegation_id} reason={reason}",
           "revoke_confirmed": "Revoked delegation locally and immediately: {delegation_id} (rev r{revision:04d}, offline).",
@@ -9040,6 +9064,7 @@
           "challenges_empty": "No challenges found under home root.",
           "DELEGATION_EXPIRES_AT_INVALID": "Delegation expiry is not parseable (ISO 8601, e.g. 2026-12-31T00:00:00Z): {value}",
           "DELEGATION_EXPAND_SELF_ONLY": "An advisor may only expand a delegation it holds itself (delegation_id={delegation_id} belongs to another instance).",
+          "DELEGATION_TIER3_OP_OWNER_ONLY": "Tier3 op {op} can only be granted explicitly by the Owner when issuing or revising a delegation (--ops {op} or --full-project-authority); an advisor must never request it for itself (role {role} refused).",
           "REBIND_REQUIRES_OWNER": "Rebinding a delegation requires an Owner credential (role {role} refused); a lybra-advisor must never rebind itself.",
           "REBIND_SAME_INSTANCE": "Rebind target {to_instance} is the same as the current delegate; rebind refused.",
           "rebind_preview": "Delegation rebind preview (zero writes; pass --confirm to write via the gate): {from_delegation} (delegate {from_delegate}) -> {to_instance}; inherits projects={projects} ops={ops} expires_at={expires_at}{revoke_note}",
@@ -9053,7 +9078,9 @@
           "rebind_keep_note": "; old delegation kept (--no-revoke-old)",
           "rebind_old_revoked": " {from_delegation} revoked in the same step",
           "rebind_old_kept": " kept, not revoked (--no-revoke-old)",
-          "gate_connection_missing": "Gate connection file not found: {path} (needed for the {role} credential); pass --connection-json pointing at the station .lybra/connection.json. Authorizing writes go through the gate only; no local self-assertion.",
+          "gate_connection_missing": "Gate connection file not found: {path} (needed for the {role} credential); run from a station directory, or pass --workspace-root <workspace root> to prefer its .lybra/connection.json, or pass --home-root <home root> to auto-discover a station .lybra/connection.json beneath it, or pass --connection-json explicitly. Authorizing writes go through the gate only; no local self-assertion.",
+          "gate_connection_discovered": "Gate connection file auto-discovered: {path} (station {role} credential under --home-root, referenced by name only).",
+          "gate_connection_ambiguous": "Several gate connection files with different gate addresses found under --home-root: {paths}; pass --connection-json to pick one (authorizing writes go through the gate only, no local self-assertion).",
           "gate_credential_unreadable": "Cannot read the {role} credential from {path}: {error}",
           "gate_address_unresolved": "Gate address is not declared, gate unreachable: {error}",
           "gate_unreachable": "Gate unreachable ({gate_url}): {error}; authorizing writes go through the gate only, nothing was self-asserted locally. Revoking a delegation works offline: lybra owner delegate revoke.",
@@ -9323,7 +9350,7 @@
         }
       },
       "agent_entry": {
-        "description": "AIPOS-F307 件②(P4-2 Personal Agent 自描述入口): `lybra overview --view agent-entry` 的声明单源 = Personal Agent(如 Dot)接入 Lybra 的清单: 技能(skill_name / skill_relpath, 分发声明 distribution.schema distributions[lybra-master-advisor-skills])+ 角色 role + 驱动模式 driver_mode + 边界 boundaries(布尔表, 文案在 texts.boundaries)+ 规范化命令模板 capabilities(按组: cross_project_query 跨项目查询 / delegated_advance 代位推进 / session_continue 会话续接 / route_model 路由与模型 / project_advisor_rebind 项目顾问换绑 / master_rebind_owner_only 总顾问换绑 / tier3_owner_confirm Tier3 确认 / offline_revoke 离线撤销; 每条 argv = 执行形; 写能力另给 preview_argv = 预演形(带 --dry-run 或缺省预演, 先预演后执行; loop 这类本无两跳旗标的子命令以 no_preview_reason 点名); access ∈ access_modes)。视图 data = 本块原样 + capabilities 每条当场在 aipos_cli.build_parser 核验 parse_ok(argv 与 preview_argv 都可解析; 占位按 parse_values 覆以条目 values 替换)/ delegation_flag(该子命令带 --delegation-id = 受托路径可用)+ 动态附带 home_root / active_delegation_count(owner_delegation.list_delegations(home_root, status=active) 只计数, 不含受托内容与凭据)/ board_retirement{mode, default_no_board, replacement_entry, replacement_agent}(board_retirement 声明)/ skill_exists(代码仓内 skill_relpath 是否存在)/ all_parse_ok。只读: 不连门、不取凭据值、不写任何根; 声明缺键 / 结构不合 / 占位未登记 / en 含 CJK = SchemaLoadError(不猜)。",
+        "description": "AIPOS-F307 件②(P4-2 Personal Agent 自描述入口): `lybra overview --view agent-entry` 的声明单源 = Personal Agent(如 Dot)接入 Lybra 的清单: 技能(skill_name / skill_relpath, 分发声明 distribution.schema distributions[lybra-master-advisor-skills])+ 角色 role + 驱动模式 driver_mode + 边界 boundaries(布尔表, 文案在 texts.boundaries)+ 规范化命令模板 capabilities(按组: cross_project_query 跨项目查询 / delegated_advance 代位推进 / session_continue 会话续接 / route_model 路由与模型 / project_advisor_rebind 项目顾问换绑 / master_rebind_owner_only 总顾问换绑 / tier3_owner_confirm Tier3 确认 / offline_revoke 离线撤销; 每条 argv = 执行形; 写能力另给 preview_argv = 预演形(带 --dry-run 或缺省预演, 先预演后执行; loop 这类本无两跳旗标的子命令以 no_preview_reason 点名); access ∈ access_modes)。视图 data = 本块原样 + capabilities 每条当场在 aipos_cli.build_parser 核验 parse_ok(argv 与 preview_argv 都可解析; 占位按 parse_values 覆以条目 values 替换)/ delegation_flag(该子命令带 --delegation-id = 受托路径可用)+ 动态附带 home_root / active_delegation_count(owner_delegation.list_delegations(home_root, status=active) 只计数, 不含受托内容与凭据)/ board_retirement{mode, default_no_board, replacement_entry, replacement_agent}(board_retirement 声明)/ skill_exists(代码仓内 skill_relpath 是否存在)/ all_parse_ok。只读: 不连门、不取凭据值、不写任何根; 声明缺键 / 结构不合 / 占位未登记 / en 含 CJK = SchemaLoadError(不猜)。AIPOS-F316(Owner 2026-12-18 裁定): 只追加——边界 tier3_open_zone_only_when_owner_granted(开禁区仅当 Owner 显式授予)+ 代位推进组能力 project_grant_sign_open_zone(受托 `project grant sign --open-zone <zone>`: 受托 allowed_ops 含 ops.owner_grantable_tier3 时一步到位, 否则 TIER3_CHALLENGE_REQUIRED 交 Owner 组), 占位 <task_mode> / <subagent_instance> / <host> / <harness> / <zone> 登记 parse_values; 技能正文同步「受托开禁区」节。",
         "skill_name": "lybra-master-advisor",
         "skill_relpath": "agents/skills/lybra-master-advisor/SKILL.md",
         "distribution_id": "lybra-master-advisor-skills",
@@ -9337,7 +9364,8 @@
           "project_advisor_rebind_via_enroll_code": true,
           "master_advisor_rebind_owner_only": true,
           "stop_on_delegation_revoked": true,
-          "never_read_or_echo_credentials": true
+          "never_read_or_echo_credentials": true,
+          "tier3_open_zone_only_when_owner_granted": true
         },
         "access_modes": ["read", "delegated", "owner_only"],
         "capabilities": {
@@ -9354,7 +9382,8 @@
             {"key": "loop_step", "argv": ["loop", "--task-id", "<task_id>", "--max-steps", "<max_steps>", "--actor", "<advisor_instance>", "--json", "--workspace-root", "<governance_root>"], "access": "delegated", "no_preview_reason": "loop 无 --dry-run / --confirm 两跳: --max-steps 1 = 单步即停(先 loop status 看状态, 推完再看)"},
             {"key": "queue_rework", "preview_argv": ["queue", "rework", "--task-id", "<task_id>", "--actor", "<advisor_instance>", "--verdict-ref", "<verdict_ref>", "--focus-items", "<focus_items_json>", "--acceptance-criteria", "<acceptance_json>", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["queue", "rework", "--task-id", "<task_id>", "--actor", "<advisor_instance>", "--verdict-ref", "<verdict_ref>", "--focus-items", "<focus_items_json>", "--acceptance-criteria", "<acceptance_json>", "--confirm", "--workspace-root", "<governance_root>"], "access": "delegated"},
             {"key": "audit_classify", "argv": ["audit", "classify", "--task-id", "<task_id>", "--json", "--workspace-root", "<governance_root>"], "access": "read"},
-            {"key": "loop_note", "preview_argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--json", "--workspace-root", "<governance_root>"], "argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--confirm", "--json", "--workspace-root", "<governance_root>"], "access": "delegated"}
+            {"key": "loop_note", "preview_argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--json", "--workspace-root", "<governance_root>"], "argv": ["loop", "note", "--task-id", "<task_id>", "--ask", "<ask>", "--owner-reason", "<tier1_key>", "--actor", "<advisor_instance>", "--confirm", "--json", "--workspace-root", "<governance_root>"], "access": "delegated"},
+            {"key": "project_grant_sign_open_zone", "preview_argv": ["project", "grant", "sign", "<project>", "--grant-lane", "<repo>", "--task-mode", "<task_mode>", "--driver", "<subagent_instance>", "--host", "<host>", "--launch-harness", "<harness>", "--open-zone", "<zone>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--dry-run", "--workspace-root", "<governance_root>"], "argv": ["project", "grant", "sign", "<project>", "--grant-lane", "<repo>", "--task-mode", "<task_mode>", "--driver", "<subagent_instance>", "--host", "<host>", "--launch-harness", "<harness>", "--open-zone", "<zone>", "--owner-intent-ref", "<owner_ref>", "--delegation-id", "<delegation_id>", "--token-role", "lybra-advisor", "--confirm", "--workspace-root", "<governance_root>"], "access": "delegated", "requires": "grant_open_forbidden_zone in the active delegation allowed_ops (Owner-granted via --full-project-authority or --ops); without it the gate answers TIER3_CHALLENGE_REQUIRED and the challenge goes to the Owner (tier3_owner_confirm)"}
           ],
           "session_continue": [
             {"key": "session_inspect", "argv": ["session", "inspect", "--task-id", "<task_id>", "--json", "--workspace-root", "<governance_root>"], "access": "read"},
@@ -9409,7 +9438,12 @@
           "<delegation_id>": "dlg-fixture-1",
           "<ttl>": "86400",
           "<challenge_id>": "chs-fixture-1",
-          "<reason>": "delegate instance retired"
+          "<reason>": "delegate instance retired",
+          "<task_mode>": "code",
+          "<subagent_instance>": "exec.proj.host",
+          "<host>": "host",
+          "<harness>": "pi",
+          "<zone>": "production"
         },
         "texts": {
           "zh": {
@@ -9443,7 +9477,8 @@
               "project_advisor_rebind_via_enroll_code": "项目顾问换绑 = enroll-code",
               "master_advisor_rebind_owner_only": "总顾问换绑仅 Owner",
               "stop_on_delegation_revoked": "受托被撤即停",
-              "never_read_or_echo_credentials": "不读取 / 不回显凭据"
+              "never_read_or_echo_credentials": "不读取 / 不回显凭据",
+              "tier3_open_zone_only_when_owner_granted": "开禁区仅当 Owner 显式授予(否则 Tier3 挑战交 Owner)"
             }
           },
           "en": {
@@ -9477,7 +9512,8 @@
               "project_advisor_rebind_via_enroll_code": "project advisor rebind via enroll-code",
               "master_advisor_rebind_owner_only": "master advisor rebind is Owner-only",
               "stop_on_delegation_revoked": "stop on DELEGATION_REVOKED",
-              "never_read_or_echo_credentials": "never read or echo credentials"
+              "never_read_or_echo_credentials": "never read or echo credentials",
+              "tier3_open_zone_only_when_owner_granted": "open forbidden zones only when Owner-granted (otherwise the Tier3 challenge goes to the Owner)"
             }
           }
         }
