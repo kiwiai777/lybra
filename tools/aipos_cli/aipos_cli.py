@@ -4151,6 +4151,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # handoff write
     handoff_write_parser = handoff_subparsers.add_parser("write", help="Write a handoff record (append-only)")
+    handoff_write_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
     handoff_write_parser.add_argument("--task-id", required=True, help="Task ID")
     handoff_write_parser.add_argument("--kind", required=True, help="Handoff kind (escalation/blocker_resolved/cross_host_artifact/grant_updated)")
     handoff_write_parser.add_argument("--from-actor", required=True, help="Sender actor")
@@ -4161,26 +4162,28 @@ def build_parser() -> argparse.ArgumentParser:
     handoff_write_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
     handoff_write_parser.add_argument("--confirm", action="store_true", help="Persist the handoff record")
     handoff_write_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_write_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+    handoff_write_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
 
     # handoff list
     handoff_list_parser = handoff_subparsers.add_parser("list", help="List handoff records")
+    handoff_list_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
     handoff_list_parser.add_argument("--task-id", help="Filter by task ID")
     handoff_list_parser.add_argument("--to-role", help="Filter by target role")
     handoff_list_parser.add_argument("--pending-only", action="store_true", help="Only show unacknowledged handoffs")
     handoff_list_parser.add_argument("--home-root", help="Cross-project aggregation root")
     handoff_list_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_list_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+    handoff_list_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
 
     # handoff ack
     handoff_ack_parser = handoff_subparsers.add_parser("ack", help="Acknowledge a handoff record")
+    handoff_ack_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
     handoff_ack_parser.add_argument("--handoff-id", required=True, help="Handoff ID to acknowledge")
     handoff_ack_parser.add_argument("--actor", required=True, help="Acknowledging actor")
     handoff_ack_parser.add_argument("--note", help="Optional note")
     handoff_ack_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
     handoff_ack_parser.add_argument("--confirm", action="store_true", help="Persist the acknowledgment")
     handoff_ack_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_ack_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+    handoff_ack_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
 
     # AIPOS-F71: lybra next — 唯一推导实现(合并 turn-advancer + next-step)
     next_parser = subparsers.add_parser("next", help="AIPOS-F71: 推导下一步(唯一实现)。无参=项目级扫描;--task-id=单卡")

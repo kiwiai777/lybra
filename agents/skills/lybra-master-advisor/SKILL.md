@@ -72,21 +72,21 @@ lybra loop note --task-id <卡ID> --ask "<要定什么>" --owner-reason <第一�
 
 ```bash
 # 阻塞升级
-lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<阻塞摘要>" --dry-run
-lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<阻塞摘要>" --confirm
+lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<摘要>" --dry-run
+lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<摘要>" --confirm
 
 # 阻塞解决
-lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind blocker_resolved --from-actor <总顾问实例> --to-role project-advisor --summary "<解决摘要>" --confirm
+lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind blocker_resolved --from-actor <总顾问实例> --to-role project-advisor --summary "<摘要>" --confirm
 
 # 查未签收交接
-lybra handoff list --workspace-root <治理根> --task-id <卡ID> --pending-only --json
+lybra --workspace-root <治理根> handoff list --task-id <卡ID> --pending-only --json
 lybra handoff list --home-root <home根> --pending-only --json  # 跨项目聚合
 
 # 签收
-lybra handoff ack --workspace-root <治理根> --handoff-id <交接ID> --actor <总顾问实例> --confirm
+lybra --workspace-root <治理根> handoff ack --handoff-id <handoff_id> --actor <总顾问实例> --confirm
 
 # next 自动透出未签收回执
-lybra next --task-id <卡ID> --json  # 结果含 pending_handoffs
+lybra --workspace-root <治理根> next --task-id <卡ID> --json  # 结果含 pending_handoffs
 ```
 
 - `handoff write --kind escalation`: 阻塞升级, 通知上级顾问或 Owner。
