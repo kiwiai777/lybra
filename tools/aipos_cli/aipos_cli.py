@@ -4145,6 +4145,43 @@ def build_parser() -> argparse.ArgumentParser:
     home_git_init_parser.add_argument("--project", help="Init at <home>/<project> instead of the home root (topology B); default is workspace-level (topology A)")
     home_git_init_parser.add_argument("--actor", default=default_actor, help="Commit identity actor; defaults to $USER or owner")
 
+    # AIPOS-F318: lybra handoff — 跨顾问结构化交接回执协议
+    handoff_parser = subparsers.add_parser("handoff", help="AIPOS-F318: 跨顾问结构化交接回执(write/list/ack)")
+    handoff_subparsers = handoff_parser.add_subparsers(dest="handoff_command")
+
+    # handoff write
+    handoff_write_parser = handoff_subparsers.add_parser("write", help="Write a handoff record (append-only)")
+    handoff_write_parser.add_argument("--task-id", required=True, help="Task ID")
+    handoff_write_parser.add_argument("--kind", required=True, help="Handoff kind (escalation/blocker_resolved/cross_host_artifact/grant_updated)")
+    handoff_write_parser.add_argument("--from-actor", required=True, help="Sender actor")
+    handoff_write_parser.add_argument("--to-role", required=True, help="Target role (project-advisor/lybra-advisor/owner)")
+    handoff_write_parser.add_argument("--summary", required=True, help="One-line summary")
+    handoff_write_parser.add_argument("--evidence", help="Evidence JSON (optional)")
+    handoff_write_parser.add_argument("--next-action", help="Suggested next action (optional)")
+    handoff_write_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
+    handoff_write_parser.add_argument("--confirm", action="store_true", help="Persist the handoff record")
+    handoff_write_parser.add_argument("--json", action="store_true", help="Output JSON")
+    handoff_write_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+
+    # handoff list
+    handoff_list_parser = handoff_subparsers.add_parser("list", help="List handoff records")
+    handoff_list_parser.add_argument("--task-id", help="Filter by task ID")
+    handoff_list_parser.add_argument("--to-role", help="Filter by target role")
+    handoff_list_parser.add_argument("--pending-only", action="store_true", help="Only show unacknowledged handoffs")
+    handoff_list_parser.add_argument("--home-root", help="Cross-project aggregation root")
+    handoff_list_parser.add_argument("--json", action="store_true", help="Output JSON")
+    handoff_list_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+
+    # handoff ack
+    handoff_ack_parser = handoff_subparsers.add_parser("ack", help="Acknowledge a handoff record")
+    handoff_ack_parser.add_argument("--handoff-id", required=True, help="Handoff ID to acknowledge")
+    handoff_ack_parser.add_argument("--actor", required=True, help="Acknowledging actor")
+    handoff_ack_parser.add_argument("--note", help="Optional note")
+    handoff_ack_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
+    handoff_ack_parser.add_argument("--confirm", action="store_true", help="Persist the acknowledgment")
+    handoff_ack_parser.add_argument("--json", action="store_true", help="Output JSON")
+    handoff_ack_parser.add_argument("--lang", dest="global_lang", choices=["zh", "en"], help="Output language")
+
     # AIPOS-F71: lybra next — 唯一推导实现(合并 turn-advancer + next-step)
     next_parser = subparsers.add_parser("next", help="AIPOS-F71: 推导下一步(唯一实现)。无参=项目级扫描;--task-id=单卡")
     next_parser.add_argument("--task-id", help="Task ID to resolve (omit for project scan)")
@@ -8578,6 +8615,115 @@ def main(argv: list[str] | None = None) -> int:
         from tools.aipos_cli.loop_driver import run_loop_cli
         return run_loop_cli(args)
 
+    if args.command == "handoff":
+        from tools.aipos_cli.handoff import write_handoff, list_handoffs, ack_handoff
+        from tools.aipos_cli.i18n import resolve_language
+
+        try:
+            ws_root = _find_repo_root_for_args(args)
+            json_mode = getattr(args, "json", False)
+            lang = resolve_language(args)
+            subcmd = getattr(args, "handoff_command", None)
+
+            if subcmd == "write":
+                evidence = None
+                if args.evidence:
+                    try:
+                        evidence = json.loads(args.evidence)
+                    except json.JSONDecodeError as exc:
+                        print(f"Error: --evidence JSON parse error: {exc}", file=sys.stderr)
+                        return 1
+                confirm = getattr(args, "confirm", False)
+                try:
+                    result = write_handoff(
+                        Path(ws_root),
+                        task_id=args.task_id,
+                        kind=args.kind,
+                        from_actor=args.from_actor,
+                        to_role=args.to_role,
+                        summary=args.summary,
+                        evidence=evidence,
+                        next_action=getattr(args, "next_action", None),
+                        confirm=confirm,
+                    )
+                except ValueError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
+                    return 1
+                if json_mode:
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                else:
+                    from tools.aipos_cli.handoff import _text
+                    if result["dry_run"]:
+                        print(_text("write_dry_run", lang))
+                        if result.get("preview"):
+                            print(result["preview"])
+                    else:
+                        print(f"{_text('write_done', lang)}: {result['handoff_id']}")
+                        if result.get("path"):
+                            print(f"  {_text('write_path', lang)}: {result['path']}")
+                return 0
+
+            elif subcmd == "list":
+                home_root = getattr(args, "home_root", None)
+                items = list_handoffs(
+                    Path(ws_root),
+                    task_id=getattr(args, "task_id", None),
+                    to_role=getattr(args, "to_role", None),
+                    pending_only=getattr(args, "pending_only", False),
+                    home_root=Path(home_root) if home_root else None,
+                )
+                if json_mode:
+                    print(json.dumps({"handoffs": items, "count": len(items)}, indent=2, ensure_ascii=False))
+                else:
+                    from tools.aipos_cli.handoff import _text
+                    if not items:
+                        print(_text("list_empty", lang))
+                    else:
+                        print(f"{_text('list_title', lang)} ({_text('list_count', lang).format(count=len(items))}):")
+                        for item in items:
+                            acked_mark = " [acked]" if item.get("acked") else ""
+                            print(f"  - {item.get('handoff_id', '?')}: {item.get('kind', '?')} "
+                                  f"({item.get('from_actor', '?')} -> {item.get('to_role', '?')}){acked_mark}")
+                            print(f"    {item.get('summary', '')}")
+                return 0
+
+            elif subcmd == "ack":
+                confirm = getattr(args, "confirm", False)
+                try:
+                    result = ack_handoff(
+                        Path(ws_root),
+                        handoff_id=args.handoff_id,
+                        actor=args.actor,
+                        note=getattr(args, "note", None),
+                        confirm=confirm,
+                    )
+                except ValueError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
+                    return 1
+                if json_mode:
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                else:
+                    from tools.aipos_cli.handoff import _text
+                    if result.get("already_acked"):
+                        print(_text("ack_already", lang))
+                    elif result["dry_run"]:
+                        print(_text("ack_dry_run", lang))
+                        if result.get("preview"):
+                            print(result["preview"])
+                    else:
+                        print(f"{_text('ack_done', lang)}: {result['handoff_id']}")
+                        if result.get("path"):
+                            print(f"  {_text('write_path', lang)}: {result['path']}")
+                return 0
+
+            else:
+                handoff_parser.print_help()
+                return 1
+
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
     if args.command == "next":
         from tools.aipos_cli.next_resolver import derive_next_step, scan_project_view, format_output, format_scan_output
 
@@ -8636,6 +8782,9 @@ def main(argv: list[str] | None = None) -> int:
                     ruling_lines = next_ruling_lines(Path(ws_root), args.task_id)
                     if ruling_lines:
                         result["owner_ruling"] = ruling_lines
+                    # AIPOS-F318: 该卡未签收交接回执(唯一判定 handoff.pending_handoffs_for_task)
+                    from tools.aipos_cli.handoff import pending_handoffs_for_task
+                    result["pending_handoffs"] = pending_handoffs_for_task(Path(ws_root), args.task_id)
                     print(format_output(result, json_mode=json_mode))
                     if ruling_lines and not json_mode:
                         print("\n".join(ruling_lines))

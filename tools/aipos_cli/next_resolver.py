@@ -7208,6 +7208,13 @@ def format_output(result: dict[str, Any], *, json_mode: bool = False) -> str:
             lines.append(f"Loop: 最近一次 loop 运行 {loop_end.get('run_id')} 于 {loop_end.get('ended_at')} 以 {loop_end.get('end_reason')} 结束"
                          f"(下一动作 {loop_end.get('action')}): {loop_end.get('detail')}")
             lines += [f"  {line}" for line in str(loop_end.get("hint") or "").splitlines()]
+    # AIPOS-F318: 未签收交接回执
+    pending = result.get("pending_handoffs") or []
+    if pending:
+        lines.append(f"Pending handoffs: {len(pending)}")
+        for h in pending:
+            lines.append(f"  - [{h.get('kind', '?')}] {h.get('handoff_id', '?')}: {h.get('summary', '')} "
+                         f"({h.get('from_actor', '?')} -> {h.get('to_role', '?')})")
 
     return "\n".join(lines)
 

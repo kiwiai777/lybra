@@ -66,7 +66,36 @@ lybra loop note --task-id <卡ID> --ask "<要定什么>" --owner-reason <第一�
 2. **不改写深度规划与架构**: 不改章程 / 声明 / 路线图正文, 不重写他人在办卡的需求; 只做推进、续接、返工落账、授权升级、实例换绑。
 3. 遇 `DELEGATION_REVOKED`(受托已撤)= 立即停, 不换路径再试(见第四节)。
 
-### 受托开禁区(仅当 Owner 显式授予; 否则仍走 Tier3 挑战)
+### 跨顾问交接(AIPOS-F318)
+
+**何时用**: 顾问间遇阻或解阻时, 把升级 / 解阻 / 跨机证据 / 授权变更写成结构化交接记录, Owner 只需说「已解决 / 继续」即可自动读回执核验并续跑。
+
+```bash
+# 阻塞升级
+lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<阻塞摘要>" --dry-run
+lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<阻塞摘要>" --confirm
+
+# 阻塞解决
+lybra handoff write --workspace-root <治理根> --task-id <卡ID> --kind blocker_resolved --from-actor <总顾问实例> --to-role project-advisor --summary "<解决摘要>" --confirm
+
+# 查未签收交接
+lybra handoff list --workspace-root <治理根> --task-id <卡ID> --pending-only --json
+lybra handoff list --home-root <home根> --pending-only --json  # 跨项目聚合
+
+# 签收
+lybra handoff ack --workspace-root <治理根> --handoff-id <交接ID> --actor <总顾问实例> --confirm
+
+# next 自动透出未签收回执
+lybra next --task-id <卡ID> --json  # 结果含 pending_handoffs
+```
+
+- `handoff write --kind escalation`: 阻塞升级, 通知上级顾问或 Owner。
+- `handoff write --kind blocker_resolved`: 阻塞解决, 通知项目顾问继续。
+- `handoff list --pending-only`: 只列未签收的交接; `--home-root` 可跨项目聚合(总顾问 Dot 一次巡检所有项目升级单)。
+- `handoff ack`: 签收交接(幂等, 已签收再签返回 `already_acked=True`)。
+- `lybra next --json` 自动透出该卡未签收回执 `pending_handoffs`, 收到 Owner「已解决 / 继续」即先查 `handoff list --pending-only` + `next` 核验前置后直接续跑并 `handoff ack`。
+
+## 受托开禁区(仅当 Owner 显式授予; 否则仍走 Tier3 挑战)
 
 **何时用**:`lybra owner delegate list --status active --json` 里你的受托 `allowed_ops` **含 `grant_open_forbidden_zone`**(Owner 签受托时用一键 `--full-project-authority` 或显式 `--ops grant_open_forbidden_zone` 授予)才算; 没有它 = 门侧照旧回 `TIER3_CHALLENGE_REQUIRED`, 你把 `<待确认ID>` 交 Owner(第四节), **不要**自己去申请把它加进受托(门侧拒: `DELEGATION_TIER3_OP_OWNER_ONLY`, 这个 op 只有 Owner 能签进受托)。
 
