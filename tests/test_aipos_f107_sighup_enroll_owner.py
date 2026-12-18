@@ -104,18 +104,19 @@ def test_item1_sighup_to_loop_kills_launched_group(tmp_path):
     proc, seen, log, gov = _start_loop(tmp_path, max_wait=120)
     pgid = int((log / f"{TASK}.pgid").read_text())
     assert f95._group_alive(pgid), "拉起的进程组应在跑"
-    before = f95._pgrep_fake()
+    fake = f95.fake_copy(tmp_path / "home")  # 子进程脚本里 setup_launch 落的副本(路径唯一 → 不扫到他方靶场的假 harness)
+    before = f95._pgrep_fake(fake)
     proc.send_signal(signal.SIGHUP)
     rest, err = proc.communicate(timeout=60)
     text = "\n".join(seen) + "\n" + rest
     _show("---- ① SIGHUP loop 输出原文 ----\n" + text + "\n---- stderr ----\n" + err)
     _show(f"[① SIGHUP] 发信号前 pgrep -af fake_harness:\n{before}")
-    assert str(f95.FAKE) in before and "--grandchild" in before  # 进程组含子 + 孙
+    assert str(fake) in before and "--grandchild" in before  # 进程组含子 + 孙
     assert proc.returncode == -signal.SIGHUP, (proc.returncode, err)  # 按该信号退出(不新增退出码)
     assert f"收到信号 {int(signal.SIGHUP)}, 已终止拉起的 harness 进程组" in err
     assert f"interrupted — loop 收到信号 {int(signal.SIGHUP)}" in text
     assert not f95._group_alive(pgid)
-    after = f95._pgrep_fake()
+    after = f95._pgrep_fake(fake)
     _show(f"[① SIGHUP] 之后 pgrep -af fake_harness: {after!r}")
     assert after == ""
     events = f95._events(gov, TASK)
@@ -126,8 +127,9 @@ def test_item1_sighup_to_loop_kills_launched_group(tmp_path):
 def test_item1_stdout_disconnected_then_sighup_no_orphan_no_crash(tmp_path):
     """ssh 断线形: 先断 stdout(读端关闭 → 写 EPIPE), 再到 SIGHUP → 照常清组、留痕、按 SIGHUP 退出, 无 Traceback。"""
     proc, seen, log, gov = _start_loop(tmp_path, max_wait=120)
+    fake = f95.fake_copy(tmp_path / "home")  # 子进程脚本里 setup_launch 落的副本(路径唯一)
     pgid = int((log / f"{TASK}.pgid").read_text())
-    before = f95._pgrep_fake()
+    before = f95._pgrep_fake(fake)
     proc.stdout.close()  # 输出端断开
     proc.send_signal(signal.SIGHUP)
     _out, err = proc.communicate(timeout=60)
@@ -136,7 +138,7 @@ def test_item1_stdout_disconnected_then_sighup_no_orphan_no_crash(tmp_path):
     assert proc.returncode == -signal.SIGHUP, (proc.returncode, err)
     assert "Traceback" not in err and "BrokenPipeError" not in err
     assert not f95._group_alive(pgid)
-    after = f95._pgrep_fake()
+    after = f95._pgrep_fake(fake)
     _show(f"[① 断开+SIGHUP] 之后 pgrep -af fake_harness: {after!r}")
     assert after == ""
     events = f95._events(gov, TASK)
@@ -147,6 +149,7 @@ def test_item1_stdout_disconnected_then_sighup_no_orphan_no_crash(tmp_path):
 def test_item1_stdout_disconnected_without_signal_cleans_up_on_timeout(tmp_path):
     """管道读端关闭而无信号: 输出写失败转静默丢弃, loop 继续按声明等待超时 → 清组 → 声明退出码(exit 3), 不崩不留孤儿。"""
     proc, _seen, log, gov = _start_loop(tmp_path, max_wait=3)
+    fake = f95.fake_copy(tmp_path / "home")  # 子进程脚本里 setup_launch 落的副本(路径唯一)
     pgid = int((log / f"{TASK}.pgid").read_text())
     proc.stdout.close()
     _out, err = proc.communicate(timeout=120)
@@ -155,7 +158,7 @@ def test_item1_stdout_disconnected_without_signal_cleans_up_on_timeout(tmp_path)
     assert proc.returncode == declared, (proc.returncode, declared, err)
     assert "Traceback" not in err and "BrokenPipeError" not in err
     assert not f95._group_alive(pgid)
-    after = f95._pgrep_fake()
+    after = f95._pgrep_fake(fake)
     _show(f"[① 断开无信号] 之后 pgrep -af fake_harness: {after!r}")
     assert after == ""
     assert any("harness_exit" in e and "outcome=timeout" in e for e in f95._events(gov, TASK))

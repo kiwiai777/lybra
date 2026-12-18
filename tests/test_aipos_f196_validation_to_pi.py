@@ -144,7 +144,7 @@ def vrig(rig, monkeypatch, tmp_path):  # noqa: F811
     rig.mac.mkdir(parents=True)
     rig.base = rig.mac / "scratch"
     yield rig
-    leftover = f95._pgrep_fake()
+    leftover = f95._pgrep_fake(rig.fake)
     assert leftover == "", f"残留假 harness 进程:\n{leftover}"
 
 

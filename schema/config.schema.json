@@ -1469,6 +1469,10 @@
         "description": "身份兜底层(最低优先级): identity_resolution.keys.role",
         "identity_key": "role"
       },
+      "LYBRA_RUNALL_JOBS": {
+        "type": "string",
+        "description": "AIPOS-F315: tests/run-all.sh 自动发现执行器(tools/aipos_cli/runall_discovery.py)的文件级并发度(--jobs N 未给时读取; 再缺省按 CPU 自适应 min(6, max(1, cpu_count // 2))); 正整数 1..6, 1 = 串行回退路径; 非法值 = 不跑测试、退出码 1(fail-closed, 唯一实现 runall_discovery.resolve_jobs)。只在 run-all 入口读, 程序化 / 嵌套调用 run() 一律串行; 测试子进程的隔离环境会剥掉本变量。"
+      },
       "LYBRA_SCHEMA_DIR": {
         "type": "string",
         "description": "治理仓 pre-commit 钩子定位 schema 目录(governance_guardrails.default_schema_dir / governance_commit 子进程)"

@@ -205,7 +205,7 @@ def test_item2_remote_hang_timeout_kills_remote_group_term_then_kill(lrig, monke
     assert not f95._group_alive(pgid)
     calls = [c["command"] for c in _ssh_calls(r.ssh_log)]
     assert [re.search(r"lybra-signal (\w+) ", c).group(1) for c in calls if "lybra-signal" in c] == ["TERM", "KILL"], calls
-    _show(f"[② 超时] 远端组 {pgid} 组内进程: {'有' if f95._group_alive(pgid) else '无'}; pgrep -af fake_harness: {f95._pgrep_fake()!r}")
+    _show(f"[② 超时] 远端组 {pgid} 组内进程: {'有' if f95._group_alive(pgid) else '无'}; pgrep -af fake_harness: {f95._pgrep_fake(lrig.fake)!r}")
     assert any("outcome=timeout" in e and "termination=sigkill" in e for e in f95._events(r.gov, TASK))
 
 
@@ -236,6 +236,7 @@ sys.exit(run_loop_cli(SimpleNamespace(task_id=f90.TASK, workspace_root=r.gov, en
 
 
 def test_item2_sighup_to_loop_kills_remote_group_via_ssh(tmp_path):
+    fake = f95.fake_copy(tmp_path / "home")  # 子进程脚本里 setup_launch 落的副本(路径唯一 → 不扫到他方靶场的假 harness)
     script = _SIGHUP_SCRIPT.format(repo=str(REPO_ROOT), tests=str(REPO_ROOT / "tests"), tmp=str(tmp_path))
     proc = subprocess.Popen([sys.executable, "-u", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             cwd=str(REPO_ROOT))
@@ -252,7 +253,7 @@ def test_item2_sighup_to_loop_kills_remote_group_via_ssh(tmp_path):
     assert log is not None and ssh_log is not None, seen
     pgid = int((log / f"{TASK}.pgid").read_text())
     assert f95._group_alive(pgid), "远端进程组应在跑"
-    before = f95._pgrep_fake()
+    before = f95._pgrep_fake(fake)
     proc.send_signal(signal.SIGHUP)  # ssh 断线 = SIGHUP
     rest, err = proc.communicate(timeout=90)
     text = "\n".join(seen) + "\n" + rest
@@ -263,7 +264,7 @@ def test_item2_sighup_to_loop_kills_remote_group_via_ssh(tmp_path):
     assert not f95._group_alive(pgid)
     commands = [c["command"] for c in _ssh_calls(ssh_log)]
     assert [re.search(r"lybra-signal (\w+) ", c).group(1) for c in commands if "lybra-signal" in c] == ["TERM", "KILL"], commands
-    after = f95._pgrep_fake()
+    after = f95._pgrep_fake(fake)
     _show(f"[② SIGHUP] 之后 pgrep -af fake_harness: {after!r}")
     assert after == ""
 

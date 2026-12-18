@@ -212,7 +212,7 @@ def _probe_harness(lrig, monkeypatch) -> None:
     probe = lrig.home / "nnp_probe.py"
     probe.write_text(_PROBE, encoding="utf-8")
     monkeypatch.setattr(autonomy_policy, "launchable_harnesses",
-                        lambda: {"pi": {"argv": [sys.executable, str(probe), str(f95.FAKE), "{kickoff}"], "events": "pi-json"}})
+                        lambda: {"pi": {"argv": [sys.executable, str(probe), str(lrig.fake), "{kickoff}"], "events": "pi-json"}})
 
 
 def _run(lrig, card: str) -> tuple[object, str]:

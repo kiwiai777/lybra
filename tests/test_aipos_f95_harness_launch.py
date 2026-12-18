@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -54,9 +55,16 @@ def _show(line: str) -> None:
     print(line, flush=True)
 
 
-def _pgrep_fake() -> str:
-    """`pgrep -af <假 harness 脚本绝对路径>`: 只匹配假 harness 进程(及其孙进程), 不误中命令行里含该词的 shell。"""
-    out = subprocess.run(["pgrep", "-af", str(FAKE)], capture_output=True, text=True)
+def fake_copy(home: Path) -> Path:
+    """本靶场的假 harness 副本路径(<home>/fake_harness.py; setup_launch 落盘)。AIPOS-F315: run-all 文件级并发下别的测试文件也在拉
+    tests/fake_harness.py, 残留断言若按仓内固定路径扫会把他方进程当成自己的残留(假红); 每个靶场用 tmp 目录下的副本, 路径唯一。"""
+    return home / "fake_harness.py"
+
+
+def _pgrep_fake(fake: Path) -> str:
+    """`pgrep -af <假 harness 脚本绝对路径>`: 只匹配经该路径拉起的假 harness 进程(及其孙进程), 不误中命令行里含该词的 shell。
+    fake = 本靶场副本路径(fake_copy / lrig.fake), 不传仓内固定路径(见 fake_copy)。"""
+    out = subprocess.run(["pgrep", "-af", str(fake)], capture_output=True, text=True)
     return out.stdout.strip()
 
 
@@ -131,8 +139,10 @@ def setup_launch(r: SimpleNamespace, mp: pytest.MonkeyPatch, *, grace: float = 1
     ws_exec = _workstation(r.home, r.gov, "probe-executor", "executor", EXEC)
     ws_audit = _workstation(r.home, r.gov, "probe-auditor", "auditor", AUDIT_CLAIMER)
     sync_fixture_workstations(mp, r.gov, ws_exec, ws_audit)  # AIPOS-F164: 拉起前章程核 = 最新
+    r.fake = fake_copy(r.home)
+    shutil.copyfile(FAKE, r.fake)  # AIPOS-F315: 本靶场副本(路径唯一 → 残留断言只见本靶场进程)
     mp.setattr(autonomy_policy, "launchable_harnesses",
-               lambda: {"pi": {"argv": [sys.executable, str(FAKE), "{kickoff}"], "events": "pi-json"}})
+               lambda: {"pi": {"argv": [sys.executable, str(r.fake), "{kickoff}"], "events": "pi-json"}})
     real_contract = loop_driver.load_loop_contract
 
     def short_contract(repo_root=None):
@@ -154,7 +164,7 @@ def lrig(rig, monkeypatch):  # noqa: F811
     for k, v in vars(extra).items():
         setattr(rig, k, v)
     yield rig
-    leftover = _pgrep_fake()
+    leftover = _pgrep_fake(rig.fake)
     assert leftover == "", f"残留假 harness 进程:\n{leftover}"
 
 
@@ -206,7 +216,7 @@ def test_item1_authorized_launch_executor_and_auditor_to_completed(lrig, monkeyp
     assert (lrig.gov / "5_tasks" / "queue" / "completed" / f"{TASK.lower()}.md").is_file()
     for name in (TASK, AUDIT):
         assert not _group_alive(int((lrig.log / f"{name}.pgid").read_text())), name
-    _show(f"[①/⑧] pgrep -af fake_harness: {_pgrep_fake()!r}")
+    _show(f"[①/⑧] pgrep -af fake_harness: {_pgrep_fake(lrig.fake)!r}")
 
 
 # ===========================================================================
@@ -289,7 +299,7 @@ def test_item3_hang_timeout_kills_group_and_item4_kickoff_bytes_equal_go_ts(lrig
     assert launch["outcome"] == "timeout" and launch["termination"] == "sigkill", launch
     pgid = int((lrig.log / f"{TASK}.pgid").read_text())
     assert pgid == launch["pgid"] and not _group_alive(pgid)
-    _show(f"[③ 挂起] pgid={pgid} 组内进程: {'有' if _group_alive(pgid) else '无'}; pgrep -af fake_harness: {_pgrep_fake()!r}")
+    _show(f"[③ 挂起] pgid={pgid} 组内进程: {'有' if _group_alive(pgid) else '无'}; pgrep -af fake_harness: {_pgrep_fake(lrig.fake)!r}")
     assert any("outcome=timeout" in e for e in _events(lrig.gov, TASK))
 
     # ④ 卡仍 claimed(执行体未交): 工位 my-tasks 输出 → go.ts planGo 发送文本 == 拉起时传入的 kickoff(逐字节)
@@ -331,7 +341,7 @@ def test_item3_early_exit_reports_stderr_tail_exit3(lrig, monkeypatch):
     launch = [s.launch for s in res.steps if s.launch and s.launch.get("launched")][0]
     assert launch["outcome"] == "early_exit" and launch["returncode"] == 7
     assert not _group_alive(int((lrig.log / f"{TASK}.pgid").read_text()))
-    _show(f"[③ 早退] pgrep -af fake_harness: {_pgrep_fake()!r}")
+    _show(f"[③ 早退] pgrep -af fake_harness: {_pgrep_fake(lrig.fake)!r}")
 
 
 _SIGTERM_SCRIPT = r"""
@@ -371,7 +381,8 @@ def test_item3_sigterm_to_loop_kills_launched_group(tmp_path):
     assert log is not None, seen
     pgid = int((log / f"{TASK}.pgid").read_text())
     assert _group_alive(pgid), "拉起的进程组应在跑"
-    before = _pgrep_fake()
+    fake = fake_copy(tmp_path / "home")  # 子进程脚本里 setup_launch 落的副本
+    before = _pgrep_fake(fake)
     proc.send_signal(signal.SIGTERM)
     rest, err = proc.communicate(timeout=60)
     text = "\n".join(seen) + "\n" + rest
@@ -380,7 +391,7 @@ def test_item3_sigterm_to_loop_kills_launched_group(tmp_path):
     assert proc.returncode == -signal.SIGTERM, (proc.returncode, err)
     assert "收到信号 15, 已终止拉起的 harness 进程组" in err and "interrupted — loop 收到信号 15" in text
     assert not _group_alive(pgid)
-    after = _pgrep_fake()
+    after = _pgrep_fake(fake)
     _show(f"[③ SIGTERM] 之后 pgrep -af fake_harness: {after!r}")
     assert after == ""
 
