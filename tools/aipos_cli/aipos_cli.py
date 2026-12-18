@@ -4294,7 +4294,12 @@ def build_parser() -> argparse.ArgumentParser:
     od_issue = owner_delegate_actions.add_parser("issue", help="Issue (or expand) an Owner delegation to a lybra-advisor instance (default preview; --confirm writes)")
     od_issue.add_argument("--delegate", required=True, help="Target lybra-advisor instance (e.g. lybra-advisor.<project>.<host>)")
     od_issue.add_argument("--projects", action="append", required=True, help="Covered projects (comma-separated, repeatable, or '*')")
-    od_issue.add_argument("--ops", action="append", default=None, help="Allowed Tier1/2 ops (comma-separated or repeatable; default all Tier1/2 ops)")
+    od_issue.add_argument("--ops", action="append", default=None, help="Allowed Tier1/2 ops (comma-separated or repeatable; default all Tier1/2 ops). AIPOS-F316: the Owner may also list grant_open_forbidden_zone (ops.owner_grantable_tier3) to let the delegate open forbidden zones without a Tier3 challenge")
+    od_issue.add_argument(
+        "--full-project-authority",
+        action="store_true",
+        help="AIPOS-F316: one-step full authority = allowed ops set to Tier1/2 plus owner-grantable Tier3 (grant_open_forbidden_zone; the delegate opens forbidden zones directly, no Tier3 challenge). Mutually exclusive with --ops; --projects still explicit ('*' allowed)",
+    )
     od_issue.add_argument("--expires-at", default=None, help="Optional expiry ISO8601 datetime")
     od_issue.add_argument("--owner-intent-ref", required=True, metavar="TEXT", help="Owner intent summary (checked by credential_guard)")
     od_issue.add_argument("--delegation-id", default=None, help="Optional existing delegation id (to expand/revise)")
@@ -4303,7 +4308,7 @@ def build_parser() -> argparse.ArgumentParser:
     od_issue.add_argument("--workspace-root", default=None, help="Workspace root (used to resolve home root when --home-root is omitted)")
     od_issue.add_argument("--actor", default="owner", help="Issuer actor (default owner)")
     od_issue.add_argument("--token-role", default="owner", help="Credential role presented to the gate for --confirm (default owner; the gate verifies identity, never self-asserted)")
-    od_issue.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json); --confirm goes through the gate two-phase")
+    od_issue.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json; AIPOS-F316: auto-discovered under --home-root when cwd has none); --confirm goes through the gate two-phase")
     od_issue_mode = od_issue.add_mutually_exclusive_group()
     od_issue_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
     od_issue_mode.add_argument("--confirm", action="store_true", help="Write delegation revision via the gate two-phase (Owner credential verified gate-side)")
@@ -4358,11 +4363,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     owner_confirm_parser = owner_actions.add_parser("confirm", help="AIPOS-F303: Owner-only confirmation of a Tier3 one-time challenge")
     owner_confirm_parser.add_argument("challenge_id", help="Challenge ID to confirm")
-    owner_confirm_parser.add_argument("--home-root", default=None, help="Home root")
+    owner_confirm_parser.add_argument("--home-root", default=None, help="Home root (AIPOS-F316: when cwd has no .lybra/connection.json, the station connection.json holding the owner credential is auto-discovered under this root)")
     owner_confirm_parser.add_argument("--workspace-root", default=None, help="Workspace root")
     owner_confirm_parser.add_argument("--actor", default="owner", help="Confirming actor (default owner)")
     owner_confirm_parser.add_argument("--token-role", default="owner", help="Credential role presented to the gate (default owner; lybra-advisor is refused gate-side)")
-    owner_confirm_parser.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json); --confirm goes through the gate two-phase")
+    owner_confirm_parser.add_argument("--connection-json", default=None, help="AIPOS-F303A: Gate connection.json (default: cwd/.lybra/connection.json, else auto-discovered under --home-root); --confirm goes through the gate two-phase")
     oc_mode = owner_confirm_parser.add_mutually_exclusive_group()
     oc_mode.add_argument("--dry-run", action="store_true", help="Preview, zero writes (default)")
     oc_mode.add_argument("--confirm", action="store_true", help="Confirm and persist challenge state via the gate two-phase (Owner credential verified gate-side)")
