@@ -81,6 +81,9 @@ PLACEHOLDER_VALUES = {
     "<已结案卡ID>": "PROJ-12",
     "<争议摘要>": "dispute",
     "<审计须在自己分配工作树重跑的命令>": "pytest",
+    # AIPOS-F318: 跨顾问交接回执占位
+    "<摘要>": "Platform API rate limit hit",
+    "<handoff_id>": "handoff_PROJ-1_20261218_083650_abcd1234",
     # AIPOS-F169: pi 模型切换(set-model)占位
     "<provider/id>": "kiwiai/qwen3.7-plus",
     "<Owner指示摘要>": "Owner 指示(夹具)",
