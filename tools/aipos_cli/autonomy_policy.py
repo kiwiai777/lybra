@@ -1885,9 +1885,10 @@ def judge_project_authorization(
     if not mode_hit:
         # AIPOS-F319: 固定发布零提交卡已完成生产部署, 后续闭环步骤(return/verdict/finalize/close)
         # 不涉及新的生产写入, 绕过 task_mode 检查(但仍需通过其他维度检查)
-        from tools.aipos_cli.next_resolver import fixed_release_zero_commit_card
+        # AIPOS-F319A: 回落读 RETURN.md(门侧 return 记录尚未入库时)
+        from tools.aipos_cli.next_resolver import _fixed_release_closure_eligible
         _fm_for_bypass = card_fm if isinstance(card_fm, dict) else (_card_frontmatter_for(root, tid) or {})
-        if fixed_release_zero_commit_card(root, tid, _fm_for_bypass) is not None:
+        if _fixed_release_closure_eligible(root, tid, _fm_for_bypass) is not None:
             facts["task_mode_bypass_reason"] = "fixed_release_zero_commit_card: post-deploy closure"
             mode_hit = lanes_hit  # 用全部命中车道代替模式命中车道(后续 driver/host/zones 检查照旧)
         else:
@@ -1908,8 +1909,9 @@ def judge_project_authorization(
     if closed:
         # AIPOS-F319: 固定发布零提交卡已完成生产部署, 后续闭环步骤(return/verdict/finalize/close)
         # 不涉及新的生产写入, 绕过禁区检查(但仍需通过其他维度检查)
-        from tools.aipos_cli.next_resolver import fixed_release_zero_commit_card
-        if fixed_release_zero_commit_card(root, tid, fm) is not None:
+        # AIPOS-F319A: 回落读 RETURN.md(门侧 return 记录尚未入库时)
+        from tools.aipos_cli.next_resolver import _fixed_release_closure_eligible
+        if _fixed_release_closure_eligible(root, tid, fm) is not None:
             facts["zones_closed"] = closed
             facts["zone_bypass_reason"] = "fixed_release_zero_commit_card: post-deploy closure"
         else:

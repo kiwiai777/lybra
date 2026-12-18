@@ -1134,6 +1134,64 @@ def fixed_release_zero_commit_card(governance_root: Path | str | None, task_id: 
     return verdict if verdict.get("eligible") else None
 
 
+def _fixed_release_closure_eligible(governance_root: Path | str | None, task_id: str,
+                                    card_frontmatter: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """AIPOS-F319A: 已认领固定发布卡收尾判定(回落读 RETURN.md)。
+
+    背景(SKI-017 实撞): `judge_project_authorization` 调 `fixed_release_zero_commit_card`,
+    而后者只读门侧 `latest_return` 记录; 卡停在 `return` 步之前还没有门侧 `return` 记录,
+    导致 `next` 仍回退 `Supervised`。
+
+    回落策略:
+      ① 先查 `fixed_release_zero_commit_card(root, tid, card_fm)`(已有门侧 `latest_return` 时直接命中);
+      ② 若为 None(尚未入库 `return` 记录), 检查目标卡当前队列状态必须为 `claimed`
+         (`pending` 卡永不适用, 确保新 config/production 卡 claim 仍严格拒绝),
+         然后通过 `find_return_artifact(root, tid)` 读取落点 RETURN.md frontmatter,
+         并交由同一唯一判据 `fixed_release_zero_commit_eligible(root, tid, card_fm, return_fm)` 严格核验;
+      ③ 返回 eligible 判定 dict, 否则 None。
+
+    安全红线: `pending` 状态新 config/production 卡 claim、无 RETURN.md 的卡、无 deployment 记录的卡、
+    以及任何新 release apply 均 100% 严格拒绝。只读。"""
+    from tools.schema_loader import SchemaLoadError
+
+    root = Path(governance_root).expanduser() if governance_root else None
+    tid = str(task_id or "").strip()
+    if root is None or not tid:
+        return None
+
+    # ① 先走门侧 latest_return(已有 return 记录时直接命中)
+    gate_result = fixed_release_zero_commit_card(root, tid, card_frontmatter)
+    if gate_result is not None:
+        return gate_result
+
+    # ② 回落: 卡必须处于 claimed 状态(pending 永不放行)
+    try:
+        _card_path, queue_dir = _find_task_in_queue(root, tid)
+    except Exception:
+        return None
+    if queue_dir != "claimed":
+        # pending / closed / 找不到 = 严格拒绝
+        return None
+
+    # ③ 读落点 RETURN.md frontmatter
+    return_path = find_return_artifact(root, tid)
+    if return_path is None:
+        return None
+    try:
+        return_fm = _read_frontmatter(return_path, allow_missing_block=True)
+    except Exception:
+        return None
+    if not isinstance(return_fm, dict):
+        return None
+
+    # ④ 交由同一唯一判据核验
+    try:
+        verdict = fixed_release_zero_commit_eligible(root, tid, card_frontmatter, return_fm)
+    except (OSError, ValueError, SchemaLoadError):
+        return None
+    return verdict if verdict.get("eligible") else None
+
+
 def governance_outputs_manifest(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None,
                                 return_frontmatter: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-F197 件②: 只写治理根卡的产出清单与指纹(唯一实现; 产物入口核对、门交回绑定、顾问复核结案 / 裁决 / finalize 复核同读)。
