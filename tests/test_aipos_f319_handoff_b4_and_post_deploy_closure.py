@@ -547,6 +547,155 @@ class TestPostDeployClosureBypass:
 
 
 # ---------------------------------------------------------------------------
+# (b2) AIPOS-F319A: fallback to RETURN.md when gate-side return record is absent
+# ---------------------------------------------------------------------------
+
+class TestFallbackToReturnArtifact:
+    """AIPOS-F319A: when gate-side latest_return record is absent but RETURN.md exists at the drop point,
+    _fixed_release_closure_eligible falls back to reading RETURN.md frontmatter and passes it to the same
+    single predicate fixed_release_zero_commit_eligible. Pending cards are never allowed."""
+
+    def _setup_no_gate_return_scenario(self, gov: Path, code_repo: Path, task_id: str = TASK,
+                                       *, zones: list[str] | None = None) -> dict:
+        """Set up a fixed-release scenario WITHOUT gate-side return record.
+        Only RETURN.md at the drop point exists (no records/returns/<task_id>/return_*.md)."""
+        _make_config_card(gov, task_id, code_repo, queue="claimed", zones=zones)
+        sha, tree = _create_card_branch(code_repo, task_id)
+        _write_claim_record(gov, task_id, EXEC)
+        plan_hash, plan_record = _write_release_plan(gov, task_id, sha, tree)
+        deployment_record = _write_deployment_record(gov, task_id, sha, tree, plan_hash, plan_record)
+        # Write RETURN.md at the drop point but NO gate-side return record
+        return_path = _write_return(gov, task_id, sha, tree)
+        evidence_path = _write_evidence(gov, task_id, sha, tree, plan_hash, plan_record, deployment_record)
+        return {
+            "sha": sha, "tree": tree, "plan_hash": plan_hash, "plan_record": plan_record,
+            "deployment_record": deployment_record, "return_path": return_path,
+            "evidence_path": evidence_path,
+        }
+
+    def test_fixed_release_closure_eligible_without_gate_return_record(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """_fixed_release_closure_eligible returns non-None when RETURN.md exists but gate-side return record is absent."""
+        gov, code_repo = _make_gov_with_code_repo(tmp_path, monkeypatch)
+        scenario = self._setup_no_gate_return_scenario(gov, code_repo)
+        card_fm = nr._read_frontmatter(gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        # The original fixed_release_zero_commit_card should return None (no gate-side return record)
+        assert nr.fixed_release_zero_commit_card(gov, TASK, card_fm) is None
+        # But _fixed_release_closure_eligible should fall back to RETURN.md and return non-None
+        result = nr._fixed_release_closure_eligible(gov, TASK, card_fm)
+        assert result is not None
+        assert result["eligible"] is True
+
+    def test_judge_bypass_task_mode_without_gate_return_record(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """judge_project_authorization bypasses task_mode check when RETURN.md exists but gate-side return record is absent."""
+        from tools.aipos_cli.autonomy_policy import judge_project_authorization, load_authorization, authorization_id_for
+        from tools.aipos_cli.clock import utc_now
+        from tools.aipos_cli.workspace_config import read_project_json
+
+        gov, code_repo = _make_gov_with_code_repo(tmp_path, monkeypatch)
+        self._setup_no_gate_return_scenario(gov, code_repo)
+
+        # Write authorization r2 with only code/docs/governance/validation (no config)
+        project = read_project_json(gov).get("project", "lybra")
+        aid = authorization_id_for(project)
+        _write_authorization_revision(
+            gov, authorization_id=aid, revision=1, project=project,
+            lanes=[{"repo": str(code_repo)}],
+            hosts=["test"],
+            zones_open=[],
+            task_modes_in_lanes=["code", "docs", "governance", "validation"],  # no config
+            drivers=[EXEC, DRIVER, AUDITOR],
+        )
+        auth = load_authorization(gov, aid)
+        assert auth is not None
+
+        card_fm = nr._read_frontmatter(gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        result = judge_project_authorization(
+            auth, task_id=TASK, task_mode="config", project=project,
+            lane=None, identities={EXEC}, now=utc_now(),
+            released_count=0, card_released=True, driver=EXEC, card_fm=card_fm,
+        )
+        # Should match (bypass task_mode via RETURN.md fallback)
+        assert result["matched"] is True, f"Expected matched but got: {result['reason']}"
+        assert "task_mode_bypass_reason" in result["facts"]
+
+    def test_judge_bypass_zones_without_gate_return_record(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """judge_project_authorization bypasses zones check when RETURN.md exists but gate-side return record is absent."""
+        from tools.aipos_cli.autonomy_policy import judge_project_authorization, load_authorization, authorization_id_for
+        from tools.aipos_cli.clock import utc_now
+        from tools.aipos_cli.workspace_config import read_project_json
+
+        gov, code_repo = _make_gov_with_code_repo(tmp_path, monkeypatch)
+        self._setup_no_gate_return_scenario(gov, code_repo, zones=["production"])
+
+        # Write authorization with config in task_modes but no production in zones_open
+        project = read_project_json(gov).get("project", "lybra")
+        aid = authorization_id_for(project)
+        _write_authorization_revision(
+            gov, authorization_id=aid, revision=1, project=project,
+            lanes=[{"repo": str(code_repo)}],
+            hosts=["test"],
+            zones_open=[],  # no production zone
+            task_modes_in_lanes=["code", "docs", "governance", "validation", "config"],
+            drivers=[EXEC, DRIVER, AUDITOR],
+        )
+        auth = load_authorization(gov, aid)
+        assert auth is not None
+
+        card_fm = nr._read_frontmatter(gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md")
+        result = judge_project_authorization(
+            auth, task_id=TASK, task_mode="config", project=project,
+            lane=None, identities={EXEC}, now=utc_now(),
+            released_count=0, card_released=True, driver=EXEC, card_fm=card_fm,
+        )
+        # Should match (bypass zones via RETURN.md fallback)
+        assert result["matched"] is True, f"Expected matched but got: {result['reason']}"
+        assert "zone_bypass_reason" in result["facts"]
+
+    def test_pending_card_still_rejected_without_gate_return_record(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """A pending card with RETURN.md but no gate-side return record is still strictly rejected."""
+        from tools.aipos_cli.autonomy_policy import judge_project_authorization, load_authorization, authorization_id_for
+        from tools.aipos_cli.clock import utc_now
+        from tools.aipos_cli.workspace_config import read_project_json
+
+        gov, code_repo = _make_gov_with_code_repo(tmp_path, monkeypatch)
+        pending_task = "PENDING-F319A-1"
+        # Create a PENDING config+production card
+        _make_config_card(gov, pending_task, code_repo, queue="pending", zones=["production"])
+        sha, tree = _create_card_branch(code_repo, pending_task)
+        # Write RETURN.md at the drop point (simulating a card that has RETURN.md but is still pending)
+        _write_return(gov, pending_task, sha, tree)
+        # Write release plan and deployment (to make it look like a fixed-release card)
+        plan_hash, plan_record = _write_release_plan(gov, pending_task, sha, tree)
+        _write_deployment_record(gov, pending_task, sha, tree, plan_hash, plan_record)
+
+        # Write authorization r2 with only code/docs/governance/validation (no config)
+        project = read_project_json(gov).get("project", "lybra")
+        aid = authorization_id_for(project)
+        _write_authorization_revision(
+            gov, authorization_id=aid, revision=1, project=project,
+            lanes=[{"repo": str(code_repo)}],
+            hosts=["test"],
+            zones_open=[],
+            task_modes_in_lanes=["code", "docs", "governance", "validation"],  # no config
+            drivers=[EXEC, DRIVER, AUDITOR],
+        )
+        auth = load_authorization(gov, aid)
+        assert auth is not None
+
+        card_fm = nr._read_frontmatter(gov / "5_tasks" / "queue" / "pending" / f"{pending_task.lower()}.md")
+        # _fixed_release_closure_eligible should return None for pending cards
+        assert nr._fixed_release_closure_eligible(gov, pending_task, card_fm) is None
+        # judge_project_authorization should NOT match
+        result = judge_project_authorization(
+            auth, task_id=pending_task, task_mode="config", project=project,
+            lane=None, identities={EXEC}, now=utc_now(),
+            released_count=0, card_released=False, driver=EXEC, card_fm=card_fm,
+        )
+        assert result["matched"] is False
+        assert result["dimension"] == "task_mode"
+
+
+# ---------------------------------------------------------------------------
 # (c) Safety reverse cases
 # ---------------------------------------------------------------------------
 
