@@ -1143,7 +1143,7 @@ def test_f2_cross_advisor_takeover_refused_and_owner_preview_shows_diff(tmp_path
     monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(tmp_path / "alpha"))
     advisor_a, advisor_b = "lybra-advisor.alpha.testbox", "lybra-advisor.beta.testbox"
     intent = "Owner approved alpha ops"
-    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 900s)
+    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 3600s since AIPOS-F316 件③)
     did = od.issue_delegation(
         tmp_path, delegate_instance=advisor_a, projects=["alpha"], owner_intent_ref=intent, issuer_role="owner", dry_run=False, now=now
     )["delegation_id"]
@@ -1228,7 +1228,7 @@ def test_m_f3_full_payload_digest_and_stale_base(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("LYBRA_WORKSPACE_ROOT", str(gov))
     delegate = "lybra-advisor.alpha.testbox"
     intent = "Owner wants production zone opened"
-    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 900s)
+    now = datetime.now(timezone.utc).replace(microsecond=0)  # gate handlers run on the wall clock (challenge TTL 3600s since AIPOS-F316 件③)
     did = od.issue_delegation(
         tmp_path, delegate_instance=delegate, projects=["alpha"], owner_intent_ref=intent, issuer_role="owner", dry_run=False, now=now
     )["delegation_id"]

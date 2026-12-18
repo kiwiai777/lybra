@@ -77,6 +77,7 @@ lybra project grant sign <项目名> --grant-lane <仓名> --task-mode code --dr
 
 - 有了授予, 带 `--open-zone production` 的拉起授权 = **一步到位**(两跳 `--dry-run → --confirm` 即签出, 不再产生 `<待确认ID>`; 授权记录带 `delegate_actor` / `owner_intent_ref` / `delegation_id` 三因子溯源)。先 `--dry-run` 看预演, 再 `--confirm`。
 - 授予的是**整个 op**(项目声明的全部禁区一起放开), 不是只放 `production`; 范围 / 张数 / 到期仍按 Owner 原话。
+- **缺省形态 = 持续观察模式, 不自行降级**: Owner 一键全权签受托、你凭它签拉起授权时, 授权缺省保持 `quota_mode: observe` 持续模式(不给 `--quota-mode` / `--max-tasks` / `--expires-at` 即是); **不要**自行降成 `hard_cap` 封顶或加 `--max-tasks <任务数>` 张数上限, **不要**把受托(`owner delegate issue --expires-at`)或授权缩成 2 小时一类的短效件——除非 Owner 原话明确要求封顶 / 短效。Owner 没说 = 持续 + observe; 要改 = 先问 Owner。
 - 放开的只有这一个 op: `delegation_expand` / `safety_override` / 凭据轮换等 Tier3 仍 = Owner 本机两跳确认; 受托撤销 / 到期 / 项目不在范围 = 照旧拒(`DELEGATION_REVOKED` / `DELEGATION_EXPIRED` / `DELEGATION_PROJECT_NOT_COVERED`), 不换路径再试。
 
 ## 三、平台配置与项目顾问换绑(Tier1/2, 受托范围内)
@@ -103,7 +104,7 @@ lybra roles enroll-code --role advisor --instance <项目顾问实例> --ttl <�
 |---|---|---|
 | Tier3 确认(两跳 `dry_run → confirm`) | **Owner 本机** | `lybra owner confirm <待确认ID>` |
 | 离线撤销受托 | **Owner**(离线, 不经门) | `lybra owner delegate revoke --id <受托ID>` |
-| 总顾问换绑(换总顾问实例) | **Owner**(门侧拒总顾问: `REBIND_REQUIRES_OWNER`) | `lybra owner delegate rebind --from-delegation <受托ID> --to-instance <新总顾问实例>` |
+| 总顾问换绑(换总顾问实例) | **Owner**(门侧拒总顾问: `REBIND_REQUIRES_OWNER`) | `lybra owner delegate rebind --from-delegation <受托ID> --to-instance <新总顾问实例>`; 可带 `--full-project-authority` = 新总顾问一键全权(与 `--ops` 互斥; 不带 = 继承旧受托 ops) |
 | 把开禁区写进受托(一键全权) | **Owner**(门侧: 非 Owner 带该 op = `DELEGATION_TIER3_OP_OWNER_ONLY`) | `lybra owner delegate issue --delegate <新总顾问实例> --projects <项目名> --owner-intent-ref "<Owner指示摘要>" --full-project-authority` |
 | 查在册受托(只读) | 任何人 | `lybra owner delegate list --status active --json` |
 
@@ -114,11 +115,12 @@ lybra owner confirm <待确认ID> --home-root <home根> --confirm
 lybra owner delegate issue --delegate <新总顾问实例> --projects <项目名> --owner-intent-ref "<Owner指示摘要>" --full-project-authority --home-root <home根> --dry-run
 lybra owner delegate revoke --id <受托ID> --reason "<撤销原因>" --home-root <home根> --dry-run
 lybra owner delegate rebind --from-delegation <受托ID> --to-instance <新总顾问实例> --owner-intent-ref "<Owner指示摘要>" --home-root <home根> --dry-run
+lybra owner delegate rebind --from-delegation <受托ID> --to-instance <新总顾问实例> --owner-intent-ref "<Owner指示摘要>" --full-project-authority --home-root <home根> --dry-run
 ```
 
 1. **永不持有 svc-owner**: 你只用 `lybra-advisor` 凭据(`.lybra/connection.json` 按名引用, 永不读取 / 回显 token 值); 任何命令不得写 `--token-role owner`。
 2. **Tier3 = Owner 本机两跳确认**: 你最多把 `<待确认ID>` 交给 Owner(挑战有效期 1h, 一次性, 绑定 op / 参数 / 受托修订); 不代按、不拼 JSON-RPC、不 `curl /mcp`。唯一例外 = Owner 在受托里显式授予的 `grant_open_forbidden_zone`(第二节「受托开禁区」), 其余 Tier3 一律不免。
-   Owner 敲 `owner confirm` / `owner delegate issue` 时只需给 `--home-root <home根>`: 薄壳自动发现工位 `.lybra/connection.json`(`<home根>/.lybra/connection.json` 优先, 再各工位 `<home根>/*/.lybra/connection.json`; 多个工位指向**不同门地址** = 拒并只列路径 `gate_connection_ambiguous`; 显式 `--connection-json` 优先)。你只需在转交 `<待确认ID>` 时附上这一行命令。
+   Owner 敲 `owner confirm` / `owner delegate issue` / `owner delegate rebind` 时, 薄壳取门凭据的顺序是确定的(命中即停): 显式 `--connection-json` > 给了 `--workspace-root <治理根>` 时优先用 `<治理根>/.lybra/connection.json` > 当前工位 `.lybra/connection.json` > 给了 `--home-root <home根>` 时自动发现(`<home根>/.lybra/connection.json` 优先, 再各工位 `<home根>/*/.lybra/connection.json`; 同一门地址时优先取 home 级, 多个工位指向**不同门地址**一律拒并只列路径 `gate_connection_ambiguous`)。你只需在转交 `<待确认ID>` 时附上这一行命令。
 3. **离线撤销 = Owner 动作**: 你收到 `DELEGATION_REVOKED` 即停线并告知 Owner, 不自行撤销他人受托、不换实例续跑。
 4. **总顾问换绑只有 Owner**: `owner delegate rebind` 对 `lybra-advisor` 门侧拒绝; 你要换机 / 换实例 = 请 Owner 操作, 然后按其 `handoff_commands` 重新 enroll。
 5. 门侧报错 = 停线报告原文(码 + 拒因 + 下一步都在命令输出里), 不自行诊断门与部署, 不 sudo, 不改工作树与治理落点之外的文件。

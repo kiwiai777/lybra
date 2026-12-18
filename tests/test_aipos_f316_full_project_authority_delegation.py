@@ -250,6 +250,13 @@ def test_g_schema_single_source_and_helpers() -> None:
     assert fpa["cli_flag"] == "--full-project-authority" and fpa["mutually_exclusive_with"] == "--ops"
     assert fpa["ops_from"] == ["ops.tier1_2", "ops.owner_grantable_tier3"]
     assert fpa["single_implementation"].endswith("owner_delegation.full_project_authority_ops")
+    # 返工 F-2: the same flag is declared on both issue and rebind (one implementation, no second op set)
+    assert fpa["commands"] == ["lybra owner delegate issue", "lybra owner delegate rebind"]
+    assert "--full-project-authority" in od["rebind"]["description"]
+    # 返工 F-3: credential lookup order is declared single-source (workspace root first, then cwd, then --home-root discovery)
+    assert "--workspace-root/.lybra/connection.json" in od["description"] or "<workspace_root>/.lybra/connection.json" in od["description"]
+    for lang in ("zh", "en"):
+        assert "--workspace-root" in od["texts"][lang]["gate_connection_missing"], lang
     assert owner_grantable_tier3_ops() == ["grant_open_forbidden_zone"]
     assert full_project_authority_ops() == ops["tier1_2"] + ["grant_open_forbidden_zone"]
     # new error code + texts, en zero CJK
@@ -573,4 +580,196 @@ def test_h_cli_parses_flag_and_default_issue_unchanged(tmp_path: Path) -> None:
         [sys.executable, "-m", "tools.aipos_cli", "owner", "confirm", "--help"],
         cwd=str(REPO_ROOT), env={**dict(__import__("os").environ), "PYTHONPATH": str(REPO_ROOT)}, capture_output=True, text=True, timeout=60,
     )
-    assert r2.returncode == 0 and "--home-root" in r2.stdout
+    assert r2.returncode == 0 and "--home-root" in r2.stdout and "--workspace-root" in r2.stdout
+    # 返工 F-2: rebind exposes the flag and its --ops help names the Owner-grantable Tier3 op
+    r3 = subprocess.run(
+        [sys.executable, "-m", "tools.aipos_cli", "owner", "delegate", "rebind", "--help"],
+        cwd=str(REPO_ROOT), env={**dict(__import__("os").environ), "PYTHONPATH": str(REPO_ROOT)}, capture_output=True, text=True, timeout=60,
+    )
+    assert r3.returncode == 0 and "--full-project-authority" in r3.stdout, r3.stderr
+    assert "--ops" in r3.stdout and "grant_open_forbidden_zone" in r3.stdout and "Owner-only" in r3.stdout
+
+
+# ===========================================================================
+# (i) 返工 F-2: `owner delegate rebind --full-project-authority` = the rebound delegation carries the full op set
+# ===========================================================================
+
+NEW_DELEGATE = "lybra-advisor.alpha.otherbox"
+NEW_CAP = {**ADVISOR_CAP, "agent_instance": NEW_DELEGATE}
+
+
+def _lybra_snapshot(home: Path) -> list[str]:
+    d = home / "_lybra"
+    return sorted(f"{p.relative_to(home)}:{p.read_text(encoding='utf-8')}" for p in d.rglob("*.md")) if d.is_dir() else []
+
+
+def _rebind_argv(envd: dict[str, Any], old: str, *extra: str) -> list[str]:
+    return [
+        "owner", "delegate", "rebind", "--from-delegation", old, "--to-instance", NEW_DELEGATE, "--owner-intent-ref", INTENT,
+        "--home-root", str(envd["home"]), "--json", "--lang", "en", "--connection-json", str(envd["conn"]), *extra,
+    ]
+
+
+def test_i_rebind_accepts_full_project_authority(env: dict[str, Any]) -> None:
+    from tools.aipos_cli.aipos_cli import build_parser
+    from tools.aipos_cli import owner_delegation as od
+    from tools.aipos_cli.owner_delegation import full_project_authority_ops
+
+    # 0) parser: flag on rebind, default off (inherit)
+    ns = build_parser().parse_args(["owner", "delegate", "rebind", "--from-delegation", "d", "--to-instance", NEW_DELEGATE,
+                                    "--owner-intent-ref", INTENT, "--full-project-authority"])
+    assert ns.full_project_authority is True and ns.ops is None
+    ns0 = build_parser().parse_args(["owner", "delegate", "rebind", "--from-delegation", "d", "--to-instance", NEW_DELEGATE,
+                                     "--owner-intent-ref", INTENT])
+    assert ns0.full_project_authority is False
+
+    # 1) Owner issues a plain Tier1/2 delegation through the gate pair
+    rc, rep = _issue_via_cli(env, ["--ops", "project_advance"])
+    assert rc == 0, rep
+    old = rep["result"]["delegation_id"]
+    assert rep["result"]["record"]["allowed_ops"] == ["project_advance"]
+    snap = _lybra_snapshot(env["home"])
+
+    # 2) zero regression: rebind WITHOUT the flag inherits the old ops (local preview, zero writes)
+    _FakeGateClient.calls = []
+    rc, out = _cli(_rebind_argv(env, old))
+    assert rc == 0 and json.loads(out)["preview"]["allowed_ops"] == ["project_advance"], out
+    # 2b) with the flag: preview lists the full op set (one implementation), still zero writes, gate untouched
+    rc, out = _cli(_rebind_argv(env, old, "--full-project-authority"))
+    assert rc == 0, out
+    prev = json.loads(out)["preview"]
+    assert prev["allowed_ops"] == full_project_authority_ops() and "grant_open_forbidden_zone" in prev["allowed_ops"]
+    assert prev["rebound_from"] == old and prev["delegate_instance"] == NEW_DELEGATE
+    assert _lybra_snapshot(env["home"]) == snap and _FakeGateClient.calls == [] and not CJK_RE.search(out)
+
+    # 3) --ops × --full-project-authority on rebind = usage error (exit 2), gate untouched, zero writes
+    rc, out = _cli(_rebind_argv(env, old, "--ops", "project_advance", "--full-project-authority", "--confirm"))
+    assert rc == 2 and json.loads(out)["code"] == "USAGE" and "--ops" in out, out
+    assert _FakeGateClient.calls == [] and _lybra_snapshot(env["home"]) == snap and not CJK_RE.search(out)
+
+    # 4) advisor credential: refused gate-side (REBIND_REQUIRES_OWNER), only the dry-run verb reached, zero writes
+    _FakeGateClient.cap = dict(ADVISOR_CAP)
+    _FakeGateClient.calls = []
+    rc, out = _cli(_rebind_argv(env, old, "--full-project-authority", "--confirm"))
+    assert rc == 3 and json.loads(out)["error_code"] == "REBIND_REQUIRES_OWNER", out
+    assert _verbs() == ["lybra_owner_delegation_rebind_dry_run"] and _lybra_snapshot(env["home"]) == snap
+
+    # 5) Owner --confirm: two hops; the NEW delegation carries the full op set, rebound_from set, old revoked
+    _FakeGateClient.cap = dict(OWNER_CAP)
+    _FakeGateClient.calls = []
+    rc, out = _cli(_rebind_argv(env, old, "--full-project-authority", "--confirm"))
+    assert rc == 0, out
+    rep = json.loads(out)
+    assert rep["ok"] and rep["via"] == "gate" and rep["credential_role"] == "owner"
+    assert _verbs() == ["lybra_owner_delegation_rebind_dry_run", "lybra_owner_delegation_rebind_confirm"], _verbs()
+    new_id = rep["result"]["delegation_id"]
+    assert new_id != old and rep["result"]["from_delegation"] == old and rep["result"]["old_revoked"] is True
+    rec = od.show_delegation(env["home"], new_id)
+    assert rec["delegate_instance"] == NEW_DELEGATE and rec["rebound_from"] == old
+    assert rec["allowed_ops"] == full_project_authority_ops()
+    assert od.show_delegation(env["home"], old)["status"] == "revoked"
+    assert OWNER_TOKEN not in out and not CJK_RE.search(out)
+
+    # 6) the NEW delegate opens production in ONE step under the rebound delegation: zero challenge, tier = delegated_tier3
+    _FakeGateClient.cap = dict(NEW_CAP)
+    _FakeGateClient.calls = []
+    rc, out = _main_cli(_grant_sign_argv(env, new_id))
+    assert rc == 0, out
+    assert _verbs() == ["lybra_owner_decision_record_dry_run", "lybra_owner_decision_record_confirm"], _verbs()
+    recs = _auth_records(env)
+    assert len(recs) == 1 and recs[0]["fm"]["delegate_actor"] == NEW_DELEGATE and recs[0]["fm"]["delegation_id"] == new_id
+    assert "production" in recs[0]["path"].read_text(encoding="utf-8")
+    assert _challenge_files(env["home"]) == [] and not any("challenge" in v for v in _verbs())
+    assert OWNER_TOKEN not in out and ADVISOR_TOKEN not in out
+
+    # 7) --ops on rebind may name the Owner-grantable Tier3 op explicitly (same gate-side Owner check as the flag)
+    rc, rep = _issue_via_cli(env, ["--ops", "project_advance"])
+    old2 = rep["result"]["delegation_id"]
+    _FakeGateClient.cap = dict(NEW_CAP)
+    _FakeGateClient.calls = []
+    rc, out = _cli(_rebind_argv(env, old2, "--ops", "grant_open_forbidden_zone", "--confirm"))
+    assert rc == 3 and json.loads(out)["error_code"] == "REBIND_REQUIRES_OWNER", out
+    assert _verbs() == ["lybra_owner_delegation_rebind_dry_run"]
+    _FakeGateClient.cap = dict(OWNER_CAP)
+    _FakeGateClient.calls = []
+    rc, out = _cli(_rebind_argv(env, old2, "--ops", "grant_open_forbidden_zone", "--confirm"))
+    assert rc == 0 and json.loads(out)["result"]["old_revoked"] is True, out
+    assert od.show_delegation(env["home"], json.loads(out)["result"]["delegation_id"])["allowed_ops"] == ["grant_open_forbidden_zone"]
+
+
+# ===========================================================================
+# (j) 返工 F-3: --workspace-root makes <workspace_root>/.lybra/connection.json the first candidate (before cwd, before discovery)
+# ===========================================================================
+
+def test_j_workspace_root_connection_priority(env: dict[str, Any]) -> None:
+    home = env["home"]
+    confirm_verbs = ["lybra_owner_challenge_confirm_dry_run", "lybra_owner_challenge_confirm_confirm"]
+    # a second station under the home root pointing at a DIFFERENT gate → home-root discovery alone is ambiguous
+    conn_b = home / "station-b" / ".lybra" / "connection.json"
+    _write_conn(conn_b, "http://127.0.0.1:2/mcp", [_owner_entry()])
+    # workspace-root candidate
+    ws = home / "ws-root"
+    ws_conn = ws / ".lybra" / "connection.json"
+    _write_conn(ws_conn, "http://127.0.0.1:1/mcp", [_owner_entry()])
+
+    # 1) --workspace-root given → its file wins over cwd AND over the (ambiguous) home-root discovery; no discovery note
+    cid = _pending_challenge(env)
+    _FakeGateClient.calls = []
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(ws), "--home-root", str(home), "--confirm", "--json", "--lang", "en"])
+    assert rc == 0, out
+    rep = json.loads(out)
+    assert rep["connection_json"] == str(ws_conn) and rep["connection_discovered"] is None and rep["ok"]
+    assert _verbs() == confirm_verbs and OWNER_TOKEN not in out and not CJK_RE.search(out)
+
+    # 2) the workspace file also wins over a cwd file (cwd = station-b → gate 2)
+    env["monkeypatch"].chdir(home / "station-b")
+    cid = _pending_challenge(env)
+    _FakeGateClient.calls = []
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(ws), "--confirm", "--json", "--lang", "en"])
+    assert rc == 0 and json.loads(out)["connection_json"] == str(ws_conn) and _verbs() == confirm_verbs, out
+
+    # 3) explicit --connection-json still beats the workspace file
+    cid = _pending_challenge(env)
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(ws), "--connection-json", str(conn_b), "--confirm", "--json", "--lang", "en"])
+    assert rc == 0 and json.loads(out)["connection_json"] == str(conn_b), out
+
+    # 4) --workspace-root without a file there = falls through the existing chain: cwd (none) → --home-root discovery (viable again: same gate)
+    _write_conn(conn_b, "http://127.0.0.1:1/mcp", [_owner_entry()])
+    env["monkeypatch"].chdir(home / "elsewhere")
+    cid = _pending_challenge(env)
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(home / "no-such-ws"), "--home-root", str(home), "--confirm", "--json", "--lang", "en"])
+    rep = json.loads(out)
+    assert rc == 0 and rep["connection_json"] == str(env["conn"]) and rep["connection_discovered"], out
+
+    # 5) fail-closed: a workspace file that exists but lacks the owner role = gate_credential_unreadable (no fall-through), gate untouched
+    ws2 = home / "ws-advisor-only"
+    ws2_conn = ws2 / ".lybra" / "connection.json"
+    _write_conn(ws2_conn, "http://127.0.0.1:1/mcp", [_advisor_entry()])
+    cid = _pending_challenge(env)
+    _FakeGateClient.calls = []
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(ws2), "--home-root", str(home), "--confirm", "--json", "--lang", "en"])
+    rep = json.loads(out)
+    assert rc == 3 and rep["early"] and str(ws2_conn) in rep["error"] and "owner" in rep["error"], out
+    assert _FakeGateClient.calls == [] and ADVISOR_TOKEN not in out and not CJK_RE.search(out)
+
+    # 6) nothing viable anywhere = the existing gate_connection_missing refusal, hint now names --workspace-root too
+    empty = home / "empty-home"
+    (empty / "elsewhere").mkdir(parents=True)
+    env["monkeypatch"].chdir(empty / "elsewhere")
+    cid = _pending_challenge(env)
+    _FakeGateClient.calls = []
+    rc, out = _cli(["owner", "confirm", cid, "--workspace-root", str(empty / "no-ws"), "--home-root", str(empty), "--confirm", "--json", "--lang", "en"])
+    rep = json.loads(out)
+    assert rc == 3 and rep["early"] and "--workspace-root" in rep["error"] and "--home-root" in rep["error"], out
+    assert _FakeGateClient.calls == [] and not CJK_RE.search(out)
+
+    # 7) `delegate issue --confirm` shares the same entry point / order; `rebind --confirm` too (flag attached by attach_workspace_root_flags)
+    env["monkeypatch"].chdir(home / "elsewhere")
+    _FakeGateClient.calls = []
+    rc, out = _cli(["owner", "delegate", "issue", "--delegate", DELEGATE, "--projects", "alpha", "--owner-intent-ref", INTENT,
+                    "--workspace-root", str(ws), "--home-root", str(home), "--confirm", "--json", "--lang", "en"])
+    assert rc == 0 and json.loads(out)["connection_json"] == str(ws_conn), out
+    did = json.loads(out)["result"]["delegation_id"]
+    rc, out = _cli(["owner", "delegate", "rebind", "--from-delegation", did, "--to-instance", NEW_DELEGATE, "--owner-intent-ref", INTENT,
+                    "--workspace-root", str(ws), "--home-root", str(home), "--confirm", "--json", "--lang", "en"])
+    assert rc == 0 and json.loads(out)["connection_json"] == str(ws_conn), out

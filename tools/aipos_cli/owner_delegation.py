@@ -1846,29 +1846,44 @@ def discover_connection_json(home_root: Path | None, *, token_role: str, lang: s
 
 
 def open_gate_client(
-    *, connection_json: str | None, token_role: str, lang: str = "zh", home_root: str | Path | None = None
+    *, connection_json: str | None, token_role: str, lang: str = "zh", home_root: str | Path | None = None,
+    workspace_root: str | Path | None = None,
 ) -> tuple[Any, Path, str, str]:
     """AIPOS-F303A: Owner 委托薄壳取门凭据 / 门地址的唯一口(envelope_mint.mint_via_gate 同一形制)。
 
-    凭据只从 connection.json 读(缺省 = 当前工位 cwd/.lybra/connection.json, --connection-json 覆盖), 只出指纹;
-    token_role 只是「出示哪份已存凭据」, 不声明身份——身份与 scope 由门按 token 核定(禁本地自断)。
-    AIPOS-F316 件②: 显式 --connection-json > cwd 工位文件 > (给了 --home-root 时)discover_connection_json 自动发现;
-    自动发现文案(非秘密)挂 client.connection_discovered 供薄壳出声。
+    凭据只从 connection.json 读, 只出指纹; token_role 只是「出示哪份已存凭据」, 不声明身份——身份与 scope 由门按 token 核定(禁本地自断)。
+    AIPOS-F316 件② 查找顺序(命中即停, 确定性): (显式) --connection-json > (a) --workspace-root 给出且 <workspace_root>/.lybra/connection.json
+    存在 > (b) cwd/.lybra/connection.json > (c) 给了 --home-root 时 discover_connection_json 自动发现(文案非秘密, 挂
+    client.connection_discovered 供薄壳出声)。(a)/(b) 是工位文件: 文件在位即选用, 取不到该角色凭据 = gate_credential_unreadable(不猜、不越过
+    它再去别处找); 三处都没有 = gate_connection_missing(点名 cwd 路径)。
     返回 (client, conn_path, base_url, token)。门地址 / 凭据不可得 = 抛 OwnerDelegationGateError(未触门)。"""
     from tools.aipos_cli.confirm_client import GateAddressError, GateClient, resolve_gate_base_url
     from tools.aipos_cli.service_mode import connection_path as workspace_connection_path
     from tools.aipos_cli.two_phase_shell_factory import load_role_token
 
-    conn_path = workspace_connection_path(
+    cwd_path = workspace_connection_path(
         Path.cwd(), connection_target=Path(connection_json).expanduser() if connection_json else None
     )
+    conn_path = cwd_path if connection_json is not None else None  # 显式 --connection-json: 唯一候选, 不发现不回退
     discovered: str | None = None
-    if connection_json is None and not conn_path.is_file() and home_root is not None:
-        found, note = discover_connection_json(Path(home_root), token_role=token_role, lang=lang)
-        if found is not None:
-            conn_path, discovered = found, note
-        elif note:
-            raise OwnerDelegationGateError(note, credential_role=token_role)
+    if connection_json is None:
+        # (a) AIPOS-F316 件② / 返工 F-3: --workspace-root 给出时优先取 <workspace_root>/.lybra/connection.json(路径经 service_mode.connection_path 单源)
+        if workspace_root is not None:
+            ws_path = workspace_connection_path(Path(workspace_root).expanduser())
+            if ws_path.is_file():
+                conn_path = ws_path
+        # (b) cwd 工位文件
+        if conn_path is None and cwd_path.is_file():
+            conn_path = cwd_path
+        # (c) --home-root 自动发现(只在 (a)/(b) 都没选中文件且未给 --connection-json 时)
+        if conn_path is None and home_root is not None:
+            found, note = discover_connection_json(Path(home_root), token_role=token_role, lang=lang)
+            if found is not None:
+                conn_path, discovered = found, note
+            elif note:
+                raise OwnerDelegationGateError(note, credential_role=token_role)
+        if conn_path is None:
+            conn_path = cwd_path  # 三处皆无: 既有拒因照旧点名 cwd 路径
     if not conn_path.is_file():
         raise OwnerDelegationGateError(
             delegation_text("gate_connection_missing", lang=lang, path=str(conn_path), role=token_role),
@@ -1903,12 +1918,14 @@ def gate_two_phase(
     token_role: str,
     lang: str = "zh",
     home_root: str | Path | None = None,
+    workspace_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """AIPOS-F303A: 授权类写入(签发委托 / 确认挑战)唯一路径 = 门两跳 verbs[<dry_run_verb>].confirm_pair
     (<dry_run_verb> → confirm_verb(dry_run_token)), 门按凭据核定身份与 scope 后调核心实现。
     薄壳不落盘、不自断角色; 门不可达 / 门拒 = 如实报回(early=True 表示未触门)。
-    AIPOS-F316 件②: home_root 给出时交 open_gate_client 自动发现工位 connection.json(只在 cwd 无文件且未给 --connection-json 时);
-    报告新键 connection_json(所用文件路径, 非秘密)/ connection_discovered(自动发现文案或 None)。"""
+    AIPOS-F316 件②: workspace_root / home_root 给出时交 open_gate_client 按其声明顺序取工位 connection.json(<workspace_root>/.lybra 优先,
+    再 cwd, 再 --home-root 自动发现; 只在未给 --connection-json 时); 报告新键 connection_json(所用文件路径, 非秘密)/
+    connection_discovered(自动发现文案或 None)。"""
     from tools.aipos_cli.confirm_client import GateError, token_fingerprint
 
     report: dict[str, Any] = {
@@ -1928,7 +1945,7 @@ def gate_two_phase(
     }
     try:
         client, _conn_path, base_url, token = open_gate_client(
-            connection_json=connection_json, token_role=token_role, lang=lang, home_root=home_root
+            connection_json=connection_json, token_role=token_role, lang=lang, home_root=home_root, workspace_root=workspace_root
         )
         confirm_verb = _confirm_pair(dry_run_verb)
     except (OwnerDelegationGateError, SchemaLoadError) as exc:
@@ -1993,8 +2010,22 @@ def run_owner_delegation_cli(args: Any) -> int:
     home = _resolve_cli_home_root(args)
     action = str(getattr(args, "owner_action", "") or "")
     connection_json = getattr(args, "connection_json", None)
-    # AIPOS-F316 件②: 薄壳取门凭据时交 open_gate_client 在 home 根下自动发现工位 connection.json(仅 cwd 无文件且未给 --connection-json 时)
+    # AIPOS-F316 件②: 薄壳取门凭据时交 open_gate_client 按 (a) <workspace_root>/.lybra → (b) cwd → (c) home 根自动发现 的顺序取工位 connection.json
+    # (仅未给 --connection-json 时; rebind 的 --workspace-root 由 attach_workspace_root_flags 挂, 未给 = 属性不存在 → None)
     discovery_home = home if home.is_dir() else None
+    discovery_ws = getattr(args, "workspace_root", None)
+
+    def _ops_or_full_authority() -> tuple[list[str] | None, str | None]:
+        """AIPOS-F316 件①: --full-project-authority = allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(与 --ops 互斥 = 用法错 exit 2, 不触门)。
+        `delegate issue` 与 `delegate rebind` 共用(唯一实现 full_project_authority_ops, 不另开第二份); 返回 (ops 或 None, 冲突文案或 None)。"""
+        ops_raw = _parse_csv_or_list(getattr(args, "ops", None))
+        if getattr(args, "full_project_authority", False):
+            if ops_raw:
+                return None, delegation_text(
+                    "full_project_authority_conflict", lang=lang, tier3_ops=",".join(owner_grantable_tier3_ops())
+                )
+            ops_raw = full_project_authority_ops()
+        return ops_raw, None
 
     def _emit(payload: dict[str, Any], text_line: str, rc: int) -> int:
         if json_out:
@@ -2027,17 +2058,12 @@ def run_owner_delegation_cli(args: Any) -> int:
         sub = str(getattr(args, "delegate_action", "") or "")
         if sub == "issue":
             projects = _parse_csv_or_list(getattr(args, "projects", None))
-            ops_raw = _parse_csv_or_list(getattr(args, "ops", None))
             confirm = bool(getattr(args, "confirm", False))
             token_role = str(getattr(args, "token_role", None) or "owner").strip()
             # AIPOS-F316 件①: --full-project-authority = allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(与 --ops 互斥)
-            if getattr(args, "full_project_authority", False):
-                if ops_raw:
-                    conflict = delegation_text(
-                        "full_project_authority_conflict", lang=lang, tier3_ops=",".join(owner_grantable_tier3_ops())
-                    )
-                    return _emit({"ok": False, "code": "USAGE", "error": conflict}, conflict, codes["usage"])
-                ops_raw = full_project_authority_ops()
+            ops_raw, conflict = _ops_or_full_authority()
+            if conflict:
+                return _emit({"ok": False, "code": "USAGE", "error": conflict}, conflict, codes["usage"])
             issue_args = {
                 "delegate_instance": str(getattr(args, "delegate", "") or ""),
                 "projects": projects,
@@ -2056,6 +2082,7 @@ def run_owner_delegation_cli(args: Any) -> int:
                     token_role=token_role,
                     lang=lang,
                     home_root=discovery_home,
+                    workspace_root=discovery_ws,
                 )
                 return _emit_gate(report)
             # 预演 = 本地零写入(非 Owner 扩权预演不造挑战, 只提示须经门 --confirm 申请)
@@ -2076,11 +2103,15 @@ def run_owner_delegation_cli(args: Any) -> int:
         if sub == "rebind":  # AIPOS-F306 件③: 委托改绑 = 撤旧 + 签新(继承范围)+ 接入指引; Owner-only, 写入只经门两跳
             confirm = bool(getattr(args, "confirm", False))
             token_role = str(getattr(args, "token_role", None) or "owner").strip()
+            # AIPOS-F316 件①(返工 F-2): rebind 同样接受 --full-project-authority(与 --ops 互斥; 不给 = 继承旧委托 ops, 零回归)
+            ops_raw, conflict = _ops_or_full_authority()
+            if conflict:
+                return _emit({"ok": False, "code": "USAGE", "error": conflict}, conflict, codes["usage"])
             rebind_args = {
                 "from_delegation": str(getattr(args, "from_delegation", "") or getattr(args, "delegation_id", "") or ""),
                 "to_instance": str(getattr(args, "to_instance", "") or ""),
                 "projects": _parse_csv_or_list(getattr(args, "projects", None)) or None,
-                "allowed_ops": _parse_csv_or_list(getattr(args, "ops", None)) or None,
+                "allowed_ops": ops_raw or None,
                 "expires_at": getattr(args, "expires_at", None),
                 "owner_intent_ref": str(getattr(args, "owner_intent_ref", "") or ""),
                 "no_revoke_old": bool(getattr(args, "no_revoke_old", False)),
@@ -2089,7 +2120,7 @@ def run_owner_delegation_cli(args: Any) -> int:
                 gate_args = {**{k: v for k, v in rebind_args.items() if v not in (None, "", [])}, "lang": lang}
                 report = gate_two_phase(
                     "lybra_owner_delegation_rebind_dry_run", gate_args, connection_json=connection_json, token_role=token_role, lang=lang,
-                    home_root=discovery_home,
+                    home_root=discovery_home, workspace_root=discovery_ws,
                 )
                 return _emit_gate(report)
             # 预演 = 本地零写入(非 Owner 一律 REBIND_REQUIRES_OWNER, 预演也不放行: 顾问不得自改绑)
@@ -2171,6 +2202,7 @@ def run_owner_delegation_cli(args: Any) -> int:
                 token_role=token_role,
                 lang=lang,
                 home_root=discovery_home,
+                workspace_root=discovery_ws,
             )
             return _emit_gate(report)
         # 预演 = 本地零写入(只按 --token-role 预判; 真正的凭据核定在门)
