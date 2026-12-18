@@ -1541,6 +1541,23 @@ def _report_declares_blocked(repo_root: Path, task_id: str, card_metadata: dict[
     return (fields or {}).get(str(return_outcome_declaration()["record_field"])) == "blocked"
 
 
+def _report_fixed_release_zero_commit(repo_root: Path, task_id: str, card_metadata: dict[str, Any]) -> bool:
+    """AIPOS-F317 件②: 本卡交回报告按固定发布零提交卡放行(唯一判据 next_resolver.fixed_release_zero_commit_eligible, 与产物入口预演 / 实际
+    execute_derived_action 同判; 报告路径 card_report_path 唯一读取口)。读不出 / 不合 = 否(fail-closed, 仍按 BRANCH_NO_COMMITS 拒)。"""
+    from tools.aipos_cli.frontmatter import FrontmatterReadError
+    from tools.aipos_cli.next_resolver import _read_frontmatter, card_report_path, fixed_release_zero_commit_eligible
+
+    card = {**(card_metadata or {}), "task_id": task_id}
+    path = card_report_path(Path(repo_root), task_id, card)
+    if not path.is_file():
+        return False
+    try:
+        report = _read_frontmatter(path, allow_missing_block=True)
+        return bool(fixed_release_zero_commit_eligible(Path(repo_root), task_id, card, report).get("eligible"))
+    except (FrontmatterReadError, OSError, ValueError):
+        return False
+
+
 def _mcp_return_record_plan(
     *,
     repo_root: Path,
@@ -2613,8 +2630,10 @@ def _check_branch_compliance(
         )
         if result.returncode == 0:
             commits = [line for line in result.stdout.strip().split("\n") if line.strip()]
-            if not commits and not _report_declares_blocked(repo_root, task_id, task_metadata):
+            if not commits and not _report_declares_blocked(repo_root, task_id, task_metadata) \
+                    and not _report_fixed_release_zero_commit(repo_root, task_id, task_metadata):
                 # AIPOS-F252 件②: 交回报告声明 outcome=blocked(按卡停线)可无新提交; 分支存在与基座两条照核
+                # AIPOS-F317 件②: 固定发布零提交卡(门侧发布记录严格绑定同一候选, 唯一判据 fixed_release_zero_commit_eligible)可无新提交; 同上
                 blocking_reasons.append(
                     f"BRANCH_NO_COMMITS: 分支 '{branch_name}' 相对 {base_branch} 没有新提交。"
                     f"出口: 在产品仓 '{branch_name}' 分支提交代码:"

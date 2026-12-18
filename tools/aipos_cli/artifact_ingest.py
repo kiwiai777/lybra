@@ -1517,6 +1517,26 @@ def _validate_task_artifact(
         if empty is not None:
             out["category"], out["reasons"] = "INGEST_CODE_CHANGE_EMPTY", [empty]
             return out
+        # AIPOS-F317 件②: 建卡分支的卡零提交 = 只有固定发布零提交卡放行(单一真相 next_resolver.fixed_release_zero_commit_eligible: 门侧 release_plan 事件 +
+        # 部署记录严格绑定同一候选 commit / tree, 候选 = 分支 tip, 无后续回退); 其余零提交(非代码卡无发布记录 / 记录不绑定 / 已回退)预演即拒
+        # (与实际入口 execute_derived_action 同判: 预演不再 PASS 而实际拒)。blocked 停线交回本就未达成验收(F252), 不核。
+        from tools.aipos_cli.next_resolver import _check_branch_has_commits, branch_no_commits_declaration, card_needs_worktree, fixed_release_zero_commit_eligible
+
+        if (outcome_value == str(return_outcome_declaration()["default"]) and card_needs_worktree(workspace_root, {**card_fm, "task_id": task_id})
+                and not _check_branch_has_commits(code_repo, task_id, card_fm)):
+            verdict = fixed_release_zero_commit_eligible(workspace_root, task_id, card_fm, fm)
+            out["fixed_release"] = verdict
+            evidence = dict(verdict.get("evidence") or {})
+            texts = branch_no_commits_declaration()  # 文案与拒码读声明(transitions artifact_ingest.return.fixed_release_zero_commit), 不另写一份
+            if not verdict.get("eligible"):
+                out["category"] = str(texts["reject_category"])
+                out["reasons"] = [str(texts["reject_text"]).format(code=texts["reject_category"], task_id=task_id, branch=branch,
+                                                                       reasons="; ".join(verdict.get("reasons") or []),
+                                                                       exits=str(texts["exits"]))]
+                return out
+            out.setdefault("notes", []).append(str(texts["pass_note"]).format(
+                branch=branch, commit_sha=commit_sha, tree_hash=tree_hash, plan_hash=str(evidence.get("plan_hash") or ""),
+                deployment_record=evidence.get("deployment_record")))
         out["ok"], out["category"], out["exit_code"] = True, "OK", INGEST_EXIT_RECORDED
         return out
 

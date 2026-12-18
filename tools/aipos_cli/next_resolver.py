@@ -225,6 +225,22 @@ def return_outcome_declaration() -> dict[str, Any]:
     return {**decl, "values": values}
 
 
+def fixed_release_declaration() -> dict[str, Any]:
+    """AIPOS-F317 件②: 固定发布零提交卡声明唯一读取口 = transitions.schema artifact_ingest.return.fixed_release_zero_commit。
+    键缺 = SchemaLoadError(fail-closed)。"""
+    from tools.schema_loader import SchemaLoadError
+
+    decl = (_artifact_ingest_declaration().get("return") or {}).get("fixed_release_zero_commit")
+    keys = ("description", "single_implementation", "eligible_conditions", "reject_category", "reject_text", "exits", "pass_note", "finalize")
+    if not isinstance(decl, dict) or any(not decl.get(k) for k in keys):
+        raise SchemaLoadError("transitions.schema.json artifact_ingest.return.fixed_release_zero_commit 未声明齐 "
+                              f"{list(keys)}(AIPOS-F317)")
+    return dict(decl)
+
+
+branch_no_commits_declaration = fixed_release_declaration
+
+
 def report_return_outcome(report_frontmatter: dict[str, Any] | None) -> tuple[str, bool, str | None]:
     """AIPOS-F252 件②: 交回报告 frontmatter 声明的结果(唯一判定; 产物入口校验与门交回记录同读)。
     返回 (值, 是否显式声明, 不合原因 | None): 缺 / 空 = (缺省, False, None); 不在值域 = (原值, True, 原因)。"""
@@ -888,6 +904,218 @@ def card_governance_outputs(workspace_root: Path, card_frontmatter: dict[str, An
     if not str(lane.get("repo") or "").strip():
         return False
     return not card_needs_worktree(workspace_root, fm)
+
+
+def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_id: str, card_frontmatter: dict[str, Any] | None,
+                                       return_frontmatter: dict[str, Any] | None) -> dict[str, Any]:
+    """AIPOS-F317 件①: 固定发布零提交卡的唯一判据(产物入口预演 / 实际、execute_derived_action、门交回自检⑤、next 派生 finalize、
+    finalize 全问本函数, 禁第二实现)。
+
+    背景(SKI-017 实撞): task_mode=config 的卡 lane.repo 指向产品仓 → 建卡分支 card/<ID>; 卡面只要求把已审计固定版本经
+    `lybra release plan → apply → verify` 发布, 不写一行工程代码 → 卡分支相对基线零提交; 产物入口预演 PASS, 实际 return 却在
+    execute_derived_action 被「分支无提交」拒, 正式交回落不了盘。
+
+    eligible=True 须同时成立(fail-closed, 任一不成立 = False 并在 reasons 列出):
+      ① 模式不写产品仓源码(task_mode writes_product_repo=false, 非固定候选 / 审计模式)且卡面 lane.paths 未声明写路径;
+      ② 卡建卡分支(card_needs_worktree 唯一判据)且分支当前相对基线零提交(有提交的卡走正常合入, 恒不适用);
+      ③ Return 三键: commit_sha / tree_hash 为 40 位小写十六进制, branch = 声明分支名; 候选在卡声明的仓存在且其 tree == tree_hash,
+         分支 tip == commit_sha(固定候选 = 分支本身, 不另造空提交);
+      ④ 门侧发布记录绑定同一候选: release_plan 事件(本卡、commit / tree 同候选、plan_hash) + 部署记录(operation=release、
+         release_task_id=本卡、commit / source_tree 同候选、plan_hash 同计划、production_changed=true、exit_code=0);
+         部署之后本卡有 release_rollback 事件 = 发布已撤回 → False(release verify 不落记录, 不作门侧证据);
+      ⑤ 门生认领记录在(effective_claim_identity 非空且 basis 为 claim_record / correction; 不回落卡面)。
+    返回 {eligible, evidence, reasons}: evidence = 判据取值与记录路径(预演 / 实际入口附在结果; finalization 记录 deployment_record_ref)。
+    只读: 不写记录、不改分支、不 commit。"""
+    import subprocess
+
+    from tools.aipos_cli.workspace_config import CardRepoUnresolved
+    from tools.schema_loader import SchemaLoadError
+
+    unreadable = (OSError, ValueError, SchemaLoadError)  # 声明 / 卡 / 记录读不出 = fail-closed 拒(不吞, 拒因原文)
+    root = Path(governance_root).expanduser() if governance_root else None
+    tid = str(task_id or "").strip()
+    fm = dict(card_frontmatter or {})
+    rfm = dict(return_frontmatter or {})
+    reasons: list[str] = []
+    ev: dict[str, Any] = {"task_id": tid, "task_mode": str(fm.get("task_mode") or "").strip(),
+                          "commit_sha": str(rfm.get("commit_sha") or "").strip(), "tree_hash": str(rfm.get("tree_hash") or "").strip(),
+                          "branch": str(rfm.get("branch") or "").strip()}
+
+    def verdict() -> dict[str, Any]:
+        return {"eligible": not reasons, "evidence": ev, "reasons": list(reasons)}
+
+    if not tid:
+        reasons.append("TASK_ID_MISSING: 卡号为空")
+    if forensic_subject(fm) is not None:
+        reasons.append(f"AUDIT_CARD: {tid} 是审计卡, 不属固定发布零提交卡")
+    mode = ev["task_mode"]
+    if task_mode_writes_product_repo(mode):
+        reasons.append(f"MODE_WRITES_PRODUCT_REPO: {tid} task_mode={mode} 写产品仓, 不属固定发布零提交卡")
+    if task_mode_subject_is_candidate(mode):
+        reasons.append(f"MODE_CANDIDATE_SUBJECT: {tid} task_mode={mode} 交付主体为固定候选(不建分支), 不属固定发布零提交卡")
+    lane = fm.get("lane") if isinstance(fm.get("lane"), dict) else {}
+    lane_paths = [str(p).strip() for p in (lane.get("paths") or []) if str(p).strip()] if isinstance(lane.get("paths"), list) else []
+    if lane_paths:
+        reasons.append(f"LANE_PATHS_DECLARED: {tid} lane.paths 声明了写路径 {lane_paths}, 不属固定发布零提交卡")
+    for key in ("commit_sha", "tree_hash"):
+        if not re.fullmatch(r"[0-9a-f]{40}", ev[key]):
+            reasons.append(f"RETURN_KEY_INVALID: Return {key} 须为 40 位小写十六进制(得 {ev[key]!r})")
+    if root is None:
+        reasons.append("GOVERNANCE_ROOT_MISSING: 治理根未知, 门侧发布记录不可核")
+    if reasons:
+        return verdict()
+
+    card = {**fm, "task_id": tid}
+    if not card_needs_worktree(root, card):
+        reasons.append("NO_CARD_BRANCH: 卡不建卡分支(card_needs_worktree=False), 不属固定发布零提交卡")
+        return verdict()
+    try:
+        repo = _card_repo_root(root, tid, card)
+    except CardRepoUnresolved as exc:
+        reasons.append(f"CARD_REPO_UNRESOLVED: 卡产品仓不可解析({exc.code})")
+        return verdict()
+    branch = card_branch_name(tid)
+    base_branch = card_target_branch(card)
+    sha, tree = ev["commit_sha"], ev["tree_hash"]
+    ev.update(repository=str(repo), base_branch=base_branch)
+    if ev["branch"] != branch:
+        reasons.append(f"RETURN_BRANCH_MISMATCH: Return branch={ev['branch']!r} ≠ 声明分支 {branch}")
+        return verdict()
+
+    def git(*args: str) -> str:
+        ran = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, timeout=10)
+        if ran.returncode != 0:
+            raise OSError(f"git {' '.join(args)} rc={ran.returncode}: {(ran.stderr or '').strip()}")
+        return ran.stdout.strip()
+
+    try:
+        tip = git("rev-parse", "--verify", branch)
+        candidate_tree = git("rev-parse", f"{sha}^{{tree}}")
+        count = int(git("rev-list", "--count", f"{base_branch}..{branch}") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        reasons.append(f"GIT_FAILED: 卡分支 / 候选不可核: {exc}")
+        return verdict()
+    ev.update(branch_tip=tip, candidate_tree=candidate_tree, commits_relative_to_base=count)
+    if tip != sha:
+        reasons.append(f"BRANCH_TIP_MISMATCH: 分支 {branch} tip {tip} ≠ Return commit_sha {sha}(固定候选 = 分支本身)")
+    if candidate_tree != tree:
+        reasons.append(f"CANDIDATE_TREE_MISMATCH: 候选 {sha} 的 tree {candidate_tree} ≠ Return tree_hash {tree}")
+    if count > 0:
+        reasons.append(f"BRANCH_HAS_COMMITS: 分支 {branch} 相对 {base_branch} 有 {count} 笔提交, 走正常合入, 不属固定发布零提交卡")
+    if reasons:
+        return verdict()
+
+    # ④ 门侧发布记录(plan 事件 + 部署记录 + 无后续回退), 事件类型读 roles.schema write_boundary.release_target.event_types
+    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
+    from tools.aipos_cli.record_writer import record_dir
+    from tools.aipos_cli.release_target import _events_dir, declaration
+
+    try:
+        event_types = dict(declaration()["event_types"])
+    except unreadable as exc:
+        reasons.append(f"RELEASE_DECLARATION_UNREADABLE: 发布声明读不出: {exc}")
+        return verdict()
+
+    def records(directory: Path, pattern: str) -> list[tuple[dict[str, Any], Path]]:
+        found: list[tuple[dict[str, Any], Path]] = []
+        for path in sorted(directory.glob(pattern)) if directory.is_dir() else []:
+            try:
+                meta, _body = require_frontmatter(path)
+            except FrontmatterReadError:
+                continue
+            found.append((dict(meta), path))
+        return found
+
+    plan_type = str(event_types.get("plan") or "")
+    rollback_type = str(event_types.get("rollback") or "")
+    if not plan_type or not rollback_type:
+        reasons.append("RELEASE_DECLARATION_UNREADABLE: 发布声明缺 plan / rollback 事件类型")
+        return verdict()
+    plans = [(m, p) for m, p in records(_events_dir(root, tid), f"{plan_type}_*.md")
+             if m.get("event_type") == plan_type and m.get("task_id") == tid and m.get("commit") == sha and m.get("tree") == tree
+             and str(m.get("plan_hash") or "").strip()]
+    if not plans:
+        reasons.append(f"RELEASE_PLAN_MISSING: 无绑定候选 {sha} / tree {tree} 的 {plan_type} 事件记录(出口: 卡面声明的 `lybra release plan` 先行)")
+        return verdict()
+    plan, plan_path = max(plans, key=lambda item: str(item[0].get("timestamp") or ""))
+    plan_hash = str(plan.get("plan_hash") or "").strip()
+    target_id = str(plan.get("release_target") or plan.get("target_id") or "").strip()
+    ev.update(plan_record=str(plan_path.relative_to(root)), plan_hash=plan_hash, target_id=target_id, host=str(plan.get("host") or ""))
+    deploys = [(m, p) for m, p in records(record_dir(root, "deployments"), "deployment_*.md")
+               if m.get("record_type") == "deployment_record" and m.get("operation") == "release" and m.get("release_task_id") == tid
+               and m.get("commit") == sha and m.get("source_tree") == tree and m.get("plan_hash") == plan_hash
+               and m.get("release_target") == target_id]
+    if not deploys:
+        reasons.append(f"DEPLOY_RECORD_MISSING: 无 operation=release 且绑定候选 {sha} / 计划 {plan_hash} 的部署记录(出口: `lybra release apply` 同计划哈希执行)")
+        return verdict()
+    deploy, deploy_path = max(deploys, key=lambda item: str(item[0].get("deployed_at") or ""))
+    deployed_at = str(deploy.get("deployed_at") or "").strip()
+    ev.update(deployment_record=str(deploy_path.relative_to(root)), deployed_at=deployed_at)
+    if deploy.get("production_changed") is not True:
+        reasons.append("DEPLOY_NOT_PRODUCTION: 部署记录 production_changed 不为 true(发布未改动生产, 卡面验收未达成)")
+    if str(deploy.get("exit_code") if deploy.get("exit_code") is not None else "").strip() not in ("0",):
+        reasons.append(f"DEPLOY_FAILED: 部署记录 exit_code={deploy.get('exit_code')!r} 非 0")
+    if not (deploy.get("created") or []):
+        reasons.append("DEPLOY_CREATED_EMPTY: 部署记录 created 为空")
+    rollbacks = [(m, p) for m, p in records(_events_dir(root, tid), f"{rollback_type}_*.md")
+                 if m.get("event_type") == rollback_type and m.get("task_id") == tid and m.get("deployment_record") == deploy_path.name
+                 and str(m.get("timestamp") or "") >= deployed_at]
+    if rollbacks:
+        latest = max(rollbacks, key=lambda item: str(item[0].get("timestamp") or ""))
+        ev["rollback_record"] = str(latest[1].relative_to(root))
+        reasons.append(f"RELEASE_ROLLED_BACK: 部署 {deploy_path.name} 之后有回退记录 {latest[1].name}, 发布已撤回, 不得按固定发布交回")
+    if reasons:
+        return verdict()
+
+    # ⑤ 门生认领记录(effective_claim_identity 唯一推导; 不回落卡面)
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    try:
+        identity = effective_claim_identity(root, tid, card)
+    except unreadable as exc:
+        reasons.append(f"CLAIM_UNREADABLE: 认领记录读不出: {exc}")
+        return verdict()
+    ev.update(claim_id=str(identity.get("original_claim_id") or ""), claim_instance=str(identity.get("instance") or ""), claim_basis=identity.get("basis"))
+    if not ev["claim_instance"] or not ev["claim_id"] or identity.get("basis") not in ("claim_record", "correction"):
+        reasons.append(f"CLAIM_MISSING: 无门生认领记录(basis={identity.get('basis')!r}, claim_id={ev['claim_id']!r})")
+    return verdict()
+
+
+def fixed_release_return_subject(governance_root: Path | str | None, task_id: str) -> dict[str, Any] | None:
+    """AIPOS-F317 件②: 推导核 / finalize 侧取本卡本轮最新交回记录的门绑产物主体(artifact_subject: commit_sha / tree_hash / branch)作
+    Return 三键(门侧真相, 不读交回后可能被改写的报告); 无交回记录 / 无 artifact_subject = None。"""
+    root = Path(governance_root).expanduser() if governance_root else None
+    tid = str(task_id or "").strip()
+    if root is None or not tid:
+        return None
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        records = _read_task_records(root, tid)
+    except (OSError, ValueError, SchemaLoadError):  # 记录 / 声明读不出 = 无门绑主体(fail-closed)
+        return None
+    subject = dict((records.get("latest_return") or {}).get("artifact_subject") or {})
+    keys = {k: str(subject.get(k) or "").strip() for k in ("commit_sha", "tree_hash", "branch")}
+    return keys if all(keys.values()) else None
+
+
+def fixed_release_zero_commit_card(governance_root: Path | str | None, task_id: str, card_frontmatter: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """AIPOS-F317 件②: 本卡是否为固定发布零提交卡(按门绑交回主体问 fixed_release_zero_commit_eligible); 非 / 判不出 = None,
+    eligible = 返回判定 {eligible, evidence, reasons}。只读。"""
+    from tools.schema_loader import SchemaLoadError
+
+    root = Path(governance_root).expanduser() if governance_root else None
+    tid = str(task_id or "").strip()
+    if root is None or not tid:
+        return None
+    subject = fixed_release_return_subject(root, tid)
+    if subject is None:
+        return None
+    try:
+        verdict = fixed_release_zero_commit_eligible(root, tid, card_frontmatter, subject)
+    except (OSError, ValueError, SchemaLoadError):
+        return None
+    return verdict if verdict.get("eligible") else None
 
 
 def governance_outputs_manifest(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None,
@@ -3635,6 +3863,8 @@ def _finalize_publish_flags(*, task_id: str, governance_root: Path, code_repo_ro
     返回 (push_allowed, deploy_allowed); 声明读不出 / 不合 = (False, False) fail-closed(本地合入)。"""
     target_path, _ = _find_task_in_queue(governance_root, task_id)
     target_fm = _read_frontmatter(target_path) if target_path else {}
+    if fixed_release_zero_commit_card(governance_root, task_id, target_fm) is not None:
+        return False, False  # AIPOS-F317 件②: 固定发布零提交卡 = 无合入 / 不推送 / 不部署(零空提交、零重复发布)
     try:
         from tools.aipos_cli.finalize import finalize_publish_policy
         from tools.schema_loader import SchemaLoadError
@@ -3645,8 +3875,11 @@ def _finalize_publish_flags(*, task_id: str, governance_root: Path, code_repo_ro
         return False, False
 
 
-def _finalize_suggested_action(*, push_allowed: bool, deploy_allowed: bool) -> str:
-    """AIPOS-F311 件③: N4→N5 派生的 suggested_action 与 finalize_publish_policy 对齐——仅本地授权仓不再提示「finalize 并部署」。"""
+def _finalize_suggested_action(*, push_allowed: bool, deploy_allowed: bool, fixed_release: bool = False) -> str:
+    """AIPOS-F311 件③: N4→N5 派生的 suggested_action 与 finalize_publish_policy 对齐——仅本地授权仓不再提示「finalize 并部署」。
+    AIPOS-F317 件②: 固定发布零提交卡 = 不合入 / 不推送 / 不部署。"""
+    if fixed_release:
+        return "finalize(固定发布零提交卡: 无合入、不推送、不部署, AIPOS-F317)"
     if deploy_allowed:
         return "finalize 并部署"
     if push_allowed:
@@ -3672,14 +3905,17 @@ def _build_finalize_command(
     parts.append(f"--actor {actor}")
     target_path, _ = _find_task_in_queue(governance_root, task_id)
     target_fm = _read_frontmatter(target_path) if target_path else {}
-    try:
-        from tools.aipos_cli.finalize import finalize_publish_policy
-        from tools.schema_loader import SchemaLoadError
+    if fixed_release_zero_commit_card(governance_root, task_id, target_fm) is not None:
+        push_allowed, deploy_allowed = False, False  # AIPOS-F317 件②: 固定发布零提交卡无合入 / 不推送 / 不部署(零重复发布)
+    else:
+        try:
+            from tools.aipos_cli.finalize import finalize_publish_policy
+            from tools.schema_loader import SchemaLoadError
 
-        policy = finalize_publish_policy(governance_root, task_id, target_fm, code_repo_root)
-        push_allowed, deploy_allowed = bool(policy["push_allowed"]), bool(policy["deploy_allowed"])
-    except (ValueError, OSError, SchemaLoadError):
-        push_allowed, deploy_allowed = False, False
+            policy = finalize_publish_policy(governance_root, task_id, target_fm, code_repo_root)
+            push_allowed, deploy_allowed = bool(policy["push_allowed"]), bool(policy["deploy_allowed"])
+        except (ValueError, OSError, SchemaLoadError):
+            push_allowed, deploy_allowed = False, False
     if push_allowed:
         parts.append("--push")
     if deploy_allowed:
@@ -6278,6 +6514,8 @@ def _derive_next_step(
                     )
                     # AIPOS-F311 件③: suggested_action 与 finalize_publish_policy 对齐(本地合入时不再提示「finalize 并部署」), 与命令旗标同源
                     push_allowed, deploy_allowed = _finalize_publish_flags(task_id=task_id, governance_root=workspace_root, code_repo_root=code_repo_root)
+                    # AIPOS-F317 件②: 固定发布零提交卡 = 无合入 / 不推送 / 不部署
+                    fixed_release = fixed_release_zero_commit_card(workspace_root, task_id, fm) is not None
                     return {
                         "task_id": task_id,
                         "derivable": True,
@@ -6287,8 +6525,9 @@ def _derive_next_step(
                         "command": cmd,
                         "verb": "lybra_finalize",
                         "missing_records": [],
-                        "suggested_action": _finalize_suggested_action(push_allowed=push_allowed, deploy_allowed=deploy_allowed),
-                        "notes": f"N4→N5: 裁决 {verdict_result},需 finalize",
+                        "suggested_action": _finalize_suggested_action(push_allowed=push_allowed, deploy_allowed=deploy_allowed,
+                                                                        fixed_release=fixed_release),
+                        "notes": f"N4→N5: 裁决 {verdict_result},需 finalize" + ("(固定发布零提交卡, AIPOS-F317)" if fixed_release else ""),
                     }
                 else:
                     # AIPOS-F155 件②(gap #135): 已针对本裁决登记返工轮 = 等执行体按返工节修复后重交(不再「需人工处理」)
@@ -7934,14 +8173,32 @@ def _execute_derived_action(
                 "output": str(exc),
             }
         if not has_commits:
-            return {
-                "ok": False,
-                "action_type": "return",
-                "message": "return 阻塞: 分支无提交",
-                "command": command,
-                "exit_code": 1,
-                "output": f"Branch {card_branch_name(task_id)} has no commits relative to {card_base_branch()}. Cannot return without commits.",
-            }
+            # AIPOS-F317 件②: 零提交 + 固定发布零提交卡(单一真相 fixed_release_zero_commit_eligible, 与产物入口预演 / 实际同判)= 放行交回;
+            # 其余零提交卡照旧拒(防线纵深: 入口与执行两处同判, 任一处漏判另一处仍拒)
+            fixed_release = None
+            try:
+                from tools.schema_loader import SchemaLoadError
+
+                _report_path = find_return_artifact(Path(workspace_root), task_id) or default_return_file(Path(workspace_root), task_id)
+                fixed_release = fixed_release_zero_commit_eligible(
+                    workspace_root, task_id, _read_frontmatter(_return_task_path) if _return_task_path else None,
+                    _read_frontmatter(_report_path, allow_missing_block=True))
+            except (OSError, ValueError, SchemaLoadError):  # 报告 / 卡 / 声明读不出 = 不放行(fail-closed, 下方照旧拒)
+                fixed_release = None
+            if not (fixed_release or {}).get("eligible"):
+                # 拒因与出口读声明(与产物入口预演同一文案): 判据 reasons 附在原英文句后, 命令输出自携下一步
+                _texts = branch_no_commits_declaration()
+                _detail = str(_texts["reject_text"]).format(
+                    code=_texts["reject_category"], task_id=task_id, branch=card_branch_name(task_id),
+                    reasons="; ".join((fixed_release or {}).get("reasons") or []) or "FIXED_RELEASE_UNREADABLE", exits=str(_texts["exits"]))
+                return {
+                    "ok": False,
+                    "action_type": "return",
+                    "message": f"return 阻塞: 分支无提交: {_detail}",  # 判据拒因与出口随命令输出自带(AIPOS-F317)
+                    "command": command,
+                    "exit_code": 1,
+                    "output": f"Branch {card_branch_name(task_id)} has no commits relative to {card_base_branch()}. Cannot return without commits.",
+                }
 
     # AIPOS-F78 件③: return/verdict 步经产物入口(artifact_ingest.ingest_task_artifact): 读项目声明落点找 Return/裁决报告,
     # 校验必填 frontmatter 与分支 tip==commit_sha, 通过后才执行同一条薄壳命令(单一入口, 禁第二 return/verdict 路径)
