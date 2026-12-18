@@ -30,6 +30,12 @@
     validate_outputs       AIPOS-F204: first run as validate_outputs_once; on resume rewrites the frontmatter still wrong (adds a key)
     docs       AIPOS-F197 (executor card only): governance-root-only card (no worktree): write a doc into the report slot artifacts/
                named by the kickoff's「产物落点」and a RETURN whose frontmatter `outputs` lists it (no branch keys)
+    fixed_release  AIPOS-F317 (executor card only): fixed-release zero-commit card (task_mode config, lane.repo = product repo, card branch
+               with zero commits): write the gate-side release records bound to the kickoff's candidate (plan event + production deployment
+               record, through the product's real writers imported from FAKE_PRODUCT_REPO), release-evidence.txt in the report slot artifacts/
+               and a RETURN with the product-given branch keys; nothing is committed on the card branch. Variants: fixed_release_no_deploy
+               (plan only), fixed_release_rolled_back (plan + deployment + rollback event), fixed_release_bad_sha / fixed_release_bad_tree
+               (RETURN commit_sha / tree_hash = FAKE_OTHER_SHA, another real commit / its tree)
     docs_program_once  AIPOS-F236 (executor card only): first run as docs plus a 300-line program (shebang, executable bit, no
                extension) in the report slot artifacts/ (config / docs card program guard rejects the return); on a same-session resume
                (FAKE_PI_RESUMES >= 1) it checks the resume instruction names the rejection, moves the program out of the slot and
@@ -83,6 +89,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -512,6 +519,85 @@ def yaml_mode(task_id: str, kickoff: str, mode: str) -> None:
     pi_session(report, "fake-audit-model")
 
 
+FIXED_RELEASE_MODES = ("fixed_release", "fixed_release_no_deploy", "fixed_release_rolled_back", "fixed_release_bad_sha",
+                       "fixed_release_bad_tree")
+FIXED_RELEASE_ACTOR = "fake-harness"
+
+
+def fixed_release_mode(task_id: str, kickoff: str, mode: str) -> None:
+    """AIPOS-F317 (executor card only): fixed-release zero-commit card — task_mode config, lane.repo = product repo (card worktree + card
+    branch with zero commits; the kickoff's branch keys = the baseline tip / tree). Deliver = gate-side release records bound to that
+    candidate, written in-process through the product's real writers (FAKE_PRODUCT_REPO = product code tree to import from: plan event
+    release_target._write_event, deployment record deployment_record.write_deployment_record; same shapes as `lybra release plan / apply /
+    rollback`), plus release-evidence.txt in the report slot artifacts/ and a RETURN carrying the product-given keys; nothing is committed on
+    the card branch.
+      fixed_release               plan event + production deployment record (eligible)
+      fixed_release_no_deploy     plan event only (DEPLOY_RECORD_MISSING)
+      fixed_release_rolled_back   plan + deployment + rollback event (RELEASE_ROLLED_BACK)
+      fixed_release_bad_sha       as fixed_release, but RETURN commit_sha = FAKE_OTHER_SHA (another real commit ≠ the branch tip)
+      fixed_release_bad_tree      as fixed_release, but RETURN tree_hash = the tree of FAKE_OTHER_SHA"""
+    sys.path.insert(0, os.environ["FAKE_PRODUCT_REPO"])
+    from tools.aipos_cli.clock import iso_z
+    from tools.aipos_cli.deployment_record import write_deployment_record
+    from tools.aipos_cli.release_target import _write_event
+
+    report = Path(field(kickoff, "报告落点"))
+    gov = Path(field(kickoff, "任务卡路径")).parents[3]
+    worktree = field(kickoff, "工作树路径")
+    # Product-given keys when the kickoff carries them (relaunch / rework), else exactly what the kickoff tells the executor to
+    # run: `git rev-parse card/<ID>` (the worktree HEAD) and its tree -- a fresh card branch's tip is main's tip (zero commits).
+    given_sha = re.search(r"^- commit_sha: ([0-9a-f]{40})\(", kickoff, re.M)
+    sha = given_sha.group(1) if given_sha else git(worktree, "rev-parse", f"card/{task_id}")
+    tree = git(worktree, "rev-parse", f"{sha}^{{tree}}")
+    if git(worktree, "rev-parse", "HEAD") != sha or git(worktree, "status", "--porcelain") != "":
+        raise SystemExit(f"fake_harness: 固定发布卡的卡工作树 {worktree} tip 不等于开工提示 commit_sha 或不干净")
+    other = os.environ.get("FAKE_OTHER_SHA", "")
+    plan_hash = hashlib.sha256(f"{task_id}|{sha}|{tree}".encode()).hexdigest()
+    target_id, host = "fixture-target", "fixture-host"
+    emit({"type": "tool_execution_start", "toolCallId": "t2", "toolName": "bash",
+          "args": {"command": f"lybra release plan {target_id} --commit {sha}"}})
+    plan = _write_event(gov, task_id, "plan", {"actor": FIXED_RELEASE_ACTOR, "target_id": target_id, "host": host, "commit": sha,
+                                                 "tree": tree, "plan_hash": plan_hash, "creates": 1,
+                                                 "covering_verdict": f"verdict_{task_id}_fixture", "production_changed": False},
+                        f"# Release Plan: {task_id} → {target_id}\n\n夹具(AIPOS-F317): 固定候选 {sha}, 不写产品仓。\n")
+    plan_path = Path(plan) if Path(plan).is_absolute() else gov / plan  # _write_event returns a governance-root-relative path
+    deployment = None
+    if mode != "fixed_release_no_deploy":
+        emit({"type": "tool_execution_start", "toolCallId": "t3", "toolName": "bash",
+              "args": {"command": f"lybra release apply {target_id} --plan-hash {plan_hash}"}})
+        created = [f"/srv/fixture/releases/{sha}/index.html"]
+        release = {"operation": "release", "release_task_id": task_id, "release_target": target_id, "host": host,
+                   "repo": Path(worktree).name, "source_tree": tree, "plan_hash": plan_hash,
+                   "plan_record": str(plan_path.relative_to(gov)), "production_changed": True, "created": created, "exit_code": 0,
+                   "host_result": "OK", "host_reason": "", "failed": [], "started_at": iso_z(), "finished_at": iso_z(),
+                   "authorization": f"auth_{task_id}_fixture@r1", "helper_sha256": "0" * 64, "baseline_added": created,
+                   "baseline_unexpected": []}
+        deployment = write_deployment_record(governance_root=gov, commit=sha, actor=FIXED_RELEASE_ACTOR, authorization_type="verdict_ref",
+                                             authorization_ref=f"verdict_{task_id}_fixture",
+                                             runtime_directory=f"/srv/fixture/releases/{sha}", release=release)["path"]
+    if mode == "fixed_release_rolled_back":
+        emit({"type": "tool_execution_start", "toolCallId": "t4", "toolName": "bash",
+              "args": {"command": f"lybra release rollback {target_id}"}})
+        _write_event(gov, task_id, "rollback", {"actor": FIXED_RELEASE_ACTOR, "target_id": target_id, "host": host,
+                                                  "deployment_record": Path(deployment).name,
+                                                  "removed": [f"/srv/fixture/current -> releases/{sha}"], "stopped": None,
+                                                  "exit_code": 0, "production_changed": True},
+                     f"# Release Rollback: {task_id} → {target_id}\n\n夹具(AIPOS-F317): 回退夹具入口链接。\n")
+    emit({"type": "tool_execution_end", "toolCallId": "t2", "toolName": "bash", "isError": False, "result": {"content": []}})
+    evidence = report.parent / "artifacts" / "release-evidence.txt"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text(f"AIPOS-F317 fake harness release evidence\n- commit: {sha}\n- tree: {tree}\n- plan_hash: {plan_hash}\n"
+                        f"- plan_record: {plan_path}\n- deployment_record: {deployment or '(none)'}\n- mode: {mode}\n", encoding="utf-8")
+    emit({"type": "tool_execution_start", "toolCallId": "t5", "toolName": "write", "args": {"path": str(evidence)}})
+    return_sha = other if (mode == "fixed_release_bad_sha" and other) else sha
+    return_tree = git(worktree, "rev-parse", f"{other}^{{tree}}") if (mode == "fixed_release_bad_tree" and other) else tree
+    report.write_text(frontmatter({"commit_sha": return_sha, "tree_hash": return_tree, "branch": f"card/{task_id}"},
+                                  f"# RETURN — {task_id}\n\n## 一句话结论\n固定版本已发布(假 harness, AIPOS-F317; 卡分支零提交)。\n\n"
+                                  f"## 发布证据\n- artifacts/release-evidence.txt\n"), encoding="utf-8")
+    emit({"type": "tool_execution_end", "toolCallId": "t5", "toolName": "write", "isError": False, "result": {"content": []}})
+    pi_session(report, "fake-exec-model")
+
+
 def main() -> int:
     if sys.argv[1:2] == ["--grandchild"]:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -612,6 +698,10 @@ def main() -> int:
         return 0
     if mode == "docs" and not reviewed_of(task_id):
         do_docs(task_id, kickoff)
+        emit({"type": "agent_end", "messages": []})
+        return 0
+    if mode in FIXED_RELEASE_MODES and not reviewed_of(task_id):
+        fixed_release_mode(task_id, kickoff, mode)
         emit({"type": "agent_end", "messages": []})
         return 0
     do_work(task_id, kickoff)

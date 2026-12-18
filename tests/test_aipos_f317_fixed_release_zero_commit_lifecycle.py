@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +43,7 @@ from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR, DRIVER, EXEC, _fm, _git, _write  # noqa: E402
 from test_aipos_f90_loop_one_stage import rig  # noqa: E402,F401
 from test_aipos_f95_harness_launch import lrig  # noqa: E402,F401
+from test_aipos_f196_validation_to_pi import vrig  # noqa: E402,F401  (loop rig: pi launch + executor/auditor workstations)
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
 from tools.aipos_cli.artifact_ingest import validate_task_artifact  # noqa: E402
 from tools.aipos_cli.clock import iso_z  # noqa: E402
@@ -473,3 +475,271 @@ class TestStrictRejection:
         result = nr.fixed_release_zero_commit_eligible(rig.gov, TASK, card_fm, return_fm)
         assert result["eligible"] is False
         assert any("MODE_WRITES_PRODUCT_REPO" in r for r in result["reasons"]), result["reasons"]
+
+
+# ---------------------------------------------------------------------------
+# (b) Full lifecycle driven by the real loop driver (fake pi harness, tmp fixture repos):
+#     return -> independent audit card <ID>R -> N5 finalize (no merge / push / deploy, no repeated
+#     deployment) -> close; the card branch carries zero commits relative to main from start to end.
+# ---------------------------------------------------------------------------
+
+LOOP_TASK = "PROBE-F317-L1"
+POLICY_LOOP = "pol_probe_f317_config_loop"
+import test_aipos_f196_validation_to_pi as f196  # noqa: E402  (vrig fixture + real finalize helper)
+
+
+def _loop_policy(gov: Path) -> None:
+    """Launch envelope selecting config cards for the pi (fake) harness."""
+    from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
+
+    _write(gov / "5_tasks" / "policies" / f"{POLICY_LOOP}.md", build_autonomy_policy_markdown(
+        policy_id=POLICY_LOOP, agent_or_role="advisor", active_from="2026-01-01T00:00:00Z",
+        expires_at="2999-01-01T00:00:00Z", max_tasks=20, owner_approval_ref="fixture-f317-loop",
+        task_selector_task_mode="config", launch_harnesses=["pi"]))
+
+
+def _pending_fixed_release_card(gov: Path, code_repo: Path, task_id: str) -> Path:
+    """SKI-017 shape: task_mode=config, lane.repo = product repo (=> card branch + worktree), audited, pi harness."""
+    return f78._card(gov, task_id, "pending", assigned=EXEC, task_mode="config",
+                     extra={"harness": "pi", "audit": "required", "audit_by": AUDITOR,
+                            "output_target": f"task_cards/{task_id}/artifacts/release-evidence.txt",
+                            "lane": {"repo": str(code_repo), "roles": ["executor"]}})
+
+
+def _real_finalize_for(cards: set[str]):
+    """Finalize of the given cards runs the real product CLI in process; other cards keep the F90 double."""
+    original = f90._finalize_double
+
+    def run(gov: Path, code_repo: Path, argv: list[str]) -> subprocess.CompletedProcess:
+        task_id = argv[argv.index("--task-id") + 1]
+        if task_id not in cards:
+            return original(gov, code_repo, argv)
+        rc, out, err = f196._cli(*argv[1:])
+        _show(f"---- N5 real finalize ({' '.join(argv[:6])} ...) exit {rc} ----\n{out}{err}\n------------------------------")
+        return subprocess.CompletedProcess(argv, rc, out, err)
+
+    return run
+
+
+def _run_loop(vrig, monkeypatch, task_id: str, exec_mode: str, *, finalize_cards: frozenset[str] = frozenset(), env: dict | None = None):
+    from tools.aipos_cli.loop_driver import run_loop
+
+    monkeypatch.setattr(f90, "_finalize_double", _real_finalize_for(set(finalize_cards)))
+    monkeypatch.setenv("FAKE_EXEC_MODE", exec_mode)
+    monkeypatch.setenv("FAKE_AUDIT_MODE", "work")
+    monkeypatch.setenv("FAKE_PRODUCT_REPO", str(REPO_ROOT))
+    for key, value in (env or {}).items():
+        monkeypatch.setenv(key, value)
+    out = io.StringIO()
+    res = run_loop(task_id, vrig.gov, actor=DRIVER, policy_id=POLICY_LOOP, out=out, interval=0.05, max_wait=90, max_steps=40)
+    text = out.getvalue()
+    _show(f"---- lybra loop ({exec_mode}) outcome={res.outcome} exit={res.exit_code} ----\n{text}\n------------------------------")
+    return res, text
+
+
+def _deployment_records(gov: Path, task_id: str) -> list[dict]:
+    from tools.aipos_cli.record_writer import record_dir
+
+    directory = record_dir(gov, "deployments")  # declared location (transitions nodes.N5.deployment_record.location)
+    out = []
+    for path in sorted(directory.glob("deployment_*.md")) if directory.is_dir() else []:
+        fm = nr._read_frontmatter(path, allow_missing_block=True)
+        if fm.get("release_task_id") == task_id:
+            out.append({**fm, "_name": path.name})
+    return out
+
+
+class TestFullLifecycleThroughLoop:
+
+    def test_return_audit_finalize_close_with_zero_commits_and_zero_redeploy(self, vrig, monkeypatch):
+        """Acceptance (b): the whole chain runs on a card branch whose tip == main (zero new commits)."""
+        gov, code = vrig.gov, vrig.code_repo
+        _loop_policy(gov)
+        _pending_fixed_release_card(gov, code, LOOP_TASK)
+        init_governance_repo(gov)
+        main_before = f78._git(code, "rev-parse", "main")
+
+        res, text = _run_loop(vrig, monkeypatch, LOOP_TASK, "fixed_release", finalize_cards=frozenset({LOOP_TASK}))
+
+        # 1. loop completed: executor card then its independent audit card were launched through pi
+        assert (res.outcome, res.exit_code) == ("completed", 0), text
+        launches = [s.launch for s in res.steps if s.launch and s.launch.get("launched")]
+        assert [launch["card"] for launch in launches] == [LOOP_TASK, f"{LOOP_TASK}R"], launches
+        kickoff = (vrig.log / f"{LOOP_TASK}.kickoff").read_text(encoding="utf-8")
+        worktrees = re.findall(r"^.*?(/[^ \n]*\.worktrees/" + re.escape(LOOP_TASK) + r")\s*$", kickoff, re.M)
+        assert worktrees and Path(worktrees[0]) == code / ".worktrees" / LOOP_TASK, kickoff
+        # a fresh zero-commit branch: the kickoff gives the product key contract as placeholders (values = branch tip = main)
+        assert re.search(r"^- commit_sha: \(", kickoff, re.M) and f"card/{LOOP_TASK}" in kickoff, kickoff
+
+        # 2. zero commits on the card branch, main untouched, worktree clean
+        assert f78._git(code, "rev-parse", f"card/{LOOP_TASK}") == main_before
+        assert f78._git(code, "rev-list", "--count", f"main..card/{LOOP_TASK}") == "0"
+        assert f78._git(code, "rev-parse", "main") == main_before
+        worktree = code / ".worktrees" / LOOP_TASK
+        assert not worktree.exists() or f78._git(worktree, "status", "--porcelain") == ""  # cleaned at close, or clean
+
+        # 3. gate-side release records: one plan event + one production deployment, nothing rolled back
+        events = sorted((gov / "5_tasks" / "records" / "events" / LOOP_TASK).glob("release_plan_*.md"))
+        assert len(events) == 1, events
+        plan_fm = nr._read_frontmatter(events[0], allow_missing_block=True)
+        assert plan_fm["commit"] == main_before and plan_fm["tree"] == f78._git(code, "rev-parse", f"{main_before}^{{tree}}")
+        deployments = _deployment_records(gov, LOOP_TASK)
+        assert len(deployments) == 1, deployments
+        assert deployments[0]["commit"] == main_before and deployments[0]["production_changed"] is True
+        assert deployments[0]["plan_hash"] == plan_fm["plan_hash"]
+        assert not list((gov / "5_tasks" / "records" / "events" / LOOP_TASK).glob("release_rollback_*.md"))
+
+        # 4. return recorded: artifact_subject bound to the fixed candidate (= branch tip), original claim kept
+        returns = f90._records(gov, "returns", LOOP_TASK)
+        assert len(returns) == 1, returns
+        subject = (nr._read_frontmatter(returns[0], allow_missing_block=True).get("artifact_subject") or {})
+        assert subject.get("commit_sha") == main_before and subject.get("branch") == f"card/{LOOP_TASK}", subject
+        claims = f90._records(gov, "claims", LOOP_TASK)
+        assert len(claims) == 1 and nr._read_frontmatter(claims[0], allow_missing_block=True).get("canonical_agent_instance") == EXEC
+
+        # 5. independent audit by the auditor instance, PASS, bound to the same candidate
+        verdict_path = f90._records(gov, "audit_verdicts", LOOP_TASK)[-1]
+        verdict = nr._read_frontmatter(verdict_path, allow_missing_block=True)
+        assert verdict.get("verdict") == "PASS" and verdict.get("audit_provenance_type") == "derivation", verdict
+        assert verdict.get("auditor_instance") == AUDITOR and verdict.get("reviewed_executor_instance") == EXEC, verdict
+        assert verdict.get("independence_distinct_instance") is True, verdict
+        assert (verdict.get("artifact_subject") or {}).get("commit_sha") == main_before, verdict
+
+        # 6. N5 finalize: no merge / push / deploy; the finalization record is bound to the fixed candidate
+        #    and references the existing deployment record (zero repeated deployment)
+        fin_paths = f90._records(gov, "finalizations", LOOP_TASK)
+        assert len(fin_paths) == 1, fin_paths
+        fin = nr._read_frontmatter(fin_paths[0], allow_missing_block=True)
+        assert fin["commit"] == main_before and fin["merge_commit"] == main_before, fin
+        assert fin["deploy_status"] == "not_applicable" and fin["push_status"] == "not_applicable" and fin["deployed"] is False, fin
+        # record id of the one existing deployment (same ref form as verdict_ref / finalize_ref), never a new deployment
+        assert fin["deployment_record_ref"] == deployments[0]["_name"].removesuffix(".md"), fin
+        assert (fin.get("post_merge_regression") or {}).get("status") == "skipped", fin
+        finalize_argv = [argv for argv in vrig.cli if len(argv) > 1 and argv[1] == "finalize" and LOOP_TASK in argv]
+        assert finalize_argv and "--push" not in finalize_argv[-1] and "--deploy" not in finalize_argv[-1], finalize_argv
+        assert len(_deployment_records(gov, LOOP_TASK)) == 1  # still exactly one deployment after finalize
+
+        # 7. closed: closure record + completed queue, main still at the same tip
+        assert f90._records(gov, "closures", LOOP_TASK), "no closure record"
+        assert (gov / "5_tasks" / "queue" / "completed" / f"{LOOP_TASK.lower()}.md").is_file()
+        assert f78._git(code, "rev-parse", "main") == main_before
+        assert len(f90._records(gov, "returns", LOOP_TASK)) == 1 and len(f90._records(gov, "finalizations", LOOP_TASK)) == 1
+
+        # 8. idempotent: after closure the derivation core no longer offers return / verdict / finalize
+        #    (only the N6 governance-commit bookkeeping step remains), and re-running the loop is a no-op
+        derivation = nr.derive_next_step(LOOP_TASK, gov)
+        assert derivation.get("current_node") == "close" and derivation.get("verb") not in (
+            "lybra_queue_return_dry_run", "lybra_audit_verdict_dry_run", "lybra_finalize"), derivation
+        again, text_again = _run_loop(vrig, monkeypatch, LOOP_TASK, "fixed_release", finalize_cards=frozenset({LOOP_TASK}))
+        assert (again.outcome, again.exit_code) == ("completed", 0), text_again
+        assert not [s.launch for s in again.steps if s.launch and s.launch.get("launched")], "closed card must not relaunch"
+        assert len(f90._records(gov, "returns", LOOP_TASK)) == 1 and len(f90._records(gov, "finalizations", LOOP_TASK)) == 1
+        assert len(_deployment_records(gov, LOOP_TASK)) == 1 and f78._git(code, "rev-parse", "main") == main_before
+
+
+class TestReverseCasesThroughLoop:
+    """Acceptance (c) at the actual entry: the loop must never record a return for these shapes."""
+
+    @pytest.mark.parametrize("exec_mode,expected_reason", [
+        ("fixed_release_no_deploy", "DEPLOY_RECORD_MISSING"),
+        ("fixed_release_rolled_back", "RELEASE_ROLLED_BACK"),
+    ])
+    def test_no_deployment_or_rolled_back_never_returns(self, vrig, monkeypatch, exec_mode, expected_reason):
+        gov, code = vrig.gov, vrig.code_repo
+        _loop_policy(gov)
+        _pending_fixed_release_card(gov, code, LOOP_TASK)
+        init_governance_repo(gov)
+        main_before = f78._git(code, "rev-parse", "main")
+
+        res, text = _run_loop(vrig, monkeypatch, LOOP_TASK, exec_mode)
+
+        assert res.outcome != "completed", text
+        assert f90._records(gov, "returns", LOOP_TASK) == [], "a return record was written for an ineligible card"
+        assert f90._records(gov, "audit_verdicts", LOOP_TASK) == [] and f90._records(gov, "finalizations", LOOP_TASK) == []
+        assert (gov / "5_tasks" / "queue" / "claimed" / f"{LOOP_TASK.lower()}.md").is_file(), "card must stay claimed"
+        assert f78._git(code, "rev-parse", "main") == main_before
+        # the dry-run (artifact ingest --dry-run) and the actual entry agree on the refusal
+        check = validate_task_artifact(LOOP_TASK, gov)
+        assert check["ok"] is False and check["category"] == nr.fixed_release_declaration()["reject_category"], check
+        assert any(expected_reason in reason for reason in check["reasons"]), check["reasons"]
+        assert expected_reason in text, f"{expected_reason} missing from loop output"
+
+    def test_release_records_not_bound_to_branch_tip_never_returns(self, vrig, monkeypatch):
+        """Plan/deployment bound to another commit than the card branch tip = tip mismatch, rejected at the entry."""
+        gov, code = vrig.gov, vrig.code_repo
+        _loop_policy(gov)
+        _pending_fixed_release_card(gov, code, LOOP_TASK)
+        init_governance_repo(gov)
+        main_before = f78._git(code, "rev-parse", "main")
+        other = f78._git(code, "rev-parse", vrig.candidate) if getattr(vrig, "candidate", None) else None
+        assert other and other != main_before, "fixture must expose a real different commit for the mis-binding variant"
+
+        res, text = _run_loop(vrig, monkeypatch, LOOP_TASK, "fixed_release_bad_sha", env={"FAKE_OTHER_SHA": other})
+
+        assert res.outcome != "completed", text
+        assert f90._records(gov, "returns", LOOP_TASK) == [], "a return record was written for a mis-bound release"
+        check = validate_task_artifact(LOOP_TASK, gov)
+        assert check["ok"] is False and check["category"] == "INGEST_TIP_MISMATCH", check
+        assert f78._git(code, "rev-parse", "main") == main_before
+
+
+class TestActualEntryExecuteDerivedAction:
+    """SKI-017 impact point: the thin-shell `lybra queue return` command (no 'artifact ingest' in it) executed by
+    execute_derived_action -- the branch-commits guard that rejected the real card -- on a card claimed through the
+    real gate path (branch + worktree created by the claim, gate-written claim record)."""
+
+    def _claimed_card(self, vrig, *, with_deployment: bool) -> tuple[str, str]:
+        gov, code = vrig.gov, vrig.code_repo
+        _loop_policy(gov)
+        _pending_fixed_release_card(gov, code, TASK)
+        init_governance_repo(gov)
+        rc, out, err = f196._cli("--workspace-root", str(gov), "queue", "claim", "--task-id", TASK, "--actor", EXEC, "--confirm",
+                                 "--connection-json", str(gov / ".lybra" / "connection.json"), "--agent-instance", EXEC,
+                                 "--autonomy-mode", "PreAuthorized", "--owner-policy-ref", POLICY_LOOP)
+        assert rc == 0, out + err
+        sha = f78._git(code, "rev-parse", f"card/{TASK}")
+        tree = f78._git(code, "rev-parse", f"{sha}^{{tree}}")
+        assert sha == f78._git(code, "rev-parse", "main") and f78._git(code, "rev-list", "--count", f"main..card/{TASK}") == "0"
+        plan_hash, plan_record = _write_release_plan(gov, TASK, sha, tree)
+        if with_deployment:
+            _write_deployment_record(gov, TASK, sha, tree, plan_hash, plan_record)
+        _write_evidence(gov, TASK, sha, tree, plan_hash, plan_record, "")
+        _write_return(gov, TASK, sha, tree)
+        return sha, tree
+
+    def _thin_shell_return(self, gov: Path) -> dict:
+        derivation = nr.derive_next_step(TASK, gov)
+        assert derivation.get("derivable") and derivation.get("verb") == "lybra_queue_return_dry_run", derivation
+        shell = str(derivation.get("shell_command") or "")
+        assert shell and "artifact ingest" not in shell, shell
+        return nr.execute_derived_action({**derivation, "command": shell}, gov, None)
+
+    def test_eligible_card_passes_the_branch_commits_guard(self, vrig):
+        gov = vrig.gov
+        sha, _ = self._claimed_card(vrig, with_deployment=True)
+        result = self._thin_shell_return(gov)
+        assert result["ok"], result
+        returns = f90._records(gov, "returns", TASK)
+        assert len(returns) == 1, returns
+        subject = nr._read_frontmatter(returns[0], allow_missing_block=True).get("artifact_subject") or {}
+        assert subject.get("commit_sha") == sha and subject.get("branch") == f"card/{TASK}", subject
+
+    def test_plan_without_deployment_is_still_rejected_at_the_actual_entry(self, vrig):
+        gov = vrig.gov
+        self._claimed_card(vrig, with_deployment=False)
+        result = self._thin_shell_return(gov)
+        assert result["ok"] is False and result["exit_code"] != 0, result
+        output = str(result.get("output") or "")
+        assert "has no commits relative to main" in output, result  # the original guard sentence stays
+        assert "DEPLOY_RECORD_MISSING" in output and nr.fixed_release_declaration()["reject_category"] in output, result  # + the predicate's reasons / exits
+        assert f90._records(gov, "returns", TASK) == []
+        assert (gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md").is_file()
+
+    def test_guard_consults_the_single_predicate(self, vrig, monkeypatch):
+        """Defense in depth: if the predicate says ineligible, the actual entry refuses even with all records present."""
+        gov = vrig.gov
+        self._claimed_card(vrig, with_deployment=True)
+        monkeypatch.setattr(nr, "fixed_release_zero_commit_eligible",
+                            lambda *a, **k: {"eligible": False, "reasons": ["TEST_STAND_IN: ineligible"], "evidence": {}})
+        result = self._thin_shell_return(gov)
+        assert result["ok"] is False and f90._records(gov, "returns", TASK) == [], result

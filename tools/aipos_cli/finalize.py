@@ -1797,6 +1797,71 @@ def _finalize_governance_outputs(task_id: str, actor: str, workspace_root: Path,
             "message": f"{'DRY-RUN: ' if dry_run else ''}{reason}; finalization 记录{'将写' if dry_run else '已写'} {fin.get('path')}"}
 
 
+def _finalize_fixed_release(task_id: str, actor: str, workspace_root: Path, governance_root: Path, *, dry_run: bool,
+                            operations: list[str]) -> dict[str, Any] | None:
+    """AIPOS-F317 件②: 固定发布零提交卡(task_mode 不写产品仓源码但 lane.repo 指向产品仓 → 建卡分支; 交付 = 门侧 release plan → apply → verify
+    记录绑定的固定候选, 卡分支零提交)的 N5——无合入 / 不推送 / 不部署(零空提交、零重复发布)。None = 本卡不适用(走既有路径: 写产品仓源码的卡 /
+    不建卡分支的卡 / 分支有提交的卡)。判定唯一 = next_resolver.fixed_release_zero_commit_eligible(与产物入口预演 / 实际、门交回自检同判);
+    不合 = BLOCK 拒因原文; 裁决 = 门生 PASS 族且精确覆盖候选(check_task_can_finalize, F70 同一判定); 通过 = 写 finalization 记录
+    (_ensure_finalization_record 唯一写口: commit = merge_commit = 候选, deploy_status / push_status = not_applicable 并写明原因,
+    deployment_record_ref = 门侧部署记录), 不碰产品仓 git。"""
+    from tools.aipos_cli.next_resolver import (_card_repo_root, _check_branch_has_commits, _find_task_in_queue, _read_frontmatter,
+                                                card_needs_worktree, fixed_release_declaration, fixed_release_return_subject,
+                                                fixed_release_zero_commit_eligible, task_mode_writes_product_repo)
+    from tools.schema_loader import SchemaLoadError
+
+    task_path, _q = _find_task_in_queue(governance_root, task_id)
+    if not task_path:
+        return None
+    fm = _read_frontmatter(task_path)
+    base = {"task_id": task_id, "actor": actor, "dry_run": dry_run, "integrity_check": None, "branch_check": None, "committed": False,
+            "pushed": False, "deployed": False, "deployment_error": None, "operations": operations}
+    try:
+        applies = (not task_mode_writes_product_repo(fm.get("task_mode"))
+                   and card_needs_worktree(governance_root, {**fm, "task_id": task_id}))
+        if applies:
+            code_repo = _card_repo_root(workspace_root, task_id, fm)
+            applies = not _check_branch_has_commits(Path(code_repo), task_id, fm)
+    except (OSError, ValueError, SchemaLoadError) as exc:  # 仓解析不出 / 声明读不出 = 不适用, 走既有路径由其拒(fail-closed; 不吞, 出声)
+        operations.append(f"AIPOS-F317: 固定发布零提交卡判定不可用({type(exc).__name__}: {exc}), 走既有路径")
+        return None
+    if not applies:
+        return None
+    candidate = fixed_release_return_subject(governance_root, task_id) or {}
+    verdict = fixed_release_zero_commit_eligible(governance_root, task_id, fm, candidate)
+    if not verdict.get("eligible"):
+        decl = fixed_release_declaration()
+        why = str(decl["reject_text"]).format(code=decl["reject_category"], task_id=task_id, branch=candidate.get("branch") or "(缺)",
+                                               reasons="; ".join(verdict.get("reasons") or []), exits=decl["exits"])
+        operations.append(f"BLOCK: {why}")
+        return {**base, "verdict": Verdict.BLOCK, "can_finalize": False, "deployment_skipped": False, "commit_hash": None,
+                "category": str(decl["reject_category"]), "message": f"BLOCKED: {why}", "fixed_release": verdict}
+    evidence = dict(verdict.get("evidence") or {})
+    commit = str(evidence.get("commit_sha") or "")
+    operations.append(f"AIPOS-F317: 本卡交付主体 = 固定发布候选 {commit}(分支 {evidence.get('branch')} 零提交; 计划 {evidence.get('plan_hash')}; "
+                       f"部署记录 {evidence.get('deployment_record')}); N5 无合入、不推送、不部署")
+    check = check_task_can_finalize(task_id, governance_root, commit_sha=commit)
+    operations.append(f"Checked finalize eligibility (裁决须覆盖固定发布候选 {commit[:12]}): {check['reason']}")
+    if not check["can_finalize"]:
+        return {**base, "verdict": Verdict.BLOCK, "can_finalize": False, "deployment_skipped": False, "commit_hash": None,
+                "message": f"BLOCKED: {check['reason']}", "verdict_check": check}
+    reason = (f"固定发布零提交卡(task_mode={fm.get('task_mode')}, AIPOS-F317): 交付主体 = 门侧发布记录绑定的固定候选 {commit}, 卡分支零提交; "
+              f"N5 无合入, 不推送, 不部署(候选已在基线, 发布已由 lybra release apply 完成, 零重复发布)")
+    regression = {"status": "skipped", "action": "none", "mode": "n/a", "reason": "固定发布零提交卡无合入(AIPOS-F317)"}
+    regression["summary"] = "合并后回归: 不适用(固定发布零提交卡无合入, AIPOS-F317)"
+    operations.append(regression["summary"])
+    deploy_ref = Path(str(evidence.get("deployment_record") or "")).stem or None
+    fin = _ensure_finalization_record(governance_root, task_id, actor, commit, check.get("verdict_id"), False, operations,
+                                      deploy_status="not_applicable", deploy_status_reason=reason, deployment_record_ref=deploy_ref,
+                                      dry_run=dry_run, regression=regression, push_status="not_applicable", push_status_reason=reason,
+                                      workspace_root=workspace_root)
+    integrate = {"branch_name": None, "blocked": False, "conflict_files": [], "action": "skipped_no_integration", "message": reason}
+    return {**base, "verdict": Verdict.PASS, "can_finalize": True, "deployment_skipped": True, "commit_hash": commit,
+            "push_status": "not_applicable", "branch_integration": integrate, "finalization_record": fin.get("path"),
+            "fixed_release": verdict,
+            "message": f"{'DRY-RUN: ' if dry_run else ''}{reason}; finalization 记录{'将写' if dry_run else '已写'} {fin.get('path')}"}
+
+
 def finalize_task(
     task_id: str,
     actor: str,
@@ -2032,6 +2097,10 @@ def _finalize_task_impl(
     governance_result = _finalize_governance_outputs(task_id, actor, workspace_root, governance_root, dry_run=dry_run, operations=operations)
     if governance_result is not None:
         return governance_result
+    # AIPOS-F317 件②: 固定发布零提交卡 = N5 无合入 / 不推送 / 不部署(门侧发布记录绑定的固定候选, 裁决须覆盖; 零空提交、零重复发布)
+    fixed_release_result = _finalize_fixed_release(task_id, actor, workspace_root, governance_root, dry_run=dry_run, operations=operations)
+    if fixed_release_result is not None:
+        return fixed_release_result
 
     # AIPOS-FND-14: display-only — surface the audit report frontmatter verdict (declared verdict_root, governance
     # root; AIPOS-F89 件① H9) alongside the real gate verdict for operator visibility. Never judged.
