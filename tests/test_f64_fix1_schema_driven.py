@@ -59,10 +59,10 @@ def test_schema_driven_path_resolution():
                            "config.schema.json", "roles.schema.json", "distribution.schema.json"]:
             (schema_dir / schema_name).write_text("{}", encoding="utf-8")
         
-        # 测试写入
+        # 测试写入(AIPOS-F322: 记录须含 record_type frontmatter, Schema-on-Write B④ 强制校验)
         records = [
-            ("claim", "claim_TESTID_20260902_120000_agent", "# Test Claim\n\nclaim content"),
-            ("return", "return_TESTID_20260902_130000_agent", "# Test Return\n\nreturn content"),
+            ("claim", "claim_TESTID_20260902_120000_agent", "---\nrecord_type: claim\ntask_id: TESTID\n---\n# Test Claim\n\nclaim content"),
+            ("return", "return_TESTID_20260902_130000_agent", "---\nrecord_type: return\ntask_id: TESTID\n---\n# Test Return\n\nreturn content"),
         ]
         
         try:
@@ -131,8 +131,8 @@ def test_schema_modification_changes_behavior():
                            "config.schema.json", "roles.schema.json", "distribution.schema.json"]:
             (schema_dir / schema_name).write_text("{}", encoding="utf-8")
         
-        # 第一次写入 (使用路径 A)
-        records = [("claim", "claim_TASK1_20260902_140000_owner", "# Claim V1")]
+        # 第一次写入 (使用路径 A; AIPOS-F322: 记录须含 record_type frontmatter)
+        records = [("claim", "claim_TASK1_20260902_140000_owner", "---\nrecord_type: claim\ntask_id: TASK1\n---\n# Claim V1")]
         
         try:
             # 清除 schema_loader 缓存
@@ -163,8 +163,8 @@ def test_schema_modification_changes_behavior():
             # 清除缓存让 schema 重新加载
             clear_cache()
             
-            # 第二次写入 (使用相同代码,但 schema 已改)
-            records2 = [("claim", "claim_TASK2_20260902_150000_owner", "# Claim V2")]
+            # 第二次写入 (使用相同代码,但 schema 已改; AIPOS-F322: 记录须含 record_type frontmatter)
+            records2 = [("claim", "claim_TASK2_20260902_150000_owner", "---\nrecord_type: claim\ntask_id: TASK2\n---\n# Claim V2")]
             result2 = write_records_atomic(repo_root, records2)
             
             path2_new_location = repo_root / "5_tasks/records/claims_v2/TASK2/claim_TASK2_20260902_150000_owner.md"
@@ -210,13 +210,13 @@ def test_multiple_record_types_from_schema():
                            "config.schema.json", "roles.schema.json", "distribution.schema.json"]:
             (schema_dir / schema_name).write_text("{}", encoding="utf-8")
         
-        # 测试所有类型
+        # 测试所有类型(AIPOS-F322: 记录须含 record_type frontmatter, Schema-on-Write B④ 强制校验)
         records = [
-            ("claim", "claim_T1_20260902_100000_agent", "# Claim"),
-            ("return", "return_T1_20260902_110000_agent", "# Return"),
-            ("audit_dispatch", "dispatch_T1_20260902_120000_auditor", "# Dispatch"),
-            ("audit_verdict", "verdict_T1_20260902_130000_auditor", "# Verdict"),
-            ("closure", "closure_T1_20260902_140000_owner", "# Closure"),
+            ("claim", "claim_T1_20260902_100000_agent", "---\nrecord_type: claim\ntask_id: T1\n---\n# Claim"),
+            ("return", "return_T1_20260902_110000_agent", "---\nrecord_type: return\ntask_id: T1\n---\n# Return"),
+            ("audit_dispatch", "dispatch_T1_20260902_120000_auditor", "---\nrecord_type: audit_dispatch\ntask_id: T1\n---\n# Dispatch"),
+            ("audit_verdict", "verdict_T1_20260902_130000_auditor", "---\nrecord_type: audit_verdict\ntask_id: T1\n---\n# Verdict"),
+            ("closure", "closure_T1_20260902_140000_owner", "---\nrecord_type: closure\ntask_id: T1\n---\n# Closure"),
         ]
         
         try:

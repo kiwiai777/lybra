@@ -1562,6 +1562,45 @@ def build_closure_record_markdown(
         "carried_from", "warnings",
     ])
 # ---------------------------------------------------------------------------
+# AIPOS-F322 件①: Schema-on-Write B④——写盘即校验
+#
+# 所有写入 5_tasks/records/**/*.md 的记录在写盘前强制过 B④ 判据(record_type 必填且 ∈ enums.schema 合法枚举)。
+# 复用 governance_guardrails.record_b4_problems(唯一判据实现, 禁第二份)。
+# ---------------------------------------------------------------------------
+
+_B4_DECLS_CACHE: Any = None
+
+
+def _b4_declarations() -> Any:
+    """懒加载 GuardrailDeclarations(缓存; 进程内只读一次 schema)。"""
+    global _B4_DECLS_CACHE
+    if _B4_DECLS_CACHE is None:
+        from tools.aipos_cli.governance_guardrails import load_guardrail_declarations
+        _B4_DECLS_CACHE = load_guardrail_declarations()
+    return _B4_DECLS_CACHE
+
+
+def validate_record_b4_on_write(markdown_content: str, *, record_id: str = "") -> None:
+    """AIPOS-F322 件①: 写盘前 B④ 校验。复用 governance_guardrails.record_b4_problems(唯一判据)。
+    record_type 缺失或取值非法 → ValueError(fail-closed, 不留脏文件)。
+    """
+    from tools.aipos_cli.governance_guardrails import record_b4_problems
+    decls = _b4_declarations()
+    missing, bad_values = record_b4_problems(markdown_content, decls)
+    if missing:
+        raise ValueError(
+            f"AIPOS-F322 Schema-on-Write B④: 记录 {record_id!r} 缺必填字段 {missing} "
+            f"(声明 config.schema file_declarations.record_file.required_frontmatter); 拒写"
+        )
+    if bad_values:
+        details = [(f, enum_name, val) for f, enum_name, val in bad_values]
+        raise ValueError(
+            f"AIPOS-F322 Schema-on-Write B④: 记录 {record_id!r} 字段取值非法 {details} "
+            f"(声明 config.schema file_declarations.record_file.value_enums); 拒写"
+        )
+
+
+# ---------------------------------------------------------------------------
 # AIPOS-F64: 单一记录写入器 (唯一实现点)
 #
 # 所有记录写入经此函数。调用方只需提供markdown内容,由此函数负责:
@@ -1668,6 +1707,9 @@ def write_records_atomic(
         # AIPOS-F79D 件④: 0 字节记录禁写(F73ER/F78CR 两案 sessions/ 下留空文件的病根之一是写侧对空内容照写)
         if not str(markdown).strip():
             raise ValueError(f"记录内容为空, 拒写 0 字节记录: {record_type_str} {record_id}")
+
+        # AIPOS-F322 件①: Schema-on-Write B④——写盘前强制校验 record_type 必填且合法
+        validate_record_b4_on_write(str(markdown), record_id=record_id)
 
         if normalized_type == "session":
             # AIPOS-F79D 件④(分叉点根治): session 记录唯一落点 = 声明位 records/sessions/<task_id>/,

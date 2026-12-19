@@ -202,6 +202,9 @@ def write_handoff(
         }
 
     # --confirm: 落盘
+    # AIPOS-F322 件①: Schema-on-Write B④——写盘前强制校验 record_type
+    from tools.aipos_cli.record_writer import validate_record_b4_on_write
+    validate_record_b4_on_write(content, record_id=handoff_id)
     target_dir.mkdir(parents=True, exist_ok=True)
     target_path.write_text(content, encoding="utf-8")
     return {
@@ -440,6 +443,9 @@ def ack_handoff(
         return {"ok": True, "already_acked": False, "dry_run": True, "handoff_id": handoff_id, "path": None, "preview": content}
 
     # --confirm: 落盘
+    # AIPOS-F322 件①: Schema-on-Write B④——写盘前强制校验 record_type
+    from tools.aipos_cli.record_writer import validate_record_b4_on_write
+    validate_record_b4_on_write(content, record_id=handoff_id)
     task_dir.mkdir(parents=True, exist_ok=True)
     ack_path.write_text(content, encoding="utf-8")
     return {"ok": True, "already_acked": False, "dry_run": False, "handoff_id": handoff_id, "path": str(ack_path)}
