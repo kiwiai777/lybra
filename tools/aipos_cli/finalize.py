@@ -1820,11 +1820,22 @@ def _finalize_fixed_release(task_id: str, actor: str, workspace_root: Path, gove
         applies = (not task_mode_writes_product_repo(fm.get("task_mode"))
                    and card_needs_worktree(governance_root, {**fm, "task_id": task_id}))
         if applies:
-            code_repo = _card_repo_root(workspace_root, task_id, fm)
-            applies = not _check_branch_has_commits(Path(code_repo), task_id, fm)
+            code_repo = _card_repo_root(governance_root, task_id, fm)
+        else:
+            code_repo = None
     except (OSError, ValueError, SchemaLoadError) as exc:  # 仓解析不出 / 声明读不出 = 不适用, 走既有路径由其拒(fail-closed; 不吞, 出声)
         operations.append(f"AIPOS-F317: 固定发布零提交卡判定不可用({type(exc).__name__}: {exc}), 走既有路径")
         return None
+    if code_repo is not None:
+        if Path(code_repo).resolve() != Path(workspace_root).resolve():
+            decl = fixed_release_declaration()
+            why = (f"TARGET_BRANCH_REPOSITORY_MISMATCH: _finalize_fixed_release resolved code_repo={code_repo} "
+                   f"!= workspace_root={workspace_root}; --workspace-root must point to the card's declared repository")
+            operations.append(f"BLOCK: {why}")
+            return {**base, "verdict": Verdict.BLOCK, "can_finalize": False, "deployment_skipped": False,
+                    "commit_hash": None, "category": str(decl["reject_category"]),
+                    "message": f"BLOCKED: {why}"}
+        applies = not _check_branch_has_commits(Path(code_repo), task_id, fm)
     if not applies:
         return None
     candidate = fixed_release_return_subject(governance_root, task_id) or {}
