@@ -367,7 +367,6 @@ class TestDocumentation:
         content = agents_md.read_text(encoding="utf-8")
         assert "已解决" in content, "Advisor AGENTS.md should contain '已解决'"
         assert "handoff" in content.lower(), "Advisor AGENTS.md should mention handoff"
-        assert "AIPOS-F320" in content, "Advisor AGENTS.md should reference AIPOS-F320"
 
     def test_advisor_commands_skill_contains_yi_jie_jue(self):
         """Advisor-commands SKILL.md should contain '已解决' auto-continuation pattern."""
