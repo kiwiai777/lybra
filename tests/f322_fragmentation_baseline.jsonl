@@ -1,0 +1,129 @@
+{"field": "agent_instance", "file": "tools/aipos_cli/advisor_headline.py", "line": 117, "text": "out[str(best.get(\"agent_instance\") or entry.name)] = {k: v for k, v in best.items() if k != \"_at\"}", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 174, "text": "instance.setdefault(\"display_name\", instance.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 195, "text": "f\"{instance.get('agent_instance') or '<unknown-instance>'}={raw_instance_status}\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 318, "text": "if instance.get(\"enabled\", True) and instance.get(\"agent_instance\"):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 384, "text": "canonical = str(legacy_matches[0][\"instance\"].get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 491, "text": "str(instance.get(\"agent_instance\"))", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 493, "text": "if instance.get(\"enabled\", True) and instance.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 517, "text": "task.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 528, "text": "if str(metadata.get(\"agent_instance\") or \"\").strip():", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 529, "text": "return str(metadata.get(\"agent_instance\")).strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 583, "text": "agent_instance = task.get(\"agent_instance\") or metadata.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 655, "text": "if resolved_actor_instance and resolved_actor_instance == str(instance.get(\"agent_instance\") or \"\"):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 660, "text": "if instance.get(\"agent_instance\") == profile.get(\"default_instance\"):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 673, "text": "f\"actor {matched_instance.get('agent_instance') if matched_instance else canonical or actor_text}\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 697, "text": "\"matched_instance\": matched_instance.get(\"agent_instance\") if matched_instance else None,", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5795, "text": "+ (f\" 实例 {e['agent_instance']}\" if e.get(\"agent_instance\") else \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 6158, "text": "if result.get('agent_instance'):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 6210, "text": "host_hint = _remote_host_hint(result.get('workspace_root'), result.get('agent_instance'),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 7758, "text": "if isinstance(instance, dict) and instance.get(\"agent_instance\") == args.agent_instance", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1137, "text": "if audit_metadata.get(\"agent_instance\") != _expected_instance:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1142, "text": "f\"{audit_metadata.get('agent_instance')} ≠ 注册表审计实例 {_expected_instance}(禁承继原卡)\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1403, "text": "\"agent_instance\": str(source_metadata.get(\"agent_instance\") or \"\").strip() or repair_executor,", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 924, "text": "{**source_metadata, \"audit_by\": audit_metadata.get(\"agent_instance\") or source_metadata.get(\"audit_by\")}, role=\"auditor\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_helpers.py", "line": 210, "text": "\"actor\": context.get(\"actor\") or context.get(\"agent_instance\") or \"unknown-auditor\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_helpers.py", "line": 211, "text": "\"agent_instance\": context.get(\"agent_instance\") or context.get(\"actor\") or \"unknown-auditor\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_helpers.py", "line": 265, "text": "\"actor\": context.get(\"actor\") or context.get(\"agent_instance\") or \"unknown-auditor\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/audit_helpers.py", "line": 266, "text": "\"agent_instance\": context.get(\"agent_instance\") or context.get(\"actor\") or \"unknown-auditor\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/autonomy_policy.py", "line": 1776, "text": "inst = str(fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 2787, "text": "task_agent_instance = str(source_metadata.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 5615, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 5659, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 5678, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 6038, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 6161, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 6199, "text": "agent_instance=payload.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 7880, "text": "if _missing or reaudit_metadata.get(\"agent_instance\") != _reaudit_audit_instance:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/board_adapter.py", "line": 7883, "text": "f\" 缺必填字段 {_missing} 或审计身份 {reaudit_metadata.get('agent_instance')}\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/claim_identity.py", "line": 291, "text": "if str(entry.get(\"role\") or \"\").strip() != \"owner\" or str(entry.get(\"agent_instance\") or \"\").strip() != actor:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/confirm_client.py", "line": 479, "text": "instance = str(metadata.get(\"agent_instance\") or task.get(\"agent_instance\") or \"agent-01\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/confirm_client.py", "line": 496, "text": "instance = str(metadata.get(\"agent_instance\") or task.get(\"agent_instance\") or \"agent-01\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/confirm_client.py", "line": 572, "text": "print(f\"  replay: actor={preview.replay_args.get('actor')} agent_instance={preview.replay_args.get('agent_instance')} ow", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/context_pack_builder.py", "line": 105, "text": "\"agent_instance\": data.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/context_pack_builder.py", "line": 148, "text": "\"agent_instance\": metadata.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 147, "text": "instance_id = str(instance.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 222, "text": "if isinstance(instance, dict) and instance.get(\"agent_instance\") == instance_id:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 240, "text": "instance_id = str(instance.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 283, "text": "target_id = str(payload.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 326, "text": "str(instance.get(\"agent_instance\"))", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_agent_profiles.py", "line": 330, "text": "if isinstance(instance, dict) and instance.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/custom_roles.py", "line": 507, "text": "\"agent_instance\": t.get(\"agent_instance\")}", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/draft_writer.py", "line": 1051, "text": "str(metadata.get(\"agent_instance\") or \"\").strip(),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/draft_writer.py", "line": 325, "text": "bare_instance, _cls = bare_role_name(metadata.get(\"agent_instance\"), repo_root)", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/draft_writer.py", "line": 380, "text": "if not str(metadata.get(\"agent_instance\") or \"\").strip():", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/draft_writer.py", "line": 565, "text": "agent_instance = str(metadata.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 1069, "text": "agent_instance = token_entry.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 1234, "text": "if not (t.get(\"agent_instance\") == agent_instance or (not agent_instance and t.get(\"role\") == role))", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 1411, "text": "if result.get('agent_instance'):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 158, "text": "instance = str(entry.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 408, "text": "agent_instance = token_entry.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 432, "text": "if agent_instance and existing.get(\"agent_instance\") == agent_instance:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_client.py", "line": 439, "text": "if not agent_instance and not existing.get(\"agent_instance\") and existing.get(\"role\") == role:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/enroll_exchange.py", "line": 150, "text": "if token_entry.get(\"agent_instance\"):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/gate_contract_section.py", "line": 272, "text": "executor_instance = str(task_fields.get(\"agent_instance\") or task_fields.get(\"assigned_to\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 2331, "text": "return str(driver_token_entry(connection_json_path=conn, agent_instance=scoped_actor, governance_root=workspace_root).ge", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 2350, "text": "return str(tok.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 6048, "text": "assigned_to = fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 6278, "text": "claimant = str(fm.get(\"agent_instance\") or fm.get(\"assigned_to\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 8092, "text": "assigned_to = str(fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/preview.py", "line": 147, "text": "\"agent_instance\": task.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/preview.py", "line": 36, "text": "selected_actor = actor or metadata.get(\"assigned_to\") or metadata.get(\"agent_instance\") or \"unknown_actor\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/queue_mutation.py", "line": 1336, "text": "preview_task[\"agent_instance\"] = updated_metadata.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/queue_mutation.py", "line": 1662, "text": "claimer = str(metadata.get(\"agent_instance\") or metadata.get(\"assigned_to\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/renderer.py", "line": 12, "text": "agent = task.get(\"agent_instance\") or \"-\"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/renderer.py", "line": 268, "text": "f\"{instance.get('display_name') or instance.get('agent_instance') or '-'} \"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/renderer.py", "line": 269, "text": "f\"[{instance.get('agent_instance') or '-'}] | profile={instance.get('runtime_profile') or '-'} | \"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/renderer.py", "line": 349, "text": "f\"agent_instance: {task.get('agent_instance') or '-'}\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/renderer.py", "line": 419, "text": "f\"  agent_instance: {preview.get('agent_instance') or '-'}\",", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/service_mode.py", "line": 1923, "text": "instance = token.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/service_mode.py", "line": 2013, "text": "instance = token.get(\"agent_instance\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/service_mode.py", "line": 589, "text": "if token.get(\"agent_instance\"):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/service_mode.py", "line": 668, "text": "instance = str(token.get(\"agent_instance\") or \"(unbound)\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/state_recovery.py", "line": 380, "text": "\"claimed_agent_instance\": metadata.get(\"claimed_agent_instance\") or metadata.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/state_recovery.py", "line": 434, "text": "\"canonical_agent_instance\": metadata.get(\"claimed_agent_instance\") or metadata.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/task_loader.py", "line": 171, "text": "\"agent_instance\": metadata.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_resolver.py", "line": 352, "text": "if agent_instance is not None and item.get(\"agent_instance\") != agent_instance:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_resolver.py", "line": 424, "text": "\"agent_instance\": item.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_resolver.py", "line": 435, "text": "\"agent_instance\": item.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_rotation.py", "line": 335, "text": "\"message\": f\"Token entry (role={entry.get('role')}, instance={entry.get('agent_instance')}) \"", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_rotation.py", "line": 343, "text": "\"instance\": entry.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_rotation.py", "line": 447, "text": "kept = [t for t in tokens if t.get(\"agent_instance\") != instance]", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_rotation.py", "line": 448, "text": "removed = [t for t in tokens if t.get(\"agent_instance\") == instance]", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/token_rotation.py", "line": 77, "text": "\"instance\": entry.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/two_phase_shell_factory.py", "line": 217, "text": "others = [t for t in tokens if isinstance(t, dict) and t.get(\"agent_instance\") == instance and t not in driver_tokens]", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/two_phase_shell_factory.py", "line": 249, "text": "instance = str(entry.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/two_phase_shell_factory.py", "line": 295, "text": "instance = str(entry.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/two_phase_shell_factory.py", "line": 309, "text": "if not is_token_entry_active(entry) or str(entry.get(\"agent_instance\") or \"\").strip() != wanted:", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/two_phase_shell_factory.py", "line": 592, "text": "\"agent_instance\": args_dict.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/validator.py", "line": 356, "text": "if _is_missing(metadata.get(\"agent_instance\")) and not _is_missing(metadata.get(\"assigned_to\")):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/validator.py", "line": 412, "text": "metadata.get(\"agent_instance\"),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/validator.py", "line": 463, "text": "or actor_matches_task_actor(claimed_identity, metadata.get(\"agent_instance\"), profiles or {})", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/validator.py", "line": 465, "text": "else claimed_identity in {metadata.get(\"assigned_to\"), metadata.get(\"agent_instance\")}", "type": "bare_agent_instance"}
+{"field": "claimed_by", "file": "tools/aipos_cli/agent_profiles.py", "line": 518, "text": "task.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/agent_profiles.py", "line": 519, "text": "metadata.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/agent_profiles.py", "line": 584, "text": "claimed_by = task.get(\"claimed_by\") or metadata.get(\"claimed_by\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/artifact_ingest.py", "line": 1387, "text": "or str(card_fm.get(\"claimed_by\") or \"\").strip() or None", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/audit_derivation.py", "line": 1128, "text": "_reviewed_executor = _reviewed_executor or str(source_metadata.get(\"agent_instance\") or source_metadata.get(\"claimed_by\"", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/audit_derivation.py", "line": 1212, "text": "reviewed_executor_instance=_reviewed_executor_effective or str(source_metadata.get(\"executor_completed_by\") or source_me", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/board_adapter.py", "line": 2780, "text": "claimed_by = str(source_metadata.get(\"claimed_by\") or \"\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/board_adapter.py", "line": 3539, "text": "reviewed_executor_instance = _reviewed_effective or str(source_metadata.get(\"executor_completed_by\") or source_metadata.", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/draft_writer.py", "line": 1600, "text": "if metadata.get(\"status\") == \"claimed\" or metadata.get(\"claimed_by\") or metadata.get(\"claim_id\"):", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/execution_division.py", "line": 148, "text": "return instance or str(card.get(\"claimed_by\") or card.get(\"assigned_to\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/execution_division.py", "line": 181, "text": "claimed_by = str((card or {}).get(\"claimed_by\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/finalize.py", "line": 1001, "text": "claimed_by = str(metadata.get(\"claimed_by\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/next_resolver.py", "line": 1527, "text": "instance = effective_instance or str(fm.get(\"claimed_by\") or fm.get(\"assigned_to\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/queue_mutation.py", "line": 1241, "text": "claimed_by = str(validation_claim_identity or \"\").strip() or str(source_metadata.get(\"claimed_by\") or \"\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/queue_mutation.py", "line": 1337, "text": "preview_task[\"claimed_by\"] = updated_metadata.get(\"claimed_by\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/queue_mutation.py", "line": 340, "text": "claimed = str(new_fm.get(\"claim_id\") or new_fm.get(\"claimed_by\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/records.py", "line": 299, "text": "\"claimed_by\": metadata.get(\"claimed_by\") or metadata.get(\"actor\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/renderer.py", "line": 288, "text": "if kind == RecordType.CLAIM and record.get(\"claimed_by\"):", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/renderer.py", "line": 289, "text": "extras.append(f\"claimed_by={record.get('claimed_by')}\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/session_control.py", "line": 846, "text": "str(card_meta.get(\"claimed_by\") or card_meta.get(\"assigned_to\") or card_meta.get(\"agent_instance\") or \"\").strip()", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/state_recovery.py", "line": 379, "text": "\"claimed_by\": metadata.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/state_recovery.py", "line": 433, "text": "\"claimed_by\": metadata.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/task_loader.py", "line": 172, "text": "\"claimed_by\": metadata.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/validator.py", "line": 287, "text": "card_claimed_by = metadata.get(\"claimed_by\")", "type": "bare_claimed_by"}
+{"field": "claimed_by", "file": "tools/aipos_cli/validator.py", "line": 413, "text": "metadata.get(\"claimed_by\"),", "type": "bare_claimed_by"}
+{"file": "tools/aipos_cli/board_adapter.py", "line": 2095, "text": "AIPOS-F211 取代原 task_mode == \"code\" 字面)必须有新增/修改的 test 文件", "type": "task_mode_comparison"}
+{"file": "tools/aipos_cli/next_resolver.py", "line": 510, "text": "缺值 = missing_default.requires_tests; 未知 = False)。取代 board_adapter 原 task_mode == \"code\" 字面。声明缺 / 形变 = SchemaLoadError。\"\"", "type": "task_mode_comparison"}
+{"file": "tools/aipos_cli/next_resolver.py", "line": 584, "text": "audit_card 布尔; 缺键 = false; 缺值 = missing_default 非审计; 未知 = 非审计)。取代原 7 模块 11 处 task_mode == \"audit\" 字面(F211 基线);", "type": "task_mode_comparison"}

@@ -106,16 +106,17 @@ def _transition_node(node_id: str) -> dict[str, Any]:
     return node
 
 
-def _card_repo_root(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None,
+def _card_repo_root(governance_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None,  # AIPOS-F322 件②: 第一参数正名
                     *, allow_governance_root: bool = True, _source_chain: frozenset[str] = frozenset()) -> Path:
     """AIPOS-F78C 件②: 卡所在产品仓 = workspace_config.resolve_card_repo(唯一解析: 卡 lane.repo → project.json repos 清单
     → code_repo 别名 → 治理根)。card_frontmatter 缺则按 task_id 读卡。解析不到 = CardRepoUnresolved(调用方转不可派生/拒, fail-closed)。
-    allow_governance_root=False(finalize 派生): 无声明时不把治理根当产品仓(F73D 前置一②)。"""
+    allow_governance_root=False(finalize 派生): 无声明时不把治理根当产品仓(F73D 前置一②)。
+    AIPOS-F322 件②: 第一参数从 workspace_root 正名为 governance_root(位置参数兼容, 零行为破坏)。"""
     from tools.aipos_cli.workspace_config import resolve_card_repo
 
     fm = card_frontmatter
     if fm is None:
-        task_path, _ = _find_task_in_queue(workspace_root, task_id)
+        task_path, _ = _find_task_in_queue(governance_root, task_id)
         fm = _read_frontmatter(task_path) if task_path else {}
     # F294: audit cards use their reviewed source repository even when old cards have no lane.
     reviewed = forensic_subject(fm)
@@ -126,18 +127,18 @@ def _card_repo_root(workspace_root: Path, task_id: str, card_frontmatter: dict[s
             raise CardRepoUnresolved("TARGET_BRANCH_SOURCE_MISSING", "audit card has no reviewed source")
         if reviewed in chain:
             raise CardRepoUnresolved("TARGET_BRANCH_SOURCE_CYCLE", f"reviewed source cycle at {reviewed}")
-        source_path, _ = _find_task_in_queue(workspace_root, reviewed)
+        source_path, _ = _find_task_in_queue(governance_root, reviewed)
         if source_path is None:
             raise CardRepoUnresolved("TARGET_BRANCH_SOURCE_MISSING", f"reviewed source {reviewed} does not exist")
-        repo = _card_repo_root(workspace_root, reviewed, _read_frontmatter(source_path),
+        repo = _card_repo_root(governance_root, reviewed, _read_frontmatter(source_path),
                                allow_governance_root=allow_governance_root, _source_chain=chain)
         lane = fm.get("lane") if isinstance(fm.get("lane"), dict) else {}
         if str(lane.get("repo") or "").strip():
-            declared = resolve_card_repo(workspace_root, fm, allow_governance_root=allow_governance_root)
+            declared = resolve_card_repo(governance_root, fm, allow_governance_root=allow_governance_root)
             if declared.resolve() != repo.resolve():
                 raise CardRepoUnresolved("TARGET_BRANCH_SOURCE_MISMATCH", f"audit lane conflicts with {reviewed}")
         return repo
-    return resolve_card_repo(workspace_root, {**fm, "task_id": str(fm.get("task_id") or task_id)},
+    return resolve_card_repo(governance_root, {**fm, "task_id": str(fm.get("task_id") or task_id)},
                              allow_governance_root=allow_governance_root)
 
 
