@@ -304,27 +304,33 @@ def test_board_retirement_reader_fails_closed(monkeypatch: pytest.MonkeyPatch, m
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_lybra_board_entry_is_retired_fail_closed(tmp_path: Path, lang: str) -> None:
-    """AIPOS-F314: lybra board(及 start / open / approve 子命令)= 退役提示(stderr 单行) + rc 1, stdout 空; 处理函数与 web 导入已不存在, 产品仓 web/ 已删除。"""
+def test_lybra_board_entry_completely_removed(tmp_path: Path, lang: str) -> None:
+    """AIPOS-F324: lybra board 已从 CLI 表面完全移除(argparse 不再识别, 退出码 2)。"""
     import ast
     import inspect
 
     from tools.aipos_cli import aipos_cli
 
+    # Verify board-related functions are gone
     for name in ("_run_board_command", "_run_board_open", "_run_board_approve", "_board_login_target"):
         assert not hasattr(aipos_cli, name), f"看板处理函数 {name} 应随 web/ 删除"
+    
+    # Verify no web imports
     imported = {alias.name for node in ast.walk(ast.parse(inspect.getsource(aipos_cli))) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module or "" for node in ast.walk(ast.parse(inspect.getsource(aipos_cli))) if isinstance(node, ast.ImportFrom)}
     assert not any(mod == "web" or mod.startswith("web.") for mod in imported), f"aipos_cli 不得再导入 web.board.app: {sorted(m for m in imported if m.startswith('web'))}"
+    
+    # Verify web/ directory is gone
     assert not (REPO_ROOT / "web").exists() and not (REPO_ROOT / "web").is_dir(), "产品仓 web/ 目录须整体 git rm"
+    
+    # AIPOS-F324: board command is completely removed from CLI surface
     for argv in (["board"], ["board", "start"], ["board", "open"], ["board", "approve", "123456"], ["--lang", lang, "board"], ["--lang", lang, "board", "open"]):
         rc, out, err = _cli(*argv)
-        assert rc == 1 and out == "", (argv, rc, out, err)
-        lines = [ln for ln in err.splitlines() if ln.strip()]
-        assert len(lines) == 1 and lines[0].startswith("lybra board: ") and all(mark in lines[0] for mark in NOTICE_MARKS + RETIRED_MARKS), lines
-        if "--lang" in argv:  # 显式语言生效; 不带 --lang = 缺省语言(同一次运行里语言一致)
-            assert (not CJK_RE.search(err)) if lang == "en" else ("退役" in err), err
-    _show(f"[lybra board --lang {lang}] rc=1 stdout empty; handlers absent; web/ removed; stderr: {[ln for ln in err.splitlines() if ln.strip()][0]}")
+        # argparse should reject unknown commands with exit code 2
+        assert rc == 2, f"{argv} should exit with code 2 (unknown command), got {rc}"
+        assert "invalid choice" in err.lower() or "unrecognized arguments" in err.lower(), \
+            f"{argv} should produce argparse error, got: {err}"
+    _show(f"[lybra board --lang {lang}] rc=2 (command completely removed from CLI surface)")
 
 
 # ---------------------------------------------------------------------------
