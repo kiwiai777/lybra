@@ -1152,25 +1152,61 @@ def validate_task_artifact(
     frontmatter_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """校验一张卡的产物(见 _validate_task_artifact)。AIPOS-F100 件②: 卡/记录/产物 frontmatter 读不出 = 拒
-    INGEST_FRONTMATTER_UNREADABLE(原文点名文件与行号), 不取缺省继续校验。"""
+    INGEST_FRONTMATTER_UNREADABLE(原文点名文件与行号), 不取缺省继续校验。
+    AIPOS-F325: lean gate profile downgrades soft format checks to warnings."""
     from tools.aipos_cli.frontmatter import FrontmatterReadError
 
     from tools.aipos_cli.audit_derivation import is_audit_card
 
     try:
-        return _with_header_repair_note(
+        result = _with_header_repair_note(
             _validate_task_artifact(task_id, workspace_root, frontmatter_overrides=frontmatter_overrides)
         )
     except FrontmatterReadError as exc:
         is_audit = is_audit_card(task_id)
-        out = {"ok": False, "kind": "verdict" if is_audit else "return",
+        result = {"ok": False, "kind": "verdict" if is_audit else "return",
                "category": "INGEST_FRONTMATTER_UNREADABLE", "reasons": [f"{exc}。出口: 按拒因修正该文件 frontmatter 后重推导"],
                "path": exc.path, "frontmatter": {}, "exit_code": INGEST_EXIT_REJECTED}
         problem = report_unreadable_problem(workspace_root, task_id, exc, is_audit=is_audit)
         if problem is not None:  # AIPOS-F232 件②: 读不出的是本卡报告 = 报告格式错(可纠正, loop 续接会话只修报告头)
-            out["header_problem"] = problem
-            out["reasons"] = [f"{exc}。出口(报告格式错, 例行修法): {problem['problem']}; {problem['fix']}"]
-        return out
+            result["header_problem"] = problem
+            result["reasons"] = [f"{exc}。出口(报告格式错, 例行修法): {problem['problem']}; {problem['fix']}"]
+    # AIPOS-F325: lean gate profile - downgrade soft format checks to warnings
+    return _apply_lean_gate(result, workspace_root)
+
+
+# AIPOS-F325: Categories that are soft format/template checks (downgraded to warnings in lean mode).
+# Hard red lines (credentials, authorization, code verification, B4 record_type) are NEVER downgraded.
+_LEAN_SOFT_CATEGORIES = frozenset({
+    "INGEST_SUMMARY_MISSING",  # Missing summary section header (format issue)
+})
+
+
+def _apply_lean_gate(result: dict[str, Any], workspace_root: Path) -> dict[str, Any]:
+    """AIPOS-F325: Apply lean gate profile - downgrade soft format checks to warnings.
+    Hard red lines stay BLOCK. Returns modified result dict."""
+    if result.get("ok"):
+        return result  # Already passed, nothing to downgrade
+    # Read gate profile (fail-closed: if we can't read it, don't downgrade)
+    try:
+        from tools.aipos_cli.workspace_config import project_gate_profile
+        profile = project_gate_profile(workspace_root)
+    except Exception:
+        return result  # Can't read profile = stay strict (fail-closed)
+    if profile.get("mode") != "lean":
+        return result  # Not lean mode = no downgrade
+    category = result.get("category", "")
+    if category not in _LEAN_SOFT_CATEGORIES:
+        return result  # Not a soft category = stay BLOCK
+    # Downgrade to warning: mark as ok but record the warning
+    result = dict(result)  # shallow copy
+    original_reasons = list(result.get("reasons") or [])
+    result["ok"] = True
+    result["category"] = "OK"
+    result["exit_code"] = INGEST_EXIT_RECORDED
+    result.setdefault("gate_warnings", []).extend(original_reasons)
+    result["_lean_downgraded"] = True
+    return result
 
 
 def report_unreadable_problem(workspace_root: Path, task_id: str, exc: Any, *, is_audit: bool) -> dict[str, Any] | None:
