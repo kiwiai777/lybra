@@ -124,6 +124,8 @@
 
 **只在 `owner_needed` 时停。**(AIPOS-F225: owner_needed 只剩第一档事由)其余情况你自己往下走, 不问「要不要继续」。
 
+**遇阻升级**(F320): 阻塞 → `handoff write`; Owner 回「已解决」→ `handoff list` + `next` + `ack`(细则见 advisor-commands 技能)。
+
 **审计 FAIL 后**(AIPOS-F155): 你按审计报告登记返工节(`lybra queue rework` 预演 → 加 `--confirm` 写入, 用法见 advisor-commands 技能),
 然后回到第 1 步续跑 loop——loop 认出已登记的返工轮, 等执行体按返工节修复后重新交回(下一动作 `continue_wait`, 提示附返工要点),
 你派本卡执行体按返工节修复、更新交回; 新交回到达后 loop 自动重交并派下一轮审计。登记了返工却仍报「裁决 FAIL, 需人工处理」= 产品缺陷, 出卡修。

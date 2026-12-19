@@ -2681,12 +2681,31 @@ def _check_branch_compliance(
             if result_base.returncode == 0:
                 base_commit = result_base.stdout.strip()
                 if merge_base != base_commit:
-                    blocking_reasons.append(
-                        f"BRANCH_WRONG_BASE: 分支 '{branch_name}' 的基座不是当前 {expected_base}。"
-                        f"merge-base: {merge_base[:8]}, 当前 {expected_base}: {base_commit[:8]}。"
-                        f"出口: 在产品仓执行 '{base_sync_command(branch_name, expected_base)}' "
-                        f"把最新 {expected_base} 合入本分支(禁 rebase/stash, 声明 transitions N5.branch_integration.base_sync)。"
-                    )
+                    # AIPOS-F320 件①: 固定发布零提交卡放行基座检查——
+                    # 当卡经唯一判据 fixed_release_zero_commit_eligible 判定为合法固定发布零提交卡,
+                    # 且 merge_base == branch_tip(证明卡分支停在固定候选祖先, 而非分叉的无关分支),
+                    # 放行基座检查, 允许 main 在发布后自由前进。
+                    # 反向安全边界: 普通 code 卡 / 不满足 eligible / 分叉分支仍严格报 BRANCH_WRONG_BASE。
+                    _f320_bypass = False
+                    if _report_fixed_release_zero_commit(repo_root, task_id, task_metadata):
+                        _tip_result = subprocess.run(
+                            ["git", "rev-parse", "--verify", branch_name],
+                            cwd=product_repo_root,
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                        )
+                        if _tip_result.returncode == 0:
+                            _branch_tip = _tip_result.stdout.strip()
+                            if merge_base == _branch_tip:
+                                _f320_bypass = True
+                    if not _f320_bypass:
+                        blocking_reasons.append(
+                            f"BRANCH_WRONG_BASE: 分支 '{branch_name}' 的基座不是当前 {expected_base}。"
+                            f"merge-base: {merge_base[:8]}, 当前 {expected_base}: {base_commit[:8]}。"
+                            f"出口: 在产品仓执行 '{base_sync_command(branch_name, expected_base)}' "
+                            f"把最新 {expected_base} 合入本分支(禁 rebase/stash, 声明 transitions N5.branch_integration.base_sync)。"
+                        )
             else:
                 blocking_reasons.append(
                     f"BRANCH_BASE_CHECK_FAILED: 无法获取 {expected_base} 的当前 commit。"
