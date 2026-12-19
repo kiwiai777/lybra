@@ -13,9 +13,9 @@
 {"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 660, "text": "if instance.get(\"agent_instance\") == profile.get(\"default_instance\"):", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 673, "text": "f\"actor {matched_instance.get('agent_instance') if matched_instance else canonical or actor_text}\",", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/agent_profiles.py", "line": 697, "text": "\"matched_instance\": matched_instance.get(\"agent_instance\") if matched_instance else None,", "type": "bare_agent_instance"}
-{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5320, "text": "+ (f\" 实例 {e['agent_instance']}\" if e.get(\"agent_instance\") else \"\")", "type": "bare_agent_instance"}
-{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5683, "text": "if result.get('agent_instance'):", "type": "bare_agent_instance"}
-{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5735, "text": "host_hint = _remote_host_hint(result.get('workspace_root'), result.get('agent_instance'),", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5321, "text": "+ (f\" 实例 {e['agent_instance']}\" if e.get(\"agent_instance\") else \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5684, "text": "if result.get('agent_instance'):", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/aipos_cli.py", "line": 5736, "text": "host_hint = _remote_host_hint(result.get('workspace_root'), result.get('agent_instance'),", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1137, "text": "if audit_metadata.get(\"agent_instance\") != _expected_instance:", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1142, "text": "f\"{audit_metadata.get('agent_instance')} ≠ 注册表审计实例 {_expected_instance}(禁承继原卡)\"", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/audit_derivation.py", "line": 1403, "text": "\"agent_instance\": str(source_metadata.get(\"agent_instance\") or \"\").strip() or repair_executor,", "type": "bare_agent_instance"}
