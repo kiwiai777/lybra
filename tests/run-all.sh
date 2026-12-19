@@ -94,14 +94,6 @@ exit "$overall"
 # lybra-runall: known-failure tests/test_finalize_integration.py::test_finalize_workflow_dry_run
 # lybra-runall: known-failure tests/test_finalize_integration.py::test_finalize_workflow_pass_task
 # lybra-runall: known-failure tools/aipos_cli/tests/test_agent_watch_fs.py::FsWatchRedLineTests::test_module_is_stdlib_only_zero_new_deps
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_cli_draft_and_confirm
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_cli_live_draft_and_confirm
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_live_adapter_preview_and_confirm_writes_standard_draft_and_provenance
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_manual_retry_relationship_is_recorded
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_preview_writes_nothing_then_confirm_writes_standard_draft_and_provenance
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_provenance_is_non_secret_sidecar_without_raw_prompt_or_response
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_stale_preview_blocks_confirm
-# lybra-runall: known-failure tools/aipos_cli/tests/test_ai_assisted_authoring.py::AiAssistedAuthoringTests::test_wrong_owner_token_blocks_confirm
 # lybra-runall: known-failure tools/aipos_cli/tests/test_aipos338_gate_contract_section.py::TestPublishAppendsSection::test_new_publish_includes_contract_section
 # lybra-runall: known-failure tools/aipos_cli/tests/test_aipos338_gate_contract_section.py::TestRegistryRenameAutoFollows::test_rename_flows_through_resolver
 # lybra-runall: known-failure tools/aipos_cli/tests/test_aipos348.py::Aipos348AuditGateTests::test_complete_allowed_when_audit_required_with_pass_verdict
@@ -150,7 +142,6 @@ exit "$overall"
 # lybra-runall: known-failure tools/aipos_cli/tests/test_fnd1_cli_commands.py::TestNewCLICommands::test_mark_concluded_parsing
 # lybra-runall: known-failure tools/aipos_cli/tests/test_fnd1_cli_commands.py::TestNewCLICommands::test_owner_verify_parsing
 # lybra-runall: known-failure tools/aipos_cli/tests/test_fnd1_cli_commands.py::TestNewCLICommands::test_task_progress_parsing
-# lybra-runall: known-failure tools/aipos_cli/tests/test_planner_loop_mvp.py::PlannerLoopMvpTests::test_loop_preview_recommends_controlled_publish_without_writing
 # lybra-runall: known-failure tools/aipos_cli/tests/test_queue_mutation.py::QueueMutationTests::test_block_claimed_to_blocked_writes_required_fields
 # lybra-runall: known-failure tools/aipos_cli/tests/test_queue_mutation.py::QueueMutationTests::test_claim_pending_to_claimed_writes_runtime_fields
 # lybra-runall: known-failure tools/aipos_cli/tests/test_queue_mutation.py::QueueMutationTests::test_complete_claimed_to_completed_writes_required_fields
