@@ -8,11 +8,10 @@ latest activity descending. Supports --task-id / --since / --with-warnings /
 from __future__ import annotations
 
 import json
-import os
-import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from tools.aipos_cli.record_writer import record_dir
 
 
 # Record subdirectories to scan (under 5_tasks/records/)
@@ -20,8 +19,9 @@ _RECORD_KINDS = ("returns", "audit_verdicts", "finalizations", "closures", "even
 
 
 def _records_root(workspace_root: Path) -> Path:
-    """Locate 5_tasks/records/ under the governance root."""
-    return workspace_root / "5_tasks" / "records"
+    """Locate 5_tasks/records/ under the governance root via record_writer.records_root."""
+    from tools.aipos_cli.record_writer import records_root as _records_root_fn
+    return Path(workspace_root) / _records_root_fn()
 
 
 def _parse_frontmatter_safe(path: Path) -> dict[str, Any]:
@@ -34,9 +34,9 @@ def _parse_frontmatter_safe(path: Path) -> dict[str, Any]:
         return {}
 
 
-def _scan_record_files(records_root: Path, kind: str) -> list[dict[str, Any]]:
-    """Scan all .md files under records_root/<kind>/ and extract frontmatter + path."""
-    kind_dir = records_root / kind
+def _scan_record_files(workspace_root: Path, kind: str) -> list[dict[str, Any]]:
+    """Scan all .md files under the declared record directory for kind and extract frontmatter + path."""
+    kind_dir = record_dir(workspace_root, kind)
     if not kind_dir.is_dir():
         return []
     entries: list[dict[str, Any]] = []
@@ -116,7 +116,7 @@ def aggregate_audit_log(
     # Collect all records
     all_entries: list[dict[str, Any]] = []
     for kind in _RECORD_KINDS:
-        all_entries.extend(_scan_record_files(records_root, kind))
+        all_entries.extend(_scan_record_files(workspace_root, kind))
 
     # Filter by task_id
     if task_id:

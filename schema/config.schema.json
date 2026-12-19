@@ -1062,10 +1062,7 @@
             "mode": {
               "type": "string",
               "required": true,
-              "enum": [
-                "strict",
-                "lean"
-              ],
+              "$enum": "gate_profile_mode",
               "default": "strict",
               "description": "Gate mode. strict = all checks BLOCK on failure (default); lean = soft format/template checks downgraded to Record-only warnings with gate_warnings."
             },

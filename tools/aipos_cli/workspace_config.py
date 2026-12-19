@@ -2839,7 +2839,12 @@ class GateProfileError(ValueError):
         self.detail = detail
 
 
-GATE_PROFILE_VALID_MODES = ("strict", "lean")
+def _gate_profile_valid_modes() -> tuple[str, ...]:
+    from tools.schema_loader import get_enum_values
+    return tuple(get_enum_values("gate_profile_mode"))
+
+
+GATE_PROFILE_VALID_MODES = _gate_profile_valid_modes()
 
 
 def project_gate_profile(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2888,7 +2893,7 @@ def set_gate_profile(
     profile must be in GATE_PROFILE_VALID_MODES; invalid = GateProfileError. dry_run default = preview zero writes.
     Returns {project_json, dry_run, changed, written, diff, gate_profile}.
     """
-    from datetime import datetime, timezone
+    from tools.aipos_cli.clock import utc_now, iso_z
 
     if profile not in GATE_PROFILE_VALID_MODES:
         raise GateProfileError("GATE_PROFILE_INVALID",
@@ -2896,7 +2901,7 @@ def set_gate_profile(
     section: dict[str, Any] = {
         "mode": profile,
         "owner_ref": str(owner_ref).strip(),
-        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updated_at": iso_z(utc_now()),
         "updated_by": str(actor).strip() or "unknown",
     }
 

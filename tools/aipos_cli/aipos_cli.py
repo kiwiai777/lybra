@@ -3276,7 +3276,8 @@ def build_parser() -> argparse.ArgumentParser:
     # AIPOS-F325: Project-level gate profile (lean|strict) write command
     project_setgate_parser = project_subparsers.add_parser("set-gate-profile", help="AIPOS-F325: set the project gate profile (lean|strict); lean downgrades soft format checks to warnings with gate_warnings recorded; hard red lines (credentials, authorization, code verification) stay BLOCK; strict = all checks BLOCK (default); --dry-run (default) shows the diff, --confirm writes")
     project_setgate_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
-    project_setgate_parser.add_argument("--profile", required=True, choices=["lean", "strict"], help="Gate profile: lean (soft checks become warnings) or strict (all checks BLOCK, default)")
+    from tools.schema_loader import get_enum_values
+    project_setgate_parser.add_argument("--profile", required=True, choices=get_enum_values("gate_profile_mode"), help="Gate profile: lean (soft checks become warnings) or strict (all checks BLOCK, default)")
     project_setgate_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this change follows")
     project_setgate_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
     project_setgate_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted")

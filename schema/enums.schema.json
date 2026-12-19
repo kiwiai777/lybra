@@ -998,6 +998,19 @@
           "description": "实质阻断缺陷(自审、越界、禁区、凭据泄漏、测试失败、提交树不匹配、交付缺失或任何未知未登记缺陷码): 硬阻断, 不允许并行放行"
         }
       ]
+    },
+    "gate_profile_mode": {
+      "description": "AIPOS-F325: Project-level gate profile mode. strict = all checks BLOCK on failure (default, zero regression for existing projects); lean = soft format/template checks downgraded to Record-only warnings with gate_warnings recorded, while hard red lines (credentials, authorization, code verification) stay BLOCK. Single source reader: workspace_config.project_gate_profile; writer: lybra project set-gate-profile.",
+      "values": [
+        {
+          "value": "strict",
+          "description": "All checks BLOCK on failure (default); zero regression for existing projects"
+        },
+        {
+          "value": "lean",
+          "description": "Soft format/template checks downgraded to Record-only warnings with gate_warnings; hard red lines stay BLOCK"
+        }
+      ]
     }
   },
   "claim_identity": {
