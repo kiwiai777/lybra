@@ -124,14 +124,7 @@
 
 **只在 `owner_needed` 时停。**(AIPOS-F225: owner_needed 只剩第一档事由)其余情况你自己往下走, 不问「要不要继续」。
 
-**遇阻升级与 Owner「已解决」自动接续**(AIPOS-F320 件③): 当卡内前置未齐 / 环境不可用 / 越权等平台级阻塞需升级时,
-第一动作经 `lybra handoff write --kind escalation --task-id <卡ID> --from_actor {{instance}} --to_role lybra-advisor --summary "<阻塞摘要>" --confirm`
-落盘结构化升级单(减少让 Owner 截图与来回贴长文)。当 Owner 仅回复「已解决 / 继续 / 接着推」时,
-你的第一动作自动执行:
-1. `lybra handoff list --pending-only --json --workspace-root {{governance_root}}` 读取未签收 `pending_handoffs` 回执;
-2. `lybra next --json --workspace-root {{governance_root}} --actor {{instance}}` 核验前置条件(快照/状态);
-3. 前置已齐 → 直接恢复 `lybra loop --task-id <卡ID> --workspace-root {{governance_root}}` 续跑;
-4. 结案/承接后执行 `lybra handoff ack --handoff-id <handoff_id> --actor {{instance}} --workspace-root {{governance_root}} --confirm` 签收。
+**遇阻升级与已解决自动接续**(AIPOS-F320): 阻塞时 `lybra handoff write --kind escalation` 落盘; Owner 回复「已解决」后 `handoff list --pending-only` → `next` → `loop` → `handoff ack`(详见 advisor-commands 技能)。
 
 **审计 FAIL 后**(AIPOS-F155): 你按审计报告登记返工节(`lybra queue rework` 预演 → 加 `--confirm` 写入, 用法见 advisor-commands 技能),
 然后回到第 1 步续跑 loop——loop 认出已登记的返工轮, 等执行体按返工节修复后重新交回(下一动作 `continue_wait`, 提示附返工要点),
