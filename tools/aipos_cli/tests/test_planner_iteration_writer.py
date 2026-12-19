@@ -187,42 +187,6 @@ class PlannerIterationWriterTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "PASS")
         self.assertTrue(result["owner_confirmation_required"])
 
-    def test_cli_json_dry_run_and_write(self) -> None:
-        payload_path = self.write_json(self.payload("iter_cli_001"))
-        dry_exit, dry_output = self.run_cli_json(
-            [
-                "orchestration",
-                "iteration",
-                "append",
-                "--from-json",
-                str(payload_path),
-                "--actor",
-                "dev.codex.local",
-                "--dry-run",
-                "--json",
-            ]
-        )
-        self.assertFalse((self.repo_root / "5_tasks/orchestration/orch_test/planner_iterations.md").exists())
-        write_exit, write_output = self.run_cli_json(
-            [
-                "orchestration",
-                "iteration",
-                "append",
-                "--from-json",
-                str(payload_path),
-                "--actor",
-                "dev.codex.local",
-                "--expected-hash",
-                str(dry_output["write_snapshot_hash"]),
-                "--json",
-            ]
-        )
-
-        self.assertEqual(dry_exit, 0)
-        self.assertEqual(dry_output["action"], "planner_iteration_append")
-        self.assertEqual(write_exit, 0)
-        self.assertTrue(write_output["wrote"])
-
 
 if __name__ == "__main__":
     unittest.main()

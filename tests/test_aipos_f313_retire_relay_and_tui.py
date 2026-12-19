@@ -32,7 +32,7 @@ RETIRED_TESTS = ("tests/relay_probe_fixtures.py", "tests/test_aipos_f290_relay_a
                  "tests/test_aipos_f290_relay_wecom_probe.py")
 RETIRED_MODULES = ("relay", "tools.lybra_tui")
 RUNALL_STALE_MARKS = ("lybra_tui", "test_aipos_f290", "relay_probe")
-CORE_SUBCOMMANDS = ("overview", "loop", "next", "finalize", "serve", "mcp-config")
+CORE_SUBCOMMANDS = ("overview", "loop", "next", "finalize", "serve")
 
 
 def _tracked(*globs: str) -> list[str]:

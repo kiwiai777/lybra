@@ -509,27 +509,6 @@ class TestProjectAgnostic:
 class TestRetiredCommands:
     """退役入口: next-step 转发到 next 并输出退役提示(turn-advancer 入口随 AIPOS-F91 删除, 其夹具随删)。"""
 
-    def test_next_step_retired(self, cold_start_workspace: Path):
-        """next-step 应输出退役提示并仍工作。"""
-        ws = cold_start_workspace
-        queue_dir = ws / "5_tasks" / "queue"
-        _create_task_card(queue_dir, "TEST-011", "pending")
-
-        result = subprocess.run(
-            [sys.executable, "-m", "tools.aipos_cli.aipos_cli",
-             "next-step", "--task-id", "TEST-011",
-             "--workspace-root", str(ws)],
-            capture_output=True,
-            text=True,
-            cwd=str(REPO_ROOT),
-        )
-
-        assert "[RETIRED]" in result.stderr
-        assert "lybra next --task-id" in result.stderr
-        # 应仍输出推导结果
-        assert "TEST-011" in result.stdout
-        assert "lybra queue claim" in result.stdout
-
     def test_next_command_works(self, cold_start_workspace: Path):
         """lybra next 应正常工作。"""
         ws = cold_start_workspace

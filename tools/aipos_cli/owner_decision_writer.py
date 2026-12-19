@@ -52,13 +52,6 @@ REQUIRED_PAYLOAD_FIELDS = [
 ]
 
 
-def load_owner_decision_payload_from_json(path: str | Path) -> dict[str, Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("Owner decision payload JSON must be an object")
-    return data
-
-
 def _add(items: list[str], message: str) -> None:
     if message not in items:
         items.append(message)

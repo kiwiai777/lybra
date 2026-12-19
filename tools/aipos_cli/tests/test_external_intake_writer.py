@@ -115,24 +115,6 @@ class ExternalIntakeWriterTests(unittest.TestCase):
         self.assertEqual(drafts["drafts"][0]["verdict"], "PASS")
         self.assertIn("5_tasks/drafts/external_intake/", drafts["drafts"][0]["path"])
 
-    def test_cli_stateless_confirm_uses_dry_run_json_proof(self) -> None:
-        dry_path = self.repo_root / "dry.json"
-        dry = submit_external_intake(self.payload(), dry_run=True, repo_root=self.repo_root, actor="bot.local")
-        dry_path.write_text(json.dumps(dry), encoding="utf-8")
-
-        original_cwd = Path.cwd()
-        try:
-            import os
-
-            os.chdir(self.repo_root)
-            with redirect_stdout(StringIO()):
-                rc = main(["controlled-execute", "confirm", "--from-json", str(dry_path), "--actor", "bot.local", "--json"])
-        finally:
-            os.chdir(original_cwd)
-
-        self.assertEqual(rc, 0)
-        self.assertTrue((self.repo_root / dry["data"]["target_path"]).exists())
-
 
 class ExternalProjectExistsTests(unittest.TestCase):
     """AIPOS-226 Phase 2b — project existence via home 5_tasks/queue marker (legacy removed)."""

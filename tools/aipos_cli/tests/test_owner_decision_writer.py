@@ -133,43 +133,6 @@ class OwnerDecisionWriterTests(unittest.TestCase):
         self.assertTrue(executed["ok"])
         self.assertTrue((self.repo_root / "5_tasks" / "records" / "owner_decisions").is_dir())
 
-    def test_cli_stateless_confirm_uses_dry_run_json_proof(self) -> None:
-        payload_path = self.repo_root / "payload.json"
-        dry_path = self.repo_root / "dry.json"
-        payload_path.write_text(json.dumps(self.payload()), encoding="utf-8")
-
-        original_cwd = Path.cwd()
-        try:
-            os.chdir(self.repo_root)
-            with redirect_stdout(StringIO()) as dry_stdout:
-                dry_rc = main(
-                    [
-                        "controlled-execute",
-                        "dry-run",
-                        "--operation",
-                        "owner_decision_record",
-                        "--from-json",
-                        str(payload_path),
-                        "--actor",
-                        "bot.local",
-                        "--json",
-                    ]
-                )
-            self.assertEqual(dry_rc, 0)
-            dry = json.loads(dry_stdout.getvalue())
-            dry_path.write_text(json.dumps(dry), encoding="utf-8")
-
-            with redirect_stdout(StringIO()) as confirm_stdout:
-                confirm_rc = main(["controlled-execute", "confirm", "--from-json", str(dry_path), "--actor", "bot.local", "--json"])
-        finally:
-            os.chdir(original_cwd)
-
-        self.assertEqual(confirm_rc, 0)
-        executed = json.loads(confirm_stdout.getvalue())
-        self.assertTrue(executed["ok"])
-        self.assertEqual(executed["operation"], "owner_decision_record")
-        self.assertTrue((self.repo_root / executed["data"]["target_path"]).exists())
-
 
 if __name__ == "__main__":
     unittest.main()
