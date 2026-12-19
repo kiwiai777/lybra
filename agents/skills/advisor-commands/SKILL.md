@@ -357,6 +357,22 @@ lybra project cleanup-worktrees --workspace-root <治理根> --task-id <卡ID>  
 lybra project cleanup-worktrees --workspace-root <治理根> --task-id <卡ID> --confirm  # 判为「删」的删掉(分支保留)
 ```
 
+#### 遇阻升级与 Owner「已解决」自动接续(AIPOS-F320 件③)
+**何时用**: 卡内前置未齐 / 环境不可用 / 越权等平台级阻塞需升级时, 第一动作经 `lybra handoff write` 落盘结构化升级单(减少让 Owner 截图与来回贴长文);
+当 Owner 仅回复「已解决 / 继续 / 接着推」时, 你的第一动作自动查 `handoff` + `next` 续跑并 `ack`。
+```bash
+# ① 遇阻升级: 落盘结构化升级单
+lybra handoff write --kind escalation --task-id <卡ID> --from_actor <你的顾问实例> --to_role lybra-advisor --summary "<阻塞摘要>" --workspace-root <治理根> --confirm
+
+# ② Owner 说「已解决」后: 自动查未签收交接 + 续跑
+lybra handoff list --pending-only --json --workspace-root <治理根>
+lybra next --json --workspace-root <治理根> --actor <你的顾问实例>
+# 前置已齐 → 恢复 loop 续跑
+lybra loop --task-id <卡ID> --workspace-root <治理根>
+# ③ 结案/承接后签收
+lybra handoff ack --handoff-id <handoff_id> --actor <你的顾问实例> --workspace-root <治理根> --confirm
+```
+
 #### Owner 待决: `lybra loop note` / `lybra owner inbox` / `lybra owner decide`(AIPOS-F168 / F170)
 **何时用**: loop status 给 `owner_needed` 时(怎么停见顾问章程「持续推进守则」)。所有项目需 Owner 定的事集中在一个收件箱, Owner 在那里看、定;
 Owner 对你口头说了裁决, 由你落记录(写明你转达、Owner 原话)。任何项目同一组命令, 在治理根所在机运行。

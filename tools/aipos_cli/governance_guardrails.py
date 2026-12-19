@@ -529,6 +529,24 @@ def record_b4_problems(text: str, decls: GuardrailDeclarations) -> tuple[list[st
     return missing, bad_values
 
 
+def _is_legacy_handoff_or_ack(file: str, text: str) -> bool:
+    """AIPOS-F320 件②: F318 历史存量交接/签收文件兼容判定。
+    文件名匹配 handoff_*.md 或 ack_*.md 且 frontmatter 含合法 handoff_id(非空字符串)但无 record_type。
+    新写入文件(F319+)仍强制带 record_type: handoff / handoff_ack——本函数只放行存量无 record_type 的旧文件。"""
+    import os
+    basename = os.path.basename(file)
+    if not (basename.startswith("handoff_") or basename.startswith("ack_")) or not basename.endswith(".md"):
+        return False
+    # Must have handoff_id field with non-empty value
+    handoff_id_value = _field_value(text, "handoff_id")
+    if not handoff_id_value:
+        return False
+    # Must NOT have record_type (new files always have it; this only matches legacy)
+    if _has_field(text, "record_type"):
+        return False
+    return True
+
+
 def normalize_entries(entries: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
     """(status, repo_rel_path) 归一: 状态码取首字母映射到 A/M/D; 未知码整体拒(fail-closed)。"""
     out: list[tuple[str, str]] = []
@@ -602,6 +620,18 @@ def check_entries(
             text = abs_path.read_text(encoding="utf-8", errors="replace")
             missing, bad_values = record_b4_problems(text, decls)
             exemption = None
+            # AIPOS-F320 件②: F318 历史存量交接/签收文件兼容——
+            # 文件名匹配 handoff_*.md 或 ack_*.md 且 frontmatter 含合法 handoff_id 但无 record_type 的存量文件,
+            # 按存量交接记录兼容放行(info 说明, 不 BLOCK)。
+            # 任何其他缺失 record_type 或非法 record_type 的记录文件仍严格 fail-closed 拦截。
+            # F319+ 新生成的 handoff/ack 文件继续强制携带 record_type: handoff / handoff_ack。
+            if missing and _is_legacy_handoff_or_ack(file, text):
+                report.warnings.append(
+                    f"INFO: Legacy F318 handoff/ack file '{file}' lacks record_type but has valid handoff_id; "
+                    f"B④ legacy compatibility bypass (AIPOS-F320)"
+                )
+                missing = []  # clear missing to prevent B④ violation
+                bad_values = []
             # AIPOS-F128: 缺字段(F147: 或取值非法)时才看豁免(产物槽 / 冻结卡); 找不到工作区根 = 无项目声明可读 = 不豁免
             if (missing or bad_values) and found and (decls.slot_path_keys or decls.legacy_frozen_exempt):
                 if prefix not in exemption_cache:
