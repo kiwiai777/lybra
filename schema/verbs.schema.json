@@ -43,7 +43,8 @@
         "validation-root sim-bind",
         "validation-root set-host",
         "release-target declare",
-        "release-target revoke"
+        "release-target revoke",
+        "set-gate-profile"
       ],
       "default_phase": "dry_run",
       "flags": {

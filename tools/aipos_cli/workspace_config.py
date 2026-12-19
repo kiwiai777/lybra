@@ -2825,6 +2825,92 @@ def set_return_summary_source(project_root: str | Path, *, frontmatter_keys: lis
     return {**outcome, "return_summary_source": view}
 
 
+# ---------------------------------------------------------------------------
+# AIPOS-F325: Project-level gate profile (lean|strict). Single-source reader:
+# project_gate_profile; writer: set_gate_profile (via update_project_json).
+# ---------------------------------------------------------------------------
+
+class GateProfileError(ValueError):
+    """AIPOS-F325: project.json gate_profile value does not match declaration (fail-closed)."""
+
+    def __init__(self, code: str, detail: str):
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+GATE_PROFILE_VALID_MODES = ("strict", "lean")
+
+
+def project_gate_profile(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
+    """AIPOS-F325: project-level gate profile (single-source reader). Returns {mode, owner_ref, updated_at, updated_by, source}.
+    Missing section = default {mode: 'strict', source: 'default'}; unknown mode = GateProfileError(GATE_PROFILE_INVALID, fail-closed).
+    project = pre-write verification content (set_gate_profile passes the proposed dict)."""
+    from tools.schema_loader import SchemaLoadError, load_schema
+
+    decl = (((load_schema("config").get("configuration_sources") or {}).get("project_json") or {}).get("schema") or {}).get("gate_profile")
+    if not isinstance(decl, dict) or not isinstance(decl.get("schema"), dict):
+        raise SchemaLoadError("config.schema.json configuration_sources.project_json.schema.gate_profile not declared")
+    mode_enum = list((decl["schema"].get("mode") or {}).get("enum") or GATE_PROFILE_VALID_MODES)
+    default_mode = str((decl["schema"].get("mode") or {}).get("default") or "strict")
+    reject_code = str((decl.get("reject_codes") or {}).get("GATE_PROFILE_INVALID") or "GATE_PROFILE_INVALID")
+
+    data = project if project is not None else read_project_json(governance_root)
+    raw = data.get("gate_profile") if isinstance(data, dict) else None
+    if raw is None:
+        return {"mode": default_mode, "owner_ref": None, "updated_at": None, "updated_by": None, "source": "default"}
+    if not isinstance(raw, dict):
+        raise GateProfileError("GATE_PROFILE_INVALID", f"gate_profile must be a JSON object, got {type(raw).__name__}")
+    mode = raw.get("mode")
+    if mode is None:
+        mode = default_mode
+    if not isinstance(mode, str) or mode not in mode_enum:
+        raise GateProfileError("GATE_PROFILE_INVALID",
+                               f"gate_profile.mode={mode!r} not in {mode_enum}({reject_code})")
+    return {
+        "mode": str(mode),
+        "owner_ref": raw.get("owner_ref"),
+        "updated_at": raw.get("updated_at"),
+        "updated_by": raw.get("updated_by"),
+        "source": "project.json",
+    }
+
+
+def set_gate_profile(
+    project_root: str | Path,
+    *,
+    profile: str,
+    owner_ref: str,
+    actor: str = "",
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """AIPOS-F325: `lybra project set-gate-profile` single implementation. Writes project.json gate_profile section.
+    profile must be in GATE_PROFILE_VALID_MODES; invalid = GateProfileError. dry_run default = preview zero writes.
+    Returns {project_json, dry_run, changed, written, diff, gate_profile}.
+    """
+    from datetime import datetime, timezone
+
+    if profile not in GATE_PROFILE_VALID_MODES:
+        raise GateProfileError("GATE_PROFILE_INVALID",
+                               f"profile={profile!r} not in {GATE_PROFILE_VALID_MODES}")
+    section: dict[str, Any] = {
+        "mode": profile,
+        "owner_ref": str(owner_ref).strip(),
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updated_by": str(actor).strip() or "unknown",
+    }
+
+    def _mutate(data: dict[str, Any]) -> None:
+        data["gate_profile"] = section
+
+    def _verify(root: Path, *, project: dict[str, Any] | None = None) -> None:
+        project_gate_profile(root, project=project)
+
+    outcome = update_project_json(project_root, _mutate, verify=_verify, dry_run=dry_run)
+    view = project_gate_profile(project_root, project={"gate_profile": section})
+    return {**outcome, "gate_profile": view}
+
+
 def project_auto_bind_report_headers(
     governance_root: str | Path,
     *,

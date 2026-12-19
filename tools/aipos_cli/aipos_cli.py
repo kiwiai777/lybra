@@ -2834,6 +2834,18 @@ def build_parser() -> argparse.ArgumentParser:
                                      help="User language for bilingual output (same as global --lang: zh | en)")
     audit_triage_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    # AIPOS-F325: Unified post-hoc audit log (lybra audit log)
+    audit_log_parser = audit_subparsers.add_parser(
+        "log",
+        help="AIPOS-F325: unified post-hoc audit log aggregating returns/verdicts/finalizations/closures/events/handoffs; pure read-only; supports --task-id / --since / --with-warnings / --limit / --json",
+    )
+    audit_log_parser.add_argument("--workspace-root", help="Governance root (default: resolved from cwd)")
+    audit_log_parser.add_argument("--task-id", default=None, help="Filter to a single task ID")
+    audit_log_parser.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="Only show records since this date")
+    audit_log_parser.add_argument("--with-warnings", action="store_true", help="Only show tasks with gate warnings")
+    audit_log_parser.add_argument("--limit", type=int, default=20, help="Max tasks to show (default: 20)")
+    audit_log_parser.add_argument("--json", action="store_true", help="Output JSON")
+
     # AIPOS-370 / FND-15: audit-verdict 顶级命令（真落库过 gate MCP）
     # F-R4B2-1: verdict choices 从 enums.schema 读（唯一权威）
     from tools.schema_loader import get_enum_values
@@ -3261,6 +3273,15 @@ def build_parser() -> argparse.ArgumentParser:
     project_setmodel_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
     project_setmodel_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(project_setmodel_parser, "set-model")  # 缺省预演 / --confirm 才写(同一包装, 写后落账)
+    # AIPOS-F325: Project-level gate profile (lean|strict) write command
+    project_setgate_parser = project_subparsers.add_parser("set-gate-profile", help="AIPOS-F325: set the project gate profile (lean|strict); lean downgrades soft format checks to warnings with gate_warnings recorded; hard red lines (credentials, authorization, code verification) stay BLOCK; strict = all checks BLOCK (default); --dry-run (default) shows the diff, --confirm writes")
+    project_setgate_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
+    project_setgate_parser.add_argument("--profile", required=True, choices=["lean", "strict"], help="Gate profile: lean (soft checks become warnings) or strict (all checks BLOCK, default)")
+    project_setgate_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this change follows")
+    project_setgate_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
+    project_setgate_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted")
+    project_setgate_parser.add_argument("--json", action="store_true", help="Output JSON")
+    _project_json_two_phase_flags(project_setgate_parser, "set-gate-profile")
     # AIPOS-F237 件①: 合并后回归 / 全量时限声明写入口(project.json test_contract.post_merge_regression; 旗标登记 verbs.schema
     # project_json_writers.test_contract, 形只在 config.schema; 唯一实现 workspace_config.set_project_test_contract)
     from tools.aipos_cli.workspace_config import test_contract_writer_declaration
@@ -5981,6 +6002,36 @@ def main(argv: list[str] | None = None) -> int:
                     details=model_details
                     + [_render_pi_model_affected(entry) for entry in outcome["affected"]]
                     + [f"生效: {outcome['effect_note']}"])
+            if args.project_command == "set-gate-profile":
+                # AIPOS-F325: Project-level gate profile (lean|strict) writer
+                from tools.aipos_cli.workspace_config import GateProfileError, set_gate_profile
+
+                target = _project_write_target(args, home, args.name)
+                if target is None:
+                    return 1
+                try:
+                    outcome = set_gate_profile(
+                        target["project_root"],
+                        profile=args.profile,
+                        owner_ref=args.owner_ref,
+                        actor=args.actor,
+                        dry_run=not args.confirm,
+                    )
+                except GateProfileError as exc:
+                    print(f"Error: {exc.code}(project.json not changed)", file=sys.stderr)
+                    print(f"  {exc.detail}", file=sys.stderr)
+                    return 1
+                gp = outcome["gate_profile"]
+                return _project_json_two_phase_emit(
+                    "set-gate-profile", target,
+                    {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
+                    actor=args.actor, json_out=getattr(args, "json", False),
+                    extra={"gate_profile": gp},
+                    details=[
+                        f"gate_profile.mode = {gp['mode']!r}",
+                        f"gate_profile.owner_ref = {gp.get('owner_ref')!r}",
+                        f"Effect: {'soft format checks downgraded to warnings' if gp['mode'] == 'lean' else 'all checks BLOCK (default)'}",
+                    ])
             if args.project_command == "set-test-contract":
                 # AIPOS-F237 件①: 唯一实现 workspace_config.set_project_test_contract(project_test_contract 校验 + update_project_json 唯一写路径)
                 from tools.aipos_cli.workspace_config import (
@@ -8286,6 +8337,31 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  - {row['line']}")
             for line in supplementary_unreadable:  # AIPOS-F100 口径: 读不出不省略
                 print(f"补充审计链路读不出: {line}")
+        return 0
+
+    if args.command == "audit" and getattr(args, "audit_command", None) == "log":
+        # AIPOS-F325: Unified post-hoc audit log (pure read-only)
+        from tools.aipos_cli.audit_log import aggregate_audit_log, render_audit_log_json, render_audit_log_text
+        from tools.aipos_cli.workspace_config import resolve_governance_root
+
+        try:
+            ws_root = getattr(args, "workspace_root", None)
+            resolved = resolve_governance_root(ws_root)
+            root = resolved["project_root"]
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        entries = aggregate_audit_log(
+            root,
+            task_id=getattr(args, "task_id", None),
+            since=getattr(args, "since", None),
+            with_warnings=getattr(args, "with_warnings", False),
+            limit=getattr(args, "limit", 20),
+        )
+        if getattr(args, "json", False):
+            print(render_audit_log_json(entries))
+        else:
+            print(render_audit_log_text(entries, workspace_root=root))
         return 0
 
     if args.command == "audit":
