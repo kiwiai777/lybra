@@ -21,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from tools.aipos_cli.enroll_deliver import is_same_host, normalize_gate_url_for_same_host
 from tools.aipos_cli.enroll_client import is_same_host as enroll_is_same_host, normalize_gate_url_for_same_host as enroll_normalize
 from tools.aipos_cli.confirm_client import GateClient, _diagnose_connection_failure
-from tools.aipos_cli.aipos_cli import _normalize_mcp_host_for_config
 
 
 def test_same_host_detection():
@@ -84,24 +83,6 @@ def test_gate_client_proxy_bypass():
     assert "ProxyHandler({})" in source, "GateClient.__init__ 应该使用 ProxyHandler({})"
     
     print("  ✓ GateClient代理豁免测试通过")
-
-
-def test_mcp_config_loopback_priority():
-    """件③: MCP配置生成 loopback优先"""
-    print("测试件③: MCP配置loopback优先...")
-    
-    # loopback 主机名应该规范化为 127.0.0.1
-    assert _normalize_mcp_host_for_config("127.0.0.1") == "127.0.0.1"
-    assert _normalize_mcp_host_for_config("localhost") == "127.0.0.1"
-    assert _normalize_mcp_host_for_config("0.0.0.0") == "127.0.0.1"
-    assert _normalize_mcp_host_for_config("::1") == "127.0.0.1"
-    assert _normalize_mcp_host_for_config("") == "127.0.0.1"
-    
-    # 非 loopback 保持不变
-    assert _normalize_mcp_host_for_config("192.168.1.100") == "192.168.1.100"
-    assert _normalize_mcp_host_for_config("example.com") == "example.com"
-    
-    print("  ✓ MCP配置loopback优先测试通过")
 
 
 def test_connection_diagnosis():
@@ -203,7 +184,6 @@ if __name__ == "__main__":
         test_same_host_detection()
         test_normalize_gate_url()
         test_gate_client_proxy_bypass()
-        test_mcp_config_loopback_priority()
         test_connection_diagnosis()
         test_loop_context_resolver_priority()
         

@@ -308,7 +308,6 @@ lybra loop status --task-id MYPROJ-1 --wait 540
 lybra agent watch --workspace-root ~/.lybra/projects/my-project --timeout 600
 lybra next --task-id MYPROJ-1
 lybra state lint --workspace-root ~/.lybra/projects/my-project
-lybra board open --workspace-root ~/.lybra/projects/my-project
 lybra owner inbox
 ```
 

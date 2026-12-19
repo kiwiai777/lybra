@@ -219,27 +219,6 @@ class OrchestrationSummaryPreviewTests(unittest.TestCase):
         self.assertIn("orchestration_id is path-unsafe", result["blocking_reasons"])
         self.assertFalse(result["execute_allowed"])
 
-    def test_cli_json_preview(self) -> None:
-        self.write_task("claimed", "TASK-1")
-        self.write_logs()
-
-        exit_code, output = self.run_cli_json(
-            [
-                "orchestration",
-                "summary",
-                "preview",
-                "--orchestration-id",
-                "orch_test",
-                "--json",
-            ]
-        )
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(output["action"], "orchestration_summary_preview")
-        self.assertFalse(output["writes_enabled"])
-        self.assertFalse(output["execute_allowed"])
-        self.assertEqual(output["planned_summary"]["status"], "running")
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,13 +146,9 @@ shows a card's next step, `lybra state lint` checks queue / frontmatter / record
 regression time limits, production release targets, the pi model per project, board headlines — are
 covered in the [Quick start](QUICKSTART.md).
 
-Other surfaces: `lybra board` (local dashboard, default port 7117; `lybra board open` opens it with a
-one-time ticket) and `lybra tui` (optional terminal client; install `textual>=4.0` from PyPI —
-`lybra` itself is npm-only). The board's onboarding page also offers **New project** — an Owner
-login session previews the directory tree and `project.json` in a throwaway copy (zero writes)
-and confirms; same implementation as `lybra project new` plus landing, with the checklist then
-marking the next step. On macOS pythons with empty default CA paths, install `certifi` (or set
-`SSL_CERT_FILE`) for the TUI's HTTPS; Lybra never disables verification.
+Other surfaces: `lybra tui` (optional terminal client; install `textual>=4.0` from PyPI —
+`lybra` itself is npm-only). On macOS pythons with empty default CA paths, install `certifi`
+(or set `SSL_CERT_FILE`) for the TUI's HTTPS; Lybra never disables verification.
 
 ## Scope & limits
 

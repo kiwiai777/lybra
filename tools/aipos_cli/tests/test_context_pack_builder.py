@@ -155,17 +155,6 @@ class ContextPackBuilderTests(unittest.TestCase):
         self.assertFalse(result["writes_enabled"])
         self.assertEqual(before, after)
 
-    def test_cli_context_pack_preview_outputs_json(self) -> None:
-        self.write_task()
-        before = self.data_paths()
-        exit_code, output = self.run_cli_json(["context-pack", "preview", "--task-id", "AIPOS-78-CONTEXT", "--json"])
-        after = self.data_paths()
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(output["action"], "context_pack_preview")
-        self.assertEqual(output["task"]["task_id"], "AIPOS-78-CONTEXT")
-        self.assertEqual(before, after)
-
 
 if __name__ == "__main__":
     unittest.main()

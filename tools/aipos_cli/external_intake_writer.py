@@ -31,13 +31,6 @@ REQUIRED_PAYLOAD_FIELDS = [
 ALLOWED_PRIORITIES = {"low", "medium", "high", "urgent"}
 
 
-def load_intake_payload_from_json(path: str | Path) -> dict[str, Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("External intake payload JSON must be an object")
-    return data
-
-
 def _add(items: list[str], message: str) -> None:
     if message not in items:
         items.append(message)

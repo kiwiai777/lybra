@@ -45,13 +45,6 @@ ALLOWED_SEVERITIES = {"info", "warning", "needs_owner", "blocking"}
 REQUIRED_FIELDS = ["event_id", "orchestration_id", "event_type", "timestamp", "actor", "source", "summary"]
 
 
-def load_event_payload_from_json(path: str | Path) -> dict[str, Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("Event payload JSON must be an object")
-    return data
-
-
 def _safe_text(value: Any) -> str:
     return str(value or "").strip()
 

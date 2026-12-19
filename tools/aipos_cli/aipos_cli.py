@@ -17,39 +17,19 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.aipos_cli.renderer import (
-    render_agents_text,
     render_draft_list_text,
     render_draft_result_text,
     render_json,
     render_my_tasks_text,
     render_needs_owner_text,
-    render_preview_text,
     render_queue_text,
     render_queue_mutation_text,
-    render_records_text,
-    render_task_detail_text,
-    render_validate_text,
 )
 from tools.aipos_cli.agent_profiles import actor_matches_task, availability_for_actor, load_agent_profiles, canonical_agent
-from tools.aipos_cli.context_pack_builder import build_context_pack_preview
-from tools.aipos_cli.ai_assisted_authoring import (
-    build_authoring_draft,
-    build_live_authoring_draft,
-    confirm_authoring_draft,
-    confirm_live_authoring_draft,
-    load_intent_payload,
-)
-from tools.aipos_cli.custom_agent_profiles import (
-    build_profile_draft,
-    confirm_profile_draft,
-    load_custom_registry,
-    validate_custom_registry,
-)
 from tools.aipos_cli.adapter_response import blocked_response, derive_verdict, make_response
-from tools.aipos_cli.board_adapter import execute_dry_run as execute_controlled_dry_run
 from tools.aipos_cli.board_adapter import record_owner_decision
 from tools.aipos_cli.board_adapter import submit_external_intake
-from tools.aipos_cli.controlled_execute import OWNER_CONFIRMATION_TOKEN, snapshot_hash, validate_owner_confirmation
+from tools.aipos_cli.controlled_execute import snapshot_hash, validate_owner_confirmation
 from tools.aipos_cli.draft_validator import list_drafts, validate_draft_file
 from tools.aipos_cli.draft_writer import (
     apply_signer_created_by,
@@ -61,13 +41,8 @@ from tools.aipos_cli.draft_writer import (
     render_revision_lines,
     resolve_publish_signer,
 )
-from tools.aipos_cli.external_intake_writer import build_external_intake_draft, load_intake_payload_from_json
-from tools.aipos_cli.orchestration_event_writer import append_orchestration_event, load_event_payload_from_json
-from tools.aipos_cli.orchestration_summary_preview import build_orchestration_summary_preview
-from tools.aipos_cli.owner_decision_writer import build_owner_decision_record, load_owner_decision_payload_from_json
-from tools.aipos_cli.planner_loop_mvp import build_planner_loop_mvp_preview
-from tools.aipos_cli.planner_iteration_writer import append_planner_iteration, load_iteration_payload_from_json
-from tools.aipos_cli.preview import build_preview
+from tools.aipos_cli.external_intake_writer import build_external_intake_draft
+from tools.aipos_cli.owner_decision_writer import build_owner_decision_record
 from tools.aipos_cli.autonomy_policy import cli_envelope_trace_entry, decide_cli_envelope_trace  # AIPOS-F142 件②
 from tools.aipos_cli.queue_mutation import mutate_queue_task
 from tools.aipos_cli.records import load_records, expected_session_record_path
@@ -86,7 +61,6 @@ from tools.aipos_cli.task_loader import load_all_tasks, load_task_by_path
 from tools.aipos_cli.validator import (
     build_records_diagnostics,
     build_records_summary,
-    validate_single_task,
     validate_tasks,
 )
 from tools.aipos_cli.workspace_config import (
@@ -502,17 +476,6 @@ def _config_defaults(workspace_root: Path) -> dict[str, Any]:
     return workspace_runtime_config(workspace_root, strict=True)
 
 
-def _normalize_mcp_host_for_config(host: str) -> str:
-    """AIPOS-R6K件③: MCP配置生成 loopback 优先。
-    
-    如果 host 是 loopback 或默认值(0.0.0.0/127.0.0.1),规范化为 127.0.0.1。
-    这确保 pi 自带 MCP 通道配置也走 loopback,免疫代理劫持。
-    """
-    if host in ('127.0.0.1', 'localhost', '::1', '0.0.0.0', ''):
-        return '127.0.0.1'
-    return host
-
-
 def _resolve_workspace_for_command(args: argparse.Namespace) -> Path:
     explicit_root = getattr(args, "workspace_root", None) or getattr(args, "global_workspace_root", None)
     return resolve_workspace_root(explicit_root=explicit_root)
@@ -677,75 +640,6 @@ def _run_mcp_command(args: argparse.Namespace) -> int:
             os.environ[WORKSPACE_ROOT_ENV] = previous_root
 
 
-def build_mcp_config_report(args: argparse.Namespace, env: dict[str, str] | None = None) -> dict[str, Any]:
-    source = env if env is not None else os.environ
-    workspace_root = _resolve_workspace_for_command(args)
-    defaults = _config_defaults(workspace_root)
-    host = str(getattr(args, "host", None) or defaults["mcp_host"])
-    # AIPOS-R6K件③: loopback 优先(免疫代理劫持)
-    normalized_host = _normalize_mcp_host_for_config(host)
-    port = int(getattr(args, "port", None) or defaults["mcp_port"])
-    token_env = str(getattr(args, "transport_token_env", None) or defaults["transport_token_env"])
-    capability_env = str(getattr(args, "capability_token_env", None) or defaults["capability_token_env"])
-    transport_raw = str(source.get(token_env) or "")
-    capability_raw = str(source.get(capability_env) or "")
-    return {
-        "operation": "mcp_config",
-        "workspace_root": str(workspace_root),
-        "endpoint": f"http://{normalized_host}:{port}/mcp",
-        "sse_endpoint": f"http://{normalized_host}:{port}/sse",
-        "server_command": f"lybra mcp --workspace-root {workspace_root}",
-        "server_env": {
-            WORKSPACE_ROOT_ENV: str(workspace_root),
-            token_env: f"${{{token_env}}}",
-            capability_env: f"${{{capability_env}}}",
-        },
-        "client": {
-            "authorization_header": f"Bearer ${{{token_env}}}",
-            "transport_token_env": token_env,
-            "capability_token_env": capability_env,
-            "capability_token_note": "LYBRA_CAPABILITY_TOKEN is consumed by the Lybra MCP server process for tool visibility.",
-            "proxy_exempt": True,  # AIPOS-R6K件③: 明示代理豁免
-        },
-        "fingerprints": {
-            token_env: _secret_fingerprint(transport_raw),
-            capability_env: _secret_fingerprint(capability_raw),
-        },
-        "secrets_notice": "Raw token values are never printed. Set tokens in the environment before starting lybra mcp.",
-    }
-
-
-def _render_mcp_config_text(report: dict[str, Any]) -> str:
-    lines = [
-        "MCP config",
-        "",
-        f"Workspace: {report['workspace_root']}",
-        f"Endpoint: {report['endpoint']}",
-        f"SSE: {report['sse_endpoint']}",
-        "",
-        "Start server:",
-        f"- {report['server_command']}",
-        "",
-        "Environment references:",
-    ]
-    for key, value in report["server_env"].items():
-        lines.append(f"- {key}={value}")
-    lines.extend(
-        [
-            "",
-            "Client Authorization header:",
-            f"- Authorization: {report['client']['authorization_header']}",
-            "",
-            "Fingerprints:",
-        ]
-    )
-    for key, value in report["fingerprints"].items():
-        lines.append(f"- {key}: {value or '(missing)'}")
-    lines.append("")
-    lines.append(str(report["secrets_notice"]))
-    return "\n".join(lines)
-
-
 def _project_freeze_legacy(args: argparse.Namespace) -> int:
     """AIPOS-F122 件②: `lybra project freeze-legacy` 薄壳——选卡干跑在 legacy_freeze、落条目在 legacy_baseline(唯一实现), 本处只解析参数与输出。
     缺省 = 干跑(零写入); --confirm 追加清单条目。未知卡号 / 清单不合 = 拒(exit 1, 零写入)。"""
@@ -899,25 +793,6 @@ def _json_report(report: dict[str, Any], records: dict[str, Any] | None = None) 
     return build_validate_json_report(report, records=records)
 
 
-def _records_json(records: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "scope": "records",
-        "summary": records["summary"],
-        "sessions": records["sessions"],
-        "claims": records["claims"],
-        "warnings": records.get("warnings", []),
-        "parse_errors": records.get("parse_errors", []),
-    }
-
-
-def _agents_json(profiles: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "scope": "agents",
-        "summary": profiles["summary"],
-        "profiles": profiles["profiles"],
-    }
-
-
 def _task_lookup_arguments(subparser: argparse.ArgumentParser) -> None:
     group = subparser.add_mutually_exclusive_group(required=True)
     group.add_argument("--task-id", help="Task ID to locate across queue directories")
@@ -1015,162 +890,6 @@ def render_adopt_summary(resp: dict[str, Any]) -> str:
         lines.append(f"  ! {warning}")
     return "\n".join(lines)
 
-
-def _load_json_object(path: str) -> dict[str, Any]:
-    from pathlib import Path
-
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("JSON input must be an object")
-    return data
-
-
-def _is_expired_iso(value: Any) -> bool:
-    if not isinstance(value, str) or not value.strip():
-        return True
-    try:
-        expires_at = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return True
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    return utc_now() > expires_at
-
-
-def _execute_controlled_from_dry_run_envelope(
-    repo_root: Any,
-    envelope: dict[str, Any],
-    actor: str,
-    *,
-    owner_confirmation_token: str | None = None,
-) -> dict[str, Any]:
-    operation = "controlled_execute_confirm"
-    envelope_operation = str(envelope.get("operation") or "")
-    if envelope_operation not in {"intake_submit", RecordType.OWNER_DECISION_RECORD}:
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="UNSUPPORTED_OPERATION",
-            message="controlled-execute confirm --from-json supports only intake_submit and owner_decision_record",
-            actor={"actor": actor},
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-    if (envelope.get("actor") or {}).get("actor") != actor:
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="ACTOR_MISMATCH",
-            message="confirm actor does not match dry-run actor",
-            actor={"actor": actor},
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-    if _is_expired_iso(envelope.get("dry_run_expires_at")):
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="REVALIDATION_FAILED",
-            message="dry-run proof expired; run dry-run again",
-            actor={"actor": actor},
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-
-    source_data = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
-    payload = source_data.get("original_payload")
-    if not isinstance(payload, dict):
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="BACKEND_CONTRACT_MISMATCH",
-            message="dry-run envelope is missing data.original_payload",
-            actor={"actor": actor},
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-
-    if envelope_operation == "intake_submit":
-        current = submit_external_intake(payload, dry_run=True, repo_root=repo_root, actor=actor)
-    else:
-        current = record_owner_decision(payload, dry_run=True, repo_root=repo_root, actor=actor)
-    current_hash = snapshot_hash(envelope_operation, actor, current)
-    expected_hash = str(envelope.get("dry_run_snapshot_hash") or "")
-    if not expected_hash or current_hash != expected_hash:
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="REVALIDATION_FAILED",
-            message="dry-run snapshot mismatch; run dry-run again",
-            actor={"actor": actor},
-            data={
-                "expected_dry_run_snapshot_hash": expected_hash,
-                "current_snapshot_hash": current_hash,
-                "recommended_action": "run dry-run again",
-            },
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-
-    ok_owner, owner_error = validate_owner_confirmation(
-        required=bool(envelope.get("owner_confirmation_required", False)),
-        owner_confirmation_token=owner_confirmation_token,
-    )
-    if not ok_owner:
-        return blocked_response(
-            operation=operation,
-            dry_run=False,
-            category="OWNER_CONFIRMATION_REQUIRED",
-            message=owner_error or "owner confirmation required",
-            actor={"actor": actor},
-            owner_confirmation_required=True,
-            owner_confirmation_reasons=list(envelope.get("owner_confirmation_reasons", [])),
-            safety_notice="Local CLI controlled execute proof validation.",
-        )
-
-    if envelope_operation == "intake_submit":
-        result = build_external_intake_draft(repo_root, payload, actor=actor, dry_run=False)
-        summary = {
-            "safe_id": result.get("safe_id"),
-            "task_id": result.get("task_id"),
-            "target_path": result.get("target_path"),
-            "wrote": result.get("wrote", False),
-        }
-    else:
-        result = build_owner_decision_record(repo_root, payload, actor=actor, dry_run=False)
-        summary = {
-            "decision_id": result.get("decision_id"),
-            "target_path": result.get("target_path"),
-            "wrote": result.get("wrote", False),
-        }
-    verdict = derive_verdict(
-        blocking_reasons=list(result.get("blocking_reasons", [])),
-        warnings=list(result.get("warnings", [])),
-    )
-    return make_response(
-        ok=bool(result.get("wrote", False)),
-        verdict=verdict,
-        operation=envelope_operation,
-        dry_run=False,
-        actor={"actor": actor},
-        data=result,
-        summary=summary,
-        planned_writes=list(result.get("planned_writes", [])),
-        performed_writes=list(result.get("planned_writes", [])) if result.get("wrote") else [],
-        warnings=list(result.get("warnings", [])),
-        blocking_reasons=list(result.get("blocking_reasons", [])),
-        safety_notice="Local CLI controlled execute proof validation.",
-        errors=[],
-    )
-
-
-def _resolve_task_selection(args: argparse.Namespace, tasks: list[dict[str, Any]]) -> dict[str, Any]:
-    if args.task_id:
-        matches = [task for task in tasks if task.get("task_id") == args.task_id]
-        if not matches:
-            raise ValueError(f"No task found for task_id: {args.task_id}")
-        if len(matches) > 1:
-            paths = ", ".join(task["path"] for task in matches)
-            raise ValueError(f"Duplicate task_id {args.task_id} found in: {paths}")
-        return matches[0]
-    if args.path:
-        return load_task_by_path(args.path)
-    raise ValueError("Exactly one of --task-id or --path must be provided")
 
 
 # ---------------------------------------------------------------------------
@@ -2740,42 +2459,6 @@ def build_parser() -> argparse.ArgumentParser:
     _watch_parser.add_argument("--worktree-path", help="[AIPOS-295] Git worktree path to monitor for changes (default: parent of workspace-root)")
     _watch_parser.add_argument("--unhealthy-cycles", type=int, default=2, help="[AIPOS-295] Consecutive silent health cycles before emitting 'unhealthy' event (default: 2)")
 
-    # AIPOS-F314: 看板已彻底退役(web/ 删除)—— 解析器保留只为让 `lybra board [start|open|approve]` 得到可读的退役提示(stderr)+ 退出码 1, 而非 argparse 报错
-    board_parser = subparsers.add_parser("board", help="RETIRED (AIPOS-F314): the Lybra Board web.board.app was removed; prints the retirement notice to stderr and exits 1 (replacement: `lybra overview`, advisor work: `lybra-advisor`)")
-    board_parser.add_argument("--workspace-root", help="(retired surface) Workspace root; ignored")
-    board_parser.add_argument("--host", help="(retired surface) ignored")
-    board_parser.add_argument("--port", type=int, help="(retired surface) ignored")
-    board_sub = board_parser.add_subparsers(dest="board_command")
-    _board_start_parser = board_sub.add_parser("start", help="RETIRED (AIPOS-F314): exits 1 with the retirement notice on stderr")
-    _board_start_parser.add_argument("--workspace-root", help="(retired surface) ignored")
-    _board_start_parser.add_argument("--host", help="(retired surface) ignored")
-    _board_start_parser.add_argument("--port", type=int, help="(retired surface) ignored")
-    board_open_parser = board_sub.add_parser("open", help="RETIRED (AIPOS-F314): the board login surface no longer exists; exits 1 with the retirement notice on stderr")
-    board_open_parser.add_argument("--workspace-root", help="(retired surface) ignored")
-    board_open_parser.add_argument("--connection-json", help="(retired surface) ignored")
-    board_open_parser.add_argument("--role", help="(retired surface) ignored")
-    board_open_parser.add_argument("--url", help="(retired surface) ignored")
-    board_open_parser.add_argument("--host", help="(retired surface) ignored")
-    board_open_parser.add_argument("--port", type=int, help="(retired surface) ignored")
-    board_open_parser.add_argument("--no-browser", action="store_true", help="(retired surface) ignored")
-    board_approve_parser = board_sub.add_parser("approve", help="RETIRED (AIPOS-F314): the board login surface no longer exists; exits 1 with the retirement notice on stderr")
-    board_approve_parser.add_argument("code", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--workspace-root", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--connection-json", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--role", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--url", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--host", help="(retired surface) ignored")
-    board_approve_parser.add_argument("--port", type=int, help="(retired surface) ignored")
-
-    mcp_config_parser = subparsers.add_parser("mcp-config", help="Print redacted MCP client/server configuration")
-    mcp_config_parser.add_argument("--workspace-root", help="Workspace root; defaults to auto-discovery")
-    mcp_config_parser.add_argument("--host", help="MCP host; defaults to workspace config or 127.0.0.1")
-    mcp_config_parser.add_argument("--port", type=int, help=f"MCP port; defaults to workspace config or {DEFAULT_MCP_PORT}")
-    mcp_config_parser.add_argument("--transport-token-env", help="Transport token env var; defaults to LYBRA_MCP_TOKEN")
-    mcp_config_parser.add_argument("--capability-token-env", help="Capability token env var; defaults to LYBRA_CAPABILITY_TOKEN")
-    mcp_config_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-
     draft_parser = subparsers.add_parser("draft", help="Safe task draft writer")
     draft_subparsers = draft_parser.add_subparsers(dest="draft_command")
 
@@ -3076,24 +2759,6 @@ def build_parser() -> argparse.ArgumentParser:
     add_lane_argument(needs_owner_parser)  # AIPOS-F133 件②: 缺省按 lane 分组
     add_owner_view_argument(needs_owner_parser)  # AIPOS-F156 件②
 
-    validate_parser = subparsers.add_parser("validate", help="Run validator")
-    validate_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    controlled_parser = subparsers.add_parser("controlled-execute", help="Local controlled execute dry-run/confirm")
-    controlled_subparsers = controlled_parser.add_subparsers(dest="controlled_command")
-    controlled_dry_run_parser = controlled_subparsers.add_parser("dry-run", help="Build a controlled execute dry-run proof")
-    controlled_dry_run_parser.add_argument("--operation", required=True, choices=["intake_submit", "owner_decision_record"], help="Controlled execute operation")
-    controlled_dry_run_parser.add_argument("--actor", required=True, help="Actor requesting the dry-run")
-    controlled_dry_run_parser.add_argument("--from-json", required=True, help="Read normalized operation payload from JSON")
-    controlled_dry_run_parser.add_argument("--json", action="store_true", help="Output JSON")
-    controlled_confirm_parser = controlled_subparsers.add_parser("confirm", help="Confirm a controlled execute dry-run proof")
-    confirm_source = controlled_confirm_parser.add_mutually_exclusive_group(required=True)
-    confirm_source.add_argument("--dry-run-id", help="In-process dry-run id, for module-level integrations")
-    confirm_source.add_argument("--from-json", help="Read prior dry-run JSON envelope as stateless CLI proof")
-    controlled_confirm_parser.add_argument("--actor", required=True, help="Actor confirming the dry-run")
-    controlled_confirm_parser.add_argument("--owner-confirmation-token", help="Owner confirmation token if required")
-    controlled_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
-
     workspace_parser = subparsers.add_parser("workspace", help="Workspace root queries (read-only; create projects with `lybra onboarding guide` + `lybra project new`)")
     workspace_subparsers = workspace_parser.add_subparsers(dest="workspace_command")
     # AIPOS-F88 件③: 根路径只读查询(两命名函数 + home 根的唯一出口; bash 调用方 lybra-deploy / governance-pre-commit 读此输出, 禁再写死)
@@ -3103,9 +2768,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--field", choices=["governance_root", "product_repo", "code_repo", "schema_dir", "home_root"],
         help="Print only this field's value (plain text, for shell command substitution); unresolvable = exit 1")
     workspace_roots_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    records_parser = subparsers.add_parser("records", help="Render records summary")
-    records_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     state_parser = subparsers.add_parser("state", help="Read-only state recovery and provenance previews")
     state_subparsers = state_parser.add_subparsers(dest="state_command")
@@ -3125,9 +2787,6 @@ def build_parser() -> argparse.ArgumentParser:
     recovery_preview_parser.add_argument("--dry-run-token", help="Optional dry-run token to classify for staleness")
     recovery_preview_parser.add_argument("--expected-operation", help="Optional expected operation for dry-run token compatibility")
     recovery_preview_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    agents_parser = subparsers.add_parser("agents", help="Render agent profiles")
-    agents_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-FND-7: audit dispatch 顶级命令（派审自动建记录）
     audit_dispatch_parser = subparsers.add_parser("audit", help="Audit operations")
@@ -3451,107 +3110,6 @@ def build_parser() -> argparse.ArgumentParser:
                                           "(claude-code|codex), --harness-host = the advisor session host if not this machine; executor class only "
                                           "(auditors are always independent pi workstations)")
     roles_enroll_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    profile_parser = subparsers.add_parser("agent-profile", help="Workspace-local custom agent profile authoring")
-    profile_subparsers = profile_parser.add_subparsers(dest="profile_command")
-    profile_draft_parser = profile_subparsers.add_parser("draft", help="Validate and preview a custom profile registry write")
-    profile_draft_parser.add_argument("--from-json", required=True, help="Read profile authoring payload from JSON")
-    profile_draft_parser.add_argument("--actor", required=True, help="Actor requesting the profile mutation preview")
-    profile_draft_parser.add_argument("--json", action="store_true", help="Output JSON")
-    profile_confirm_parser = profile_subparsers.add_parser("confirm", help="Confirm a prior custom profile draft")
-    profile_confirm_parser.add_argument("--from-json", required=True, help="Read prior custom profile draft envelope")
-    profile_confirm_parser.add_argument("--actor", required=True, help="Actor confirming the profile mutation")
-    profile_confirm_parser.add_argument("--owner-confirmation-token", required=True, help="Explicit Owner confirmation token")
-    profile_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
-    profile_validate_parser = profile_subparsers.add_parser("validate", help="Validate workspace-local custom profiles")
-    profile_validate_parser.add_argument("--json", action="store_true", help="Output JSON")
-    profile_list_parser = profile_subparsers.add_parser("list", help="List workspace-local custom profiles")
-    profile_list_parser.add_argument("--json", action="store_true", help="Output JSON")
-    profile_inspect_parser = profile_subparsers.add_parser("inspect", help="Inspect one workspace-local custom instance")
-    profile_inspect_parser.add_argument("--agent-instance", required=True, help="Canonical custom agent_instance")
-    profile_inspect_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    ai_author_parser = subparsers.add_parser("ai-author", help="Fixture-only AI-assisted task authoring")
-    ai_author_subparsers = ai_author_parser.add_subparsers(dest="ai_author_command")
-    ai_author_draft_parser = ai_author_subparsers.add_parser("draft", help="Build a fixture-only AI authoring preview")
-    ai_author_draft_parser.add_argument("--intent-json", required=True, help="Read semantic intent payload from JSON")
-    ai_author_draft_parser.add_argument("--fixture", required=True, help="Bundled fixture id")
-    ai_author_draft_parser.add_argument("--actor", required=True, help="Actor requesting the preview")
-    ai_author_draft_parser.add_argument("--json", action="store_true", help="Output JSON")
-    ai_author_confirm_parser = ai_author_subparsers.add_parser("confirm", help="Confirm a fixture-only AI authoring preview")
-    ai_author_confirm_parser.add_argument("--from-json", required=True, help="Read prior AI authoring preview envelope")
-    ai_author_confirm_parser.add_argument("--actor", required=True, help="Actor confirming the draft write")
-    ai_author_confirm_parser.add_argument("--owner-confirmation-token", required=True, help="Explicit Owner confirmation token")
-    ai_author_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    ai_author_live_parser = ai_author_subparsers.add_parser("live", help="Live BYO-LLM AI-assisted authoring")
-    ai_author_live_subparsers = ai_author_live_parser.add_subparsers(dest="ai_author_live_command")
-    ai_author_live_draft_parser = ai_author_live_subparsers.add_parser("draft", help="Build a live BYO-LLM AI authoring preview")
-    ai_author_live_draft_parser.add_argument("--intent-json", required=True, help="Read semantic intent payload from JSON")
-    ai_author_live_draft_parser.add_argument("--endpoint-ref", required=True, help="Owner-configured live adapter endpoint")
-    ai_author_live_draft_parser.add_argument("--credential-ref", required=True, help="Environment-based credential reference such as env:LYBRA_LLM_API_KEY")
-    ai_author_live_draft_parser.add_argument("--model-ref", required=True, help="Model reference for the live adapter")
-    ai_author_live_draft_parser.add_argument("--provider-ref", default="provider-neutral", help="Optional provider reference for provenance")
-    ai_author_live_draft_parser.add_argument("--request-config-ref", default="live-default", help="Request configuration reference for provenance")
-    ai_author_live_draft_parser.add_argument("--request-timeout-seconds", type=int, default=30, help="Live adapter timeout in seconds")
-    ai_author_live_draft_parser.add_argument("--max-output-tokens", type=int, default=768, help="Maximum output tokens for the live adapter")
-    ai_author_live_draft_parser.add_argument("--actor", required=True, help="Actor requesting the preview")
-    ai_author_live_draft_parser.add_argument("--json", action="store_true", help="Output JSON")
-    ai_author_live_confirm_parser = ai_author_live_subparsers.add_parser("confirm", help="Confirm a prior live BYO-LLM preview")
-    ai_author_live_confirm_parser.add_argument("--from-json", required=True, help="Read prior live AI authoring preview envelope")
-    ai_author_live_confirm_parser.add_argument("--actor", required=True, help="Actor confirming the draft write")
-    ai_author_live_confirm_parser.add_argument("--owner-confirmation-token", required=True, help="Explicit Owner confirmation token")
-    ai_author_live_confirm_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    context_pack_parser = subparsers.add_parser("context-pack", help="Read-only context pack preview")
-    context_pack_subparsers = context_pack_parser.add_subparsers(dest="context_pack_command")
-    context_pack_preview_parser = context_pack_subparsers.add_parser("preview", help="Build a read-only context pack preview")
-    context_pack_source = context_pack_preview_parser.add_mutually_exclusive_group(required=True)
-    context_pack_source.add_argument("--task-id", help="Task ID to build context from")
-    context_pack_source.add_argument("--path", help="Task path relative to repo root")
-    context_pack_source.add_argument("--orchestration-id", help="Orchestration id to build context from")
-    context_pack_preview_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    orchestration_parser = subparsers.add_parser("orchestration", help="Orchestration append-only writers")
-    orchestration_subparsers = orchestration_parser.add_subparsers(dest="orchestration_command")
-    event_parser = orchestration_subparsers.add_parser("event", help="Orchestration event log operations")
-    event_subparsers = event_parser.add_subparsers(dest="event_command")
-    event_append_parser = event_subparsers.add_parser("append", help="Append one orchestration event")
-    event_append_parser.add_argument("--from-json", required=True, help="Read event payload from JSON file")
-    event_append_parser.add_argument("--actor", required=True, help="Actor requesting the append; must match payload actor")
-    event_append_parser.add_argument("--dry-run", action="store_true", help="Validate and preview without writing")
-    event_append_parser.add_argument("--expected-hash", help="Required snapshot hash for non-dry-run writes")
-    event_append_parser.add_argument("--json", action="store_true", help="Output JSON")
-    iteration_parser = orchestration_subparsers.add_parser("iteration", help="Planner iteration log operations")
-    iteration_subparsers = iteration_parser.add_subparsers(dest="iteration_command")
-    iteration_append_parser = iteration_subparsers.add_parser("append", help="Append one planner iteration")
-    iteration_append_parser.add_argument("--from-json", required=True, help="Read planner iteration payload from JSON file")
-    iteration_append_parser.add_argument(
-        "--actor", required=True, help="Actor requesting the append; must match planner_agent or planner_agent_instance"
-    )
-    iteration_append_parser.add_argument("--dry-run", action="store_true", help="Validate and preview without writing")
-    iteration_append_parser.add_argument("--expected-hash", help="Required snapshot hash for non-dry-run writes")
-    iteration_append_parser.add_argument("--json", action="store_true", help="Output JSON")
-    summary_parser = orchestration_subparsers.add_parser("summary", help="Orchestration summary preview operations")
-    summary_subparsers = summary_parser.add_subparsers(dest="summary_command")
-    summary_preview_parser = summary_subparsers.add_parser("preview", help="Preview reconstructable summary state")
-    summary_preview_parser.add_argument("--orchestration-id", required=True, help="Orchestration id to summarize")
-    summary_preview_parser.add_argument("--json", action="store_true", help="Output JSON")
-    loop_parser = orchestration_subparsers.add_parser("loop", help="Semi-automated planner loop MVP operations")
-    loop_subparsers = loop_parser.add_subparsers(dest="loop_command")
-    loop_preview_parser = loop_subparsers.add_parser("preview", help="Preview one safe planner loop coordinator step")
-    loop_preview_parser.add_argument("--orchestration-id", required=True, help="Orchestration id to coordinate")
-    loop_preview_parser.add_argument("--actor", help="Actor requesting the preview")
-    loop_preview_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    task_parser = subparsers.add_parser("task", help="Render task detail")
-    _task_lookup_arguments(task_parser)
-    task_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    preview_parser = subparsers.add_parser("preview", help="Render start task session preview")
-    _task_lookup_arguments(preview_parser)
-    preview_parser.add_argument("--actor", required=True, help="Current actor")
-    preview_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-226 (Slice 2, Phase 2a): governance-home Owner scaffold + one-shot git setup.
     # These are LOCAL Owner actions (ruling 2=a) — they perform no gate confirm and mint no token.
@@ -4771,12 +4329,6 @@ def build_parser() -> argparse.ArgumentParser:
                                              help="User language for bilingual output (same as global --lang: zh | en)")
     artifact_bind_target_parser.add_argument("--json", action="store_true", help="JSON output")
 
-    # AIPOS-F71: 退役旧入口 next-step 保留为兼容转发(输出退役提示); turn-advancer 入口随 AIPOS-F91 删除
-    next_step_parser = subparsers.add_parser("next-step", help="[RETIRED by AIPOS-F71] Use 'lybra next --task-id <ID>' instead")
-    next_step_parser.add_argument("--task-id", required=True, help="Task ID to resolve")
-    next_step_parser.add_argument("--workspace-root", type=Path, help="Workspace root")
-    next_step_parser.add_argument("--json", action="store_true", help="Output JSON")
-
     # AIPOS-FND-1: Five missing loop-step CLIs (wrap existing gate verbs/backend functions)
     # 1. task progress - wrap lybra_task_progress (tools.py:2847)
     task_progress_parser = subparsers.add_parser("task-progress", help="Report task progress event")
@@ -4791,34 +4343,6 @@ def build_parser() -> argparse.ArgumentParser:
     task_progress_parser.add_argument("--confirm", action="store_true", help="AIPOS-F22: Use gate MCP (via薄壳工厂) instead of local write")
     task_progress_parser.add_argument("--connection-json", help="Path to connection.json (for --confirm gate access)")
     task_progress_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    # 3. bench-audit - wrap lybra_bench_audit_submit_dry_run/confirm (tools.py:2398/2449)
-    bench_audit_parser = subparsers.add_parser("bench-audit", help="Submit bench audit conclusion")
-    bench_audit_parser.add_argument("--task-id", required=True, help="Task ID being audited")
-    bench_audit_parser.add_argument("--actor", required=True, help="Actor submitting audit")
-    bench_audit_parser.add_argument("--conclusion", required=True, help="Audit conclusion")
-    bench_audit_parser.add_argument("--evidence-type", help="Evidence type (optional)")
-    bench_audit_parser.add_argument("--task-mode", help="Task mode (optional)")
-    bench_audit_parser.add_argument("--evidence-refs", help="JSON array of evidence references")
-    bench_audit_parser.add_argument("--notes", help="Additional notes (optional)")
-    bench_audit_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
-    bench_audit_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    # 4. owner-verify - wrap lybra_owner_decision_record_dry_run/confirm (tools.py:1344/1354)
-    owner_verify_parser = subparsers.add_parser("owner-verify", help="Record owner verification decision")
-    owner_verify_parser.add_argument("--task-id", required=True, help="Task ID being verified")
-    owner_verify_parser.add_argument("--actor", required=True, help="Actor recording decision")
-    owner_verify_parser.add_argument("--decision-type", required=True, help="Decision type")
-    owner_verify_parser.add_argument("--decision-summary", required=True, help="Decision summary")
-    owner_verify_parser.add_argument("--context-refs", help="JSON array of context references")
-    owner_verify_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
-    owner_verify_parser.add_argument("--json", action="store_true", help="Output JSON")
-
-    # 5. converge / mark-concluded - wrap lybra_converge_r_cards/lybra_mark_concluded (tools.py:2599/2621)
-    converge_parser = subparsers.add_parser("converge", help="Batch convergence of R cards")
-    converge_parser.add_argument("--actor", default="system", help="Actor performing convergence")
-    converge_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
-    converge_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     mark_concluded_parser = subparsers.add_parser("mark-concluded", help="Mark task as concluded (report-style audits)")
     mark_concluded_parser.add_argument("--task-id", required=True, help="Task ID to mark concluded")
@@ -5309,26 +4833,6 @@ def main(argv: list[str] | None = None) -> int:
             return run_fs_watch_cli(args)
         print("usage: lybra agent watch --workspace-root <治理根> [...](lybra agent watch --help)", file=sys.stderr)
         return 2
-
-    if args.command == "board":
-        # AIPOS-F314(Phase 5-3): 看板已彻底退役 —— `lybra board` 及其 start / open / approve 子命令不再导入 web.board.app、不起任何进程:
-        # 只向 stderr 出单源退役提示(verbs.lybra_overview.board_retirement.deprecation_notice, 指向 lybra overview / lybra-advisor), fail-closed 退出码 1。
-        # 语言设置非法 = 用法错(rc 2, 与 Owner 面同处置)。
-        if not _emit_board_deprecation_notice(args, "lybra board"):
-            return 2
-        return 1
-
-    if args.command == "mcp-config":
-        try:
-            result = build_mcp_config_report(args)
-        except (OSError, ValueError, FileNotFoundError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        if args.json:
-            print(render_json(result))
-        else:
-            print(_render_mcp_config_text(result))
-        return 0
 
     if args.command == "draft":
         try:
@@ -7692,136 +7196,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    if args.command == "controlled-execute":
-        if not getattr(args, "controlled_command", None):
-            parser.print_help()
-            return 2
-        try:
-            if args.controlled_command == "dry-run":
-                if args.operation == "intake_submit":
-                    payload = load_intake_payload_from_json(args.from_json)
-                    result = submit_external_intake(payload, dry_run=True, repo_root=repo_root, actor=args.actor)
-                else:
-                    payload = load_owner_decision_payload_from_json(args.from_json)
-                    result = record_owner_decision(payload, dry_run=True, repo_root=repo_root, actor=args.actor)
-            elif args.controlled_command == "confirm":
-                if getattr(args, "from_json", None):
-                    envelope = _load_json_object(args.from_json)
-                    result = _execute_controlled_from_dry_run_envelope(
-                        repo_root,
-                        envelope,
-                        args.actor,
-                        owner_confirmation_token=args.owner_confirmation_token,
-                    )
-                else:
-                    result = execute_controlled_dry_run(
-                        args.dry_run_id,
-                        args.actor,
-                        owner_confirmation_token=args.owner_confirmation_token,
-                        repo_root=repo_root,
-                    )
-            else:
-                parser.print_help()
-                return 2
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        print(render_json(result))
-        return 0
-
-    if args.command == "agent-profile":
-        if not getattr(args, "profile_command", None):
-            parser.print_help()
-            return 2
-        try:
-            if args.profile_command == "draft":
-                result = build_profile_draft(repo_root, _load_json_object(args.from_json), actor=args.actor)
-            elif args.profile_command == "confirm":
-                result = confirm_profile_draft(
-                    repo_root,
-                    _load_json_object(args.from_json),
-                    actor=args.actor,
-                    owner_confirmation_token=args.owner_confirmation_token,
-                )
-            elif args.profile_command == "validate":
-                result = validate_custom_registry(repo_root)
-            elif args.profile_command == "list":
-                registry, blocking = load_custom_registry(repo_root)
-                result = {"scope": "custom_agent_profiles", "path": "0_control_plane/agents/custom_agent_profiles.yaml", "profiles": registry["profiles"], "blocking_reasons": blocking}
-            elif args.profile_command == "inspect":
-                registry, blocking = load_custom_registry(repo_root)
-                matches = [
-                    instance
-                    for profile in registry["profiles"]
-                    if isinstance(profile, dict)
-                    for instance in profile.get("instances", []) or []
-                    if isinstance(instance, dict) and instance.get("agent_instance") == args.agent_instance
-                ]
-                result = {"scope": "custom_agent_profile", "agent_instance": args.agent_instance, "instance": matches[0] if len(matches) == 1 else None, "blocking_reasons": [*blocking, *(["custom agent_instance not found or is ambiguous"] if len(matches) != 1 else [])]}
-            else:
-                parser.print_help()
-                return 2
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK or result.get("blocking_reasons") else 0
-
-    if args.command == "ai-author":
-        if not getattr(args, "ai_author_command", None):
-            parser.print_help()
-            return 2
-        try:
-            if args.ai_author_command == "draft":
-                result = build_authoring_draft(
-                    repo_root,
-                    load_intent_payload(args.intent_json),
-                    fixture_id=args.fixture,
-                    actor=args.actor,
-                )
-            elif args.ai_author_command == "confirm":
-                result = confirm_authoring_draft(
-                    repo_root,
-                    _load_json_object(args.from_json),
-                    actor=args.actor,
-                    owner_confirmation_token=args.owner_confirmation_token,
-                )
-            elif args.ai_author_command == "live":
-                if not getattr(args, "ai_author_live_command", None):
-                    parser.print_help()
-                    return 2
-                if args.ai_author_live_command == "draft":
-                    result = build_live_authoring_draft(
-                        repo_root,
-                        load_intent_payload(args.intent_json),
-                        endpoint_ref=args.endpoint_ref,
-                        credential_ref=args.credential_ref,
-                        model_ref=args.model_ref,
-                        actor=args.actor,
-                        provider_ref=args.provider_ref,
-                        request_config_ref=args.request_config_ref,
-                        request_timeout_seconds=args.request_timeout_seconds,
-                        max_output_tokens=args.max_output_tokens,
-                    )
-                elif args.ai_author_live_command == "confirm":
-                    result = confirm_live_authoring_draft(
-                        repo_root,
-                        _load_json_object(args.from_json),
-                        actor=args.actor,
-                        owner_confirmation_token=args.owner_confirmation_token,
-                    )
-                else:
-                    parser.print_help()
-                    return 2
-            else:
-                parser.print_help()
-                return 2
-        except (FileNotFoundError, OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK or result.get("blocking_reasons") else 0
-
     # AIPOS-F123 件①: queue adopt —— 经门收编(预览 = preview_only 单跳零写入; --confirm = 一段式信封放行, 与 claim 同一薄壳工厂)
     if args.command == "queue" and getattr(args, "queue_command", None) == "adopt":
         from tools.aipos_cli.two_phase_shell_factory import (
@@ -8498,105 +7872,6 @@ def main(argv: list[str] | None = None) -> int:
         
         return exit_code
 
-    if args.command == "orchestration":
-        if getattr(args, "orchestration_command", None) == "event" and getattr(args, "event_command", None) == "append":
-            try:
-                payload = load_event_payload_from_json(args.from_json)
-                result = append_orchestration_event(
-                    repo_root,
-                    payload,
-                    actor=args.actor,
-                    dry_run=args.dry_run,
-                    expected_hash=args.expected_hash,
-                )
-            except (OSError, ValueError, json.JSONDecodeError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(render_json(result))
-            else:
-                print(render_json(result))
-            return 1 if result.get("verdict") == Verdict.BLOCK else 0
-        if (
-            getattr(args, "orchestration_command", None) == "iteration"
-            and getattr(args, "iteration_command", None) == "append"
-        ):
-            try:
-                payload = load_iteration_payload_from_json(args.from_json)
-                result = append_planner_iteration(
-                    repo_root,
-                    payload,
-                    actor=args.actor,
-                    dry_run=args.dry_run,
-                    expected_hash=args.expected_hash,
-                )
-            except (OSError, ValueError, json.JSONDecodeError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(render_json(result))
-            else:
-                print(render_json(result))
-            return 1 if result.get("verdict") == Verdict.BLOCK else 0
-        if (
-            getattr(args, "orchestration_command", None) == "summary"
-            and getattr(args, "summary_command", None) == "preview"
-        ):
-            try:
-                tasks = load_all_tasks(repo_root)
-                records = load_records(repo_root)
-                result = build_orchestration_summary_preview(
-                    repo_root,
-                    args.orchestration_id,
-                    tasks=tasks,
-                    records=records,
-                )
-            except (OSError, ValueError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(render_json(result))
-            else:
-                print(render_json(result))
-            return 1 if result.get("verdict") == Verdict.BLOCK else 0
-        if (
-            getattr(args, "orchestration_command", None) == "loop"
-            and getattr(args, "loop_command", None) == "preview"
-        ):
-            try:
-                result = build_planner_loop_mvp_preview(repo_root, args.orchestration_id, actor=getattr(args, "actor", None))
-            except (OSError, ValueError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 1
-            if args.json:
-                print(render_json(result))
-            else:
-                print(render_json(result))
-            return 1 if result.get("verdict") == Verdict.BLOCK else 0
-        else:
-            parser.print_help()
-            return 2
-
-    if args.command == "context-pack":
-        if getattr(args, "context_pack_command", None) != "preview":
-            parser.print_help()
-            return 2
-        try:
-            result = build_context_pack_preview(
-                repo_root,
-                task_id=getattr(args, "task_id", None),
-                path=getattr(args, "path", None),
-                orchestration_id=getattr(args, "orchestration_id", None),
-            )
-        except (OSError, ValueError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        if args.json:
-            print(render_json(result))
-        else:
-            print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK else 0
-
     # AIPOS-F142 件①: loop(含 loop status)与 next 是自含薄壳, 不用下方全量校验报告(load_all_tasks + load_records + validate_tasks,
     # lybra 治理根 1000+ 卡约 5 秒)——先于它分派, 免每次查询白读全部卡与记录。分派体原样搬移, 逻辑不变
     # AIPOS-F71: lybra next — 唯一推导实现
@@ -9013,27 +8288,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"补充审计链路读不出: {line}")
         return 0
 
-    if args.command == "validate":
-        if args.json:
-            print(render_json(build_validate_json_report(report, records=records)))
-        else:
-            print(render_validate_text(report))
-        return 0
-
-    if args.command == "records":
-        if args.json:
-            print(render_json(_records_json(records)))
-        else:
-            print(render_records_text(records))
-        return 0
-
-    if args.command == "agents":
-        if args.json:
-            print(render_json(_agents_json(profiles)))
-        else:
-            print(render_agents_text(profiles))
-        return 0
-
     if args.command == "audit":
         if getattr(args, "audit_command", None) == "dispatch":
             from tools.aipos_cli.board_adapter import audit_dispatch_task
@@ -9373,35 +8627,6 @@ def main(argv: list[str] | None = None) -> int:
         
         return 0 if result.get("ok") else 1
 
-    if args.command == "task":
-        try:
-            selected = _resolve_task_selection(args, tasks)
-        except (FileNotFoundError, ValueError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        validated = validate_single_task(selected, tasks=tasks, records=records, profiles=profiles)
-        if args.json:
-            print(render_json(validated))
-        else:
-            print(render_task_detail_text(validated))
-        return 0
-
-    if args.command == "preview":
-        try:
-            selected = _resolve_task_selection(args, tasks)
-        except (FileNotFoundError, ValueError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        validated = validate_single_task(
-            selected, tasks=tasks, current_actor=args.actor, records=records, profiles=profiles
-        )
-        preview = build_preview(validated, actor=args.actor, records=records, profiles=profiles)
-        if args.json:
-            print(render_json(preview))
-        else:
-            print(render_preview_text(preview))
-        return 0
-
     if args.command == "card":
         # AIPOS-F78 件②: 单一渲染器薄壳
         if getattr(args, "card_command", None) != "render":
@@ -9409,15 +8634,6 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         from tools.aipos_cli.card_render import run_render_cli
         return run_render_cli(args)
-
-    if args.command == "next-step":
-        print("[RETIRED] 'lybra next-step' is retired by AIPOS-F71. Use 'lybra next --task-id <ID>' instead.", file=sys.stderr)
-        from tools.aipos_cli.next_resolver import derive_next_step, format_output
-        ws_root = getattr(args, "workspace_root", None) or _find_repo_root_for_args(args)
-        json_mode = getattr(args, "json", False)
-        result = derive_next_step(args.task_id, ws_root)
-        print(format_output(result, json_mode=json_mode))
-        return 0 if result.get("derivable") else 1
 
     # AIPOS-F22 大项B: task-progress --confirm（薄壳工厂模式，经 gate MCP）
     if args.command == "task-progress" and getattr(args, "confirm", False):
@@ -9498,45 +8714,6 @@ def main(argv: list[str] | None = None) -> int:
             print(render_json(result))
         return 1 if result.get("verdict") == Verdict.BLOCK else 0
 
-    if args.command == "bench-audit":
-        # Wrap bench_audit_writer (local variant)
-        from tools.aipos_cli.bench_audit_writer import build_bench_audit_record
-        
-        try:
-            repo_root = _find_repo_root_for_args(args)
-        except FileNotFoundError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        
-        payload = {
-            "task_id": args.task_id,
-            "conclusion": args.conclusion,
-        }
-        if args.evidence_type:
-            payload["evidence_type"] = args.evidence_type
-        if args.task_mode:
-            payload["task_mode"] = args.task_mode
-        if args.evidence_refs:
-            try:
-                payload["evidence_refs"] = json.loads(args.evidence_refs)
-            except json.JSONDecodeError as exc:
-                print(f"Error: Invalid JSON in --evidence-refs: {exc}", file=sys.stderr)
-                return 1
-        if args.notes:
-            payload["notes"] = args.notes
-        
-        result = build_bench_audit_record(
-            repo_root=repo_root,
-            payload=payload,
-            actor=args.actor,
-            dry_run=args.dry_run,
-        )
-        if args.json:
-            print(render_json(result))
-        else:
-            print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK else 0
-
     if args.command == "owner-decision":
         # AIPOS-R7A: Record owner decision (arbitration, exemptions, policy changes)
         try:
@@ -9576,62 +8753,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(render_json(result))
         return 1 if result.get("verdict") == Verdict.BLOCK else 0
-
-    if args.command == "owner-verify":
-        # Wrap owner_verification_writer (local variant)
-        from tools.aipos_cli.owner_verification_writer import build_owner_verification_record
-        
-        try:
-            repo_root = _find_repo_root_for_args(args)
-        except FileNotFoundError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        
-        payload = {
-            "task_id": args.task_id,
-            "decision": args.decision_type,
-            "reason": args.decision_summary,
-            "decided_via": "cli",
-        }
-        if args.context_refs:
-            try:
-                payload["context_refs"] = json.loads(args.context_refs)
-            except json.JSONDecodeError as exc:
-                print(f"Error: Invalid JSON in --context-refs: {exc}", file=sys.stderr)
-                return 1
-        
-        result = build_owner_verification_record(
-            repo_root=repo_root,
-            payload=payload,
-            actor=args.actor,
-            dry_run=args.dry_run,
-        )
-        if args.json:
-            print(render_json(result))
-        else:
-            print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK else 0
-
-    if args.command == "converge":
-        # Wrap converge_r_cards from board_adapter
-        from tools.aipos_cli.board_adapter import converge_r_cards
-        
-        try:
-            repo_root = _find_repo_root_for_args(args)
-        except FileNotFoundError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
-        
-        result = converge_r_cards(
-            repo_root=repo_root,
-            actor=args.actor,
-            dry_run=args.dry_run,
-        )
-        if args.json:
-            print(render_json(result))
-        else:
-            print(render_json(result))
-        return 1 if result.get("verdict") == Verdict.BLOCK or not result.get("ok") else 0
 
     if args.command == "mark-concluded":
         # Wrap mark_concluded_task from board_adapter

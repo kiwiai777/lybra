@@ -50,49 +50,6 @@ class CliErgonomicsTests(unittest.TestCase):
         )
         return workspace
 
-    def test_mcp_config_prints_env_refs_and_fingerprints_without_raw_tokens(self) -> None:
-        workspace = self._make_workspace()
-        env = {
-            "LYBRA_MCP_TOKEN": "secret-transport-token",
-            "LYBRA_CAPABILITY_TOKEN": json.dumps({"token_ref": "dev", "operations": ["queue_claim"]}),
-        }
-        with patch.dict(os.environ, env, clear=True):
-            code, raw = self._run_cli(["mcp-config", "--workspace-root", str(workspace), "--json"])
-        result = json.loads(raw)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(result["endpoint"], "http://127.0.0.1:7118/mcp")
-        self.assertEqual(result["server_env"]["LYBRA_MCP_TOKEN"], "${LYBRA_MCP_TOKEN}")
-        self.assertEqual(result["client"]["authorization_header"], "Bearer ${LYBRA_MCP_TOKEN}")
-        self.assertNotIn("secret-transport-token", raw)
-        self.assertNotIn("queue_claim", result["server_env"]["LYBRA_CAPABILITY_TOKEN"])
-        self.assertTrue(result["fingerprints"]["LYBRA_MCP_TOKEN"].startswith("sha256:"))
-
-    def test_global_workspace_root_is_accepted_before_subcommand(self) -> None:
-        workspace = self._make_workspace()
-        env = {
-            "LYBRA_MCP_TOKEN": "secret-transport-token",
-            "LYBRA_CAPABILITY_TOKEN": json.dumps({"token_ref": "dev", "operations": ["queue_claim"]}),
-        }
-        with patch.dict(os.environ, env, clear=True):
-            code, raw = self._run_cli(["--workspace-root", str(workspace), "mcp-config", "--json"])
-        result = json.loads(raw)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(result["workspace_root"], str(workspace.resolve()))
-        self.assertEqual(result["endpoint"], "http://127.0.0.1:7118/mcp")
-
-    def test_board_wrapper_is_retired_fail_closed(self) -> None:
-        # AIPOS-F314: `lybra board` 已退役(web.board.app 随 web/ 删除): 不起服务, stderr 单源退役提示 + rc 1, stdout 空。
-        workspace = self._make_workspace()
-        code, raw = self._run_cli(["board", "--workspace-root", str(workspace)])
-
-        self.assertEqual(code, 1)
-        self.assertEqual(raw, "")
-        self.assertEqual(self._last_stderr.count("lybra board: "), 1)
-        self.assertIn("AIPOS-F314", self._last_stderr)
-        self.assertIn("lybra overview", self._last_stderr)
-
     def test_mcp_wrapper_uses_workspace_discovery_and_config_defaults(self) -> None:
         workspace = self._make_workspace()
         with patch("tools.mcp_server.http_sse.run_http_server", return_value=0) as run_http_server:
