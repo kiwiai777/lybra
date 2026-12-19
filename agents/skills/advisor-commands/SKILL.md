@@ -362,7 +362,7 @@ lybra project cleanup-worktrees --workspace-root <治理根> --task-id <卡ID> -
 当 Owner 仅回复「已解决 / 继续 / 接着推」时, 你的第一动作自动查 `handoff` + `next` 续跑并 `ack`。
 ```bash
 # ① 遇阻升级: 落盘结构化升级单
-lybra handoff write --kind escalation --task-id <卡ID> --from_actor <你的顾问实例> --to_role lybra-advisor --summary "<阻塞摘要>" --workspace-root <治理根> --confirm
+lybra handoff write --kind escalation --task-id <卡ID> --from-actor <你的顾问实例> --to-role lybra-advisor --summary "<摘要>" --workspace-root <治理根> --confirm
 
 # ② Owner 说「已解决」后: 自动查未签收交接 + 续跑
 lybra handoff list --pending-only --json --workspace-root <治理根>
