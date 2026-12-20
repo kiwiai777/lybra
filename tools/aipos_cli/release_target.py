@@ -28,7 +28,7 @@ import posixpath
 import re
 import subprocess
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from tools.aipos_cli import release_helper as helper
@@ -641,6 +641,19 @@ def source_manifest(repo: Path, commit: str, allowlist: list[str], *, only: list
                 problems.append(f"白名单文件项 {item} 不是普通文件(mode {mode}, {kind})")
             else:
                 files.append({"rel": rel, "mode": mode, "oid": oid})
+                # AIPOS-F327 件①: 精确文件白名单项的祖先父目录须补进 dirs(否则 _creates 缺父目录 → PARENT_MISSING)
+                for ancestor in PurePosixPath(rel).parents:
+                    a = str(ancestor)
+                    if a and a != ".":
+                        dirs.append(a)
+    # AIPOS-F327 件①: 目录项(含多级子目录如 a/b/)的祖先父目录也须补进 dirs
+    _extra_dir_ancestors: list[str] = []
+    for d in dirs:
+        for ancestor in PurePosixPath(d).parents:
+            a = str(ancestor)
+            if a and a != ".":
+                _extra_dir_ancestors.append(a)
+    dirs.extend(_extra_dir_ancestors)
     if problems:
         raise _err("RELEASE_SOURCE_REJECTED", *problems)
     blobs = _cat_blobs(repo, sorted({f["oid"] for f in files}))

@@ -58,7 +58,7 @@
 {"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 2350, "text": "return str(tok.get(\"agent_instance\") or \"\").strip()", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 6048, "text": "assigned_to = fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\"", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 6278, "text": "claimant = str(fm.get(\"agent_instance\") or fm.get(\"assigned_to\") or \"\").strip()", "type": "bare_agent_instance"}
-{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 8092, "text": "assigned_to = str(fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
+{"field": "agent_instance", "file": "tools/aipos_cli/next_resolver.py", "line": 8101, "text": "assigned_to = str(fm.get(\"assigned_to\") or fm.get(\"agent_instance\") or \"\")", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/preview.py", "line": 147, "text": "\"agent_instance\": task.get(\"agent_instance\"),", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/preview.py", "line": 36, "text": "selected_actor = actor or metadata.get(\"assigned_to\") or metadata.get(\"agent_instance\") or \"unknown_actor\"", "type": "bare_agent_instance"}
 {"field": "agent_instance", "file": "tools/aipos_cli/queue_mutation.py", "line": 1336, "text": "preview_task[\"agent_instance\"] = updated_metadata.get(\"agent_instance\")", "type": "bare_agent_instance"}

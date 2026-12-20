@@ -1453,9 +1453,17 @@ def _validate_task_artifact(
             out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [
                 f"{path}: 本项目 Return 摘要来源声明不可用(fail-closed): {exc}。出口: lybra project set-return-summary 重新声明"]
             return out
-        if not extract_return_summary_text(content, summary_source):
-            out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [return_summary_missing_text(path, summary_source)]
-            return out
+        # AIPOS-F327 件②: outcome=blocked 且 frontmatter summary 非空时, 正文缺「一句话结论」不报 INGEST_SUMMARY_MISSING
+        # (阻塞稿的摘要在 frontmatter, 不误导去补正文把阻塞稿当正常交回); 绝不将 blocked 误判为成功交付
+        _body_summary = extract_return_summary_text(content, summary_source)
+        if not _body_summary:
+            from tools.aipos_cli.next_resolver import _is_placeholder_value as _is_ph
+            _fm_summary = str(fm.get("summary") or "").strip()
+            if outcome_value == "blocked" and _fm_summary and not _is_ph(_fm_summary):
+                pass  # blocked + frontmatter summary 非空 = 跳过正文摘要校验
+            else:
+                out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [return_summary_missing_text(path, summary_source)]
+                return out
         # AIPOS-F215 件①(gap #219): 正文仍有占位 = 拒(判定唯一实现 validation_common.report_body_placeholders, 审计报告同判)
         unfilled = report_placeholder_refusal(content, path, "return")
         if unfilled is not None:

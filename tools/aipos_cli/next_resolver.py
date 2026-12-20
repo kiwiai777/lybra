@@ -6806,6 +6806,15 @@ def _derive_next_step(
         if has_return_artifact:
             # 第4轮③: 从 RETURN.md 提取 result_summary
             result_summary = _extract_return_summary(workspace_root, task_id)
+            # AIPOS-F327 件②: outcome=blocked 且 frontmatter summary 非空时, 正文缺「一句话结论」不卡推导
+            if not result_summary:
+                _ret_path = _return_artifact_path(workspace_root, task_id)
+                _ret_fm = _read_frontmatter(_ret_path, allow_missing_block=True)
+                _ret_outcome, _ret_decl_ok, _ret_outcome_problem = report_return_outcome(_ret_fm)
+                _ret_fm_summary = str(_ret_fm.get("summary") or "").strip()
+                if (_ret_outcome == "blocked" and _ret_decl_ok and not _ret_outcome_problem
+                        and _ret_fm_summary and not _is_placeholder_value(_ret_fm_summary)):
+                    result_summary = _ret_fm_summary
             if not result_summary:
                 # RETURN.md 存在但无法提取一句话结论,fail-closed
                 return {
