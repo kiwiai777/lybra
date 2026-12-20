@@ -2414,14 +2414,110 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(DEV_TREE_FLAG, dest="dev_tree", metavar="WORK_TREE",
                         help="entry-level dev switch, must be the FIRST argument of the lybra entry (consumed before any code "
                              "loads): run that product work tree instead of the deploy snapshot; stderr first line marks dev mode")
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>")
+
+    # AIPOS-F326 件①②: CLI 第二波归并瘦身 — 辅助函数
+    def _mirror_subparser(source_parser: argparse.ArgumentParser, dest_parser: argparse.ArgumentParser) -> None:
+        """AIPOS-F326: Mirror CLI argument definitions from source to dest parser.
+
+        Copies argparse wiring only (not business logic). The sub-command
+        accepts the same flags as the original top-level command so that
+        the existing handler function can be reused without modification.
+        """
+        # Track mutually exclusive groups from source
+        _mec_map: dict[int, argparse._MutuallyExclusiveGroup] = {}
+        for mec in getattr(source_parser, '_mutually_exclusive_groups', []):
+            _mec_map[id(mec)] = dest_parser.add_mutually_exclusive_group()
+
+        for action in source_parser._actions:
+            if isinstance(action, (argparse._HelpAction, argparse._SubParsersAction)):
+                continue
+            # AIPOS-F326 rework (F276 fix): skip global --lang; it is registered
+            # once on the root parser only.  Mirroring it into sub-parsers would
+            # create duplicate registrations with the wrong dest.
+            if action.option_strings and "--lang" in action.option_strings:
+                continue
+            # Determine flag or positional name
+            if action.option_strings:
+                flags_or_name = list(action.option_strings)
+            else:
+                flags_or_name = [action.dest]
+
+            kwargs: dict[str, Any] = {}
+            is_positional = not action.option_strings
+            for attr in ('nargs', 'const', 'default', 'type', 'choices', 'required', 'help', 'metavar'):
+                val = getattr(action, attr, None)
+                if val is not None:
+                    # 'required' is invalid for positional arguments
+                    if attr == 'required' and is_positional:
+                        continue
+                    kwargs[attr] = val
+            # Set dest explicitly for optional arguments to avoid collision
+            if action.option_strings and action.dest != action.dest.replace('-', '_'):
+                kwargs['dest'] = action.dest
+
+            # Detect action type and adjust kwargs
+            if isinstance(action, argparse._StoreTrueAction):
+                kwargs['action'] = 'store_true'
+                for k in ('nargs', 'type', 'choices', 'const'):
+                    kwargs.pop(k, None)
+            elif isinstance(action, argparse._StoreFalseAction):
+                kwargs['action'] = 'store_false'
+                for k in ('nargs', 'type', 'choices', 'const'):
+                    kwargs.pop(k, None)
+            elif isinstance(action, argparse._AppendAction):
+                kwargs['action'] = 'append'
+                kwargs.pop('const', None)
+            elif isinstance(action, argparse._CountAction):
+                kwargs['action'] = 'count'
+                for k in ('nargs', 'type', 'choices', 'const'):
+                    kwargs.pop(k, None)
+            elif isinstance(action, argparse._VersionAction):
+                continue
+            elif isinstance(action, argparse._StoreConstAction):
+                kwargs['action'] = 'store_const'
+                for k in ('nargs', 'type', 'choices'):
+                    kwargs.pop(k, None)
+
+            # Check if this action belongs to a mutually exclusive group
+            added = False
+            for mec in getattr(source_parser, '_mutually_exclusive_groups', []):
+                if action in mec._group_actions:
+                    _mec_map[id(mec)].add_argument(*flags_or_name, **kwargs)
+                    added = True
+                    break
+            if not added:
+                dest_parser.add_argument(*flags_or_name, **kwargs)
+
+    def _mirror_subparser_tree(source_parser: argparse.ArgumentParser, dest_parser: argparse.ArgumentParser,
+                                source_sub_dest: str, dest_sub_dest: str) -> argparse._SubParsersAction | None:
+        """AIPOS-F326: Mirror a parser including its sub-commands (one level).
+
+        Returns the subparsers action on dest_parser, or None if source has no sub-commands.
+        """
+        # Find the subparsers action in source
+        source_subparsers_action = None
+        for action in source_parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                source_subparsers_action = action
+                break
+        if source_subparsers_action is None:
+            return None
+
+        dest_subparsers = dest_parser.add_subparsers(dest=dest_sub_dest)
+        for name, sub_parser in source_subparsers_action.choices.items():
+            dest_sub = dest_subparsers.add_parser(name)
+            _mirror_subparser(sub_parser, dest_sub)
+            # Recursively mirror deeper sub-commands
+            _mirror_subparser_tree(sub_parser, dest_sub, f"{dest_sub_dest}_sub", f"{dest_sub_dest}_sub")
+        return dest_subparsers
 
     # `agent watch --workspace-root`(AIPOS-268 文件系统哨兵): loop 唯一等待原语, 纯客户端只读(无门/凭据)。
     # AIPOS-F103 件①: 旧跨机连接器(AIPOS-248 门拉取 / AIPOS-363 材料化与回推)与执行体派工命令整体退役
     # (Owner 10-04 裁定: 执行体自认领自确认违执行体零门); 子命令不再注册 = argparse 报不存在。
     agent_parser = subparsers.add_parser(
         "agent",
-        help="Agent-side filesystem sentinel: `agent watch --workspace-root` (pure client, read-only, no gate/token)",
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     agent_subparsers = agent_parser.add_subparsers(dest="agent_command")
     _watch_exit = declared_exit_codes("lybra_agent_watch")  # AIPOS-F101 件③: 本节 help 的退出码一律读声明
@@ -2742,7 +2838,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                 help="User language for bilingual output (same as global --lang: zh | en)")
     queue_fix_claim_identity_parser.add_argument("--json", action="store_true", help="JSON output")
 
-    my_tasks_parser = subparsers.add_parser("my-tasks", help="Render tasks for an actor")
+    my_tasks_parser = subparsers.add_parser("my-tasks")  # AIPOS-F326 件①: hidden compatibility alias
     my_tasks_parser.add_argument("--actor", default=None, help="Role instance or agent instance(与 --workstation 二选一)")
     my_tasks_parser.add_argument(
         "--workstation", default=None,
@@ -2754,12 +2850,12 @@ def build_parser() -> argparse.ArgumentParser:
                                  help="AIPOS-F110 件②: 本实例工位跨机(land 事件 host ≠ 门机): next_card.kickoff 附门机材料段(project.json workstations.<实例>; 未声明 = 不出开工提示); lybra loop 拉起跨机工位时传")
     my_tasks_parser.add_argument("--json", action="store_true", help="Output JSON")
 
-    needs_owner_parser = subparsers.add_parser("needs-owner", help="Render owner review tasks")
+    needs_owner_parser = subparsers.add_parser("needs-owner")  # AIPOS-F326 件①: hidden compatibility alias
     needs_owner_parser.add_argument("--json", action="store_true", help="Output JSON")
     add_lane_argument(needs_owner_parser)  # AIPOS-F133 件②: 缺省按 lane 分组
     add_owner_view_argument(needs_owner_parser)  # AIPOS-F156 件②
 
-    workspace_parser = subparsers.add_parser("workspace", help="Workspace root queries (read-only; create projects with `lybra onboarding guide` + `lybra project new`)")
+    workspace_parser = subparsers.add_parser("workspace")  # AIPOS-F326 件①: hidden compatibility alias
     workspace_subparsers = workspace_parser.add_subparsers(dest="workspace_command")
     # AIPOS-F88 件③: 根路径只读查询(两命名函数 + home 根的唯一出口; bash 调用方 lybra-deploy / governance-pre-commit 读此输出, 禁再写死)
     workspace_roots_parser = workspace_subparsers.add_parser(
@@ -2852,7 +2948,7 @@ def build_parser() -> argparse.ArgumentParser:
     verdict_choices = get_enum_values("verdict")
     harness_choices = get_enum_values("harness")  # AIPOS-F78 件①: 执行引擎值域(enums.schema harness)
     
-    audit_verdict_parser = subparsers.add_parser("audit-verdict", help="Submit audit verdict for a reviewed task (via gate MCP)")
+    audit_verdict_parser = subparsers.add_parser("audit-verdict")  # AIPOS-F326 件①: hidden compatibility alias
     audit_verdict_parser.add_argument("--audit-task-id", help="Audit task ID (optional)")
     audit_verdict_parser.add_argument("--reviewed-task-id", required=True, help="Reviewed task ID")
     audit_verdict_parser.add_argument("--actor", help="AIPOS-R4B-2: Actor submitting verdict (auto-discovered if not provided)")
@@ -2878,7 +2974,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit_verdict_parser.add_argument("--token-role", default=None, help="Token role in connection.json (AIPOS-F78 前置零①: 缺省=roles.schema driver.role_class 的驱动方 token; 显式指定仅供靶场/人肉 gate)")
     audit_verdict_parser.add_argument("--json", action="store_true", help="Output JSON")
 
-    mcp_parser = subparsers.add_parser("mcp", help="Start MCP HTTP/SSE or run MCP setup diagnostics")
+    mcp_parser = subparsers.add_parser("mcp")  # AIPOS-F326 件①: hidden compatibility alias
     mcp_parser.add_argument("--workspace-root", help="Workspace root; defaults to auto-discovery")
     mcp_parser.add_argument("--host", help="Bind host; defaults to 127.0.0.1")
     mcp_parser.add_argument("--port", type=int, help=f"Bind port; defaults to {DEFAULT_MCP_PORT}")
@@ -3600,7 +3696,7 @@ def build_parser() -> argparse.ArgumentParser:
     auth_revoke.add_argument("--reason", required=True, help="Why (single line)")
 
     # AIPOS-370: envelope mint command (owner-gated)
-    envelope_parser = subparsers.add_parser("envelope", help="Owner autonomy envelope operations")
+    envelope_parser = subparsers.add_parser("envelope")  # AIPOS-F326 件①: hidden compatibility alias
     envelope_subparsers = envelope_parser.add_subparsers(dest="envelope_command")
     envelope_mint_parser = envelope_subparsers.add_parser("mint", help="Mint PreAuthorized autonomy envelope(s): --dry-run = local preview, --confirm = signed through the gate (owner_decision_record envelope path)")
     # AIPOS-F92 件①: --policy-id / --agent-or-role 可重复且按出现顺序成对(一条命令签一组信封, 每张走同一门路径)
@@ -3653,7 +3749,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # AIPOS-F158 件②: migrate 族(存量治理真相迁移; 两阶段 verbs.schema two_phase_protocol.records_migration_writers, 治理根
     # --workspace-root 经 governance_root_resolution.commands 唯一注册口挂载)
-    migrate_parser = subparsers.add_parser("migrate", help="AIPOS-F158: governance-truth migrations (default preview; --confirm writes and lands via governance-commit)")
+    migrate_parser = subparsers.add_parser("migrate")  # AIPOS-F326 件①: hidden compatibility alias
     migrate_subparsers = migrate_parser.add_subparsers(dest="migrate_command")
     migrate_record_type_parser = migrate_subparsers.add_parser(
         "record-type", help="AIPOS-F158: backfill record_type on unlanded records rejected by guard B④ (type derived from declared record "
@@ -3672,7 +3768,7 @@ def build_parser() -> argparse.ArgumentParser:
     _project_json_two_phase_flags(migrate_pointer_parser, "decision-log-pointers", family="records_migration_writers")
 
     # AIPOS-F57: Onboarding guide (from 0 to first card running)
-    onboarding_parser = subparsers.add_parser("onboarding", help="AIPOS-F57: From 0 to first card running — full onboarding guide (zero manual editing)")
+    onboarding_parser = subparsers.add_parser("onboarding")  # AIPOS-F326 件①: hidden compatibility alias
     onboarding_subparsers = onboarding_parser.add_subparsers(dest="onboarding_command")
     onboarding_guide_parser = onboarding_subparsers.add_parser("guide", help="Generate step-by-step onboarding guide for a new project")
     onboarding_guide_parser.add_argument("project_name", help="Project name (the project you're onboarding)")
@@ -3708,7 +3804,7 @@ def build_parser() -> argparse.ArgumentParser:
     onboarding_check_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-R7A: Owner decision record (arbitration, exemptions)
-    owner_decision_parser = subparsers.add_parser("owner-decision", help="Record owner decision (arbitration, exemptions, policy changes)")
+    owner_decision_parser = subparsers.add_parser("owner-decision")  # AIPOS-F326 件①: hidden compatibility alias
     owner_decision_parser.add_argument("--decision-id", required=True, help="Unique decision ID")
     owner_decision_parser.add_argument("--decision-type", required=True, help="Decision type (e.g., arbitration, exemption)")
     owner_decision_parser.add_argument("--decision-summary", required=True, help="Decision summary")
@@ -4014,15 +4110,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     charter_parser = subparsers.add_parser(
         "charter",
-        help="AIPOS-F138: 输出实例的渲染后章程全文到 stdout(与 sync 同一渲染器; 他机会话开局经 ssh 在治理根所在机读取, 产品不推送)",
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     _add_charter_arguments(charter_parser)
 
     # AIPOS-F243 件②: lybra skills — 拉取式输出实例的技能件 tar 流(他机会话开局经 ssh 取, 在会话目录 tar -xf - 展开; 参数由 verbs.schema lybra_skills 生成)
     skills_parser = subparsers.add_parser(
         "skills",
-        help="AIPOS-F243: 输出实例在该 harness 下的技能件 tar 流到 stdout(与 sync 同一清单构建器; 他机会话开局经 ssh 在治理根所在机取, "
-             "在会话目录管道给 tar -xf - 展开到 .claude/skills/; 产品不推送)",
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     _add_charter_arguments(skills_parser, "lybra_skills")
 
@@ -4102,7 +4197,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     evidence_parser = subparsers.add_parser(
         "evidence",
-        help="AIPOS-F300: traceable evidence ledger (record/query) and external evidence admission (admit) (P0-A)",
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     evidence_subparsers = evidence_parser.add_subparsers(dest="evidence_command")
 
@@ -4167,7 +4262,8 @@ def build_parser() -> argparse.ArgumentParser:
     # 唯一实现 history_search, 看板「历史与审计」页同一实现; 跨项目命令(home 根), 只读)
     history_parser = subparsers.add_parser(
         "history",
-        help="AIPOS-F247: history & audit of closed cards across the registered projects (read-only; same data as the board page)")
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
+    )
     history_subparsers = history_parser.add_subparsers(dest="history_command")
     history_search_parser = history_subparsers.add_parser(
         "search",
@@ -4191,8 +4287,7 @@ def build_parser() -> argparse.ArgumentParser:
     # AIPOS-F167 件③: lybra updates — 看 Lybra 更新说明(顾问须知)与记已读(--ack 两阶段, 族 advisor_update_writers; 声明 verbs.schema lybra_updates)
     updates_parser = subparsers.add_parser(
         "updates",
-        help="AIPOS-F167: show Lybra update notes for advisors (unread for --actor by default, --all for every note); "
-             "--ack marks them read for --actor (default preview, --confirm writes the read-marker record and lands it)",
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     updates_parser.add_argument("--actor", default=None, help="Advisor instance (read state is per instance in this governance root); "
                                 "viewing defaults to the only advisor instance enrolled in this governance root (with several, a note counts as "
@@ -4204,9 +4299,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # AIPOS-F171 件①: lybra roadmap — 结构化路线图(里程碑 + 验收标准)声明与编辑(声明 verbs.schema lybra_roadmap; 文件形
     # config.schema governance_structure.roadmap; 写命令两阶段族 roadmap_writers; 唯一实现 tools/aipos_cli/roadmap.py)
-    roadmap_parser = subparsers.add_parser("roadmap", help="AIPOS-F171: project roadmap (milestones + acceptance criteria) in the governance root's roadmap file "
-             "(project.json paths.roadmap_file, default governance/roadmap.yaml): show (read-only) / add-milestone / add-criterion / "
-             "set / remove (default preview, --confirm writes + decision_log pointer + landing)",
+    roadmap_parser = subparsers.add_parser("roadmap"
+        # AIPOS-F326 件①: hidden compatibility alias (no help= → not shown in lybra --help)
     )
     roadmap_sub = roadmap_parser.add_subparsers(dest="roadmap_command")
     _roadmap_actor = _project_json_writers_declaration()["landing_actor_flag"]  # 落账提交身份旗标(与 project 族同一声明)
@@ -4274,7 +4368,7 @@ def build_parser() -> argparse.ArgumentParser:
                                          help=_roadmap_actor["help"])
 
     # AIPOS-F78 件②: lybra card render — 卡意图面单一渲染器(pi 三行 / codex Prompt.md+Plan.md / claude-code CLAUDE.md 片段)
-    card_parser = subparsers.add_parser("card", help="AIPOS-F78: 卡意图面操作(render)")
+    card_parser = subparsers.add_parser("card")  # AIPOS-F326 件①: hidden compatibility alias
     card_subparsers = card_parser.add_subparsers(dest="card_command")
     card_render_parser = card_subparsers.add_parser(
         "render",
@@ -4353,7 +4447,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # AIPOS-FND-1: Five missing loop-step CLIs (wrap existing gate verbs/backend functions)
     # 1. task progress - wrap lybra_task_progress (tools.py:2847)
-    task_progress_parser = subparsers.add_parser("task-progress", help="Report task progress event")
+    task_progress_parser = subparsers.add_parser("task-progress")  # AIPOS-F326 件①: hidden compatibility alias
     task_progress_parser.add_argument("--task-id", required=True, help="Task ID")
     task_progress_parser.add_argument("--actor", required=True, help="Actor reporting progress")
     task_progress_parser.add_argument("--agent-instance", required=True, help="Agent instance name")
@@ -4366,7 +4460,7 @@ def build_parser() -> argparse.ArgumentParser:
     task_progress_parser.add_argument("--connection-json", help="Path to connection.json (for --confirm gate access)")
     task_progress_parser.add_argument("--json", action="store_true", help="Output JSON")
 
-    mark_concluded_parser = subparsers.add_parser("mark-concluded", help="Mark task as concluded (report-style audits)")
+    mark_concluded_parser = subparsers.add_parser("mark-concluded")  # AIPOS-F326 件①: hidden compatibility alias
     mark_concluded_parser.add_argument("--task-id", required=True, help="Task ID to mark concluded")
     mark_concluded_parser.add_argument("--actor", default="system", help="Actor marking concluded")
     mark_concluded_parser.add_argument("--report-path", help="Report path (optional)")
@@ -4398,7 +4492,7 @@ def build_parser() -> argparse.ArgumentParser:
     finalize_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-FND-9: gate deployment drift detection
-    gate_parser = subparsers.add_parser("gate", help="AIPOS-FND-9: Gate deployment operations")
+    gate_parser = subparsers.add_parser("gate")  # AIPOS-F326 件①: hidden compatibility alias
     gate_subparsers = gate_parser.add_subparsers(dest="gate_command", help="Gate operations")
     
     gate_drift_parser = gate_subparsers.add_parser("drift", help="Check deployment drift (committed but not deployed)")
@@ -4407,7 +4501,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # AIPOS-F149 件③(gap #89): lybra regression baseline — 审计 main 侧基线按 sha 取已记录的合并后回归失败集合(只读)
     regression_parser = subparsers.add_parser(
-        "regression", help="AIPOS-F149: 合并后回归记录查询(只读; finalize 合入后已落的回归记录, 实现 post_merge_regression)")
+        "regression")  # AIPOS-F326 件①: hidden compatibility alias
     regression_subparsers = regression_parser.add_subparsers(dest="regression_command")
     # AIPOS-F215 件③: help 三态标签读 verbs.schema state_labels(唯一渲染 post_merge_regression.baseline_cli_help)
     from tools.aipos_cli.post_merge_regression import baseline_cli_help
@@ -4481,7 +4575,7 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--fetch", action="append", default=None, help="Public check <URL>=<release-relative file> (sha256 vs source manifest); repeatable")
 
     # AIPOS-R7A2 靶②: governance-commit (顾问收口一条命令)
-    governance_commit_parser = subparsers.add_parser("governance-commit", help="AIPOS-R7A2: N6 收账提交(校验四件→commit→push)")
+    governance_commit_parser = subparsers.add_parser("governance-commit")  # AIPOS-F326 件①: hidden compatibility alias
     governance_commit_parser.add_argument("--task-id", required=False, help="Task ID for governance closure (optional; omit for governance batch updates). AIPOS-F94: without --paths/--paths-file = task-scoped precise commit (paths derived from the card + declarations: this card and its audit card's queue files/drafts/records/ledger dirs + card chronicle; never whole-root); idempotent (already committed and pushed = no-op)")
     governance_commit_parser.add_argument("--actor", required=True, help="Actor performing governance commit")
     governance_commit_parser.add_argument("--governance-root", help="Governance workspace root; defaults to auto-discovery")
@@ -4495,7 +4589,7 @@ def build_parser() -> argparse.ArgumentParser:
     governance_commit_parser.add_argument("--paths-file", default=None, metavar="FILE", help="AIPOS-F79: file with one whitelist path per line (blank/# lines ignored); mutually exclusive with --paths")
 
     # AIPOS-F67: lybra brief — 顾问真相派生(冷启动简报算出来,不写出来)
-    brief_parser = subparsers.add_parser("brief", help="AIPOS-F67: 冷启动简报(阶段坐标+增量真相+在途三查+契约清单+新鲜度)")
+    brief_parser = subparsers.add_parser("brief")  # AIPOS-F326 件①: hidden compatibility alias
     brief_parser.add_argument("--repo-root", help="Product repo root (for schema resolution); defaults to auto-detection")
     brief_parser.add_argument("--since", help="Only show decisions since this date (YYYY-MM-DD)")
     brief_parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -4598,6 +4692,114 @@ def build_parser() -> argparse.ArgumentParser:
     from tools.aipos_cli.workspace_config import attach_workspace_root_flags
 
     attach_workspace_root_flags(parser)
+
+    # ── AIPOS-F326 件②: 规范归并子命令入口(全部复用唯一既有处理函数, 零逻辑复制) ──
+    # 每个归并子命令: ① 在父命令下建 sub-parser ② 用 _mirror_subparser 复制参数 ③ set_defaults(command=<原命令>) 让 dispatch 路由到既有 handler
+
+    # governance commit → 复用 governance-commit
+    _gov_commit_sub = governance_subparsers.add_parser("commit", help="AIPOS-F326: alias for governance-commit (N6 governance commit)")
+    _mirror_subparser(governance_commit_parser, _gov_commit_sub)
+    _gov_commit_sub.set_defaults(command="governance-commit")
+
+    # audit verdict → 复用 audit-verdict
+    _audit_verdict_sub = audit_subparsers.add_parser("verdict", help="AIPOS-F326: alias for audit-verdict")
+    _mirror_subparser(audit_verdict_parser, _audit_verdict_sub)
+    _audit_verdict_sub.set_defaults(command="audit-verdict")
+
+    # audit conclude → 复用 mark-concluded
+    _audit_conclude_sub = audit_subparsers.add_parser("conclude", help="AIPOS-F326: alias for mark-concluded")
+    _mirror_subparser(mark_concluded_parser, _audit_conclude_sub)
+    _audit_conclude_sub.set_defaults(command="mark-concluded")
+
+    # audit history → 复用 history (含子命令)
+    _audit_history_sub = audit_subparsers.add_parser("history", help="AIPOS-F326: alias for history (closed cards audit trail)")
+    _mirror_subparser(history_parser, _audit_history_sub)
+    _mirror_subparser_tree(history_parser, _audit_history_sub, "history_command", "history_command")
+    _audit_history_sub.set_defaults(command="history")
+
+    # audit evidence → 复用 evidence (含子命令)
+    _audit_evidence_sub = audit_subparsers.add_parser("evidence", help="AIPOS-F326: alias for evidence (traceable evidence ledger)")
+    _mirror_subparser(evidence_parser, _audit_evidence_sub)
+    _mirror_subparser_tree(evidence_parser, _audit_evidence_sub, "evidence_command", "evidence_command")
+    _audit_evidence_sub.set_defaults(command="evidence")
+
+    # audit regression → 复用 regression (含子命令)
+    _audit_regression_sub = audit_subparsers.add_parser("regression", help="AIPOS-F326: alias for regression (post-merge regression queries)")
+    _mirror_subparser(regression_parser, _audit_regression_sub)
+    _mirror_subparser_tree(regression_parser, _audit_regression_sub, "regression_command", "regression_command")
+    _audit_regression_sub.set_defaults(command="regression")
+
+    # owner pending → 复用 needs-owner
+    _owner_pending_sub = owner_actions.add_parser("pending", help="AIPOS-F326: alias for needs-owner")
+    _mirror_subparser(needs_owner_parser, _owner_pending_sub)
+    _owner_pending_sub.set_defaults(command="needs-owner")
+
+    # owner record-decision → 复用 owner-decision
+    _owner_rd_sub = owner_actions.add_parser("record-decision", help="AIPOS-F326: alias for owner-decision")
+    _mirror_subparser(owner_decision_parser, _owner_rd_sub)
+    _owner_rd_sub.set_defaults(command="owner-decision")
+
+    # roles charter → 复用 charter
+    _roles_charter_sub = roles_subparsers.add_parser("charter", help="AIPOS-F326: alias for charter (rendered charter output)")
+    _mirror_subparser(charter_parser, _roles_charter_sub)
+    _roles_charter_sub.set_defaults(command="charter")
+
+    # roles skills → 复用 skills
+    _roles_skills_sub = roles_subparsers.add_parser("skills", help="AIPOS-F326: alias for skills (skill artifacts tar stream)")
+    _mirror_subparser(skills_parser, _roles_skills_sub)
+    _roles_skills_sub.set_defaults(command="skills")
+
+    # queue my-tasks → 复用 my-tasks
+    _queue_mt_sub = queue_subparsers.add_parser("my-tasks", help="AIPOS-F326: alias for my-tasks")
+    _mirror_subparser(my_tasks_parser, _queue_mt_sub)
+    _queue_mt_sub.set_defaults(command="my-tasks")
+
+    # queue card → 复用 card (含子命令)
+    _queue_card_sub = queue_subparsers.add_parser("card", help="AIPOS-F326: alias for card (intent-face rendering)")
+    _mirror_subparser(card_parser, _queue_card_sub)
+    _mirror_subparser_tree(card_parser, _queue_card_sub, "card_command", "card_command")
+    _queue_card_sub.set_defaults(command="card")
+
+    # project onboarding → 复用 onboarding (含子命令)
+    _proj_onb_sub = project_subparsers.add_parser("onboarding", help="AIPOS-F326: alias for onboarding (0→1 guide)")
+    _mirror_subparser(onboarding_parser, _proj_onb_sub)
+    _mirror_subparser_tree(onboarding_parser, _proj_onb_sub, "onboarding_command", "onboarding_command")
+    _proj_onb_sub.set_defaults(command="onboarding")
+
+    # project roadmap → 复用 roadmap (含子命令)
+    _proj_rm_sub = project_subparsers.add_parser("roadmap", help="AIPOS-F326: alias for roadmap (milestones + criteria)")
+    _mirror_subparser(roadmap_parser, _proj_rm_sub)
+    _mirror_subparser_tree(roadmap_parser, _proj_rm_sub, "roadmap_command", "roadmap_command")
+    _proj_rm_sub.set_defaults(command="roadmap")
+
+    # project updates → 复用 updates
+    _proj_upd_sub = project_subparsers.add_parser("updates", help="AIPOS-F326: alias for updates (advisor update notes)")
+    _mirror_subparser(updates_parser, _proj_upd_sub)
+    _proj_upd_sub.set_defaults(command="updates")
+
+    # project migrate → 复用 migrate (含子命令)
+    _proj_mig_sub = project_subparsers.add_parser("migrate", help="AIPOS-F326: alias for migrate (governance-truth migrations)")
+    _mirror_subparser(migrate_parser, _proj_mig_sub)
+    _mirror_subparser_tree(migrate_parser, _proj_mig_sub, "migrate_command", "migrate_command")
+    _proj_mig_sub.set_defaults(command="migrate")
+
+    # project workspace → 复用 workspace (含子命令)
+    _proj_ws_sub = project_subparsers.add_parser("workspace", help="AIPOS-F326: alias for workspace (root queries)")
+    _mirror_subparser(workspace_parser, _proj_ws_sub)
+    _mirror_subparser_tree(workspace_parser, _proj_ws_sub, "workspace_command", "workspace_command")
+    _proj_ws_sub.set_defaults(command="workspace")
+
+    # project brief → 复用 brief (overview 不适合加子命令, 归并到 project brief)
+    _proj_brief_sub = project_subparsers.add_parser("brief", help="AIPOS-F326: alias for brief (cold-start briefing)")
+    _mirror_subparser(brief_parser, _proj_brief_sub)
+    _proj_brief_sub.set_defaults(command="brief")
+
+    # overview brief → 复用 brief (同时提供 overview brief 入口)
+    _overview_subparsers = overview_parser.add_subparsers(dest="overview_command")
+    _overview_brief_sub = _overview_subparsers.add_parser("brief", help="AIPOS-F326: alias for brief (cold-start briefing via overview)")
+    _mirror_subparser(brief_parser, _overview_brief_sub)
+    _overview_brief_sub.set_defaults(command="brief")
+
     return parser
 
 

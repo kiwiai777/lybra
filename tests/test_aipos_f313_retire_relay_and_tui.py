@@ -121,7 +121,9 @@ def _cli(*argv: str) -> tuple[int, str, str]:
 def test_cli_help_has_no_tui_and_keeps_core_subcommands():
     rc, out, _ = _cli("--help")
     assert rc == 0, out[-500:]
-    choices = re.search(r"\{([^}]*)\}", out).group(1).split(",")
+    # AIPOS-F326: metavar='<command>' replaced the old {cmd1,cmd2,...} usage line.
+    # Parse visible sub-commands from the "positional arguments:" section instead.
+    choices = [m.group(1) for m in re.finditer(r"^\s{4}(\S+)\s+\S", out, re.MULTILINE)]
     assert "tui" not in choices and "textual" not in out.lower()
     assert [cmd for cmd in CORE_SUBCOMMANDS if cmd not in choices] == []
     rc, _, err = _cli("tui")
