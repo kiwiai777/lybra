@@ -2432,6 +2432,11 @@ def build_parser() -> argparse.ArgumentParser:
         for action in source_parser._actions:
             if isinstance(action, (argparse._HelpAction, argparse._SubParsersAction)):
                 continue
+            # AIPOS-F326 rework (F276 fix): skip global --lang; it is registered
+            # once on the root parser only.  Mirroring it into sub-parsers would
+            # create duplicate registrations with the wrong dest.
+            if action.option_strings and "--lang" in action.option_strings:
+                continue
             # Determine flag or positional name
             if action.option_strings:
                 flags_or_name = list(action.option_strings)
@@ -4692,7 +4697,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 每个归并子命令: ① 在父命令下建 sub-parser ② 用 _mirror_subparser 复制参数 ③ set_defaults(command=<原命令>) 让 dispatch 路由到既有 handler
 
     # governance commit → 复用 governance-commit
-    _gov_commit_sub = governance_subparsers.add_parser("commit", help="AIPOS-F326: alias for governance-commit (N6 收账提交)")
+    _gov_commit_sub = governance_subparsers.add_parser("commit", help="AIPOS-F326: alias for governance-commit (N6 governance commit)")
     _mirror_subparser(governance_commit_parser, _gov_commit_sub)
     _gov_commit_sub.set_defaults(command="governance-commit")
 

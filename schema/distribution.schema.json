@@ -950,8 +950,7 @@
           ],
           "expect_stdout": [
             "onboarding",
-            "charter",
-            "skills"
+            "roles"
           ]
         },
         {
