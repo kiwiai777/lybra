@@ -551,18 +551,24 @@ def test_item5_kickoff_section_and_charters(rig):
 
 
 FORBIDDEN_WORDS = ("sudo", "doas", "systemctl", "service ", "reload", "restart", "rsync", "--delete", "rm -rf", "nginx", "chown", "chmod")
-FORBIDDEN_CALLS = {"rename", "replace", "rmtree", "move", "chown", "chmod", "removedirs", "rmdir", "remove", "system", "popen", "lchown"}
+# AIPOS-F328: os.replace 只许出现在 release_helper.py::_atomic_switch(原子切换软链, 恰 1 处); 其余任何位置仍禁(下方计数守卫落实)
+FORBIDDEN_CALLS = {"rename", "rmtree", "move", "chown", "chmod", "removedirs", "rmdir", "remove", "system", "popen", "lchown"}
 
 
 def test_item5_static_guard_no_privilege_reload_or_delete():
-    """验收⑤: 发布实现(治理根侧 + 主机侧)不存在 sudo / reload / restart / rsync --delete 等调用; 删除只有 rollback 的 os.unlink(链接本身)。"""
+    """验收⑤: 发布实现(治理根侧 + 主机侧)不存在 sudo / reload / restart / rsync --delete 等调用; 删除只有 rollback 的 os.unlink(链接本身);
+    os.replace 只有 release_helper._atomic_switch(原子切换软链)恰 1 处, 其余位置一律禁。"""
     hits: list[str] = []
     for rel in ("tools/aipos_cli/release_target.py", "tools/aipos_cli/release_helper.py"):
         tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         docstrings = {id(n.body[0].value) for n in ast.walk(tree)
                       if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)
                       and isinstance(n.body[0].value, ast.Constant)}
+        # F-328-3: 先收集 _atomic_switch 函数体内全部节点, 下面对每个 os.replace 调用定位是否落在其中
+        atomic_switch_nodes = {id(n) for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "_atomic_switch"
+                               for n in ast.walk(fn)}
         unlinks = 0
+        replaces = 0
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
                 low = node.value.lower()
@@ -573,14 +579,21 @@ def test_item5_static_guard_no_privilege_reload_or_delete():
                     hits.append(f"{rel}:{node.lineno}: 调用 {owner}.{node.func.attr}()")
                 if owner == "os" and node.func.attr == "unlink":
                     unlinks += 1
+                if owner == "os" and node.func.attr == "replace":
+                    replaces += 1
+                    if id(node) not in atomic_switch_nodes:
+                        hits.append(f"{rel}:{node.lineno}: os.replace() 只许在 release_helper._atomic_switch 内(原子切换软链)")
                 if owner == "subprocess" and any(k.arg == "shell" for k in node.keywords):
                     hits.append(f"{rel}:{node.lineno}: subprocess shell=")
             if isinstance(node, ast.List) and node.elts and isinstance(node.elts[0], ast.Constant) and isinstance(node.elts[0].value, str):
                 head = node.elts[0].value
                 if head in ("sudo", "su", "doas", "systemctl", "service", "rsync", "nginx", "rm", "mv", "cp", "scp", "chmod", "chown"):
                     hits.append(f"{rel}:{node.lineno}: 命令头 {head}")
-        _show(f"[验收⑤ 静态守卫] {rel}: os.unlink 调用 {unlinks} 处")
-        assert unlinks == (1 if rel.endswith("release_helper.py") else 0)
+        _show(f"[验收⑤ 静态守卫] {rel}: os.unlink 调用 {unlinks} 处, os.replace 调用 {replaces} 处(_atomic_switch 之外 {sum(1 for h in hits if 'os.replace()' in h)} 处)")
+        # AIPOS-F328: release_helper.py 现在有 2 处 os.unlink: _rollback 删入口链接 + _atomic_switch 清理临时软链
+        assert unlinks == (2 if rel.endswith("release_helper.py") else 0)
+        # F-328-3: os.replace 计数守卫(比照 unlink): helper 内恰 1 处且位于 _atomic_switch, release_target.py 0 处
+        assert replaces == (1 if rel.endswith("release_helper.py") else 0), f"{rel}: os.replace {replaces} 处"
     src = (REPO_ROOT / "tools/aipos_cli/release_helper.py").read_text(encoding="utf-8")
     assert "O_EXCL" in src and "os.mkdir(path, DIR_MODE)" in src and "makedirs" not in src and "os.symlink(item[\"target\"], path)" in src
     _show(f"[验收⑤ 静态守卫] 命中 {hits or '无'}")

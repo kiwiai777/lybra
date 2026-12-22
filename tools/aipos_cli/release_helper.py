@@ -15,6 +15,9 @@
   verify   只读: 计划里每个新建对象仍在且一致(目录是目录 / 文件 sha256 / 链接目标原文), 入口链接解析到的对象摘要 = 源清单。
   rollback 只删给出的链接(按给出顺序): 当前 lstat 须为符号链接且链接目标原文与记录精确相等, 否则停线(不删该项及其后各项);
            只 os.unlink 链接本身, 不跟随、不递归、不删目录。
+           AIPOS-F328 switches(升级回退): 写前先核每项 current 仍为符号链接且目标 = 记录, 再核回退锚点(restore_target 相对 current
+           所在目录解析 = releases/<prev_commit>)存在且为目录; 任一不满足 = 零写入停线(不切 current, 新版本保持可用); 全部通过才经
+           临时软链 + os.replace 原子切回。全程不删任何 releases/ 目录。
 """
 from __future__ import annotations
 
@@ -109,6 +112,23 @@ def _deny(code: str, reason: str, **extra: Any) -> tuple[int, dict[str, Any]]:
     return 3, {"ok": False, "code": code, "reason": reason, **extra}
 
 
+def _atomic_switch(path: str, new_target: str) -> None:
+    """在同目录创建临时软链指向 new_target, 然后 os.replace 原子替换 path(不抛 = 成功)。"""
+    tmp_path = f"{path}.tmp.{os.getpid()}"
+    try:
+        os.symlink(new_target, tmp_path)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    actual = os.readlink(path)
+    if actual != new_target:
+        raise RuntimeError(f"写后 readlink {actual!r} ≠ 预期 {new_target!r}")
+
+
 def _apply(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     plan, given = req.get("plan"), req.get("plan_hash")
     files = req.get("files")
@@ -120,6 +140,9 @@ def _apply(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     creates = plan.get("creates")
     if not isinstance(creates, list) or not creates:
         return _deny("PLAN_INVALID", "计划无新建项")
+    switches = plan.get("switches") or []
+    if not isinstance(switches, list):
+        return _deny("PLAN_INVALID", "switches 须为列表")
     payload: dict[str, bytes] = {}
     planned: set[str] = set()
     for item in creates:
@@ -149,6 +172,20 @@ def _apply(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             if not os.access(parent, os.W_OK | os.X_OK):
                 return _deny("PARENT_NOT_WRITABLE", f"{path} 的父目录 {parent} 当前用户不可写(不提权), 未做任何写入", parent=pinfo)
         planned.add(path)
+    # AIPOS-F328: 预检 switches(写前 TOCTOU 防漂移; 不等即零写入拒绝)
+    for sw in switches:
+        if not isinstance(sw, dict) or sw.get("kind") != "switch_link":
+            return _deny("PLAN_INVALID", f"switch 项须 kind=switch_link: {sw!r}")
+        sw_path = sw.get("path")
+        if not isinstance(sw_path, str) or not sw_path.startswith("/") or os.path.normpath(sw_path) != sw_path:
+            return _deny("PLAN_INVALID", f"switch 路径须为规范绝对路径: {sw_path!r}")
+        if not isinstance(sw.get("expected_old_target"), str) or not isinstance(sw.get("new_target"), str):
+            return _deny("PLAN_INVALID", f"switch 缺 expected_old_target / new_target: {sw!r}")
+        info = lstat_info(sw_path, with_sha=False)
+        if not info["exists"] or info.get("type") != "link":
+            return _deny("SWITCH_DRIFT", f"{sw_path} 不是符号链接(类型 {info.get('type') or '不存在'}; 写前防漂移零写入拒绝)")
+        if info["link_target"] != sw["expected_old_target"]:
+            return _deny("SWITCH_DRIFT", f"{sw_path} 当前目标 {info['link_target']!r} ≠ 预期 {sw['expected_old_target']!r}(写前防漂移零写入拒绝)")
     parents = [p for p in plan.get("baseline_parents") or [] if isinstance(p, str)]
     before = {d: list_parent(d) for d in parents}
     created: list[dict[str, Any]] = []
@@ -180,8 +217,20 @@ def _apply(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             if digest != item["sha256"]:
                 failed = {"step": index, "path": path, "kind": kind, "error": f"写后 sha256 {digest} ≠ 计划 {item['sha256']}"}
                 break
+    # AIPOS-F328: 执行 switches(全部 creates 成功后; 原子替换 current 软链)
+    switched: list[dict[str, Any]] = []
+    if failed is None:
+        for sw_index, sw in enumerate(switches):
+            sw_path, new_target = sw["path"], sw["new_target"]
+            step = len(creates) + sw_index
+            try:
+                _atomic_switch(sw_path, new_target)
+            except (OSError, RuntimeError) as exc:
+                failed = {"step": step, "path": sw_path, "kind": "switch_link", "error": f"{type(exc).__name__}: {exc}"}
+                break
+            switched.append({"kind": "switch_link", "path": sw_path, "old_target": sw["expected_old_target"], "new_target": new_target})
     after = {d: list_parent(d) for d in parents}
-    result = {"ok": failed is None, "created": created, "failed": failed, "baseline_before": before, "baseline_after": after,
+    result = {"ok": failed is None, "created": created, "switched": switched, "failed": failed, "baseline_before": before, "baseline_after": after,
               "plan_hash": given}
     if failed is not None:
         result.update(code="APPLY_STOPPED", reason=f"第 {failed['step'] + 1} 项 {failed['path']} 失败即停: {failed['error']}")
@@ -205,6 +254,17 @@ def _verify(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         elif item["kind"] == "link" and info["link_target"] != item["target"]:
             problem = f"链接目标 {info['link_target']!r} ≠ 计划 {item['target']!r}"
         items.append({"path": item["path"], "kind": item["kind"], "ok": problem is None, "problem": problem})
+    # AIPOS-F328: 核验 switches(current 软链原子切换后仍指向 new_target)
+    for sw in plan.get("switches") or []:
+        info = lstat_info(sw["path"], with_sha=False)
+        problem = None
+        if not info["exists"]:
+            problem = "不存在"
+        elif info["type"] != "link":
+            problem = f"类型 {info['type']} ≠ 预期 link"
+        elif info["link_target"] != sw["new_target"]:
+            problem = f"链接目标 {info['link_target']!r} ≠ 预期 {sw['new_target']!r}"
+        items.append({"path": sw["path"], "kind": "switch_link", "ok": problem is None, "problem": problem})
     for entry in plan.get("entries") or []:
         real = os.path.realpath(entry["path"])
         want = entry.get("object_sha256")
@@ -223,9 +283,45 @@ def _verify(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def _rollback(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    links = req.get("links")
-    if not isinstance(links, list) or not links:
-        return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": "rollback 须给 links 列表"}
+    links = req.get("links") or []
+    switches = req.get("switches") or []
+    if not isinstance(links, list) or not isinstance(switches, list):
+        return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": "links / switches 须为列表"}
+    if not links and not switches:
+        return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": "rollback 须给 links 或 switches"}
+    # AIPOS-F328: 先执行 switches(升级回退: 原子切回 previous_current_target)
+    switched_back: list[dict[str, Any]] = []
+    # F-328-2: 全部 switches 写前预检——回退锚点须存在且为目录(lstat 不跟随, 与升级 plan 同一判定)。current 的相对目标相对于其所在
+    #   目录解析, 故锚点 = dirname(current)/restore_target = releases/<prev_commit>; os.symlink 对不存在的目标照样成功, 不预检就会把生产
+    #   current 切成悬空链接(升级 plan 后到回退之间锚点可能被清理)。缺失 / 非目录 / 请求形不合 = 零写入停线, 一项不满足都不切。
+    for sw in switches:
+        if not isinstance(sw, dict):
+            return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": f"switch 项须为对象: {sw!r}"}
+        sw_path, restore = sw.get("path"), sw.get("restore_target")
+        if not isinstance(sw_path, str) or not sw_path or not isinstance(restore, str) or not restore:
+            return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": f"switch 须给 path / restore_target: {sw!r}"}
+        anchor = os.path.join(os.path.dirname(sw_path), restore)
+        anchor_info = lstat_info(anchor, with_sha=False)
+        if not anchor_info["exists"] or anchor_info.get("type") != "dir":
+            return _deny("ROLLBACK_STOPPED", f"{sw_path} 的回退锚点 {anchor} 缺失或不是目录(类型 {anchor_info.get('type') or '不存在'}), "
+                                             f"不切 current(新版本保持可用), 零写入停线", switched_back=switched_back, stopped=anchor_info)
+    for sw in switches:
+        sw_path = sw.get("path")
+        expected = sw.get("expected_current_target")
+        restore = sw.get("restore_target")
+        info = lstat_info(sw_path, with_sha=False)
+        if not info["exists"]:
+            return _deny("ROLLBACK_STOPPED", f"{sw_path} 已不存在(与记录不符, 停线; 已回退 {len(switched_back)} 项)",
+                         switched_back=switched_back, stopped=info)
+        if info["type"] != "link" or info["link_target"] != expected:
+            return _deny("ROLLBACK_STOPPED",
+                         f"{sw_path} 当前不是预期链接(类型 {info['type']}, 目标 {info.get('link_target')!r} ≠ 预期 {expected!r}), 停线",
+                         switched_back=switched_back, stopped=info)
+        try:
+            _atomic_switch(sw_path, restore)
+        except (OSError, RuntimeError) as exc:
+            return _deny("ROLLBACK_STOPPED", f"{sw_path} 回退失败: {exc}", switched_back=switched_back)
+        switched_back.append({"path": sw_path, "restored_to": restore})
     removed: list[str] = []
     for link in links:
         path, target = link.get("path"), link.get("target")
@@ -237,7 +333,7 @@ def _rollback(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                                              f" 停线不删(已删 {len(removed)} 项)", removed=removed, stopped=info)
         os.unlink(path)
         removed.append(path)
-    return 0, {"ok": True, "removed": removed}
+    return 0, {"ok": True, "removed": removed, "switched_back": switched_back}
 
 
 OPS = {"probe": _probe, "apply": _apply, "verify": _verify, "rollback": _rollback}

@@ -2097,7 +2097,7 @@ def _release_cli(args: argparse.Namespace) -> int:
     try:
         if command == "plan":
             out = rt.plan_release(root, task_id=args.task_id, target_id=args.target, commit=args.commit, tree=args.tree,
-                                  paths=args.path or None, actor=args.actor)
+                                  paths=args.path or None, actor=args.actor, upgrade=bool(getattr(args, "upgrade", False)))
         elif command == "apply":
             out = rt.apply_release(root, task_id=args.task_id, target_id=args.target, plan_hash=args.plan_hash, actor=args.actor)
         elif command == "verify":
@@ -2119,9 +2119,13 @@ def _release_cli(args: argparse.Namespace) -> int:
         return codes["ok"] if command != "verify" or out["ok"] else codes["mismatch"]
     if command == "plan":
         auth = out["authorization"]
-        print(f"release plan {args.task_id} → {args.target}: 计划哈希 {out['plan_hash']}")
+        mode_text = "升级" if out["plan"].get("mode") == "upgrade" else "首次发布"
+        print(f"release plan {args.task_id} → {args.target} [{mode_text}]: 计划哈希 {out['plan_hash']}")
         print(f"  计划记录 {out['record']}; 新建 目录 {out['counts']['dir']} / 文件 {out['counts']['file']} / 链接 {out['counts']['link']}; "
               f"主机侧只读探测 {out['probe_command']}")
+        if out["plan"].get("mode") == "upgrade":
+            print(f"  升级: previous_current_target = {out['plan']['previous_current_target']}; "
+                  f"switches = {len(out['plan'].get('switches') or [])}; preserved_entries = {len(out['plan'].get('preserved_entries') or [])}")
         for item in out["plan"]["entries"]:
             print(f"  入口 {item['path']} → {item['target']}")
         print(f"  授权: {'就绪 — ' + auth['reason'] if auth['ok'] else '未就绪 [' + auth['code'] + '] ' + auth['reason']}")
@@ -2131,7 +2135,10 @@ def _release_cli(args: argparse.Namespace) -> int:
         return codes["ok"]
     if command == "apply":
         rel = out["release"]
-        print(f"release apply {args.task_id} → {args.target}: 已新建 {len(rel['created'])} 项 production_changed={rel['production_changed']}"
+        switched = rel.get("switched") or []
+        mode_text = "升级" if rel.get("release_mode") == "upgrade" else "首次发布"
+        print(f"release apply {args.task_id} → {args.target} [{mode_text}]: 已新建 {len(rel['created'])} 项 / 切换 {len(switched)} 项"
+              f" production_changed={rel['production_changed']}"
               f" (授权 {rel['authorization']}; {out['command']})")
         for line in rel["baseline_unexpected"] or ["写前写后父目录基线: 只多出本次新建"]:
             print(f"  {line}")
@@ -2142,7 +2149,9 @@ def _release_cli(args: argparse.Namespace) -> int:
             print(f"  {'✓' if item.get('ok') else '✗'} {item.get('kind')} {item.get('path')}" + (f": {item['problem']}" if item.get("problem") else ""))
         print(f"{'VERIFY_OK' if out['ok'] else 'VERIFY_MISMATCH'} commit={out['commit']} record={out['record']}")
         return codes["ok"] if out["ok"] else codes["mismatch"]
-    print(f"release rollback {args.task_id} → {args.target}: 已删入口链接 {out['removed']}")
+    switched_back = out.get("switched_back") or []
+    print(f"release rollback {args.task_id} → {args.target}: 已删入口链接 {out['removed']}"
+          + (f"; 切换回退 {switched_back}" if switched_back else ""))
     print(f"ROLLBACK_OK record={out['record']}")
     return codes["ok"]
 
@@ -4569,6 +4578,7 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--commit", required=True, help="Full 40-hex source commit (must be covered by a gate-minted PASS verdict)")
             sub.add_argument("--tree", default=None, help="Expected tree of --commit (checked when given)")
             sub.add_argument("--path", action="append", default=None, help="Subset of allowlist items to publish (default: all); outside = refused")
+            sub.add_argument("--upgrade", action="store_true", default=False, help="AIPOS-F328: controlled version upgrade on an existing release target (preserve old version as rollback anchor, atomic switch of current symlink, prevent drift and duplicate apply)")
         if name == "apply":
             sub.add_argument("--plan-hash", required=True, help="Plan hash printed by `release plan` (a tampered plan record is refused)")
         if name == "verify":
