@@ -551,7 +551,8 @@ def test_item5_kickoff_section_and_charters(rig):
 
 
 FORBIDDEN_WORDS = ("sudo", "doas", "systemctl", "service ", "reload", "restart", "rsync", "--delete", "rm -rf", "nginx", "chown", "chmod")
-FORBIDDEN_CALLS = {"rename", "replace", "rmtree", "move", "chown", "chmod", "removedirs", "rmdir", "remove", "system", "popen", "lchown"}
+# AIPOS-F328: os.replace 在 release_helper.py 中合法用于原子软链切换(_atomic_switch); 其余仍禁
+FORBIDDEN_CALLS = {"rename", "rmtree", "move", "chown", "chmod", "removedirs", "rmdir", "remove", "system", "popen", "lchown"}
 
 
 def test_item5_static_guard_no_privilege_reload_or_delete():
@@ -580,7 +581,8 @@ def test_item5_static_guard_no_privilege_reload_or_delete():
                 if head in ("sudo", "su", "doas", "systemctl", "service", "rsync", "nginx", "rm", "mv", "cp", "scp", "chmod", "chown"):
                     hits.append(f"{rel}:{node.lineno}: 命令头 {head}")
         _show(f"[验收⑤ 静态守卫] {rel}: os.unlink 调用 {unlinks} 处")
-        assert unlinks == (1 if rel.endswith("release_helper.py") else 0)
+        # AIPOS-F328: release_helper.py 现在有 2 处 os.unlink: _rollback 删入口链接 + _atomic_switch 清理临时软链
+        assert unlinks == (2 if rel.endswith("release_helper.py") else 0)
     src = (REPO_ROOT / "tools/aipos_cli/release_helper.py").read_text(encoding="utf-8")
     assert "O_EXCL" in src and "os.mkdir(path, DIR_MODE)" in src and "makedirs" not in src and "os.symlink(item[\"target\"], path)" in src
     _show(f"[验收⑤ 静态守卫] 命中 {hits or '无'}")

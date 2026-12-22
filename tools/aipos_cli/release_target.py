@@ -804,9 +804,61 @@ def _creates(entry: dict[str, Any], commit: str, manifest: dict[str, Any]) -> tu
     return creates, entries
 
 
+def _creates_upgrade(entry: dict[str, Any], commit: str, manifest: dict[str, Any],
+                     probe_result: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]],
+                                                            list[dict[str, Any]], list[dict[str, Any]]]:
+    """AIPOS-F328: 升级模式计划新建清单 + 入口明细 + switches + preserved_entries。
+
+    与首次发布的区别:
+      - creates 不含 release_root / releases / current(已存在); 只含新版本目录/文件 + 新增入口链接
+      - switches: current 软链从 prev_commit 切到 commit
+      - preserved_entries: 已存在且目标匹配的入口链接(不重建)
+    probe_result = 主机侧只读探测结果(含 paths / parents)。
+    """
+    decl = declaration()
+    p = _release_paths(entry)
+    release_dir = f"{p['releases']}/{commit}"
+    # 从 current 的 link_target 提取 prev_commit
+    current_info = probe_result["paths"].get(p["current"], {})
+    current_target = current_info.get("link_target") or ""
+    prev_commit = current_target[len(str(decl["releases_dir"])) + 1:] if current_target.startswith(str(decl["releases_dir"]) + "/") else ""
+    creates: list[dict[str, Any]] = [{"kind": "dir", "path": release_dir}]
+    creates += [{"kind": "dir", "path": f"{release_dir}/{d}"} for d in manifest["dirs"]]
+    creates += [{"kind": "file", "path": f"{release_dir}/{f['rel']}", "src": f["rel"], "sha256": f["sha256"], "size": f["size"]}
+                for f in manifest["files"]]
+    switches: list[dict[str, Any]] = [{"kind": "switch_link", "path": p["current"],
+                                       "expected_old_target": f"{decl['releases_dir']}/{prev_commit}",
+                                       "new_target": f"{decl['releases_dir']}/{commit}"}]
+    by_path = {l["path"]: l for l in entry["entry_links"]}
+    sha_by_rel = {f["rel"]: f["sha256"] for f in manifest["files"]}
+    entries: list[dict[str, Any]] = []
+    preserved: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for path in entry["entry_order"]:
+        link = by_path[path]
+        obj = link["target"][len(str(decl["current_link"])) + 1:]
+        if obj not in sha_by_rel and obj not in manifest["dirs"]:
+            missing.append(f"入口 {path} 的对象 {obj} 不在本次发布内容内(白名单外或未选)")
+            continue
+        target = f"{p['root']}/{link['target']}"
+        # 检查入口是否已存在且匹配
+        link_info = probe_result["paths"].get(path, {})
+        if link_info.get("exists") and link_info.get("type") == "link" and link_info.get("link_target") == target:
+            preserved.append({"path": path, "target": target, "object": obj, "object_sha256": sha_by_rel.get(obj)})
+        else:
+            creates.append({"kind": "link", "path": path, "target": target})
+        entries.append({"path": path, "target": target, "object": obj, "object_sha256": sha_by_rel.get(obj)})
+    if missing:
+        raise _err("RELEASE_SOURCE_REJECTED", *missing)
+    return creates, entries, switches, preserved
+
+
 def plan_release(governance_root: str | Path, *, task_id: str, target_id: str, commit: str, tree: str | None = None,
-                 paths: list[str] | None = None, actor: str) -> dict[str, Any]:
-    """件④ plan(目标主机只读): 源提交已审计 → 白名单枚举 + sha256 → 写边界逐路径判 → 主机侧只读探测(已存在含悬空链接 = 拒)→ 计划记录。"""
+                 paths: list[str] | None = None, actor: str, upgrade: bool = False) -> dict[str, Any]:
+    """件④ plan(目标主机只读): 源提交已审计 → 白名单枚举 + sha256 → 写边界逐路径判 → 主机侧只读探测(已存在含悬空链接 = 拒)→ 计划记录。
+
+    AIPOS-F328: upgrade=True 时走升级路径(保留旧版本回退锚点、原子切换 current 软链、防漂移防重复 apply)。
+    """
     from tools.aipos_cli.deployment_authorization import commit_pass_coverage
     from tools.aipos_cli.write_boundary import check_access
 
@@ -822,43 +874,130 @@ def plan_release(governance_root: str | Path, *, task_id: str, target_id: str, c
         raise _err("RELEASE_COMMIT_NOT_AUDITED", f"源提交 {commit} 未被门生 PASS 裁决覆盖: {coverage.get('reason')}",
                    "出口: 只发布已审计并合入的固定提交(卡面给出完整 commit 与预期 tree)")
     manifest = source_manifest(repo, commit, list(entry["allowlist"]), only=paths)
-    creates, entries = _creates(entry, commit, manifest)
-    refused: list[str] = []
-    for item in creates:
-        verdict = check_access(gov, role="executor", path=item["path"], level="append", host=entry["host"],
-                               task_id=task_id)  # AIPOS-F256 件③: 写者 = 本卡认领实例(子 agent 身份 = 拒)
-        if not verdict["allowed"]:
-            refused.append(f"{item['path']}: [{verdict['code']}] {verdict['reason']}")
     p = _release_paths(entry)
-    parents = sorted({posixpath.dirname(p["root"]), *(posixpath.dirname(e["path"]) for e in entries)})
-    probe = run_helper(gov, entry, "probe", {"paths": [c["path"] for c in creates], "parents": parents})
-    result = probe["result"]
-    if not result.get("ok"):
-        raise _err("RELEASE_HOST_FAILED", f"主机侧只读探测失败: [{result.get('code')}] {result.get('reason')}(命令 {probe['command']})")
-    for path, info in result["paths"].items():
-        if info.get("exists"):
-            kind = "悬空链接" if info.get("type") == "link" and info.get("link_target") is not None else info.get("type")
-            refused.append(f"{path}: 目的路径已存在({kind}{'→' + str(info.get('link_target')) if info.get('link_target') else ''}; 只新建, 不覆盖)")
-    for directory, view in result["parents"].items():
-        if (view.get("info") or {}).get("type") != "dir":
-            refused.append(f"{directory}: 父目录不是已存在的目录({(view.get('info') or {}).get('type') or '不存在'}; 不越级建父目录)")
-        elif not (view.get("info") or {}).get("writable"):
-            info = view.get("info") or {}
-            refused.append(f"{directory}: 父目录当前用户不可写(模式 {info.get('mode')} 属主 uid {info.get('uid')} gid {info.get('gid')}; 禁提权, "
-                           "出口: 由 Owner 在目标主机授予写权限或改声明, 不由角色自行突破)")
-    if refused:
-        raise _err("RELEASE_PLAN_REFUSED", *refused)
-    authorization = release_authorization(gov, task_id, fm, entry, target_id=target_id)
-    plan = {
-        "schema": PLAN_SCHEMA, "task_id": task_id, "target_id": target_id, "host": entry["host"], "declaration_digest": entry_digest(entry),
-        "repo": entry["repo"], "commit": commit, "tree": tree_got, "covering_verdict": coverage.get("verdict_id"),
-        "covering_task_id": coverage.get("covering_task_id"), "release_root": p["root"], "creates": creates, "entries": entries,
-        "baseline_parents": parents, "baseline": result["parents"], "planned_by": actor, "helper_sha256": probe["helper_sha256"],
-    }
+    decl = declaration()
+    refused: list[str] = []
+    if upgrade:
+        # AIPOS-F328: 升级模式 — 先探测 current 获取 prev_commit, 再全量探测
+        probe_paths_pre = [p["root"], p["releases"], p["current"]]
+        probe_paths_pre += [l["path"] for l in entry["entry_links"]]
+        pre_probebe = run_helper(gov, entry, "probe", {"paths": probe_paths_pre, "parents": [p["root"], p["releases"]]})
+        pre_result = pre_probebe["result"]
+        if not pre_result.get("ok"):
+            raise _err("RELEASE_HOST_FAILED", f"主机侧只读探测失败: [{pre_result.get('code')}] {pre_result.get('reason')}")
+        # 校验升级前置条件
+        current_info = pre_result["paths"].get(p["current"], {})
+        if not current_info.get("exists") or current_info.get("type") != "link":
+            refused.append(f"{p['current']}: current 不存在或不是符号链接(升级前提: 已有首次发布)")
+        else:
+            current_target = current_info.get("link_target") or ""
+            if not current_target.startswith(f"{decl['releases_dir']}/"):
+                refused.append(f"{p['current']}: current 目标 {current_target!r} 不符合 releases/<commit> 形态")
+            else:
+                prev_commit = current_target[len(f"{decl['releases_dir']}/"):]
+                if not _SHA_RE.match(prev_commit):
+                    refused.append(f"{p['current']}: current 目标中 commit 不是完整 sha: {prev_commit!r}")
+                elif prev_commit == commit:
+                    refused.append(f"防重复 apply: 新版本 {commit} 与 current 当前版本相同")
+                else:
+                    # 检查旧版本目录是否存在(从 parents 的 releases 条目列表查)
+                    releases_parent = pre_result["parents"].get(p["releases"], {})
+                    releases_entries = {(e.get("name") or ""): e for e in (releases_parent.get("entries") or [])}
+                    old_entry = releases_entries.get(prev_commit, {})
+                    if not old_entry.get("exists") or old_entry.get("type") != "dir":
+                        old_dir = f"{p['releases']}/{prev_commit}"
+                        refused.append(f"{old_dir}: 旧版本目录不存在(回退锚点缺失; 升级前提)")
+        # 检查新版本目录不得已存在
+        new_dir = f"{p['releases']}/{commit}"
+        new_info = pre_result["paths"].get(new_dir, {})
+        if new_info.get("exists"):
+            refused.append(f"{new_dir}: 新版本目录已存在(只新建, 不覆盖)")
+        # 检查入口链接
+        for link in entry["entry_links"]:
+            link_path = link["path"]
+            link_target_full = f"{p['root']}/{link['target']}"
+            link_info = pre_result["paths"].get(link_path, {})
+            if link_info.get("exists"):
+                if link_info.get("type") != "link":
+                    refused.append(f"{link_path}: 入口已存在但不是符号链接(类型 {link_info.get('type')})")
+                elif link_info.get("link_target") != link_target_full:
+                    refused.append(f"{link_path}: 入口链接目标 {link_info.get('link_target')!r} ≠ 预期 {link_target_full!r}(防漂移)")
+        if refused:
+            raise _err("RELEASE_PLAN_REFUSED", *refused)
+        # 全量探测(含新版本目录内文件 + 入口链接)
+        creates, entries, switches, preserved = _creates_upgrade(entry, commit, manifest, pre_result)
+        for item in creates:
+            verdict = check_access(gov, role="executor", path=item["path"], level="append", host=entry["host"], task_id=task_id)
+            if not verdict["allowed"]:
+                refused.append(f"{item['path']}: [{verdict['code']}] {verdict['reason']}")
+        probe_paths = [c["path"] for c in creates]
+        probe_parents = sorted({p["root"], p["releases"], posixpath.dirname(p["root"]), *(posixpath.dirname(e["path"]) for e in entries)})
+        probe = run_helper(gov, entry, "probe", {"paths": probe_paths, "parents": probe_parents})
+        result = probe["result"]
+        if not result.get("ok"):
+            raise _err("RELEASE_HOST_FAILED", f"主机侧只读探测失败: [{result.get('code')}] {result.get('reason')}(命令 {probe['command']})")
+        for path, info in result["paths"].items():
+            if info.get("exists"):
+                kind = "悬空链接" if info.get("type") == "link" and info.get("link_target") is not None else info.get("type")
+                refused.append(f"{path}: 目的路径已存在({kind}; 只新建, 不覆盖)")
+        for directory, view in result["parents"].items():
+            if (view.get("info") or {}).get("type") != "dir":
+                refused.append(f"{directory}: 父目录不是已存在的目录({(view.get('info') or {}).get('type') or '不存在'}; 不越级建父目录)")
+            elif not (view.get("info") or {}).get("writable"):
+                info = view.get("info") or {}
+                refused.append(f"{directory}: 父目录当前用户不可写(模式 {info.get('mode')} 属主 uid {info.get('uid')} gid {info.get('gid')}; 禁提权, "
+                               "出口: 由 Owner 在目标主机授予写权限或改声明, 不由角色自行突破)")
+        if refused:
+            raise _err("RELEASE_PLAN_REFUSED", *refused)
+        authorization = release_authorization(gov, task_id, fm, entry, target_id=target_id)
+        # AIPOS-F328: 升级模式 baseline_parents 不含 p["root"](releases 目录 size 会变, 属预期)
+        parents = sorted({p["releases"], posixpath.dirname(p["root"]), *(posixpath.dirname(e["path"]) for e in entries)})
+        prev_commit = (pre_result["paths"][p["current"]]["link_target"]).split("/", 1)[1]
+        plan = {
+            "schema": PLAN_SCHEMA, "task_id": task_id, "target_id": target_id, "host": entry["host"], "declaration_digest": entry_digest(entry),
+            "repo": entry["repo"], "commit": commit, "tree": tree_got, "covering_verdict": coverage.get("verdict_id"),
+            "covering_task_id": coverage.get("covering_task_id"), "release_root": p["root"], "creates": creates, "entries": entries,
+            "baseline_parents": parents, "baseline": result["parents"], "planned_by": actor, "helper_sha256": probe["helper_sha256"],
+            "mode": "upgrade", "previous_current_target": f"{decl['releases_dir']}/{prev_commit}",
+            "switches": switches, "preserved_entries": preserved,
+        }
+    else:
+        creates, entries = _creates(entry, commit, manifest)
+        for item in creates:
+            verdict = check_access(gov, role="executor", path=item["path"], level="append", host=entry["host"],
+                                   task_id=task_id)  # AIPOS-F256 件③: 写者 = 本卡认领实例(子 agent 身份 = 拒)
+            if not verdict["allowed"]:
+                refused.append(f"{item['path']}: [{verdict['code']}] {verdict['reason']}")
+        parents = sorted({posixpath.dirname(p["root"]), *(posixpath.dirname(e["path"]) for e in entries)})
+        probe = run_helper(gov, entry, "probe", {"paths": [c["path"] for c in creates], "parents": parents})
+        result = probe["result"]
+        if not result.get("ok"):
+            raise _err("RELEASE_HOST_FAILED", f"主机侧只读探测失败: [{result.get('code')}] {result.get('reason')}(命令 {probe['command']})")
+        for path, info in result["paths"].items():
+            if info.get("exists"):
+                kind = "悬空链接" if info.get("type") == "link" and info.get("link_target") is not None else info.get("type")
+                refused.append(f"{path}: 目的路径已存在({kind}{'→' + str(info.get('link_target')) if info.get('link_target') else ''}; 只新建, 不覆盖)")
+        for directory, view in result["parents"].items():
+            if (view.get("info") or {}).get("type") != "dir":
+                refused.append(f"{directory}: 父目录不是已存在的目录({(view.get('info') or {}).get('type') or '不存在'}; 不越级建父目录)")
+            elif not (view.get("info") or {}).get("writable"):
+                info = view.get("info") or {}
+                refused.append(f"{directory}: 父目录当前用户不可写(模式 {info.get('mode')} 属主 uid {info.get('uid')} gid {info.get('gid')}; 禁提权, "
+                               "出口: 由 Owner 在目标主机授予写权限或改声明, 不由角色自行突破)")
+        if refused:
+            raise _err("RELEASE_PLAN_REFUSED", *refused)
+        authorization = release_authorization(gov, task_id, fm, entry, target_id=target_id)
+        plan = {
+            "schema": PLAN_SCHEMA, "task_id": task_id, "target_id": target_id, "host": entry["host"], "declaration_digest": entry_digest(entry),
+            "repo": entry["repo"], "commit": commit, "tree": tree_got, "covering_verdict": coverage.get("verdict_id"),
+            "covering_task_id": coverage.get("covering_task_id"), "release_root": p["root"], "creates": creates, "entries": entries,
+            "baseline_parents": parents, "baseline": result["parents"], "planned_by": actor, "helper_sha256": probe["helper_sha256"],
+        }
     digest = helper.plan_hash(plan)
     counts = {k: sum(1 for c in creates if c["kind"] == k) for k in helper.CREATE_KINDS}
+    mode_text = "升级" if upgrade else "首次发布"
     body = (f"# Release Plan: {task_id} → {target_id}\n\n"
-            f"源 {entry['repo']} 提交 {commit}(tree {tree_got}; 门生 PASS 裁决 {coverage.get('verdict_id')} 覆盖)→ 主机 {entry['host']} "
+            f"{mode_text}: 源 {entry['repo']} 提交 {commit}(tree {tree_got}; 门生 PASS 裁决 {coverage.get('verdict_id')} 覆盖)→ 主机 {entry['host']} "
             f"发布根 {p['root']}; 新建 目录 {counts['dir']} / 文件 {counts['file']} / 链接 {counts['link']}; 入口顺序 "
             f"{[e['path'] for e in entries]}。\n\n计划哈希 `{digest}`(apply 只执行与此一致的计划; 本记录的计划原文被改 = 拒)。\n\n"
             f"```json\n{json.dumps(plan, ensure_ascii=False, indent=1, sort_keys=True)}\n```\n")
@@ -902,8 +1041,13 @@ def find_plan(governance_root: Path, task_id: str, target_id: str, plan_hash: st
 # apply
 # ---------------------------------------------------------------------------
 
-def _baseline_diff(before: dict[str, Any], after: dict[str, Any], created: set[str]) -> dict[str, list[str]]:
-    """写前写后父目录基线对照: 新增(本次新建 / 非本次)、删除、变更。"""
+def _baseline_diff(before: dict[str, Any], after: dict[str, Any], created: set[str],
+                   *, switches: list[dict[str, Any]] | None = None) -> dict[str, list[str]]:
+    """写前写后父目录基线对照: 新增(本次新建 / 非本次)、删除、变更。
+
+    AIPOS-F328: switches 参数传入后, 对应路径的 link_target 变更视为合法(不标 baseline_unexpected)。
+    """
+    switch_paths = {sw["path"] for sw in (switches or [])}
     added, unexpected = [], []
     for directory in sorted(set(before) | set(after)):
         b = {e["name"]: e for e in ((before.get(directory) or {}).get("entries") or [])}
@@ -916,7 +1060,11 @@ def _baseline_diff(before: dict[str, Any], after: dict[str, Any], created: set[s
         for name in sorted(set(a) & set(b)):
             keys = ("type", "mode", "uid", "gid", "link_target", "sha256", "size")
             if any(a[name].get(k) != b[name].get(k) for k in keys):
-                unexpected.append(f"变更 {directory.rstrip('/')}/{name}")
+                full_path = f"{directory.rstrip('/')}/{name}"
+                if full_path in switch_paths:
+                    added.append(f"切换 {full_path}(合法原子切换)")
+                else:
+                    unexpected.append(f"变更 {directory.rstrip('/')}/{name}")
     return {"added": added, "unexpected": unexpected}
 
 
@@ -966,23 +1114,29 @@ def apply_release(governance_root: str | Path, *, task_id: str, target_id: str, 
     result = ran["result"]
     finished = iso_z()
     created = [c["path"] for c in result.get("created") or []]
-    diff = _baseline_diff(result.get("baseline_before") or {}, result.get("baseline_after") or {}, set(created))
+    switched = [s["path"] for s in result.get("switched") or []]
+    diff = _baseline_diff(result.get("baseline_before") or {}, result.get("baseline_after") or {}, set(created),
+                          switches=plan.get("switches"))
     release = {
         "operation": "release", "release_task_id": task_id, "release_target": target_id, "host": entry["host"], "repo": entry["repo"],
         "source_tree": plan["tree"], "plan_hash": plan_hash, "plan_record": str(Path(plan_record).relative_to(gov)),
-        "production_changed": bool(created), "created": created, "exit_code": ran["rc"], "host_result": result.get("code") or "OK",
+        "production_changed": bool(created or switched), "created": created, "switched": switched,
+        "exit_code": ran["rc"], "host_result": result.get("code") or "OK",
         "host_reason": result.get("reason") or "", "failed": result.get("failed"), "started_at": started, "finished_at": finished,
         "authorization": f"{auth['authorization_id']}@r{auth['revision']}", "helper_sha256": ran["helper_sha256"],
         "baseline_added": diff["added"], "baseline_unexpected": diff["unexpected"],
     }
+    if plan.get("mode") == "upgrade":
+        release["release_mode"] = "upgrade"
+        release["previous_current_target"] = plan.get("previous_current_target")
     record = write_deployment_record(governance_root=gov, commit=plan["commit"], actor=actor, authorization_type="verdict_ref",
                                      authorization_ref=str(plan["covering_verdict"]), runtime_directory=f"{plan['release_root']}/"
                                      f"{declaration()['releases_dir']}/{plan['commit']}", release=release,
                                      deployed_at=_free_deployed_at(gov, plan["commit"], finished))
     out = {"ok": bool(result.get("ok")), "release": release, "record": record["path"], "command": ran["command"], "result": result}
     if not result.get("ok"):
-        raise _err("RELEASE_HOST_FAILED", f"主机侧 [{result.get('code')}] {result.get('reason')}; 已新建 {len(created)} 项(production_changed="
-                                          f"{bool(created)}), 部署记录 {record['path']}", extra=out)
+        raise _err("RELEASE_HOST_FAILED", f"主机侧 [{result.get('code')}] {result.get('reason')}; 已新建 {len(created)} 项 / 切换 {len(switched)} 项"
+                                          f"(production_changed={bool(created or switched)}), 部署记录 {record['path']}", extra=out)
     return out
 
 
@@ -1048,7 +1202,12 @@ def verify_release(governance_root: str | Path, *, task_id: str, target_id: str,
 
 
 def rollback_release(governance_root: str | Path, *, task_id: str, target_id: str, actor: str) -> dict[str, Any]:
-    """件④ rollback: 只删本次部署记录里本卡新建、当前 lstat 与链接目标仍精确匹配的入口链接(首页优先); 落回退记录。"""
+    """件④ rollback: 只删本次部署记录里本卡新建、当前 lstat 与链接目标仍精确匹配的入口链接(首页优先); 落回退记录。
+
+    AIPOS-F328: 当最新部署记录对应的计划为 mode == 'upgrade' 时, 支持原子回退: 先校验 current 当前仍指向 new_target
+    且旧版本目录仍存在, 然后经临时软链 + os.replace 原子将 current 切回 previous_current_target(并仅删除本次升级新建的额外入口链接,
+    绝不删除任何 releases/ 目录或既有共享入口链接)。首次发布计划的 rollback 行为保持零回归。
+    """
     gov = Path(governance_root).expanduser().resolve()
     entry = active_target(gov, target_id)
     fm, _queue = _card(gov, task_id)
@@ -1056,23 +1215,42 @@ def rollback_release(governance_root: str | Path, *, task_id: str, target_id: st
     meta, record = latest_release_record(gov, task_id, target_id)
     plan, _plan_record = find_plan(gov, task_id, target_id, str(meta.get("plan_hash") or ""))
     created = set(meta.get("created") or [])
-    entry_paths = [e["path"] for e in plan["entries"] if e["path"] in created]
+    is_upgrade = plan.get("mode") == "upgrade"
+    # AIPOS-F328: 升级模式 — 只删本次升级新建的入口链接(不含 preserved_entries)
+    if is_upgrade:
+        preserved_paths = {pe["path"] for pe in (plan.get("preserved_entries") or [])}
+        entry_paths = [e["path"] for e in plan["entries"] if e["path"] in created and e["path"] not in preserved_paths]
+    else:
+        entry_paths = [e["path"] for e in plan["entries"] if e["path"] in created]
     targets = {e["path"]: e["target"] for e in plan["entries"]}
     index = [str(n) for n in declaration()["index_names"]]
     ordered = list(reversed(entry_paths))
     ordered = [p for p in ordered if posixpath.basename(p) in index] + [p for p in ordered if posixpath.basename(p) not in index]
-    if not ordered:
+    # 构建 rollback 请求
+    rollback_request: dict[str, Any] = {"links": [{"path": p, "target": targets[p]} for p in ordered]}
+    if is_upgrade:
+        # 升级回退: 原子切回 previous_current_target
+        decl = declaration()
+        p = _release_paths(entry)
+        rollback_request["switches"] = [{"path": p["current"],
+                                         "expected_current_target": f"{decl['releases_dir']}/{plan['commit']}",
+                                         "restore_target": plan["previous_current_target"]}]
+    if not ordered and not is_upgrade:
         raise _err("RELEASE_NOT_APPLIED", f"部署记录 {record.name} 无本卡新建的入口链接可回退")
-    ran = run_helper(gov, entry, "rollback", {"links": [{"path": p, "target": targets[p]} for p in ordered]})
+    ran = run_helper(gov, entry, "rollback", rollback_request)
     result = ran["result"]
     removed = list(result.get("removed") or [])
-    body = (f"# Release Rollback: {task_id} → {target_id}\n\n只删本卡新建且仍精确匹配的入口链接(首页优先), 不递归、不删 release 目录。\n\n"
-            f"- 计划顺序: {ordered}\n- 已删: {removed}\n- 结果: {result.get('code') or 'OK'} {result.get('reason') or ''}\n")
+    switched_back = list(result.get("switched_back") or [])
+    body = (f"# Release Rollback: {task_id} → {target_id}\n\n"
+            f"{'升级回退' if is_upgrade else '首次发布回退'}: 只删本卡新建且仍精确匹配的入口链接(首页优先), 不递归、不删 release 目录。\n\n"
+            f"- 计划顺序: {ordered}\n- 已删: {removed}\n- 切换回退: {switched_back}\n- 结果: {result.get('code') or 'OK'} {result.get('reason') or ''}\n")
     event = _write_event(gov, task_id, "rollback", {"actor": actor, "target_id": target_id, "host": entry["host"],
                                                     "deployment_record": record.name, "removed": removed,
+                                                    "switched_back": switched_back,
                                                     "stopped": (result.get("stopped") or {}).get("path"), "exit_code": ran["rc"],
-                                                    "production_changed": bool(removed)}, body)
-    out = {"ok": bool(result.get("ok")), "removed": removed, "order": ordered, "record": event, "command": ran["command"], "result": result}
+                                                    "production_changed": bool(removed or switched_back)}, body)
+    out = {"ok": bool(result.get("ok")), "removed": removed, "switched_back": switched_back, "order": ordered,
+           "record": event, "command": ran["command"], "result": result}
     if not result.get("ok"):
         raise _err("RELEASE_ROLLBACK_STOPPED", f"回退停线: [{result.get('code')}] {result.get('reason')}; 回退记录 {event}", extra=out)
     return out
