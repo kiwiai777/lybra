@@ -160,6 +160,11 @@ def test_upgrade_full_loop(rig):
     assert (root / "releases" / r["c1"] / "index.html").read_text() == SITE_FILES["index.html"]
     # 入口链接仍通过 current 解析(自动指向新版本)
     assert (r["html"] / "index.html").read_text() == "<h1>home v2</h1>\n"
+    # 件② verify: 核全部 creates + entries 经 current 解析到新版本且 sha256 一致 + switches 仍指向 new_target
+    #   (最新部署记录按所属计划时刻定位: 同秒两份记录不退化成路径字典序, 否则 verify 会拿旧计划误报 mismatch)
+    rc, out, err = _verify(r)
+    _show(f"---- F328 升级后 verify exit {rc} ----\n{out}{err}")
+    assert rc == 0 and "VERIFY_OK" in out
 
 
 # ===========================================================================
@@ -305,18 +310,63 @@ def test_upgrade_deployment_record_fields(rig):
     digest = _plan_hash(out)
     rc, out, err = _apply(r, digest)
     assert rc == 0, out + err
-    # 检查部署记录
+    # 检查部署记录: 本卡两份发布部署记录(首次发布 C1 + 升级 C2), 最新一份经产品自身定位(不按路径字典序取 [-1])
+    from tools.aipos_cli.governance_commit import card_deployment_records
+    from tools.aipos_cli.release_target import latest_release_record
+    import yaml
+
     records = card_deployment_records(r["gov"], CARD)
-    latest_path = records[-1]
+    assert len(records) == 2
+    _meta, latest_path = latest_release_record(r["gov"], CARD, TARGET)
+    assert Path(latest_path).name.endswith(f"_{r['c2'][:8]}.md")
     text = latest_path.read_text(encoding="utf-8")
     # 解析 YAML frontmatter
     parts = text.split("---", 2)
     meta = yaml.safe_load(parts[1]) if len(parts) >= 2 else {}
     _show(f"---- F328 升级部署记录 ----\n{json.dumps(meta, indent=2, ensure_ascii=False)}")
+    assert meta.get("commit") == r["c2"]
     assert meta.get("release_mode") == "upgrade"
     assert meta.get("previous_current_target") == f"releases/{r['c1']}"
     assert "switched" in meta
     assert meta["production_changed"] is True
+
+
+def test_latest_release_record_same_second_tie_breaks_by_plan_time(rig):
+    """同秒两份发布部署记录(升级 = 同卡同目标连续两次发布): 最新一份按所属计划时刻决胜, 不退化成路径字典序(commit8 随机);
+    连计划时刻也无法定序 = RELEASE_PLAN_MISMATCH 拒(verify / rollback 作用对象不明不猜)。"""
+    from tools.aipos_cli import release_target as rt
+    from tools.aipos_cli.deployment_record import write_deployment_record
+    from tools.aipos_cli.release_target import ReleaseTargetError, latest_release_record
+
+    gov = rig["gov"]
+    same_second = "2026-10-30T12:00:00Z"
+    # 首次发布 commit8 字典序 > 升级 commit8: 路径排序下旧那份排在最后(旧实现 `>=` 会错取它)
+    c_first, c_up = "ffffffff" + "1" * 32, "00000000" + "2" * 32
+    plan_paths = []
+    for n, commit in enumerate((c_first, c_up), start=1):
+        plan_hash = f"{n:064x}"
+        plan_record = rt._write_event(gov, CARD, "plan", {"target_id": TARGET, "plan_hash": plan_hash, "actor": EXEC}, f"# plan {n}\n")
+        plan_rel = Path(plan_record).relative_to(gov) if Path(plan_record).is_absolute() else Path(plan_record)
+        plan_paths.append(gov / plan_rel)
+        release = {"operation": "release", "release_task_id": CARD, "release_target": TARGET, "host": HOST, "repo": "web",
+                   "plan_hash": plan_hash, "plan_record": str(plan_rel),
+                   "production_changed": True, "created": [], "switched": ["/x/current"] if n == 2 else []}
+        if n == 2:
+            release.update(release_mode="upgrade", previous_current_target=f"releases/{c_first}")
+        write_deployment_record(governance_root=gov, commit=commit, actor=EXEC, authorization_type="verdict_ref",
+                                authorization_ref="verdict_tie", deployed_at=same_second, runtime_directory="/x", release=release)
+    files = sorted((gov / "5_tasks" / "records" / "deployments").glob("deployment_*.md"))
+    _show("---- F328 同秒两份部署记录(路径字典序) ----\n" + "\n".join(p.name for p in files))
+    assert len(files) == 2 and files[-1].name.endswith(f"_{c_first[:8]}.md")
+    meta, record = latest_release_record(gov, CARD, TARGET)
+    assert record.name.endswith(f"_{c_up[:8]}.md") and meta.get("release_mode") == "upgrade"
+    # 计划时刻也读不出 → 无法定序 → 拒(不猜)
+    for p in plan_paths:
+        p.unlink()
+    with pytest.raises(ReleaseTargetError) as ei:
+        latest_release_record(gov, CARD, TARGET)
+    _show(f"[F328 拒·同秒无法定序] {ei.value}")
+    assert ei.value.code == "RELEASE_PLAN_MISMATCH"
 
 
 def test_upgrade_helper_atomic_switch(rig):

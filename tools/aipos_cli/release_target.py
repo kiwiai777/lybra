@@ -1144,22 +1144,47 @@ def apply_release(governance_root: str | Path, *, task_id: str, target_id: str, 
 # verify / rollback
 # ---------------------------------------------------------------------------
 
+def _plan_record_timestamp(governance_root: Path, plan_record: Any) -> str:
+    """部署记录所属计划记录的 frontmatter timestamp(计划记录经 _write_event 同卡同秒顺延 = 严格单调)。读不出 = ''。"""
+    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
+
+    if not plan_record:
+        return ""
+    try:
+        meta, _body = require_frontmatter(Path(governance_root) / str(plan_record))
+    except FrontmatterReadError:
+        return ""
+    return str(meta.get("timestamp") or "")
+
+
 def latest_release_record(governance_root: Path, task_id: str, target_id: str) -> tuple[dict[str, Any], Path]:
-    """本卡本目标最新一份 production_changed 的发布部署记录。无 = RELEASE_NOT_APPLIED。"""
+    """本卡本目标最新一份 production_changed 的发布部署记录。无 = RELEASE_NOT_APPLIED。
+
+    AIPOS-F328: 部署记录按 (commit, 秒) 命名, 不同提交同秒落盘则 deployed_at 相同(升级 = 同卡同目标连续两次发布); 只按 deployed_at
+    取最新会退化为路径字典序(= commit8 随机), verify / rollback 可能作用到旧一份。平局以所属计划记录 timestamp 决胜(后写的计划 =
+    后发生的部署); 连计划时刻也相同 / 都读不出 = 无法定序, RELEASE_PLAN_MISMATCH 拒(作用对象不明宁可停线, 不猜)。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
     from tools.aipos_cli.record_writer import record_dir
 
     directory = record_dir(governance_root, "deployments")
-    best: tuple[str, dict[str, Any] | None, Path | None] = ("", None, None)
+    best: tuple[tuple[str, str], dict[str, Any], Path] | None = None
     for path in sorted(directory.rglob("deployment_*.md")) if directory.is_dir() else []:
         try:
             meta, _body = require_frontmatter(path)
         except FrontmatterReadError:
             continue
-        if (meta.get("operation") == "release" and meta.get("release_task_id") == task_id and meta.get("release_target") == target_id
-                and meta.get("production_changed") is True and str(meta.get("deployed_at") or "") >= best[0]):
-            best = (str(meta.get("deployed_at") or ""), meta, path)
-    if best[1] is None or best[2] is None:
+        if not (meta.get("operation") == "release" and meta.get("release_task_id") == task_id and meta.get("release_target") == target_id
+                and meta.get("production_changed") is True):
+            continue
+        key = (str(meta.get("deployed_at") or ""), _plan_record_timestamp(governance_root, meta.get("plan_record")))
+        if best is not None:
+            if key == best[0]:
+                raise _err("RELEASE_PLAN_MISMATCH", f"卡 {task_id} 目标 {target_id} 的部署记录 {best[2].name} 与 {path.name} 时刻相同({key[0]})"
+                                                    f"且所属计划时刻无法定序, 不猜最新一份; 出口: 顾问核查两份记录")
+            if not key > best[0]:
+                continue
+        best = (key, meta, path)
+    if best is None:
         raise _err("RELEASE_NOT_APPLIED", f"卡 {task_id} 目标 {target_id} 无改动过生产的发布部署记录")
     return best[1], best[2]
 
