@@ -15,6 +15,9 @@
   verify   只读: 计划里每个新建对象仍在且一致(目录是目录 / 文件 sha256 / 链接目标原文), 入口链接解析到的对象摘要 = 源清单。
   rollback 只删给出的链接(按给出顺序): 当前 lstat 须为符号链接且链接目标原文与记录精确相等, 否则停线(不删该项及其后各项);
            只 os.unlink 链接本身, 不跟随、不递归、不删目录。
+           AIPOS-F328 switches(升级回退): 写前先核每项 current 仍为符号链接且目标 = 记录, 再核回退锚点(restore_target 相对 current
+           所在目录解析 = releases/<prev_commit>)存在且为目录; 任一不满足 = 零写入停线(不切 current, 新版本保持可用); 全部通过才经
+           临时软链 + os.replace 原子切回。全程不删任何 releases/ 目录。
 """
 from __future__ import annotations
 
@@ -288,6 +291,20 @@ def _rollback(req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": "rollback 须给 links 或 switches"}
     # AIPOS-F328: 先执行 switches(升级回退: 原子切回 previous_current_target)
     switched_back: list[dict[str, Any]] = []
+    # F-328-2: 全部 switches 写前预检——回退锚点须存在且为目录(lstat 不跟随, 与升级 plan 同一判定)。current 的相对目标相对于其所在
+    #   目录解析, 故锚点 = dirname(current)/restore_target = releases/<prev_commit>; os.symlink 对不存在的目标照样成功, 不预检就会把生产
+    #   current 切成悬空链接(升级 plan 后到回退之间锚点可能被清理)。缺失 / 非目录 / 请求形不合 = 零写入停线, 一项不满足都不切。
+    for sw in switches:
+        if not isinstance(sw, dict):
+            return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": f"switch 项须为对象: {sw!r}"}
+        sw_path, restore = sw.get("path"), sw.get("restore_target")
+        if not isinstance(sw_path, str) or not sw_path or not isinstance(restore, str) or not restore:
+            return 2, {"ok": False, "code": "REQUEST_INVALID", "reason": f"switch 须给 path / restore_target: {sw!r}"}
+        anchor = os.path.join(os.path.dirname(sw_path), restore)
+        anchor_info = lstat_info(anchor, with_sha=False)
+        if not anchor_info["exists"] or anchor_info.get("type") != "dir":
+            return _deny("ROLLBACK_STOPPED", f"{sw_path} 的回退锚点 {anchor} 缺失或不是目录(类型 {anchor_info.get('type') or '不存在'}), "
+                                             f"不切 current(新版本保持可用), 零写入停线", switched_back=switched_back, stopped=anchor_info)
     for sw in switches:
         sw_path = sw.get("path")
         expected = sw.get("expected_current_target")

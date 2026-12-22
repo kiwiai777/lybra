@@ -386,3 +386,131 @@ def test_upgrade_helper_atomic_switch(rig):
     # 恢复
     helper._atomic_switch(current_path, old_target)
     assert os.readlink(current_path) == old_target
+
+
+# ===========================================================================
+# (d) F-328-2 反向: 回退锚点缺失 / 非目录 → rollback 零写入拒绝
+# ===========================================================================
+
+def test_upgrade_rollback_refused_when_anchor_missing(rig):
+    """F-328-2: 首次发布 C1 → 升级 C2 → 删除回退锚点 releases/<C1> → rollback 拒绝(ROLLBACK_STOPPED), 零写入:
+    current 仍指向 releases/<C2>, 入口可读(C2 内容), 生产树不变; 锚点位置被普通文件占住(非目录)同样拒绝; 每次拒绝都落回退事件
+    (production_changed=false, stopped = 锚点路径)作审计痕迹。"""
+    import shutil
+
+    import yaml
+
+    r = rig
+    _first_release(r)
+    root = r["root"]
+    rc, out, err = _plan(r, "--upgrade", commit=r["c2"])
+    assert rc == 0, out + err
+    digest = _plan_hash(out)
+    rc, out, err = _apply(r, digest)
+    assert rc == 0, out + err
+    assert os.readlink(root / "current") == f"releases/{r['c2']}"
+    # ① 回退锚点缺失
+    shutil.rmtree(root / "releases" / r["c1"])
+    before = _tree_state(r["prod"])
+    rc, out, err = _rollback(r)
+    _show(f"[F328 拒·回退锚点缺失] exit {rc}: {err.strip().splitlines()[0] if err.strip() else '(no err)'}")
+    assert rc == 1 and "RELEASE_ROLLBACK_STOPPED" in err and "回退锚点" in err and "缺失" in err
+    assert os.readlink(root / "current") == f"releases/{r['c2']}"  # 不切 current
+    assert (r["html"] / "index.html").read_text() == "<h1>home v2</h1>\n"  # 入口可读 = 新版本仍可用
+    assert _tree_state(r["prod"]) == before  # 零写入
+    # ② 锚点位置被普通文件占住(存在但非目录)→ 同样拒绝
+    (root / "releases" / r["c1"]).write_text("not a directory\n", encoding="utf-8")
+    before = _tree_state(r["prod"])
+    rc, out, err = _rollback(r)
+    _show(f"[F328 拒·回退锚点非目录] exit {rc}: {err.strip().splitlines()[0] if err.strip() else '(no err)'}")
+    assert rc == 1 and "RELEASE_ROLLBACK_STOPPED" in err and "回退锚点" in err and "不是目录" in err
+    assert os.readlink(root / "current") == f"releases/{r['c2']}"
+    assert (r["html"] / "index.html").read_text() == "<h1>home v2</h1>\n"
+    assert _tree_state(r["prod"]) == before
+    # 两次拒绝各落一条回退事件(审计痕迹): production_changed=false, exit_code=3, stopped = 锚点路径, switched_back 为空
+    events = sorted((r["gov"] / "5_tasks" / "records" / "events" / CARD).glob("release_rollback_*.md"))
+    assert len(events) == 2, [e.name for e in events]
+    for event in events:
+        meta = yaml.safe_load(event.read_text(encoding="utf-8").split("---", 2)[1])
+        _show(f"[F328 回退事件] {event.name}: production_changed={meta.get('production_changed')} exit_code={meta.get('exit_code')} "
+              f"stopped={meta.get('stopped')} switched_back={meta.get('switched_back')}")
+        assert meta.get("production_changed") is False and meta.get("exit_code") == 3
+        assert meta.get("switched_back") == [] and str(meta.get("stopped") or "").endswith(f"releases/{r['c1']}")
+
+
+def test_upgrade_rollback_helper_refuses_without_anchor(rig):
+    """F-328-2 主机侧直调: _rollback 对回退锚点缺失 / 非目录 / 请求形不合一律 rc=3 ROLLBACK_STOPPED(或 2 REQUEST_INVALID)且零写入
+    (switched_back 为空, current 目标不变, 临时软链不残留); 锚点在且为目录才切回。"""
+    from tools.aipos_cli import release_helper as helper
+
+    r = rig
+    _first_release(r)
+    root = r["root"]
+    current = str(root / "current")
+    req = {"links": [], "switches": [{"path": current, "expected_current_target": f"releases/{r['c1']}",
+                                       "restore_target": f"releases/{r['c2']}", }]}
+    # 新版本目录尚未发布(锚点不存在)→ 拒
+    rc, result = helper._rollback(req)
+    _show(f"[F328 helper 拒·锚点不存在] rc={rc} {result.get('code')}: {result.get('reason')}")
+    assert rc == 3 and result["code"] == "ROLLBACK_STOPPED" and result["switched_back"] == []
+    assert os.readlink(current) == f"releases/{r['c1']}" and not list(root.glob(".current.tmp.*"))
+    # 锚点是普通文件(非目录)→ 拒
+    (root / "releases" / r["c2"]).write_text("file\n", encoding="utf-8")
+    rc, result = helper._rollback(req)
+    _show(f"[F328 helper 拒·锚点非目录] rc={rc} {result.get('code')}: {result.get('reason')}")
+    assert rc == 3 and result["code"] == "ROLLBACK_STOPPED" and "不是目录" in result["reason"]
+    assert os.readlink(current) == f"releases/{r['c1']}" and not list(root.glob(".current.tmp.*"))
+    # 请求形不合(缺 restore_target)→ rc=2
+    (root / "releases" / r["c2"]).unlink()
+    rc, result = helper._rollback({"links": [], "switches": [{"path": current, "expected_current_target": f"releases/{r['c1']}"}]})
+    _show(f"[F328 helper 拒·请求形不合] rc={rc} {result.get('code')}: {result.get('reason')}")
+    assert rc == 2 and result["code"] == "REQUEST_INVALID" and os.readlink(current) == f"releases/{r['c1']}"
+    # 锚点在且为目录 → 原子切回
+    (root / "releases" / r["c2"]).mkdir()
+    rc, result = helper._rollback(req)
+    _show(f"[F328 helper 切回] rc={rc} switched_back={result.get('switched_back')}")
+    assert rc == 0 and result["ok"] is True and os.readlink(current) == f"releases/{r['c2']}"
+    assert not list(root.glob(".current.tmp.*"))
+
+
+# ===========================================================================
+# (e) F-328-5: fixed_release_zero_commit_eligible 直接识别升级部署记录
+# ===========================================================================
+
+def test_upgrade_deployment_record_recognized_by_fixed_release_eligible(rig):
+    """F-328-5: 直接调用 fixed_release_zero_commit_eligible(固定发布零提交卡唯一判据)核升级部署记录被识别。
+    卡改为固定发布零提交形态(task_mode=config, lane 不声明写路径, 卡分支 = 升级版本 C2 相对 main 零提交)后, 升级 plan 事件 +
+    部署记录(release_mode=upgrade, production_changed=true, exit_code=0, 无后续回退)绑定同一候选 → eligible=True, 证据指向升级部署记录;
+    升级后 rollback 成功再问 → RELEASE_ROLLED_BACK(发布已撤回, 不得按固定发布交回)。"""
+    from tools.aipos_cli import next_resolver as nr
+    from tools.aipos_cli.frontmatter import require_frontmatter
+
+    r = rig
+    _first_release(r)
+    rc, out, err = _plan(r, "--upgrade", commit=r["c2"])
+    assert rc == 0, out + err
+    upgrade_plan_hash = _plan_hash(out)
+    rc, out, err = _apply(r, upgrade_plan_hash)
+    assert rc == 0, out + err
+    # 卡改为固定发布零提交形态(lane.repo 仍指源仓 → 建卡分支; 不声明 lane.paths)
+    card_path = r["gov"] / "5_tasks" / "queue" / "claimed" / f"{CARD.lower()}.md"
+    card_fm, card_body = require_frontmatter(card_path)
+    assert card_fm.get("task_mode") == "code" and (card_fm.get("lane") or {}).get("paths") == ["docs/"]  # 夹具形态前置
+    card_fm = {**dict(card_fm), "task_mode": "config", "lane": {k: v for k, v in dict(card_fm["lane"]).items() if k != "paths"}}
+    f78._write(card_path, f78._fm(card_fm, card_body))
+    # 卡分支 = 升级版本 C2(相对 main 零提交: C2 是 main 的祖先)
+    f78._git(r["web"], "branch", f"card/{CARD}", r["c2"])
+    return_fm = {"commit_sha": r["c2"], "tree_hash": r["tree_c2"], "branch": f"card/{CARD}"}
+    result = nr.fixed_release_zero_commit_eligible(r["gov"], CARD, card_fm, return_fm)
+    _show("---- F328 fixed_release_zero_commit_eligible(升级部署记录) ----\n" + json.dumps(result, indent=2, ensure_ascii=False))
+    assert result["eligible"] is True, result["reasons"]
+    assert result["evidence"]["plan_hash"] == upgrade_plan_hash
+    assert Path(result["evidence"]["deployment_record"]).name.endswith(f"_{r['c2'][:8]}.md")
+    assert result["evidence"]["claim_basis"] == "claim_record"
+    # 对照: 升级后回退成功 → 同一判据认出「部署之后有回退记录」= 发布已撤回
+    rc, out, err = _rollback(r)
+    assert rc == 0, out + err
+    result = nr.fixed_release_zero_commit_eligible(r["gov"], CARD, card_fm, return_fm)
+    _show("---- F328 fixed_release_zero_commit_eligible(升级后已回退) ----\n" + json.dumps(result, indent=2, ensure_ascii=False))
+    assert result["eligible"] is False and any("RELEASE_ROLLED_BACK" in reason for reason in result["reasons"]), result["reasons"]
+    assert Path(result["evidence"]["rollback_record"]).name.startswith("release_rollback_")
