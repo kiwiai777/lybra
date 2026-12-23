@@ -451,23 +451,58 @@ def test_e_file_level_leak_is_reaped_and_attributed_while_bystander_survives(tmp
         bystander.wait()
 
 
-def _spawn_external_writer(ledger: Path, delay: float) -> subprocess.Popen:
+def _spawn_external_writer(ledger: Path, start_events: list[Path], *, poll_s: float = 0.05, max_polls: int = 600) -> subprocess.Popen:
+    """他方在整轮执行期间写「真实」治理根(AIPOS-F329 事件驱动)。
+
+    先等任一测试文件已开始执行(时间线 `*.start` 落盘 = 执行器「整轮前」快照已拍完、文件已派发)再落笔: 固定延时的旧写法在执行器起步慢时
+    会写到「整轮前」快照里, 变动被统计成 0 处。有界等待(≤ poll_s × max_polls); 超时 = 非零退出且零写入, 由用例判红, 不退回盲写。
+    落笔时刻另记到 ledger 同目录的 writer.at(用例据此断言写入落在「整轮前」之后、各文件 end 之前)。"""
     import shlex
 
-    script = f"sleep {delay}; printf '%s\\n' '- 2026-01-01T00:00:00Z  create  instance=test.f315.concurrent' >> {shlex.quote(str(ledger))}"
-    return subprocess.Popen(["bash", "-c", script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cond = "[ " + " -o ".join(f"-e {shlex.quote(str(p))}" for p in start_events) + " ]"
+    at = ledger.with_name("writer.at")
+    script = (
+        f"hit=1\n"
+        f"for _ in $(seq 1 {int(max_polls)}); do\n"
+        f"  if {cond}; then hit=0; break; fi\n"
+        f"  sleep {poll_s!r}\n"
+        f"done\n"
+        f"if [ $hit -ne 0 ]; then echo 'WRITER_EVENT_TIMEOUT: no test file started within the bounded wait' >&2; exit 3; fi\n"
+        f"date +%s.%N > {shlex.quote(str(at))}\n"
+        f"printf '%s\\n' '- 2026-01-01T00:00:00Z  create  instance=test.f315.concurrent' >> {shlex.quote(str(ledger))}\n"
+    )
+    return subprocess.Popen(["bash", "-c", script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
 
-def test_e_parallel_guard_with_sandbox_is_informational_even_when_real_root_changes(tmp_path):
+def _wait_writer(writer: subprocess.Popen, ledger: Path) -> float:
+    """等他方落笔: 事件已到且已写入(退出码 0)才放行, 返回落笔时刻(ledger 同目录 writer.at)。"""
+    _, err = writer.communicate(timeout=30)
+    assert writer.returncode == 0, f"外部写入者未在界内等到测试开始事件: rc={writer.returncode} {err.strip()}"
+    return float(ledger.with_name("writer.at").read_text(encoding="utf-8").strip())
+
+
+def _assert_write_inside_round(tl: Path, wrote_at: float) -> None:
+    """落笔时刻须晚于「整轮前」快照(执行器在任何文件派发前拍: ≥ 最早的 start)且早于「整轮后」快照(全部文件结束后拍: < 最晚的 end)。"""
+    starts = [float(p.read_text(encoding="utf-8")) for p in sorted(tl.glob("*.start"))]
+    ends = [float(p.read_text(encoding="utf-8")) for p in sorted(tl.glob("*.end"))]
+    assert len(starts) == len(ends) >= 1, (starts, ends)
+    assert min(starts) <= wrote_at < max(ends), {"wrote_at": wrote_at, "starts": starts, "ends": ends}
+
+
+def _assert_sandbox_guard_is_informational(tmp_path, *, runner_start_delay: float) -> None:
+    """沙箱生效 + 并发: 整轮期间他方写「真实」治理根 = 只列不判红。runner_start_delay > 0 = 人为延后运行器启动(验证不靠固定延时)。"""
     home, root = _fake_real_home(tmp_path)
     tl = tmp_path / "tl"
     repo = _product_repo(tmp_path, {n: _timeline_test(n, tl, 1.2) for n in ("test_a.py", "test_b.py")})
     ledger = root / "alpha" / "governance" / "enrollment_log.md"
-    writer = _spawn_external_writer(ledger, 0.6)  # 测试跑着的时候他方写了真实治理根
+    writer = _spawn_external_writer(ledger, [tl / f"{n}.start" for n in ("test_a.py", "test_b.py")])  # 他方: 等测试开跑后再写
     try:
+        if runner_start_delay:
+            time.sleep(runner_start_delay)
         rc, text = _run(repo, home, jobs=2)
     finally:
-        writer.wait(timeout=30)
+        wrote_at = _wait_writer(writer, ledger)
+    _assert_write_inside_round(tl, wrote_at)
     backend = _sandbox_or_skip(text)
     assert rc == 0, text
     assert ledger.read_text(encoding="utf-8").count("test.f315.concurrent") == 1
@@ -477,17 +512,27 @@ def test_e_parallel_guard_with_sandbox_is_informational_even_when_real_root_chan
     assert runall_discovery.failure_set(text, rc, RUNALL) == []
 
 
+def test_e_parallel_guard_with_sandbox_is_informational_even_when_real_root_changes(tmp_path):
+    _assert_sandbox_guard_is_informational(tmp_path, runner_start_delay=0.0)
+
+
+def test_e_parallel_guard_with_sandbox_survives_delayed_runner_start(tmp_path):
+    """反证(AIPOS-F329): 运行器晚 2s 才启动(> 旧的 0.6s 固定延时), 他方写入仍落在整轮内 → 仍为「[1-9] 处(不判红)」。"""
+    _assert_sandbox_guard_is_informational(tmp_path, runner_start_delay=2.0)
+
+
 def test_e_parallel_guard_without_sandbox_goes_red_and_points_to_jobs1(tmp_path):
     home, root = _fake_real_home(tmp_path)
     tl = tmp_path / "tl"
     files = {n: _timeline_test(n, tl, 1.2) for n in ("test_a.py", "test_b.py")}
     ledger = root / "alpha" / "governance" / "enrollment_log.md"
     repo = _product_repo(tmp_path / "dirty", files)
-    writer = _spawn_external_writer(ledger, 0.6)
+    writer = _spawn_external_writer(ledger, [tl / f"{n}.start" for n in ("test_a.py", "test_b.py")])
     try:
         rc, text = _run(repo, home, jobs=2, mode="none")
     finally:
-        writer.wait(timeout=30)
+        wrote_at = _wait_writer(writer, ledger)
+    _assert_write_inside_round(tl, wrote_at)
     assert rc == 1, text
     assert re.search(r"^\[runall_discovery\] 真实治理根守卫汇总\(无沙箱, 并发 jobs=2, 整轮前后各一次快照\): 整轮前后变动 [1-9]\d* 处 → 红: "
                      r"并发下无法归因到单文件\(--jobs 1 串行 = 每文件快照 \+ 单独重跑归因\)$", text, re.M), text

@@ -20,7 +20,14 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CJK_RE = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
+# Fixed clock for the pure-API cases (both sides of those calls pass ``now=NOW`` explicitly).
+# AIPOS-F329: challenges that the CLI later confirms must be issued on the REAL clock - the CLI
+# confirm path reads the wall clock and the product TTL stays at 1h, so a fixed past ``now`` is a time bomb.
 NOW = datetime(2026, 12, 18, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _real_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -476,10 +483,11 @@ def test_d_challenge_ttl_is_one_hour(env: dict[str, Any]) -> None:
 def _pending_challenge(envd: dict[str, Any]) -> str:
     from tools.aipos_cli import owner_delegation as od
 
+    issued_at = _real_now()  # AIPOS-F329: same clock as the CLI confirm path (TTL unchanged)
     did = od.issue_delegation(envd["home"], delegate_instance=DELEGATE, projects=["alpha"], owner_intent_ref=INTENT,
-                              issuer_role="owner", dry_run=False, now=NOW)["delegation_id"]
+                              issuer_role="owner", dry_run=False, now=issued_at)["delegation_id"]
     req = od.issue_delegation(envd["home"], delegate_instance=DELEGATE, projects=["alpha", "beta"], owner_intent_ref=INTENT,
-                              issuer_role="lybra-advisor", issuer_instance=DELEGATE, delegation_id=did, dry_run=False, now=NOW)
+                              issuer_role="lybra-advisor", issuer_instance=DELEGATE, delegation_id=did, dry_run=False, now=issued_at)
     assert req["code"] == "TIER3_CHALLENGE_REQUIRED"
     return req["challenge_id"]
 

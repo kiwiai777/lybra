@@ -25,6 +25,10 @@ The test also verifies that active commands (overview, next, loop, etc.) still w
 
 import subprocess
 import sys
+from pathlib import Path
+
+# AIPOS-F329: run the CLI from the checkout this test file lives in (no machine-specific worktree path).
+REPO_ROOT = str(Path(__file__).resolve().parents[1])
 
 
 def test_removed_commands_not_in_help():
@@ -33,7 +37,7 @@ def test_removed_commands_not_in_help():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     help_text = result.stdout
 
@@ -89,7 +93,7 @@ def test_removed_commands_error_on_invocation():
             [sys.executable, "-m", "tools.aipos_cli.aipos_cli", cmd],
             capture_output=True,
             text=True,
-            cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+            cwd=REPO_ROOT,
         )
         # argparse should reject unknown commands with exit code 2
         assert result.returncode == 2, f"Command '{cmd}' should exit with code 2 (unknown command), got {result.returncode}"
@@ -104,7 +108,7 @@ def test_active_commands_still_work():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "overview", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, f"`lybra overview --help` should succeed, got: {result.stderr}"
     assert "overview" in result.stdout.lower()
@@ -114,7 +118,7 @@ def test_active_commands_still_work():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "next", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, f"`lybra next --help` should succeed, got: {result.stderr}"
     assert "next" in result.stdout.lower()
@@ -124,7 +128,7 @@ def test_active_commands_still_work():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "loop", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, f"`lybra loop --help` should succeed, got: {result.stderr}"
     assert "loop" in result.stdout.lower()
@@ -137,7 +141,7 @@ def test_board_replacement_commands_exist():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "overview", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, "`lybra overview` should exist as board replacement"
 
@@ -146,7 +150,7 @@ def test_board_replacement_commands_exist():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "audit", "dispatch", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, "`lybra audit dispatch` should exist as board approve replacement"
 
@@ -157,7 +161,7 @@ def test_next_step_replacement_exists():
         [sys.executable, "-m", "tools.aipos_cli.aipos_cli", "next", "--help"],
         capture_output=True,
         text=True,
-        cwd="/home/kiwi/projects/lybra/.worktrees/AIPOS-F324",
+        cwd=REPO_ROOT,
     )
     assert result.returncode == 0, "`lybra next` should exist as next-step replacement"
     assert "--task-id" in result.stdout, "`lybra next` should accept --task-id"

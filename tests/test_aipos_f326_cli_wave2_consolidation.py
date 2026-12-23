@@ -9,8 +9,10 @@ are available under their parent commands and route to the same handlers.
 import re
 import subprocess
 import sys
+from pathlib import Path
 
-WORKTREE = "/home/kiwi/projects/lybra/.worktrees/AIPOS-F326"
+# AIPOS-F329: run the CLI from the checkout this test file lives in (no machine-specific worktree path).
+WORKTREE = str(Path(__file__).resolve().parents[1])
 
 # 23 core top-level commands that MUST be visible in lybra --help
 CORE_VISIBLE_COMMANDS = {

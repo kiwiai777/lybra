@@ -84,7 +84,7 @@ def _stop_and_assert_clean(proc, conn: Path, env: dict[str, str]) -> str:
 # 件② (a)(b) 缺省 = 无看板; --no-board 兼容
 # ---------------------------------------------------------------------------
 
-def _assert_headless(conn: Path, board_port: int, mcp_port: int, proc, env: dict[str, str]) -> None:
+def _assert_headless(root: Path, conn: Path, board_port: int, mcp_port: int, proc, env: dict[str, str]) -> None:
     _wait_port(mcp_port, 30)
     code, payload = _probe_mcp_root(mcp_port)
     assert code == 404 and payload.get("error_code") == "NOT_FOUND", payload
@@ -93,7 +93,9 @@ def _assert_headless(conn: Path, board_port: int, mcp_port: int, proc, env: dict
     assert [p["name"] for p in state["processes"]] == ["mcp"]
     assert not any("web.board.app" in cmd for _pid, cmd in fixture_procs.tagged(proc))
     assert not _port_bound(board_port), "缺省无看板: 看板端口不得被占"
-    status = _run_cli(["serve", "--connection-json", str(conn), "status"], env=env)
+    # AIPOS-F329: `serve status` resolves the governance root fail-closed (cwd / env / station declaration);
+    # name this fixture's root explicitly so the check never depends on where the checkout lives.
+    status = _run_cli(["serve", "--workspace-root", str(root), "--connection-json", str(conn), "status"], env=env)
     assert status.returncode == 0 and "mcp pid" in status.stdout and "board pid" not in status.stdout, status.stdout
 
 
@@ -104,7 +106,7 @@ def test_serve_start_default_and_no_board_flag_are_headless_mcp_only(tmp_path: P
     board_port, mcp_port = _free_port(), _free_port()
     proc = _spawn(root, conn, board_port, mcp_port, extra_args=flags, env=env, stderr_path=tmp_path / "serve.err")
     try:
-        _assert_headless(conn, board_port, mcp_port, proc, env)
+        _assert_headless(root, conn, board_port, mcp_port, proc, env)
         err_text = _stop_and_assert_clean(proc, conn, env)
     finally:
         fixture_procs.reap(proc, settle=2)
@@ -425,7 +427,7 @@ def test_f_full_chain_smoke_on_temp_home(tmp_path: Path, monkeypatch: pytest.Mon
     (alpha / ".lybra").chmod(0o700)  # .lybra 权限过宽 = 门侧 BLOCK(既有校验)
     proc = _spawn(alpha, conn, board_port, mcp_port, extra_args=[], env=env, stderr_path=tmp_path / "serve.err")
     try:
-        _assert_headless(conn, board_port, mcp_port, proc, env)
+        _assert_headless(alpha, conn, board_port, mcp_port, proc, env)
         err_text = _stop_and_assert_clean(proc, conn, env)
     finally:
         fixture_procs.reap(proc, settle=2)
