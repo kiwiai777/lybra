@@ -380,7 +380,9 @@ def test_ratchet_single_implementations_and_declarations():
     readers = {f for f, t in code.items() if re.search(r"""\.get\(["']return_summary_source["']\)""", t)}
     assert readers == {"tools/aipos_cli/workspace_config.py"}, readers
     ingest = code["tools/aipos_cli/artifact_ingest.py"]
-    assert "extract_return_summary_text(content, summary_source)" in ingest and "return_summary_source(workspace_root)" in ingest
+    # AIPOS-F329 件⑤: artifact ingest 不再自调解析, 改读推导核就绪视图 return_summary_status(内部 = 同一解析 + 读取口), 两处判定合一
+    assert "return_summary_status(workspace_root, task_id)" in ingest and "return_summary_source(workspace_root)" in ingest
+    assert "extract_return_summary_text(content, source)" in code["tools/aipos_cli/next_resolver.py"]
     decl = load_schema("transitions")["artifact_ingest"]["return"]["summary_source"]
     assert decl["frontmatter_keys"] == [] and decl["section_markers"] == ["一句话结论", "## 一句话"]
     pj = load_schema("config")["configuration_sources"]["project_json"]["schema"]["return_summary_source"]

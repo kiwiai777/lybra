@@ -1283,7 +1283,6 @@ def _validate_task_artifact(
         _check_verdict_artifact,
         _find_task_in_queue,
         _read_frontmatter,
-        extract_return_summary_text,
         find_return_artifact,
         finalize_task_id_for,
         invalid_finalization_frontmatter,
@@ -1443,8 +1442,8 @@ def _validate_task_artifact(
             out["category"], out["reasons"] = "INGEST_RETURN_UNREADABLE", [f"{path}: {exc}"]
             return out
         # AIPOS-F148 件②: 摘要来源读声明(transitions artifact_ingest.return.summary_source + 项目 return_summary_source,
-        # 唯一读取口 workspace_config.return_summary_source), 与推导核就绪判据同一解析 extract_return_summary_text; 拒因同一文案
-        from tools.aipos_cli.next_resolver import return_summary_missing_text
+        # 唯一读取口 workspace_config.return_summary_source), 拒因同一文案; 摘要解析同走 next_resolver 唯一视图(见下)
+        from tools.aipos_cli.next_resolver import return_summary_missing_text, return_summary_status
         from tools.aipos_cli.workspace_config import ReturnSummarySourceError, return_summary_source
 
         try:
@@ -1453,17 +1452,12 @@ def _validate_task_artifact(
             out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [
                 f"{path}: 本项目 Return 摘要来源声明不可用(fail-closed): {exc}。出口: lybra project set-return-summary 重新声明"]
             return out
-        # AIPOS-F327 件②: outcome=blocked 且 frontmatter summary 非空时, 正文缺「一句话结论」不报 INGEST_SUMMARY_MISSING
-        # (阻塞稿的摘要在 frontmatter, 不误导去补正文把阻塞稿当正常交回); 绝不将 blocked 误判为成功交付
-        _body_summary = extract_return_summary_text(content, summary_source)
-        if not _body_summary:
-            from tools.aipos_cli.next_resolver import _is_placeholder_value as _is_ph
-            _fm_summary = str(fm.get("summary") or "").strip()
-            if outcome_value == "blocked" and _fm_summary and not _is_ph(_fm_summary):
-                pass  # blocked + frontmatter summary 非空 = 跳过正文摘要校验
-            else:
-                out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [return_summary_missing_text(path, summary_source)]
-                return out
+        # AIPOS-F329 件⑤: 摘要是否可取 = next_resolver.return_summary_status 唯一判定(声明来源 → 取不到时 outcome=blocked 且 frontmatter
+        # summary 非空非占位亦可), 与推导核就绪判定 / session_control 就绪视图同读; 原 F327 在此另写的一份回退已删。
+        # blocked 只是放行摘要, 绝不将 blocked 误判为成功交付(交回记录 outcome=blocked → 推导核派生 block 转移, 不派审 / 不合入 / 不结案)
+        if return_summary_status(workspace_root, task_id)["summary"] is None:
+            out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [return_summary_missing_text(path, summary_source)]
+            return out
         # AIPOS-F215 件①(gap #219): 正文仍有占位 = 拒(判定唯一实现 validation_common.report_body_placeholders, 审计报告同判)
         unfilled = report_placeholder_refusal(content, path, "return")
         if unfilled is not None:

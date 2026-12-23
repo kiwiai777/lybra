@@ -2713,10 +2713,23 @@ def _read_task_records(workspace_root: Path, task_id: str) -> dict[str, Any]:
     return result
 
 
+def blocked_return_summary(report_frontmatter: dict[str, Any] | None) -> str | None:
+    """AIPOS-F329 件⑤(唯一判定源; 经 return_summary_status 供就绪判定 / 摘要提取 / session_control 就绪视图 / artifact ingest 共用):
+    交回报告 outcome 显式为 blocked 且值合法(判定唯一 report_return_outcome)、frontmatter summary 非空非占位 → 返回该摘要
+    (阻塞稿的摘要在 frontmatter, 正文无「一句话结论」不算缺); 其余(outcome 缺省 / done / 非法值, summary 空或占位)= None,
+    维持既有拒绝, 不放宽。"""
+    outcome, declared, problem = report_return_outcome(report_frontmatter)
+    if outcome != "blocked" or not declared or problem:
+        return None
+    summary = str((report_frontmatter or {}).get("summary") or "").strip()
+    return None if _is_placeholder_value(summary) else summary
+
+
 def _check_return_artifact(workspace_root: Path, task_id: str) -> bool:
     """执行体产物就绪判据(唯一): 路径读 transitions N2.artifact.location; 存在且摘要可取
     (AIPOS-F148 件②: 摘要来源读声明 transitions artifact_ingest.return.summary_source + 项目覆盖, 缺省 =「一句话结论」节非
-    `(待填写` 占位)才算。骨架由 claim 创建(N1.return_skeleton), 不是交回。"""
+    `(待填写` 占位)才算; AIPOS-F329 件⑤: outcome=blocked 且 frontmatter summary 非空非占位亦可取, 判定唯一 return_summary_status)。
+    骨架由 claim 创建(N1.return_skeleton), 不是交回。"""
     path = _return_artifact_path(workspace_root, task_id)
     if not path.is_file():
         return False
@@ -2727,7 +2740,8 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
     """AIPOS-F148 件②: 执行体 Return 的摘要就绪视图(推导核「不就绪说清缺什么」与 artifact ingest 拒因同源)。
 
     返回 {path, exists, summary, source, submitted, missing, error}:
-      summary   = extract_return_summary_text(内容, 本项目摘要来源)(None = 取不到);
+      summary   = extract_return_summary_text(内容, 本项目摘要来源)(None = 取不到) → 取不到时 outcome 显式 blocked 且 frontmatter summary
+                  非空非占位 = 该值(AIPOS-F329 件⑤, 判定唯一 blocked_return_summary; 错误 / 占位 / 非法 outcome 不放宽);
       submitted = 必填 frontmatter(required_frontmatter)均已填实值(= 执行体已自认交回, 骨架不算);
       missing   = 摘要取不到时的原文(所查 frontmatter 键 + 正文节标记 + 补法); error = 摘要来源声明不合 / 文件读不出的原文。"""
     from tools.aipos_cli.workspace_config import ReturnSummarySourceError, return_summary_source
@@ -2750,15 +2764,20 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
         out["error"] = f"{path} 读不出: {exc}"
         return out
     out["summary"] = extract_return_summary_text(content, source)
+    from tools.aipos_cli.frontmatter import FrontmatterReadError
+
+    try:
+        report_fm = _read_frontmatter(path, allow_missing_block=True)
+    except FrontmatterReadError:
+        report_fm = None  # frontmatter 读不出 = 不能断定已交 / 不能断定 blocked(推导核交回步另按 F100 件② 判 frontmatter_unreadable)
+    if out["summary"] is None and report_fm is not None:
+        # AIPOS-F329 件⑤: 声明来源取不到时, outcome=blocked(显式合法)且 frontmatter summary 非空非占位 = 可用其作摘要(判定唯一
+        # blocked_return_summary); 推导核就绪判定 / 摘要提取 / session_control 就绪视图 / artifact ingest 都经此一处, 不另写回退
+        out["summary"] = blocked_return_summary(report_fm)
+    if report_fm is not None:
+        out["submitted"] = not missing_return_frontmatter(report_fm, governance=card_report_is_governance(workspace_root, task_id))
     if out["summary"] is None:
         out["missing"] = return_summary_missing_text(path, source)
-        from tools.aipos_cli.frontmatter import FrontmatterReadError
-
-        try:
-            out["submitted"] = not missing_return_frontmatter(_read_frontmatter(path, allow_missing_block=True),
-                                                              governance=card_report_is_governance(workspace_root, task_id))
-        except FrontmatterReadError:
-            out["submitted"] = False  # frontmatter 读不出 = 不能断定已交(推导核交回步另按 F100 件② 判 frontmatter_unreadable)
     return out
 
 
@@ -2830,6 +2849,18 @@ def _extract_return_summary(workspace_root: Path, task_id: str) -> str | None:
     return status["summary"]
 
 
+def _markdown_body_lines(content: str) -> list[str]:
+    """节标记只在正文找(AIPOS-F329 件⑤反例): 开头 frontmatter 块(首行 --- 到下一 --- 行)整个去掉——frontmatter 里的值自身可含标记文字
+    (如 summary: (待填写一句话结论)), 不去块会把其后的 frontmatter 行 / 标题当成摘要, 占位稿就这样混过就绪判定。块未闭合 = 无正文。"""
+    lines = content.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return lines
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            return lines[index + 1:]
+    return []
+
+
 def extract_return_summary_text(content: str, source: dict[str, Any] | None = None, *, paragraph: bool = False) -> str | None:
     """从 Return 提取一句话结论(唯一解析; 推导核就绪判据 / 交回步 / artifact ingest / 审计报告 findings_summary 共用)。骨架占位 → None。
 
@@ -2854,7 +2885,7 @@ def extract_return_summary_text(content: str, source: dict[str, Any] | None = No
     markers = [str(m) for m in (source.get("section_markers") or [])]
     if not markers:
         return None
-    lines = content.split("\n")
+    lines = _markdown_body_lines(content)
     in_summary_section = False
     for pos, line in enumerate(lines):
         if any(marker in line for marker in markers):
@@ -6804,17 +6835,9 @@ def _derive_next_step(
 
         # 有 RETURN.md 但还没 return 记录 → 交回工作(N2)
         if has_return_artifact:
-            # 第4轮③: 从 RETURN.md 提取 result_summary
+            # 第4轮③: 从 RETURN.md 提取 result_summary(AIPOS-F329 件⑤: outcome=blocked 的 frontmatter 摘要回退已在 return_summary_status
+            # 唯一判定, 此处不再另写——原 F327 回退落在本分支内, 而就绪判据先于它要求摘要可取, 从未走到)
             result_summary = _extract_return_summary(workspace_root, task_id)
-            # AIPOS-F327 件②: outcome=blocked 且 frontmatter summary 非空时, 正文缺「一句话结论」不卡推导
-            if not result_summary:
-                _ret_path = _return_artifact_path(workspace_root, task_id)
-                _ret_fm = _read_frontmatter(_ret_path, allow_missing_block=True)
-                _ret_outcome, _ret_decl_ok, _ret_outcome_problem = report_return_outcome(_ret_fm)
-                _ret_fm_summary = str(_ret_fm.get("summary") or "").strip()
-                if (_ret_outcome == "blocked" and _ret_decl_ok and not _ret_outcome_problem
-                        and _ret_fm_summary and not _is_placeholder_value(_ret_fm_summary)):
-                    result_summary = _ret_fm_summary
             if not result_summary:
                 # RETURN.md 存在但无法提取一句话结论,fail-closed
                 return {
