@@ -1699,6 +1699,8 @@ def _project_authorization_cli(args: argparse.Namespace, home: Path | None) -> i
             print(f"project grant {cmd} 预演 via {gp['gate_url']} (credential {args.token_role} {gp['credential_fingerprint']}) → {root}")
             for pv in gp["previews"]:
                 print(f"  {pv['policy_id']}: verdict={pv['verdict']} error_code={pv['error_code']}")
+                if pv.get("alternative_delegation_id"):  # AIPOS-F330 件③: 指定的委托不够用而另一份够用
+                    print(f"  {pv['message']}", file=sys.stderr)
                 for item in pv.get("planned_writes") or []:
                     print(f"  将写 {item.get('path')}")
                 for reason in pv.get("blocking_reasons") or []:
@@ -3112,7 +3114,7 @@ def build_parser() -> argparse.ArgumentParser:
     roles_enroll_code_parser.add_argument("--actor", default=None, help="AIPOS-F157: signing instance — the gate credential is taken from this instance's entry in connection.json (per-instance selection, AIPOS-F134/F154); required when the token role has two or more instances")
     roles_enroll_code_parser.add_argument("--owner-authorization-ref", help="Reference to owner authorization for this enrollment")
     roles_enroll_code_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
-    roles_enroll_code_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    roles_enroll_code_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id (AIPOS-F330: usually omit it; the product then picks the delegation in force that covers the project and op; when given, only that delegation is used)")
     roles_enroll_code_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     roles_enroll_code_parser.add_argument("--reason", default="", help="Reason for generating this enrollment code")
     roles_enroll_code_parser.add_argument("--json", action="store_true", help="Output JSON")
@@ -3651,7 +3653,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                          "\"*\"); also names the project when the positional name is omitted (both given = must match). "
                                                          "Default: the gate's existing inference")
         sub.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
-        sub.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+        sub.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id (AIPOS-F330: usually omit it; the product then picks the delegation in force that covers the project and op; when given, only that delegation is used)")
         sub.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
 
     def _auth_scope(sub: argparse.ArgumentParser, *, allow_clear_expiry: bool = False) -> None:
@@ -3733,7 +3735,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                       "\"*\"); without --workspace-root the envelope lands in that project's governance root "
                                                                       "(<home>/<project>; a conflicting current governance root is refused). Default: the gate's existing inference")
     envelope_mint_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
-    envelope_mint_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    envelope_mint_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id (AIPOS-F330: usually omit it; the product then picks the delegation in force that covers the project and op; when given, only that delegation is used)")
     envelope_mint_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     envelope_mint_mode = envelope_mint_parser.add_mutually_exclusive_group(required=True)
     envelope_mint_mode.add_argument("--dry-run", action="store_true", help="Preview without writing (same writer and same criteria as --confirm)")
@@ -3991,7 +3993,7 @@ def build_parser() -> argparse.ArgumentParser:
                                      help="AIPOS-F170: 转达裁决的顾问实例(Owner 本人直接敲写 owner); 必填")
     owner_decide_parser.add_argument("--owner-words", default=None, metavar="TEXT", help="AIPOS-F170: Owner 原话摘要(单行); 必填")
     owner_decide_parser.add_argument("--owner-intent-ref", default=None, metavar="TEXT", help="AIPOS-F303: Owner intent summary (required on lybra-advisor delegated path; checked by credential_guard)")
-    owner_decide_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id")
+    owner_decide_parser.add_argument("--delegation-id", default=None, help="AIPOS-F303: Optional explicit Owner delegation id (AIPOS-F330: usually omit it; the product then picks the delegation in force that covers the project and op; when given, only that delegation is used)")
     owner_decide_parser.add_argument("--challenge-id", default=None, help="AIPOS-F303: Optional confirmed Tier3 challenge id")
     owner_decide_parser.add_argument("--note", default=None, help="裁决备注(顾问侧原样显示)")
     owner_decide_parser.add_argument("--home-root", help="home 根; 缺省 = resolve_home_root 同一优先级梯")

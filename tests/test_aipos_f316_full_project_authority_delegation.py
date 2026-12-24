@@ -337,12 +337,6 @@ def test_a2_explicit_ops_grant_and_zero_regression_without_it(env: dict[str, Any
     from tools.aipos_cli.owner_delegation import show_delegation
     from tools.mcp_server import tools as gate
 
-    # explicit --ops grant (not the flag) is equivalent for the granted op only
-    rc, rep = _issue_via_cli(env, ["--ops", "grant_sign", "--ops", "grant_open_forbidden_zone"])
-    assert rc == 0, rep
-    did_grant = rep["result"]["delegation_id"]
-    assert rep["result"]["record"]["allowed_ops"] == ["grant_sign", "grant_open_forbidden_zone"]
-
     # a default delegation (no grant) keeps the Tier3 challenge (zero regression)
     rc, rep2 = _issue_via_cli(env, [])
     assert rc == 0, rep2
@@ -353,6 +347,15 @@ def test_a2_explicit_ops_grant_and_zero_regression_without_it(env: dict[str, Any
         payload = _grant_payload(env, "grant-plain-1", ["production"])
         denied = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run({**payload, "delegation_id": did_plain}))
         assert not denied.get("ok") and denied.get("error_code") == "TIER3_CHALLENGE_REQUIRED", denied
+
+    # (AIPOS-F330: issued after the plain-only case; with this one in force the plain one no longer mints a challenge)
+    # explicit --ops grant (not the flag) is equivalent for the granted op only
+    rc, rep = _issue_via_cli(env, ["--ops", "grant_sign", "--ops", "grant_open_forbidden_zone"])
+    assert rc == 0, rep
+    did_grant = rep["result"]["delegation_id"]
+    assert rep["result"]["record"]["allowed_ops"] == ["grant_sign", "grant_open_forbidden_zone"]
+
+    with gate.request_capability_scope(dict(ADVISOR_CAP)):
         allowed = _parse_mcp_result(gate.lybra_owner_decision_record_dry_run({**payload, "decision_id": "grant-grant-1", "delegation_id": did_grant}))
         assert allowed.get("ok") and allowed.get("dry_run_token"), allowed
     assert _challenge_files(env["home"]) == [f"{denied['challenge_id']}.md"]

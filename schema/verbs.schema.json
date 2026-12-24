@@ -11758,7 +11758,7 @@
         "owner_grantable_tier3": [
           "grant_open_forbidden_zone"
         ],
-        "owner_grantable_tier3_note": "AIPOS-F316 件①: Owner(门侧 is_owner_credential)签发 / 修订委托时可显式写进 allowed_ops 的 Tier3 op 子集(须同时列在 ops.tier3)。受托持有效委托且 allowed_ops 含该 op → check_delegated_op 直接放行(tier=delegated_tier3, 不造挑战, 三要素追溯 delegate_actor / owner_intent_ref / delegation_id 照写); 未显式授予 = 仍走 Tier3 一次性挑战(零回归)。非 Owner(受托顾问扩权申请)带该 op = DELEGATION_TIER3_OP_OWNER_ONLY, 不建挑战; 不在 ops.tier1_2 ∪ owner_grantable_tier3 的 op = DELEGATION_OP_NOT_ALLOWED(不变)。其它 Tier3 op(delegation_expand / owner_credential_* / safety_override)不可授予。"
+        "owner_grantable_tier3_note": "AIPOS-F316 件①: Owner(门侧 is_owner_credential)签发 / 修订委托时可显式写进 allowed_ops 的 Tier3 op 子集(须同时列在 ops.tier3)。受托持有效委托且 allowed_ops 含该 op → check_delegated_op 直接放行(tier=delegated_tier3, 不造挑战, 三要素追溯 delegate_actor / owner_intent_ref / delegation_id 照写); 名下没有任何一份有效委托显式授予 = 仍走 Tier3 一次性挑战(AIPOS-F330: 选择规则见 selection)。非 Owner(受托顾问扩权申请)带该 op = DELEGATION_TIER3_OP_OWNER_ONLY, 不建挑战; 不在 ops.tier1_2 ∪ owner_grantable_tier3 的 op = DELEGATION_OP_NOT_ALLOWED(不变)。其它 Tier3 op(delegation_expand / owner_credential_* / safety_override)不可授予。"
       },
       "full_project_authority": {
         "description": "AIPOS-F316 件①: `lybra owner delegate issue --delegate <实例> --projects <项目|*> --owner-intent-ref <意图> --full-project-authority` = allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(与 --ops 互斥 = 用法错 exit 2; --projects 仍须显式给出, 可给 *); 缺省(不给该旗标 / 不给 --ops grant_open_forbidden_zone)= 仅 Tier1/2, 开放禁区仍 Tier3 挑战。同一旗标也挂在 `lybra owner delegate rebind`(返工 F-2): 新委托 allowed_ops 同样一键置为全集, 其余字段照旧继承旧委托(不给 = 继承旧 ops, 零回归), 同一实现不另开。",
@@ -11783,7 +11783,7 @@
         "lybra_owner_delegation_rebind_confirm": "AIPOS-F306 件③: 落改绑 = 撤销旧委托 + 签发新委托(rebound_from 记旧 ID; 单一实现 rebind_delegation)"
       },
       "driver_delegation": {
-        "description": "AIPOS-F306 件①②: 受托代位驱动判定与追溯的单源声明——驱动方实例属 roles.schema driver.fallback_driver_roles(lybra-advisor)时, 代位驱动(lybra loop / lybra session continue)以有效 Owner 委托(覆盖目标项目 + op project_advance)为授权依据; 委托档自身的 owner_intent_ref 即三要素意图来源(代位路径不另设意图参数); 委托任一不符 = fail-closed 零写入。项目顾问直驱不经本判定(行为与记录不变)。",
+        "description": "AIPOS-F306 件①②: 受托代位驱动判定与追溯的单源声明——驱动方实例属 roles.schema driver.fallback_driver_roles(lybra-advisor)时, 代位驱动(lybra loop / lybra session continue)以有效 Owner 委托(覆盖目标项目 + op project_advance)为授权依据; 委托档自身的 owner_intent_ref 即三要素意图来源(代位路径不另设意图参数); 委托任一不符 = fail-closed 零写入。项目顾问直驱不经本判定(行为与记录不变)。 AIPOS-F330: 名下多份委托时按 op project_advance 经同一选择函数选(见 selection)。",
         "single_implementation": "tools/aipos_cli/owner_delegation.resolve_driver_delegation",
         "op": "project_advance",
         "modes": [
@@ -11803,6 +11803,37 @@
         "direct_mode_note": "项目顾问直驱(role_class == driver.role_class): 不读委托, 不写 trace 键, 记录与 F306 前逐字相同",
         "delegated_mode": "delegated_master_advancer",
         "delegated_mode_note": "受托代位(lybra-advisor + 有效委托): 记录 / 回执写 driver_mode + delegation_id, session continue 的 authorization_ref = 委托 ID"
+      },
+      "selection": {
+        "description": "AIPOS-F330: 同一受托实例名下有多份委托时选哪一份的单源声明(只决定「用哪一份」与提示, 不改任何一份自身的权限 / Tier / 挑战规则)。一次放行只完整依据一份委托, 不跨委托拼项目与操作; 追溯里的 delegation_id = 实际放行所依据的那一份。",
+        "single_implementation": "tools/aipos_cli/owner_delegation._select_delegation",
+        "op_normalization": "先归一化再选择(唯一实现 owner_delegation.normalize_delegated_op): grant 类 op 带非空 zones_open = grant_open_forbidden_zone",
+        "automatic": "未给 delegation_id 且未给 challenge_id: 合格 = status active + 未到期 + 覆盖项目 + 可直接放行该 op(Tier1/2 在 allowed_ops 内, 或 Owner 显式授予的 ops.owner_grantable_tier3); 多份合格取 issued_at 最新, 同秒按 delegation_id 升序, 不依赖目录遍历顺序",
+        "refusal_order": [
+          "有效且覆盖项目(缺 op / Tier3 未授予; Tier3 挑战绑到其中最新一份)",
+          "有效但不覆盖项目",
+          "已到期 / 到期值读不出",
+          "已撤销 / 非 active"
+        ],
+        "refusal_order_note": "无合格委托时拒因取名次最前的一份, 同级取最新",
+        "explicit": "给 delegation_id = 只用这一份, 绝不静默改用别的; 两跳确认继续钉住预演选定的 ID 并重核, 期间被撤销 = 拒",
+        "by_challenge": "只给 challenge_id = 用该挑战绑定的委托并必须通过挑战校验(归属 / 状态 / 时限 / 修订号 / 参数 / 一次性); 挑战不存在 = CHALLENGE_INVALID, 不属于本受托方或未绑委托 = CHALLENGE_PARAMS_MISMATCH",
+        "unreadable_expiry": "expires_at 读不出 = 该份不合格(DELEGATION_EXPIRES_AT_INVALID, 带其 delegation_id 与原值), 不影响其余委托; 空值 = 长期有效",
+        "alternative_fields": [
+          "alternative_delegation_id",
+          "alternative_delegation_hint"
+        ],
+        "alternative_note": "显式指定(或挑战绑定)的委托被拒, 而同一受托方另有一份可直接放行 → 拒绝结果附上述两字段并写进 message; 指定的委托只是未获授该 Tier3 op 时, 拒码为 DELEGATION_OP_NOT_ALLOWED 且不造挑战。只提示同一受托方名下的委托; 无替代 = 行为不变",
+        "coexisting_field": "coexisting_delegations",
+        "coexisting_item_fields": [
+          "delegation_id",
+          "projects",
+          "expires_at",
+          "ops_only_in_existing",
+          "ops_only_in_new",
+          "revoke_command"
+        ],
+        "coexisting_note": "签发 / 修订 / 改绑的预演与确认结果列出同一受托实例名下、与新委托项目有交集且仍有效的其他委托(同 ID 修订不算); 只提示, 不自动撤销; 新委托不会收窄旧委托"
       },
       "rebind": {
         "description": "AIPOS-F306 件③: `lybra owner delegate rebind --from-delegation <旧ID> --to-instance <新lybra-advisor实例> --owner-intent-ref <原因>`(缺省预演零写入, --confirm 经门两跳) = 撤销旧委托 + 签发新委托(新档记 rebound_from=旧 ID, 继承旧档 projects / allowed_ops / expires_at, 显式参数可覆盖) + 新受托接入指引。只认 Owner 凭据(门侧 is_owner_credential; 核心实现再核一次, lybra-advisor 自改绑 = REBIND_REQUIRES_OWNER 零写入零撤销); 目标须 lybra-advisor 角色类; 新旧受托同实例 = REBIND_SAME_INSTANCE; --no-revoke-old = 只签新不撤旧。--full-project-authority(AIPOS-F316, 与 --ops 互斥 = 用法错 exit 2)= 新委托 allowed_ops 一键置为 ops.tier1_2 ∪ ops.owner_grantable_tier3(新受托开禁区免 Tier3 挑战; Owner-only 不变, 门侧与核心实现仍核 Owner); --ops 亦可显式列 Owner 可授予 Tier3 op。凭据永不落指引(只按名引用)。",
@@ -11914,7 +11945,12 @@
           "gate_unreachable": "门不可达（{gate_url}）：{error}；授权写入只经门，未做本地自断。撤销委托可离线：lybra owner delegate revoke。",
           "gate_confirmed": "门已确认并落盘。",
           "tier3_preview_no_challenge": "Tier3 操作 {op} 需 Owner 挑战确认；预演不造挑战，加 --confirm 经门申请。",
-          "challenge_next": "下一步由 Owner 确认挑战：{confirm_command}"
+          "challenge_next": "下一步由 Owner 确认挑战：{confirm_command}",
+          "alternative_delegation_hint": "你名下的委托 {delegation_id} 有效且可直接放行 {op}（项目 {project}）：改用 --delegation-id {delegation_id}，或省略 --delegation-id 由产品自动匹配（两种方式都不要带 --challenge-id），然后重新预演；无需 Owner 另行确认。",
+          "delegation_expiry_unreadable": "委托 {delegation_id} 的到期时间无法解析（{value}），按不合格处理，拒绝代理执行；请 Owner 撤销该委托后重新签发。",
+          "coexisting_notice": "注意：{delegate} 名下还有 {count} 份与本委托项目有交集且仍有效的委托。新委托不会收窄旧委托，旧委托在撤销前仍然有效；若本意是收紧权限，必须撤销旧委托：",
+          "coexisting_item": "- {delegation_id}（项目 {projects}；到期 {expires_at}；仅旧委托有的操作：{only_existing}；仅新委托有的操作：{only_new}）撤销命令：{revoke_command}",
+          "coexisting_revoke_cmd": "lybra owner delegate revoke {delegation_id} --home-root {home_root}"
         },
         "en": {
           "DELEGATION_NOT_FOUND": "No active Owner delegation found for {delegate}.",
@@ -11969,7 +12005,12 @@
           "gate_unreachable": "Gate unreachable ({gate_url}): {error}; authorizing writes go through the gate only, nothing was self-asserted locally. Revoking a delegation works offline: lybra owner delegate revoke.",
           "gate_confirmed": "Confirmed and written via the gate.",
           "tier3_preview_no_challenge": "Tier3 op {op} requires an Owner challenge; the preview creates none — pass --confirm to request one via the gate.",
-          "challenge_next": "Next step, Owner confirms the challenge: {confirm_command}"
+          "challenge_next": "Next step, Owner confirms the challenge: {confirm_command}",
+          "alternative_delegation_hint": "Your delegation {delegation_id} is in force and directly allows {op} (project {project}): pass --delegation-id {delegation_id}, or omit --delegation-id to let the product match automatically (drop --challenge-id either way), then run the preview again; no further Owner confirmation is needed.",
+          "delegation_expiry_unreadable": "The expiry of delegation {delegation_id} cannot be parsed ({value}); it is treated as not in force and the operation is refused. Ask the Owner to revoke it and issue a new one.",
+          "coexisting_notice": "Note: {delegate} still holds {count} other delegation(s) in force whose projects overlap with this one. A new delegation does not narrow an older one: the older one stays in force until it is revoked. If you meant to tighten permissions, revoke the older one(s):",
+          "coexisting_item": "- {delegation_id} (projects {projects}; expires {expires_at}; ops only in the existing one: {only_existing}; ops only in the new one: {only_new}) revoke: {revoke_command}",
+          "coexisting_revoke_cmd": "lybra owner delegate revoke {delegation_id} --home-root {home_root}"
         }
       }
     },

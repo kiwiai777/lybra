@@ -258,6 +258,9 @@ def mint_preview_via_gate(
             if dry.get("error_code") == "TIER3_CHALLENGE_REQUIRED" and dry.get("challenge_id"):
                 report["challenge"] = {k: dry.get(k) for k in ("challenge_id", "confirm_command", "op", "delegation_id") if dry.get(k)}
                 entry["challenge"] = report["challenge"]
+            for key in ("alternative_delegation_id", "alternative_delegation_hint"):  # AIPOS-F330 件③
+                if dry.get(key):
+                    entry[key] = dry[key]
             report["previews"].append(entry)
     except GateError as exc:
         report["error"] = f"门调用失败: {exc}(预演未触写; 门不可达时受托顾问无法预演, 不可本地自断)"
