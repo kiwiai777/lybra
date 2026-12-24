@@ -11818,7 +11818,7 @@
         "refusal_order_note": "无合格委托时拒因取名次最前的一份, 同级取最新",
         "explicit": "给 delegation_id = 只用这一份, 绝不静默改用别的; 两跳确认继续钉住预演选定的 ID 并重核, 期间被撤销 = 拒",
         "by_challenge": "只给 challenge_id = 用该挑战绑定的委托并必须通过挑战校验(归属 / 状态 / 时限 / 修订号 / 参数 / 一次性); 挑战不存在 = CHALLENGE_INVALID, 不属于本受托方或未绑委托 = CHALLENGE_PARAMS_MISMATCH",
-        "unreadable_expiry": "expires_at 读不出 = 该份不合格(DELEGATION_EXPIRES_AT_INVALID, 带其 delegation_id 与原值), 不影响其余委托; 空值 = 长期有效",
+        "unreadable_expiry": "expires_at 读不出 = 该份不合格(DELEGATION_EXPIRES_AT_INVALID, 带其 delegation_id 与原值), 不影响其余委托; 最新修订整档读不出 = 同样不合格, 不得退回上一修订放行; 空值 = 长期有效",
         "alternative_fields": [
           "alternative_delegation_id",
           "alternative_delegation_hint"

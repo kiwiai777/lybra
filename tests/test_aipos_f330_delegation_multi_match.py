@@ -261,6 +261,17 @@ def test_unreadable_expiry_is_refused_and_isolated(tmp_path: Path, raw: str) -> 
     assert [c["delegation_id"] for c in listed["coexisting_delegations"]] == [good]
 
 
+def test_unreadable_latest_revision_never_falls_back_to_the_previous_one(tmp_path: Path) -> None:
+    did = _issue(tmp_path, ["grant_sign"], EARLIER)
+    od.revoke_delegation(tmp_path, delegation_id=did, now=LATER)
+    _set_expiry(tmp_path, did, "[broken")  # the whole revoking revision no longer parses
+    res = _check(tmp_path, "grant_sign")
+    assert not res["allowed"] and res["code"] == "DELEGATION_EXPIRES_AT_INVALID" and res["delegation_id"] == did
+    assert "r0002.md" in res["message"]
+    assert od.revoke_delegation(tmp_path, delegation_id=did, now=NOW)["ok"]  # the Owner can still revoke it for good
+    assert _check(tmp_path, "grant_sign")["code"] == "DELEGATION_REVOKED"
+
+
 def test_empty_expiry_is_still_open_ended(tmp_path: Path) -> None:
     did = _issue(tmp_path, ["grant_sign"], LATER)
     _set_expiry(tmp_path, did, "''")

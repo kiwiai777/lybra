@@ -292,6 +292,8 @@ def _read_delegation_revisions(deleg_dir: Path) -> list[dict[str, Any]]:
     for rev_num, path in revs:
         fm, _body, warns = parse_markdown_frontmatter(path.read_text(encoding="utf-8"))
         if not isinstance(fm, dict) or not fm:
+            if records:  # AIPOS-F330 件⑥: 更新的修订整档读不出(可能正是撤销 / 收窄)→ 标在上一修订上, 判定时不得据它放行
+                records[-1]["_unreadable_revision"] = f"{path.name}: {'; '.join(warns) or 'no frontmatter'}"
             continue
         rec = dict(fm)
         rec.setdefault("revision", rev_num)
@@ -820,6 +822,8 @@ def normalize_delegated_op(op: str | None, params: dict[str, Any] | None = None)
 
 def _delegation_expiry(rec: dict[str, Any]) -> tuple[datetime | None, str | None]:
     """AIPOS-F330 件⑥: 委托到期时刻 (时刻 | None = 长期有效, 读不出的原因 | None)。原因非空 = 坏档, 调用方一律按不合格处理。"""
+    if rec.get("_unreadable_revision"):
+        return None, str(rec["_unreadable_revision"])
     if "expires_at" not in rec:
         dropped = [w for w in (rec.get("_parse_warnings") or []) if "expires_at" in str(w)]
         if dropped:  # 值非法到解析器整键丢弃: 不得当成「空值 = 长期有效」
