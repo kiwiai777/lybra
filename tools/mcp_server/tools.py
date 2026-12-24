@@ -930,7 +930,12 @@ def _delegation_teaching_error(check_res: dict[str, Any]) -> dict[str, Any]:
         extra["delegation_id"] = check_res["delegation_id"]
     if check_res.get("op"):
         extra["op"] = check_res["op"]
-    next_step = (
+    # AIPOS-F330 件③: 同一受托方另有可直接放行的委托 = 原样带出, 并以它作下一步
+    alternative_hint = str(check_res.get("alternative_delegation_hint") or "")
+    if check_res.get("alternative_delegation_id"):
+        extra["alternative_delegation_id"] = check_res["alternative_delegation_id"]
+        extra["alternative_delegation_hint"] = alternative_hint
+    next_step = alternative_hint or (
         f"Ask the Owner to confirm challenge {check_res['challenge_id']} via `{check_res.get('confirm_command')}`, then retry with challenge_id."
         if code == "TIER3_CHALLENGE_REQUIRED" and check_res.get("challenge_id")
         else "Check delegation status (lybra owner delegate list) or ask the Owner to issue/confirm."
@@ -953,15 +958,15 @@ def _delegation_teaching_error(check_res: dict[str, Any]) -> dict[str, Any]:
 def _infer_owner_decision_delegated_op(args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     # AIPOS-F303A 返工 F-3: op 参数 = 完整 payload(不再只摘 action / authorization_id / zones_open), 摘要由库侧
     # normalize_challenge_params 规范化后绑定(hosts / lanes / drivers / harnesses / quota_mode 等任一变更 = CHALLENGE_PARAMS_MISMATCH)
+    from tools.aipos_cli.owner_delegation import normalize_delegated_op
+
     pa = args.get("project_authorization")
     if isinstance(pa, dict):
         action = str(pa.get("action") or "grant").strip().lower()
-        zones_open = list(pa.get("zones_open") or [])
         full_params = {"project_authorization": dict(pa)}
-        if zones_open:
-            return "grant_open_forbidden_zone", full_params
         op_map = {"grant": "grant_sign", "extend": "grant_extend", "upgrade": "grant_upgrade"}
-        return op_map.get(action, f"grant_{action}"), full_params
+        # AIPOS-F330 件①: 带禁区即升级的判定唯一在库侧
+        return normalize_delegated_op(op_map.get(action, f"grant_{action}"), full_params), full_params
     ap = args.get("autonomy_policy")
     if isinstance(ap, dict):
         return "envelope_mint", {"autonomy_policy": dict(ap)}
@@ -2327,6 +2332,7 @@ def lybra_owner_delegation_issue_dry_run(arguments: dict[str, Any] | None = None
             "preview": preview.get("preview"),
             "delegation_id": preview.get("delegation_id"),
             "revision": preview.get("revision"),
+            "coexisting_delegations": preview.get("coexisting_delegations"),
             "message": preview.get("message"),
             "dry_run_token": token,
             "dry_run_expires_at": expires_at,
@@ -2517,6 +2523,7 @@ def lybra_owner_delegation_rebind_dry_run(arguments: dict[str, Any] | None = Non
             "from_delegation": preview.get("from_delegation"),
             "to_instance": preview.get("to_instance"),
             "preview": preview.get("preview"),
+            "coexisting_delegations": preview.get("coexisting_delegations"),
             "message": preview.get("message"),
             "handoff": preview.get("handoff"),
             "dry_run_token": token,
