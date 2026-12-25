@@ -102,7 +102,7 @@ lybra draft publish --path 5_tasks/drafts/<卡ID小写>.md --actor <你的顾问
 "artifacts": [{"criterion": "<本卡 criteria 里的标准id>", "path_glob": "home.png", "kind": "screenshot"},
               {"criterion": "<标准id>", "path_glob": "steps.txt", "kind": "output"}]
 ```
-执行体把文件放进卡产物落点 `<return_root>/<卡ID>/artifacts/`(lybra = `task_cards/<卡ID>/artifacts/`), 交回 / 审计报告引用;
+执行体把文件放进本卡证据目录, 交回 / 审计报告引用;
 形不合(criterion 不在本卡 criteria / kind 不在 screenshot|output|report / glob 绝对路径或含 ..)= 拒 `CARD_ARTIFACTS_INVALID`。
 
 #### `lybra roadmap`(AIPOS-F171: 路线图声明与编辑)
@@ -195,7 +195,7 @@ lybra card render --task-id <卡ID> --harness pi --stdout            # 三行: �
 lybra card render --task-id <卡ID> --harness codex                  # Prompt.md + Plan.md 写入工作树根(.worktrees/<卡ID>)
 lybra card render --task-id <卡ID> --harness claude-code --out-dir <输出目录>   # CLAUDE.md 片段
 ```
-**落点全读声明**: 工作树=config.schema worktree_root; Return 落点=project.json `paths.return_root`(未声明缺省 task_cards; 另一常见形=5_tasks/records/returns); 分支=transitions N5.branch_integration。
+**落点全读声明**: 工作树=config.schema worktree_root; 卡的各类文件=`lybra project where --task-id <卡ID>`(唯一推导 file_layout); 分支=transitions N5.branch_integration。
 
 #### `lybra artifact ingest`(AIPOS-F78 件③ / F90 件②, 由 loop/next --run 触发, 非人用)
 **何时用**:排障——执行体/审计体说"写完了"但 loop 没动, 看产物入口为何拒。return/verdict 步的派生命令就是它(带 `--kind`)。
@@ -287,7 +287,7 @@ lybra loop --task-id <卡ID>
 # 可选参数全写形:
 lybra loop --task-id <卡ID> --envelope <信封ID> --actor <你的顾问实例> --max-steps 20 --max-wait 1800 --interval 15 --json
 ```
-**每轮**:`next` 推导 → 账务命令(claim/return/dispatch/verdict/finalize/close)先过 argparse 解析再经 `next --run` 同一执行体执行并重推导;agent 步(执行体/审计体在干活)只调 `agent watch --expect` 有界等待产物(落点读项目声明 project.json `paths.return_root`/`paths.verdict_root`, 未声明缺省=`task_cards/<卡ID>/RETURN.md` 与 `task_cards/<卡ID>R/RETURN.md|audit_report.md`, 骨架不算);closure 记录存在且治理已落账(该卡范围已提交并推送)即 exit 0——未落账则先执行推导核派生的 N6 落账步 `lybra governance-commit --task-id <卡ID> --actor <驱动方> --governance-root <治理根>`(AIPOS-F94; 落账步声明在 transitions `nodes.N6.landing`, 信封独立授权 `governance_commit`(verbs.schema `lybra_loop.envelope.allowed_verbs`); 遇他人暂存 / 护栏拒 / 推送未完成 = exit 2 透传拒因, 不重试、不动他人暂存; 治理根不在 git 仓 = exit 4, 出口 `lybra home git-init --home-root <home根>`)。
+**每轮**:`next` 推导 → 账务命令(claim/return/dispatch/verdict/finalize/close)先过 argparse 解析再经 `next --run` 同一执行体执行并重推导;agent 步(执行体/审计体在干活)只调 `agent watch --expect` 有界等待产物(落点同 `lybra project where`, 骨架不算);closure 记录存在且治理已落账(该卡范围已提交并推送)即 exit 0——未落账则先执行推导核派生的 N6 落账步 `lybra governance-commit --task-id <卡ID> --actor <驱动方> --governance-root <治理根>`(AIPOS-F94; 落账步声明在 transitions `nodes.N6.landing`, 信封独立授权 `governance_commit`(verbs.schema `lybra_loop.envelope.allowed_verbs`); 遇他人暂存 / 护栏拒 / 推送未完成 = exit 2 透传拒因, 不重试、不动他人暂存; 治理根不在 git 仓 = exit 4, 出口 `lybra home git-init --home-root <home根>`)。
 **AIPOS-F78 起**: 账务动词一律驱动方(advisor)token 提交、actor=卡实例(执行体/审计体 token 零账务 scope); claim 经 Owner 信封一阶段放行(信封 `agent_or_role` 须覆盖驱动方实例或 `advisor`); return/verdict 步经 `artifact ingest` 校验 Return/报告 frontmatter 与分支 tip; close 的三字段(finalize_commit_hash/finalize_return_ref/verdict_ref)从 finalization(`merge_commit`)/return/verdict 记录自填, 缺一即 exit 4 点名; 驱动方身份读工位 `.lybra/role` instance 或驱动方 token 绑定实例, 不再占位 `advisor`。
 **AIPOS-F90 起**: `--envelope`/`--actor` 贯穿推导与执行(派生的 claim/return/verdict/close 都带同一 `--owner-policy-ref`); 认领从 pending 一步走通(门内同步建工作树, 建树失败=拒认领); 等门应答超时不报假失败——薄壳按 verbs.schema 声明回读真相(已由本实例认领=成功), loop 遇执行端报失败先回读该步门生记录, 已落即继续、绝不重复执行同一步。
 **四出口(verbs.schema `lybra_loop.exit_codes` 唯一声明)**:0=completed;2=门拒(透传拒因原文, 不重试);3=等待产物超时/停滞或 --max-steps 用尽(输出等的是哪份产物);4=推导不可推导/派生命令解析失败(输出 missing_records);5=无有效信封(输出 `lybra envelope mint` 申领出口)。
@@ -337,11 +337,20 @@ lybra kickoff --task-id <卡ID> --workspace-root <治理根>            # 执行
 lybra kickoff --task-id <卡ID> --workspace-root <治理根> --json     # 机读: text + 各段取值
 ```
 输出 = 一份自足开工稿: 身份实例、章程命令(会话在他机 = ssh 拉取式)、卡面路径、工作树 / 分支 / 基于哪个 main sha、承继来源、报告落点与 frontmatter 必填字段、
-车道与写权限边界、禁写清单(治理根除报告落点、其他项目根、工位、门写动作、pi)、硬规矩、草稿目录(project.json `paths.scratch_root`, 缺省系统临时目录, 不落治理根)、
+车道与写权限边界、禁写清单(治理根除报告落点、其他项目根、工位、门写动作、pi)、硬规矩、草稿 / 日志 / 构建 / 证据目录、
 验证要求(本分支最终 tip 必跑全量; main 侧先查 `lybra regression baseline`, 按其输出三态处理(标签与处理以开工稿为准, AIPOS-F212), 并附开工稿生成时的现状一行(AIPOS-F188); 棘轮 / 证据复跑一致 / 长命令 run-long)、交回前残留进程检查、写完即止、末尾简短总结。**原样交给子 agent, 本卡特别说明追加在其后; 不再手写开工稿。**
 开工稿带一行**用户语言**(AIPOS-F276, 解析 = `--lang` > `LYBRA_LANG` > home 配置 > 缺省中文), 子 agent 照它对 Owner 说话; 顾问同样: Owner 用英文 = 你对 Owner 的一切转达 / 简报 / 收件箱请求一律用英文。
-拒(stderr 原文): 卡未认领 / 已结案 / 当前不该本角色动 / 产物已交(与工位 `/go` 同一判据)、实例章程不可取、工作树未建、草稿目录落在治理根内(给 set-paths 出口)。
-项目可声明: `lybra project set-paths <项目> --key scratch_root --value <治理根外绝对路径> --confirm`; project.json `test_contract.ratchet`(棘轮一句话)/ `test_contract.residual_processes`(交回前 pgrep 式样)。
+拒(stderr 原文): 卡未认领 / 已结案 / 当前不该本角色动 / 产物已交(与工位 `/go` 同一判据)、实例章程不可取、工作树未建、草稿目录落在治理根内。
+项目可声明: project.json `test_contract.ratchet`(棘轮一句话)/ `test_contract.residual_processes`(交回前 pgrep 式样)。
+
+#### 文件放哪里(AIPOS-F334)
+
+```bash
+lybra project where --workspace-root <治理根> --task-id <卡ID>   # 这张卡各类文件的位置; 不给卡号 = 决策 / 研究 / 交接的位置
+lybra project where --workspace-root <治理根> --path <清单中的完整路径>   # 这个文件是哪张卡的、在不在标准位置
+lybra governance add doc --governance-root <治理根> --kind research --name market-scan   # 研究 / 交接(handoff)文档建在标准目录
+```
+既有项目经 `lybra project upgrade` 采用: 之后新建的卡用标准位置, 旧卡与旧文件原地不动。放错位置不阻塞, 只归位或提醒。
 
 #### 临时目录: 看清单、确认后清理(AIPOS-F331)
 
@@ -350,17 +359,17 @@ lybra project scratch list --workspace-root <治理根>   # 只读: 每个目录
 lybra project scratch clean --workspace-root <治理根>   # 预演(零写入): 列出将删的「可清」项, 末行给出带摘要的确认命令
 lybra project scratch clean --workspace-root <治理根> --confirm <预演摘要>   # 逐项重判后删除; 预演后有变化的只跳过那一项
 lybra project scratch clean --workspace-root <治理根> --path <清单中的完整路径> --owner-ref <Owner依据>   # 待确认项: 逐项点名, 预演与确认带同样参数
-lybra project scratch register --workspace-root <治理根> --path <临时目录> --purpose <临时目录用途> --expires-at <到期日>   # 自己建的临时目录登记
+lybra project scratch register --workspace-root <治理根> --purpose <临时目录用途> --expires-at <到期日>   # 要临时目录: 产品分配位置、建好并登记(已有的目录加 --path)
 lybra project scratch keep --workspace-root <治理根> --path <临时目录> --reason <保留原因>    # 长期保留; release 取消登记
 lybra project scratch set-retention --workspace-root <治理根> --days <保留天数>           # 结案后保留天数(缺省 14)
 ```
 
 - 看另一台主机: list / clean 加 `--host <主机>`(只认本项目已声明的主机, 经 ssh)。register / keep / release / set-retention 缺省预演, 加 `--confirm` 写入。
 - `clean --path` 只扫点到的目录, 不用等全量清单; 判定与全量相同。
-- 归属由卡草稿目录与验证根声明推导, 目录里的 `.lybra-scratch.json` 只供辨认。「保留」与「读不出」没有强删开关; 清单不完整时给不出摘要, 不能删。
+- 归属由卡工作目录与验证根声明推导, 目录里的 `.lybra-scratch.json` 只供辨认。「保留」与「读不出」没有强删开关; 清单不完整时给不出摘要, 不能删。
 - 卡文、交回、裁决等文本引用到个别文件 = 只留那几个文件; 引用整个目录或指不到具体文件 = 整目录保留。写证据引用时写到具体文件。
 - 结案 / 撤回 / 撤换后, 本机到期且带标记的卡草稿自动清理; 他机、验证根、手工登记与没有标记的旧目录从不自动删, 到期后看清单再确认。
-- 草稿根若在 `~/.claude` 等禁区(roles.schema `forbidden_bases`)下, 只列不删; 出口 = `lybra project set-paths --key scratch_root --value <禁区外目录>`。
+- 草稿根若在 `~/.claude` 等禁区(roles.schema `forbidden_bases`)下, 只列不删。
 
 #### 卡工作树清理: 自动 + `lybra project cleanup-worktrees`(AIPOS-F187)
 卡结案(closure 落盘后)/ 撤回 / 撤换后, 产品自动清理该卡工作树与审计工作树(<卡>R、<卡>R2…): 干净 = `git worktree remove`(分支保留); 有未提交改动 = 不碰,
@@ -561,12 +570,12 @@ lybra project set-execution <项目名> --home-root <home根> --subagent-executo
 lybra project validation-root set-host <项目名> --home-root <home根> --host <主机标签> --ssh-alias <ssh别名> --owner-ref <Owner授权> --dry-run
 ```
 4. **起草验证卡**(卡稿 frontmatter): `task_mode: validation`、`validation_source_task: <来源卡>`、`validation_candidate: <来源卡所在仓的完整 40 位提交 sha>`、
-   `lane.repo: <候选所在仓>`(只读取证, 不建卡工作树)、`output_target: <报告落点 artifacts/ 说明>`、`artifacts`(截图 path_glob)。起草 / 发卡即核候选与来源卡
+   `lane.repo: <候选所在仓>`(只读取证, 不建卡工作树)、`output_target: <本卡证据目录说明>`、`artifacts`(截图 path_glob)。起草 / 发卡即核候选与来源卡
    (`VALIDATION_SUBJECT_MISSING` / `VALIDATION_CANDIDATE_INVALID` / `VALIDATION_SOURCE_UNKNOWN`); 不写 harness / assigned_to 即按第 2 步缺省派 pi。
    正文写清: 验证目标与步骤、要的截图 / 运行证据、iOS 需模拟器时按开工提示的「iOS 本 run 专用模拟器」九步(建台 → 绑定 → 三参数 xcodebuild → 核验 → 删台 → 证据回传)。
 5. **发卡后**: 为验证卡的 pi 执行实例声明验证根并铸 run(候选须 = 卡面候选), 审计卡另声明审计实例自己的验证根(审计 run 须新建自己的模拟器):
 ```bash
-lybra project validation-root declare <项目名> --home-root <home根> --host <主机标签> --base <目标主机base> --task-id <卡ID> --instance <执行体实例> --owner-ref <Owner授权> --host-fingerprint <主机指纹> --confirm --actor <你的顾问实例>
+lybra project validation-root declare <项目名> --home-root <home根> --host <主机标签> --base <目标主机主目录> --task-id <卡ID> --instance <执行体实例> --owner-ref <Owner授权> --host-fingerprint <主机指纹> --confirm --actor <你的顾问实例>
 lybra project validation-root run-start <项目名> --home-root <home根> --id <声明id> --candidate <卡面候选> --confirm --actor <你的顾问实例>
 lybra loop --task-id <卡ID> --workspace-root <治理根>
 ```
@@ -609,7 +618,7 @@ lybra project validation-root run-start <项目名> --home-root <home根> --id <
 #### 文档 / 配置卡只写治理根交 pi(AIPOS-F197: 不建卡工作树, 交回 = 产出清单)
 **何时用**: 文档 / 治理 / 配置类卡的产物只落治理根(不写任何产品仓)。任何项目同一组命令, 在治理根所在机运行。
 1. **起草**: 卡稿 `task_mode: docs`(或 governance / config)、**`lane.repo: governance_root`**(保留值 = 只写治理根; 不写 lane.repo 会按
-   缺省派生到产品仓 = 写仓卡: 建卡分支, 交回仍是分支三键, 裁决 artifact_subject 门侧强制绑分支 tip)、`output_target: <报告落点>/artifacts/`、`artifacts`(要抽查的产物 path_glob);
+   缺省派生到产品仓 = 写仓卡: 建卡分支, 交回仍是分支三键, 裁决 artifact_subject 门侧强制绑分支 tip)、`output_target: <本卡证据目录>`、`artifacts`(要抽查的产物 path_glob);
    要独立审计就写 `audit: required` + `audit_by`(否则由你复核)。不写 harness / assigned_to = 按 `set-execution` 缺省派 pi 执行工位。
 2. **开工**: loop 自动拉起 pi; 开工提示给「产物落点」(只写本卡报告落点及其子目录, 写权限边界判定; 不提分支 / 工作树)与报告必填
    `outputs`(产出文件清单); 子 agent 开工稿(`lybra kickoff`)同一契约。
@@ -692,7 +701,7 @@ lybra loop --task-id <已结案卡ID>
 ```json
 "audit_runtime_evidence": {"required": true, "commands": ["<验证命令1>", "<验证命令2 --worktree {worktree} --commit {commit_sha}>"]}
 ```
-验证卡(task_mode=validation 等固定候选卡, AIPOS-F199)审计不建产品工作树, 命令占位改用 `{run_dir}`(审计自己的验证根 run 目录)/ `{src_dir}`(本 run 送达的候选源码)/ `{candidate}` / `{candidate_tree}`, 旧占位 `{worktree}`/`{commit_sha}`/`{tree_hash}` 起草即拒并给迁移提示(已发布未认领的卡用 `lybra queue amend` 改); 审计须先有自己的验证根声明与 run(`project validation-root declare --task-id <审计卡> --instance <审计实例>` → `run-start`), 证据绑定该 run(核归属 / 候选 / src-verify SRC_OK / 日志指纹)。 审计 run 在目标主机(Mac 等)时(AIPOS-F200): 审计命令跑完、run 仍活动时在目标主机生成证据清单(开工稿 ⑧, helper `evidence-manifest`), 再在治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 `set-host` 声明的 ssh 别名只读取回到审计报告落点 `run_evidence/<run-id>/`(审计在 dev 经 ssh 时自己跑; 审计在 Mac 本机时由你在 dev 跑同一命令); 门对副本做与本机 run 同一核对, 主机未声明 ssh 别名 = 先 `set-host`。
+验证卡(task_mode=validation 等固定候选卡, AIPOS-F199)审计不建产品工作树, 命令占位改用 `{run_dir}`(审计自己的验证根 run 目录)/ `{src_dir}`(本 run 送达的候选源码)/ `{candidate}` / `{candidate_tree}`, 旧占位 `{worktree}`/`{commit_sha}`/`{tree_hash}` 起草即拒并给迁移提示(已发布未认领的卡用 `lybra queue amend` 改); 审计须先有自己的验证根声明与 run(`project validation-root declare --task-id <审计卡> --instance <审计实例>` → `run-start`), 证据绑定该 run(核归属 / 候选 / src-verify SRC_OK / 日志指纹)。 审计 run 在目标主机(Mac 等)时(AIPOS-F200): 审计命令跑完、run 仍活动时在目标主机生成证据清单(开工稿 ⑧, helper `evidence-manifest`), 再在治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 `set-host` 声明的 ssh 别名只读取回到审计卡证据目录 `<run-id>/`(审计在 dev 经 ssh 时自己跑; 审计在 Mac 本机时由你在 dev 跑同一命令); 门对副本做与本机 run 同一核对, 主机未声明 ssh 别名 = 先 `set-host`。
 **多主机验证(AIPOS-F223)**: 同一审计卡同一审计实例声明了多台主机的验证根(如 dev 编译核包 + Mac 跑界面)时, 卡稿 `audit_runtime_evidence` 加 `"host": "<主机>"` 写明运行证据命令在哪台跑(主机标签 = `validation-root declare --host` 的值); 未写又有多个声明 = 开工稿 / 派审步骤只给拒因一行(`VR_EVIDENCE_HOST_AMBIGUOUS`, 列各声明 id / 主机 + 补声明命令), 裁决入口同判据拒, 报告 run 属未选中主机 = `VR_EVIDENCE_HOST_MISMATCH`; 在途卡照拒因给的 `lybra queue amend --task-id <验证卡> --restricted --amendments '{"audit_runtime_evidence": {...原值, "host": "<主机>"}}' --dry-run` 预演后确认(已认领卡只许改 host, 命令与 required 不变), 补后开工稿 / 派审即按该主机渲染。
 派生审计卡会列出这些命令与证据节格式; 审计报告 PASS 类缺 `## 独立运行证据` 节 / 工作树不是审计分配工作树 / 命令缺一条 = 裁决入口拒收(`RUNTIME_EVIDENCE_MISSING`), loop 让审计体补做, 超声明上限 = `loop status` 判 owner_needed(runtime_evidence_exhausted)。FAIL 裁决不受限。声明: transitions.schema `artifact_ingest.verdict.runtime_evidence`。
 **命令占位一张词表(AIPOS-F233)**: 卡分支卡(code 等)与固定候选卡(validation 等)的同义占位互为别名——`{worktree}` ≡ `{src_dir}`(审计 / 验证工作目录)、`{commit_sha}` ≡ `{candidate}`(被审主体提交)、`{tree_hash}` ≡ `{candidate_tree}`(其 tree), `{run_dir}` 在卡分支卡按 `{worktree}` 渲染; 写哪套都行, 起草 / 发卡 / amend 自动改成本卡交付主体的规范形并在输出(发卡 = 发布记录)写明改写前后原文, 在途存量卡按别名渲染即可入门。两套词表都没有的 `{xxx}`(awk `'{print}'`、jq、json 片段、笔误 `{workdir}` 等)是字面文本: 不拒、按字面渲染与比对实跑, 只在输出 / 发布记录提示一行并给相近的已知占位(如 `{workdir}` → `{worktree}`), 本意是占位就自己改。卡面声明本身错(形不合)的已发布在途卡 = loop 不拉起审计体, 以 `runtime_evidence_declaration_invalid`(advisor_fix)结束, 照 `loop status` 给的 `lybra queue amend --task-id <卡> --restricted --amendments '{"audit_runtime_evidence": {...}}' --dry-run` 预演后确认。已认领卡 `--restricted` 对 `commands` 只放行「只改占位名」(别名规范化 / 同义改名; 字面花括号的改动、跨语义改名、改命令其余部分照旧拒), 不需 Owner、不撤换、不算范围变化(返工自动放行不失)。审计补做连败 `runtime_evidence_exhausted` 也归顾问(advisor_fix: 换审计体 / 修环境 / 修声明), 真要改验收才选第一档事由升 Owner。报告头值含冒号要加引号(`model: "glm-5.3 (provider: kiwiai)"`); 自由文本键(model / harness 等)漏引号产品容错读出并记 note, 其他键照旧走修报告头。

@@ -1986,7 +1986,7 @@
           "description": "AIPOS-F252 件③(KIWIWEB-003 阻塞却已 completed, 原卡无合法接续): reopen = 开新一轮。轮界 = 一条事件记录(record_writer.write_records_atomic kind event, 记录号前缀 record_id_prefix, 落 records/events/<卡>/), 只追加不改历史。推导核与门(next_resolver._read_task_records 的 latest_* 、finalization_record.existing_finalization_records、门 queue close)只认轮界之后(记录文件名时刻 ≥ 最新轮界时刻)的本卡记录: 旧轮的交回 / 派审 / 裁决 / 合入 / 结案记录原样留档但不拦新一轮(新一轮从认领起照常走 N1→N6, 复审轮卡号照常演进)。同时把本卡执行体交回报告(若有)原样移到报告落点下 archive_dir(新一轮认领重建骨架, 旧报告不被当成新交回); 移动与轮界记录随 reopen 同一次落账(queue_writers)。已审计提交判定(deployment_authorization.commit_pass_coverage)不受轮界影响: 旧轮门生 PASS 只覆盖它绑定的提交; 发布授权额度按根业务卡计(同卡新一轮认领不另扣); 计划记录按计划哈希逐份复核(旧轮计划不被新提交复用)。",
           "event_type": "queue_reopen_round",
           "record_id_prefix": "reopen_round",
-          "archive_dir": "rounds/round-{round}",
+          "archive_dir": "round-{round}",
           "record_fields": [
             "record_type",
             "event_type",
@@ -2451,7 +2451,8 @@
             "AUDIT_SESSION_RECORD_ABSENT",
             "AUDIT_SESSION_RECORD_MISSING",
             "RETURN_RECORD_UNREADABLE",
-            "SELF_CHECK_WAIVED"
+            "SELF_CHECK_WAIVED",
+            "FILE_MISPLACED"
           ]
         },
         "cannot_continue": {
@@ -2631,7 +2632,7 @@
         "git rev-parse <commit_sha>^{tree} == tree_hash, 否则拒(INGEST_TREE_MISMATCH)",
         "「一句话结论」非占位, 否则拒(INGEST_SUMMARY_MISSING)",
         "AIPOS-F148 件②: 上一条的「一句话结论」= summary_source 声明的摘要来源(缺省即「一句话结论」节); 项目声明 frontmatter_keys 时其非占位值同样算摘要; 拒因原文列出所查的全部来源(INGEST_SUMMARY_MISSING)",
-        "INGEST_CODE_FILE_IN_SLOT: AIPOS-F195 件①: 报告落点 <return_root>/<task_id>/(含 artifacts/、run_long/ 等子目录)出现代码文件(判据只读 config.schema code_files_blacklist, 唯一实现 governance_guardrails.is_code_file)= 拒(码读 config.schema governance_worktree.path_constraints.artifact_slot_code_files.ingest_category), 拒因列文件 / sha256 与修法(脚本移出落点放卡工作树或草稿目录; 证据改存 <名>.<扩展>.txt 并在报告写明来源与 sha256); 外部 FINALIZE 交回同此。唯一实现 artifact_ingest.slot_code_refusal",
+        "INGEST_CODE_FILE_IN_SLOT: AIPOS-F195 件①: 报告落点 <return_root>/<task_id>/(含子目录)出现代码文件(判据只读 config.schema code_files_blacklist, 唯一实现 governance_guardrails.is_code_file)= 拒(码读 config.schema governance_worktree.path_constraints.artifact_slot_code_files.ingest_category), 拒因列文件 / sha256 与修法(脚本移出落点放卡工作树或草稿目录; 证据改存 <名>.<扩展>.txt 并在报告写明来源与 sha256); 外部 FINALIZE 交回同此。唯一实现 artifact_ingest.slot_code_refusal",
         "AIPOS-F215 件①(gap #219): 摘要检查之后, 正文仍有占位(判据 artifact_ingest.report_placeholder, 唯一实现 validation_common.report_body_placeholders)= 拒(INGEST_REPORT_UNFILLED), 拒因逐条列行号与该行原文; 只写治理根卡同此",
         "AIPOS-F239 件①②: 占位检查之后, 交回报告 / 报告落点 / outputs / lane 为治理根的卡的 output_target 含明文凭据(判据 artifact_ingest.credential_guard, 唯一实现 artifact_ingest.credential_scan; 私有运行文件不扫)= 拒(INGEST_CREDENTIAL_IN_ARTIFACT), 拒因只列文件 / 行号 / 种类, 不回显值; 外部 FINALIZE 交回同此",
         "AIPOS-F317 件②: 建卡分支的卡(card_needs_worktree)分支相对基线零提交(非 blocked 交回)= 只有固定发布零提交卡放行(声明见 fixed_release_zero_commit; 唯一实现 next_resolver.fixed_release_zero_commit_eligible, 实际入口 execute_derived_action 同判), 否则拒(INGEST_BRANCH_NO_COMMITS); 预演与实际同判"
@@ -2672,7 +2673,7 @@
           "outputs"
         ],
         "field_hints": {
-          "outputs": "本卡产出文件清单(YAML 列表, 每项一个文件路径: 治理根相对路径如 {report_dir}artifacts/<文件>, 或绝对路径; 只能是写权限边界对本卡放行之处 = 本卡报告落点 {report_dir} 及其子目录; 产品逐个计算 sha256 并核对, 交回后不得再改)"
+          "outputs": "本卡产出文件清单(YAML 列表, 每项一个文件路径: 治理根相对路径如 {evidence_dir}<文件>, 或绝对路径; 只能是写权限边界对本卡放行之处 = 本卡报告落点 {report_dir} 及其子目录; 产品逐个计算 sha256 并核对, 交回后不得再改)"
         },
         "checks": [
           "outputs 须为非空串列表(单个串按一项), 否则拒(INGEST_OUTPUTS_INVALID)",
@@ -3000,7 +3001,7 @@
             "日志必须是文件: log_path 绝对路径存在且 sha256 = log_sha256(不接受只给 log_excerpt); 运行记录给 worktree(如 run-long 的 --cwd)时须在本 run 目录内",
             "run 在非本机(治理根所在机)主机 = 门读不到 run 内证据 = 拒(fail-closed), 除非经下条 F200 取回副本; AIPOS-F289: 远端 run 的命令只经产品铸的执行行(helper run-cmd)在目标主机本 run 内运行, run-long 引用(工作目录与日志在治理根所在机)对远端 run 直接拒(cross_host.texts.remote_run_long)",
             "AIPOS-F223: 本审计卡本实例有多个验证根声明时, run 须属卡面 audit_runtime_evidence.host 选定主机的那条声明(host_selection); 未声明 host 而声明多于一个 = 拒(禁任取), 报告 run 属未选中声明 = 拒并点名所选声明",
-            "AIPOS-F200(gap #205): run 在远端主机时改读审计报告落点副本 <verdict_root>/<审计卡>/run_evidence/<run_id>/(由 evidence-manifest → evidence-fetch 产出; 声明 roles.schema write_boundary.validation_root.run_evidence): 副本须经 validation_root.evidence_copy_check(清单形 / 封签 / run 目录 / 候选 / 主机指纹 = 声明, 取回记录与清单 sha256 互证, 无软链 / 清单外文件 / 代码文件, 清单内文件齐全且 sha256 一致)再走与本机 run 同一核对(src-verify 读副本 files/.lybra-vr/src-verify.jsonl; 日志 log_path 须在远端 run 目录内且在取回清单内, 读副本文件核 sha256); 无副本 / 副本不过 = 拒并给清单与取回命令"
+            "AIPOS-F200(gap #205): run 在远端主机时改读审计卡取回证据目录 <run_id>/(由 evidence-manifest → evidence-fetch 产出; 声明 roles.schema write_boundary.validation_root.run_evidence): 副本须经 validation_root.evidence_copy_check(清单形 / 封签 / run 目录 / 候选 / 主机指纹 = 声明, 取回记录与清单 sha256 互证, 无软链 / 清单外文件 / 代码文件, 清单内文件齐全且 sha256 一致)再走与本机 run 同一核对(src-verify 读副本 files/.lybra-vr/src-verify.jsonl; 日志 log_path 须在远端 run 目录内且在取回清单内, 读副本文件核 sha256); 无副本 / 副本不过 = 拒并给清单与取回命令"
           ],
           "remote_steps": [
             "⑧ run 在目标主机 {host}(非治理根所在机)时, 运行记录的日志须写在本 run 的证据目录内(建议 {run_dir}/logs/; 证据目录 = {evidence_dirs}; log_path 填目标主机上的路径; run-long 日志在治理根所在机, 远端 run 不适用); 卡面命令全部跑完、run 仍活动时生成证据清单(AIPOS-F200; 末行 EVIDENCE_OK): {evidence_manifest}",
@@ -3079,7 +3080,7 @@
             "run_long_name": "{run_id}-cmd-{index}",
             "texts": {
               "zh": {
-                "exec_local": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在治理根所在机({host}); 每条用下列 run-long 执行行脱离运行(--cwd = 本 run 目录, 日志 / 退出码由 run-long 记在本审计卡报告落点 run_long/<名>/), 报告「{heading}」节该条填 {\"run_long\": \"<该运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; 运行名已用 = 换名重起",
+                "exec_local": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在治理根所在机({host}); 每条用下列 run-long 执行行脱离运行(--cwd = 本 run 目录, 日志 / 退出码由 run-long 记在本审计卡日志目录 <名>/), 报告「{heading}」节该条填 {\"run_long\": \"<该运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; 运行名已用 = 换名重起",
                 "exec_remote": "   执行方式(AIPOS-F289 跨机运行证据唯一写法): 本 run 在目标主机 {host}(非治理根所在机); 每条用下列产品铸的执行行(helper run-cmd 在目标主机 cd 进本 run 目录原样执行卡面命令, 日志落 {run_dir}/{log_dir}/<名>.log, 退出码与日志 sha256 记 {run_dir}/{record}), 末行 CMD_ENTRY 之后的 JSON 原样作报告「{heading}」节该条; 不要自己给卡面命令加 ssh 前缀, 不要用 run-long 直接跑卡面命令(run-long 的工作目录与日志在治理根所在机, 远端 run 不认); 执行行耗时长可把整条执行行交本机 run-long 脱离运行(报告仍填 CMD_ENTRY 的 JSON, 不填 run_long 引用); 全部跑完再做下面的证据清单与取回",
                 "exec_line": "     执行: `{exec}`",
                 "exec_pending": "     执行: (run 活动且声明有效后由产品给出执行行)",
@@ -3095,7 +3096,7 @@
                 "rewrite_manual": "(ssh 首段之后还有本机命令, 不能自动改写: 请手工改为不带 ssh 前缀、在 run 目录内执行的命令)"
               },
               "en": {
-                "exec_local": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the governance-root host ({host}); run each command detached with the run-long line below (--cwd = this run directory; log and exit code are recorded by run-long under this audit card's report slot run_long/<name>/), and fill that entry of the report section \"{heading}\" as {\"run_long\": \"<that run-long directory>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; if the run name is taken, start again under another name",
+                "exec_local": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the governance-root host ({host}); run each command detached with the run-long line below (--cwd = this run directory; log and exit code are recorded by run-long under this audit card's log directory <name>/), and fill that entry of the report section \"{heading}\" as {\"run_long\": \"<that run-long directory>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}; if the run name is taken, start again under another name",
                 "exec_remote": "   How to run (AIPOS-F289, the single correct cross-host runtime evidence path): this run is on the target host {host} (not the governance-root host); run each command with the product-minted line below (helper run-cmd cds into this run directory on the target host and runs the declared command verbatim; log at {run_dir}/{log_dir}/<name>.log, exit code and log sha256 recorded in {run_dir}/{record}); the JSON after the last line CMD_ENTRY is that entry of the report section \"{heading}\" as is; do not add an ssh prefix to the declared command yourself and do not run the declared command with run-long directly (run-long works and logs on the governance-root host, which a remote run does not accept); a long line may be handed whole to a local run-long (the report entry is still the CMD_ENTRY JSON, not a run_long reference); when all are done, build the evidence manifest and fetch it as below",
                 "exec_line": "     run: `{exec}`",
                 "exec_pending": "     run: (the product gives the line once the run is active and the declaration valid)",

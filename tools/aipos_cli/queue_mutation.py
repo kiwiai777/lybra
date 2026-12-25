@@ -979,8 +979,7 @@ def _reopen_round_plan(repo_root: Path, source_task: dict[str, Any], source_meta
     """AIPOS-F252 件③: reopen 开新一轮的轮界计划(声明 transitions queue_mutations.transitions.reopen.round_boundary)。本轮已有门交回记录才
     立轮界(无交回 = None, reopen 行为不变: 如 return-repair 的 block → reopen → 重认领); 有 = {record_id, markdown, archive_from,
     archive_to, problem}: 执行体交回报告(若在)原样移到 <报告落点>/<archive_dir>, 目标已存在 = problem(不覆盖, 零写入)。"""
-    from tools.aipos_cli.next_resolver import (_read_task_records, find_return_artifact, return_artifact_dir, round_boundary_declaration,
-                                               task_mode_is_audit)
+    from tools.aipos_cli.next_resolver import (_read_task_records, find_return_artifact, round_boundary_declaration, task_mode_is_audit)
     from tools.aipos_cli.record_writer import build_runtime_id, render_markdown
 
     task_id = str(source_task.get("task_id") or "")
@@ -996,7 +995,9 @@ def _reopen_round_plan(repo_root: Path, source_task: dict[str, Any], source_meta
     plan: dict[str, Any] = {"record_id": record_id, "round": prev_round + 1, "archive_from": None, "archive_to": None, "problem": None}
     report = find_return_artifact(repo_root, task_id)
     if report is not None and report.is_file():
-        target = return_artifact_dir(repo_root, task_id) / str(decl["archive_dir"]).format(round=prev_round) / report.name
+        from tools.aipos_cli.file_layout import locate
+
+        target = locate(repo_root, "rounds", task_id) / str(decl["archive_dir"]).format(round=prev_round) / report.name
         plan["archive_from"], plan["archive_to"] = str(report), str(target)
         if target.exists():
             plan["problem"] = f"REOPEN_ARCHIVE_EXISTS: 旧交回报告归档位 {target} 已存在(不覆盖); 先核对该文件后重试"
@@ -1541,7 +1542,10 @@ def adoption_paths_refusal(repo_root: Path) -> str | None:
     from tools.aipos_cli.workspace_config import adoption_paths_declaration, project_paths
 
     decl = adoption_paths_declaration()
-    declared = project_paths(repo_root).get("declared") or {}
+    paths = project_paths(repo_root)
+    if paths.get("adopted_at"):  # AIPOS-F334: 已采用统一目录标准 = 落点已定, 不靠逐键声明
+        return None
+    declared = paths.get("declared") or {}
     missing = [key for key in decl["required_declared_keys"] if not declared.get(key)]
     if not missing:
         return None

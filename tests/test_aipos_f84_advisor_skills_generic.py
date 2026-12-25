@@ -123,7 +123,7 @@ PLACEHOLDER_VALUES = {
     "<主机标签>": "mac-probe",
     "<ssh别名>": "mac-probe",
     "<Owner授权>": "Owner-grant-fixture",
-    "<目标主机base>": "/Users/probe/proj/scratch",
+    "<目标主机主目录>": "/Users/probe",
     "<主机指纹>": "hfp1:0123456789abcdef0123456789abcdef",
     "<声明id>": "vr-proj-1-executor-1",
     "<卡面候选>": "0123456789abcdef0123456789abcdef01234567",

@@ -13,8 +13,8 @@ tests/test_aipos_f109_records_clock_runall.py 以 git grep 守)。
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
-from typing import Callable
+from datetime import date, datetime, timezone
+from typing import Any, Callable
 
 #: ISO 输出式样(秒精度 UTC, Z 结尾)。
 ISO_Z_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -53,6 +53,31 @@ def utc_now() -> datetime:
     if observer is not None and not getattr(_judging, "depth", 0):
         observer("read", value)
     return value
+
+
+def as_utc(value: Any) -> datetime | None:
+    """ISO 时刻 / 日期 / datetime → UTC datetime; 空或解析不了 = None(调用方定口径, 不猜)。"""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def card_created_at(meta: dict[str, Any]) -> datetime | None:
+    """出卡时刻: 卡面 created_at → draft_created_at(都无 = None, 不计入游离卡占比窗)。"""
+    for key in ("created_at", "draft_created_at"):
+        moment = as_utc(meta.get(key))
+        if moment is not None:
+            return moment
+    return None
 
 
 def judged_now(read: Callable[[], datetime] | None = None) -> datetime:

@@ -37,7 +37,8 @@ roles/
 - **工位副本 = 分发落点**:各 harness 工位(说明性示例, 非章程字面: 如 `<工位父根>/lybra-executor/`)的 `AGENTS.md` 由分发器写入,**不入 git**。
 - **母本项目无关(AIPOS-F80 件②)**:母本内凡项目/实例/机器/仓路径/落点一律写 `{{key}}` 占位, 键只用
   `tools/aipos_cli/charter_render.py` `charter_render_context()` 声明的渲染上下文键(project / governance_root / code_repo /
-  return_root / verdict_root / queue_root / task_cards_root / gate_url / harness_root / harness_parent / role / role_class /
+  return_root / verdict_root / queue_root / task_cards_root / evidence_dir / card_logs_dir / run_evidence_dir / deliverables_dir /
+  decision_dir / research_dir / handoff_dir / work_root(AIPOS-F334, 唯一推导 file_layout) / gate_url / harness_root / harness_parent / role / role_class /
   instance / machine / executor_instance / auditor_instance); 未声明占位 = 渲染拒(fail-closed)。母本禁写任何具体项目字面。
 - **版本追踪**:工位副本携带 `.version-{role}` manifest,记录源 commit + 内容哈希。
 - **修订流程**:修改契约 = 产品仓一张卡 → 审计通过 → 分发 → 各工位 sync 同步更新。

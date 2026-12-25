@@ -470,6 +470,12 @@
             }
           }
         },
+        "file_layout": {
+          "type": "object",
+          "required": false,
+          "default": null,
+          "description": "AIPOS-F334: 本项目采用统一文件目录标准的时刻 {adopted_at: ISO8601}。缺段 = 未采用, 一切按 paths 各键(行为不变); 采用后 paths 的 return_root / verdict_root / task_cards_root / scratch_root 只供采用前的旧卡使用。标准本身 = governance_structure.file_layout; 新项目由 lybra project new 写入, 既有项目由 lybra project upgrade 写入; 唯一读取口 file_layout.adopted_at。"
+        },
         "config_version": {
           "type": "integer",
           "required": false,
@@ -772,13 +778,12 @@
           "closure_time_fields_description": "卡面上可作结案时刻的字段(多个取最晚; 一个都没有 = 结案时间未知 = 保留, 不按别的时间猜)",
           "reference_excludes": [
             "**/project.json",
-            "**/run_long/**",
             "**/*.log",
             "**/records/scratch_cleanups/**",
             "**/records/events/**/scratch_cleanup_*.md",
             "**/records/events/**/worktree_cleanup_*.md"
           ],
-          "reference_excludes_description": "查「治理仓文本是否提到该路径」时不算引用的产品自写文件(git pathspec glob, 相对治理仓根): 登记本身、长命令运行目录与日志(机器输出, 几乎每条都带草稿目录路径)、清理记录自身。其余全部文本(卡、交回、审计报告、裁决、决策、交接、研究)都算"
+          "reference_excludes_description": "查「治理仓文本是否提到该路径」时不算引用的产品自写文件(git pathspec glob, 相对治理仓根): 登记本身、机器日志(另加 file_layout.machine_log_globs 推导的卡日志目录)(机器输出, 几乎每条都带草稿目录路径)、清理记录自身。其余全部文本(卡、交回、审计报告、裁决、决策、交接、研究)都算"
         },
         "release_targets": {
           "type": "object",
@@ -1515,6 +1520,21 @@
         "structure": "YYYY-MM/YYYY-MM-DD-<slug>.md",
         "semantics": "决策粒度·事件驱动·当天落 - 只记改变未来行为规则的单点决定"
       },
+      "research_dir": {
+        "relative_to": "governance_root",
+        "path": "governance/research/",
+        "description": "AIPOS-F334: 研究材料"
+      },
+      "handoff_dir": {
+        "relative_to": "governance_root",
+        "path": "governance/handoff/",
+        "description": "AIPOS-F334: 交接文档"
+      },
+      "deliverables_dir": {
+        "relative_to": "governance_root",
+        "path": "governance/deliverables/",
+        "description": "AIPOS-F334: 对外交付物, 其下按卡号分"
+      },
       "owner_delegations_root": {
         "relative_to": "home_root",
         "path": "_lybra/delegations",
@@ -1524,6 +1544,151 @@
         "relative_to": "home_root",
         "path": "_lybra/challenges",
         "description": "AIPOS-F303: Owner Tier3 one-time challenge archive root under home_root (<home_root>/_lybra/challenges/<challenge_id>.md; resolved via workspace_config.resolve_home_root)."
+      }
+    },
+    "file_layout": {
+      "description": "AIPOS-F334: 全产品唯一的文件目录标准。看卡号就知道文件在哪: 卡文件 = <治理根>/<卡目录根>/<卡号>/<dir>; 治理文件 = governance_structure.paths 的 path_key; 工作文件 = 每台主机每个项目唯一工作根 <主目录>/<work_root>/<卡号>/<dir>。唯一推导入口 tools/aipos_cli/file_layout.py, 其他地方不再拼写这些目录名(测试守住)。legacy_dir = 采用标准之前的卡用的名字(空串 = 就在上一层目录)。",
+      "card_root_from": "return_root",
+      "work_root": "lybra-work/{project}",
+      "advisor_dir": "advisor",
+      "kinds": {
+        "report": {
+          "scope": "card",
+          "dir": ""
+        },
+        "evidence": {
+          "scope": "card",
+          "dir": "artifacts"
+        },
+        "run_evidence": {
+          "scope": "card",
+          "dir": "artifacts",
+          "legacy_dir": "run_evidence"
+        },
+        "logs": {
+          "scope": "card",
+          "dir": "logs",
+          "legacy_dir": "run_long"
+        },
+        "rounds": {
+          "scope": "card",
+          "dir": "rounds"
+        },
+        "decision": {
+          "scope": "project",
+          "path_key": "decision_log_dir"
+        },
+        "research": {
+          "scope": "project",
+          "path_key": "research_dir"
+        },
+        "handoff": {
+          "scope": "project",
+          "path_key": "handoff_dir"
+        },
+        "deliverable": {
+          "scope": "project",
+          "path_key": "deliverables_dir",
+          "per_card": true
+        },
+        "scratch": {
+          "scope": "work",
+          "dir": "scratch",
+          "legacy_dir": ""
+        },
+        "work_logs": {
+          "scope": "work",
+          "dir": "logs",
+          "legacy_dir": ""
+        },
+        "build": {
+          "scope": "work",
+          "dir": "build",
+          "legacy_dir": ""
+        },
+        "runs": {
+          "scope": "work",
+          "dir": "",
+          "legacy_dir": ""
+        }
+      },
+      "texts": {
+        "zh": {
+          "kinds": {
+            "report": "交回与审计报告",
+            "evidence": "证据与截图",
+            "run_evidence": "远端运行取回的证据",
+            "logs": "留作证据的日志",
+            "rounds": "返工轮归档",
+            "decision": "决策",
+            "research": "研究",
+            "handoff": "交接",
+            "deliverable": "对外交付物",
+            "scratch": "草稿",
+            "work_logs": "日志",
+            "build": "构建产物",
+            "runs": "验证运行(每次一个 run 目录)"
+          },
+          "where_line": "{label}: {path}",
+          "where_standard": "{path} 在标准位置: {label}{card}",
+          "where_misplaced": "{path} 不在标准位置; 应在 {expected}",
+          "where_unknown": "{path} 不属于标准管的文件",
+          "where_card": ", 卡 {task_id}",
+          "legacy_card": "卡 {task_id} 在本项目采用标准之前就有, 文件按原位置放",
+          "need_card": "{kind} 按卡号分, 须给 --task-id",
+          "moved": "{source} 已移到标准位置 {target}",
+          "move_failed": "{source} 不在标准位置 {target}, 没有移动: {error}",
+          "loose": "{directory} 下 {names} 不在标准子目录({dirs}), 原地保留",
+          "base_replaced": "验证运行位置按标准改用 {base}(给出的是 {given})",
+          "base_kept": "看不出 {given} 属于哪个主目录, 按原样使用; 标准位置是 <主目录>/{work_root}",
+          "base_required": "给出目标主机的主目录: --base <主目录>",
+          "set_paths_unused": "本项目已采用统一目录标准, {keys} 只影响采用之前的旧卡",
+          "upgrade_root": "{label}: 现在 {current} → 标准 {standard}",
+          "upgrade_dirs": "卡目录内的子目录名现有 {count} 种 → 标准 {standard} 种({names})",
+          "upgrade_docs": "governance/ 顶层现有 {count} 个文件, 新的决策 / 研究 / 交接 / 交付物各进其目录",
+          "upgrade_bases": "验证运行现有 {count} 个不同的根目录 → 每台主机一个: <主目录>/{work_root}/<卡号>/",
+          "upgrade_inflight": "在途 {count} 张卡按原位置做完, 旧文件一律不搬",
+          "upgrade_ignored": "注意: {path} 被 git 忽略({rule}), 放在这里的报告不会进治理仓历史",
+          "upgrade_adopt": "project.json 写入 file_layout.adopted_at, 此后新建的卡用标准位置"
+        },
+        "en": {
+          "kinds": {
+            "report": "Return and audit reports",
+            "evidence": "Evidence and screenshots",
+            "run_evidence": "Evidence fetched from remote runs",
+            "logs": "Logs kept as evidence",
+            "rounds": "Archived rework rounds",
+            "decision": "Decisions",
+            "research": "Research",
+            "handoff": "Handoffs",
+            "deliverable": "Deliverables",
+            "scratch": "Drafts",
+            "work_logs": "Logs",
+            "build": "Build output",
+            "runs": "Verification runs (one run directory each)"
+          },
+          "where_line": "{label}: {path}",
+          "where_standard": "{path} is in the standard place: {label}{card}",
+          "where_misplaced": "{path} is not in the standard place; it belongs in {expected}",
+          "where_unknown": "{path} is not a file this standard covers",
+          "where_card": ", card {task_id}",
+          "legacy_card": "Card {task_id} predates this project's switch to the standard; its files stay where they were",
+          "need_card": "{kind} is kept per card; give --task-id",
+          "moved": "{source} was moved to the standard place {target}",
+          "move_failed": "{source} is not in the standard place {target} and was not moved: {error}",
+          "loose": "{names} in {directory} are not in a standard subdirectory ({dirs}); left in place",
+          "base_replaced": "Verification runs go to the standard place {base} (given: {given})",
+          "base_kept": "Cannot tell which home directory {given} belongs to; used as given. The standard place is <home>/{work_root}",
+          "base_required": "Give the target host's home directory: --base <home>",
+          "set_paths_unused": "This project uses the standard file layout; {keys} only affect cards created before the switch",
+          "upgrade_root": "{label}: now {current} -> standard {standard}",
+          "upgrade_dirs": "Subdirectory names inside card directories: {count} now -> {standard} in the standard ({names})",
+          "upgrade_docs": "governance/ has {count} files at its top level; new decisions, research, handoffs and deliverables go to their own directories",
+          "upgrade_bases": "Verification runs use {count} different base directories -> one per host: <home>/{work_root}/<card id>/",
+          "upgrade_inflight": "{count} cards in progress finish where they are; no old file is moved",
+          "upgrade_ignored": "Note: git ignores {path} ({rule}); reports kept there do not enter the governance repository history",
+          "upgrade_adopt": "project.json gets file_layout.adopted_at; cards created after that use the standard places"
+        }
       }
     },
     "file_declarations": {
@@ -1920,7 +2085,7 @@
         "excluded_manifest_name": "code-files-excluded.json",
         "manifest_kind": "code_files_excluded",
         "texts": {
-          "rule": "报告落点 {slot}(含 artifacts/、run_long/ 等子目录)内不得放代码文件(扩展名 {extensions}; 来源 config.schema code_files_blacklist, 治理仓零代码文件): 有则交回 / 审计报告入门即拒。脚本 / 驱动程序放卡工作树或草稿目录, 不进报告落点; 确需作证据 = 改存为 <名>.<扩展>.txt(如 run.py → run.py.txt), 并在报告写明来源与 sha256。",
+          "rule": "报告落点 {slot}(含子目录)内不得放代码文件(扩展名 {extensions}; 来源 config.schema code_files_blacklist, 治理仓零代码文件): 有则交回 / 审计报告入门即拒。脚本 / 驱动程序放卡工作树或草稿目录, 不进报告落点; 确需作证据 = 改存为 <名>.<扩展>.txt(如 run.py → run.py.txt), 并在报告写明来源与 sha256。",
           "ingest_reason": "{category}: 报告落点 {slot} 内有 {count} 个代码文件(扩展名 ∈ config.schema code_files_blacklist: {extensions}; 治理仓零代码文件, 结案后 N6 落账会被提交门 B① 拒): {files}。修法: ① 脚本 / 驱动程序移出报告落点, 放卡工作树或草稿目录; ② 确需作证据 = 改存为 <名>.<扩展>.txt(如 run.py → run.py.txt), 并在报告写明来源与 sha256。改好后用原命令续跑 loop(重新入门)",
           "n6_excluded_line": "已排除 {count} 个代码文件(产物槽内, 不入库、原文件留盘), 清单已入库: {manifests}",
           "n6_dry_run_line": "将排除 {count} 个代码文件(产物槽内, 不入库、原文件留盘), 清单将写入: {manifests} —— {files}",

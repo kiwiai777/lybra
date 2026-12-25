@@ -200,7 +200,7 @@ def load_guardrail_declarations(schema_dir: Path | None = None) -> GuardrailDecl
         )
 
     gov_docs = _rel(paths, "governance_docs", "governance")
-    decision_log = _rel(paths, "decision_log_dir", "governance/decision_log")
+    decision_log = _rel(paths, "decision_log_dir", gov_docs)
     tasks_root = _rel(paths, "tasks_root", "5_tasks")
     records = _rel(paths, "records", "records")
     records_full = f"{tasks_root}/{records}".strip("/")
@@ -412,8 +412,12 @@ def artifact_slot_roots(gov_root: Path, decls: GuardrailDeclarations, *, what: s
         declared = project_paths(Path(gov_root))
     except (SchemaLoadError, ValueError, OSError) as exc:
         raise GuardrailDeclarationError(f"{what}读不出 {gov_root} 的 project.json paths 声明(fail-closed): {exc}") from exc
-    return [(key, Path(declared[key]), "declared" if declared["declared"].get(key) else "config.schema default")
-            for key in decls.slot_path_keys]
+    slots = [(key, Path(declared[key]), "declared" if declared["declared"].get(key) else "config.schema default")
+             for key in decls.slot_path_keys]
+    from tools.aipos_cli.file_layout import card_roots  # AIPOS-F334: 采用标准之前的卡目录仍是产物槽
+
+    return slots + [(key, base, "declared") for key, base in card_roots(gov_root, tuple(decls.slot_path_keys))
+                    if base not in {slot[1] for slot in slots}]
 
 
 def is_code_file(path: str, decls: GuardrailDeclarations) -> bool:

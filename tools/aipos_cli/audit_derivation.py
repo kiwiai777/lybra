@@ -773,6 +773,7 @@ def build_derived_audit_task(
         "priority": source_metadata.get("priority", "medium"),
         "status": "pending",
         "created_by": "gate_derivation",
+        "created_at": iso_z(),
         "needs_owner": False,
         "audit": "none",
         "derived_from": source_task_id,

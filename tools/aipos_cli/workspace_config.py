@@ -814,7 +814,9 @@ def _project_paths(governance_root: str | Path, *, project: dict[str, Any] | Non
             path = Path(str(value)).expanduser()
             result[key] = path if path.is_absolute() else root / path
         result["declared"][key] = declared
-    return result
+    from tools.aipos_cli.file_layout import apply_to_paths  # AIPOS-F334: 已采用统一目录标准的项目 = 标准值(旧值留给旧卡)
+
+    return apply_to_paths(root, project, result)
 
 
 #: AIPOS-F147 件③: default_from 指同段另一键(project_json.paths.<键>)的前缀
@@ -1692,6 +1694,7 @@ def write_project_json(
     preserve_registered_at: bool = True,
     collaboration_profile: dict[str, Any] | None = None,
     preserve_collaboration_profile: bool = True,
+    adopt_file_layout: bool = False,
 ) -> Path:
     """Write <project_root>/project.json with provenance (M3).
 
@@ -1732,7 +1735,12 @@ def write_project_json(
     elif preserve_collaboration_profile and "collaboration_profile" in existing:
         payload["collaboration_profile"] = existing["collaboration_profile"]
     # else: 不写入 collaboration_profile（老项目维持无此字段状态）
-    
+    # AIPOS-F334: 新项目从建立起就用统一目录标准(采用时刻 = 登记时刻); 重写既有文件 = 保留原值
+    if adopt_file_layout:
+        payload["file_layout"] = {"adopted_at": payload["registered_at"]}
+    elif "file_layout" in existing:
+        payload["file_layout"] = existing["file_layout"]
+
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path
@@ -1799,7 +1807,8 @@ def scaffold_project(
             raise RuntimeError(f"DECISION_LOG_WRITE_FAILED: {written.get('error') or written.get('message')} "
                                f"(声明落点 {written.get('target_path')} ≠ {decision_log})")
 
-    write_project_json(root, clean, code_repo=code_repo, registered_by=registered_by, collaboration_profile=collaboration_profile)
+    write_project_json(root, clean, code_repo=code_repo, registered_by=registered_by, collaboration_profile=collaboration_profile,
+                       adopt_file_layout=True)
 
     # AIPOS-F92 件③: 首份阶段快照「项目创建」经既有单源 governance add stage(config.schema file_declarations.stage_archive_snapshot)
     # 写入 —— 阶段门判据不变(有快照才可转换), 新项目建成即满足(否则首次 finalize 必 BLOCK「no stage snapshot」, F89 N2)。
@@ -2021,8 +2030,10 @@ def set_project_paths(project_root: str | Path, pairs: list[tuple[str, str]], *,
         data["paths"] = current
 
     outcome = update_project_json(project_root, _mutate, verify=project_paths, dry_run=dry_run)
+    from tools.aipos_cli.file_layout import legacy_only_note
+
     return {"project_json": str(path), "dry_run": dry_run, "written": outcome["written"], "changed": outcome["changed"],
-            "changes": changes, "diff": outcome["diff"]}
+            "changes": changes, "diff": outcome["diff"], "notes": legacy_only_note(project_paths(project_root), list(values))}
 
 
 def set_project_repos(

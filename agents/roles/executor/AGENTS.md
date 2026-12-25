@@ -74,13 +74,13 @@
 - **报告材料落点**(AIPOS-R6I 靶①):所有 return 材料(RETURN.md、审计卡、产出文件)必须放在
   治理工作区 `{{return_root}}/<任务ID>/` 内。**绝不放 /tmp 或产品仓**——gate 会校验存在性与落点,
   违反即 BLOCK。示例正确路径:`{{return_root}}/<任务ID>/RETURN.md`,
-  `{{return_root}}/<任务ID>/artifacts/output.txt`。
+  `{{evidence_dir}}/output.txt`。
 - **报告落点不放代码文件**(AIPOS-F195):{{return_slot_code_rule}}
 - **报告最后落盘**(AIPOS-F215):{{return_write_last_rule}}
 - **大文件分段读**(AIPOS-F240):{{read_discipline_rule}}
 - **报告不写明文凭据**(AIPOS-F242):{{credential_rule}}
 - **卡面声明了验收产物(artifacts)**(AIPOS-F175):按每项 `path_glob` 把截图 / 关键输出 / 报告放进
-  `{{return_root}}/<任务ID>/artifacts/`(文件名要匹配声明的 glob), RETURN.md 里列出这些文件; 截图是 Owner 抽查时要看的,
+  `{{evidence_dir}}/`(文件名要匹配声明的 glob), RETURN.md 里列出这些文件; 截图是 Owner 抽查时要看的,
   要能看清验收标准所说的东西。缺了 = 该标准停在「未验证」, 审计不给通过。
 - **长验证命令用 run-long(AIPOS-F179)**:{{run_long_threshold}}的验证命令(全量测试、UI 套件、长构建)**必须**用产品的脱离运行器跑并分段等完,
   **不得因工具单次时限放弃、不得以子集代替**:起 {{run_long_start}}(`--cwd` = 本卡工作树), 等 {{run_long_wait}}

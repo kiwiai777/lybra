@@ -479,8 +479,11 @@ def card_own_paths(governance_root: Path, task_id: str, *, card_path: Path | Non
         add(path)
     for path in loop_run_files(root, task_id)["ended"]:
         add(path)
-    for key in ("task_cards_root", "return_root", "verdict_root"):
-        add(Path(declared[key]) / task_id)
+    from tools.aipos_cli.file_layout import card_roots, governance_dir
+
+    for _key, base in card_roots(root):  # AIPOS-F334: 标准卡目录与采用标准之前的卡目录
+        add(base / task_id)
+    add(governance_dir(root, "deliverable", task_id))
     return out
 
 
@@ -868,11 +871,10 @@ def check_governance_completeness(
         # ① 本卡台账条目 (<paths.task_cards_root>/<ID>/) + ④ 归档文件检查
         # AIPOS-F89 件① H9: 台账根只读项目声明 project.json paths.task_cards_root(唯一读取口 workspace_config.project_paths);
         # 原读 config.schema governance_structure.paths.task_cards(第二份声明, 已删)。解析失败即 BLOCK(R7A2 FIX-2 语义不变)。
-        from tools.aipos_cli.workspace_config import project_paths
+        from tools.aipos_cli.file_layout import card_dir
 
         try:
-            task_cards_root = Path(project_paths(governance_root)["task_cards_root"])
-            task_cards_dir = task_cards_root / task_id
+            task_cards_dir = card_dir(governance_root, task_id, "task_cards_root")
             try:
                 ledger_ref = task_cards_dir.relative_to(governance_root).as_posix()
             except ValueError:
@@ -881,7 +883,7 @@ def check_governance_completeness(
             if task_cards_dir.is_dir():
                 details["task_cards"] = {
                     "exists": True,
-                    "path": str(task_cards_dir),
+                    "path": str(task_cards_dir), "ref": ledger_ref,
                     "files": [f.name for f in task_cards_dir.iterdir()],
                 }
                 
@@ -909,7 +911,7 @@ def check_governance_completeness(
                 }
             else:
                 missing.append(f"{ledger_ref}/ (台账条目不存在)")
-                details["task_cards"] = {"exists": False}
+                details["task_cards"] = {"exists": False, "path": str(task_cards_dir), "ref": ledger_ref}
                 details["archive_files"] = {"exists": False, "files": []}
         except (SchemaLoadError, OSError, ValueError) as exc:
             # AIPOS-R7A2 FIX-2: 移除 fallback,解析失败显式报错

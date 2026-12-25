@@ -3,7 +3,7 @@
 一句话: 任何临时目录都答得出「哪张卡的、干什么用、何时可删」; 删除只按先看过的清单做, 判不准一律不删。
 
 单一真相(不另立第二份):
-- 归属 = 本机卡草稿目录推导 subagent_kickoff.scratch_dir(<scratch_root>/<卡ID 小写>)与 project.json validation_roots(主机 / base / 卡 / run);
+- 归属 = file_layout 推导的卡工作目录(标准工作根下一张卡一个条目; 旧草稿根按小写卡号)与 project.json validation_roots(主机 / base / 卡 / run);
   目录里的标记 validation_root_helper.SCRATCH_MARKER 只供辨认与互相印证, 从不单凭它放行删除。手建目录 = project.json scratch.entries(登记)。
 - 卡状态 / 终态 = 队列与 enums queue_state(worktree_cleanup.cleanup_declaration 投影); 承继 = worktree_cleanup.carry_referrers。
 - 禁区 = roles.schema write_boundary.validation_root.forbidden_bases(validation_root.base_problems); 主机 / ssh 别名 / 指纹 = validation_roots 声明。
@@ -193,6 +193,7 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
                          now: datetime | None = None) -> dict[str, Any]:
     """register / keep / release / set-retention 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
     from tools.aipos_cli.clock import iso_z, utc_now
+    from tools.aipos_cli.file_layout import advisor_dir
     from tools.aipos_cli.workspace_config import update_project_json
 
     gov = Path(governance_root).expanduser().resolve()
@@ -201,12 +202,19 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
     now = now or utc_now()
     current = project_scratch(gov)
     entry: dict[str, Any] | None = None
+    allocated = False
     if action == "set-retention":
         if not isinstance(days, int) or isinstance(days, bool) or days < 1:
             raise ScratchRefused("declaration_invalid", problem=f"--days {days!r}")
     else:
         target = resolve_scope(gov, host)
         clean = str(path or "").strip()
+        if not clean and action == "register":  # AIPOS-F334: 顾问临时目录的位置由产品给
+            work = next((r["root"] for r in target["roots"] if "work" in r["kinds"]), None)
+            if work is None:
+                raise ScratchRefused("path_required", host=target["host"])
+            clean = advisor_dir(work, iso_z(now)[:10], {e["path"] for e in current["entries"] if vr.same_host(e["host"], target["host"])})
+            allocated = True
         if target["local"]:
             clean = str(Path(clean).expanduser()) if clean.startswith("~") else clean
         problem = helper.canonical_problem(clean)
@@ -239,8 +247,18 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
             section["entries"] = kept + ([entry] if entry else [])
         data["scratch"] = section
 
-    result = update_project_json(gov, mutate, verify=project_scratch, dry_run=dry_run)
-    return {**result, "action": action, "entry": entry, "days": days, "path": None if action == "set-retention" else clean}
+    created = allocated and target["local"] and not dry_run
+    if created:
+        Path(clean).parent.mkdir(parents=True, exist_ok=True)
+        Path(clean).mkdir(mode=0o700)
+    try:
+        result = update_project_json(gov, mutate, verify=project_scratch, dry_run=dry_run)
+    except BaseException:
+        if created:
+            Path(clean).rmdir()
+        raise
+    return {**result, "action": action, "entry": entry, "days": days, "path": None if action == "set-retention" else clean,
+            "make_on": target["host"] if allocated and not target["local"] else None}
 
 
 # ---------------------------------------------------------------------------
@@ -248,9 +266,11 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
 # ---------------------------------------------------------------------------
 
 def ensure_card_draft_dir(governance_root: str | Path, task_id: str, *, role: str, purpose: str = "card_draft") -> dict[str, Any]:
-    """建好这张卡的草稿目录(subagent_kickoff.card_scratch_dir 唯一推导)并写归属标记。绝不抛(写不成不阻断认领): 原因进 error / line。
+    """建好这张卡的工作目录(subagent_kickoff.card_scratch_dir 唯一推导: 草稿 / 日志 / 构建; 旧卡同一个目录)并在卡目录写归属标记。
+    绝不抛(写不成不阻断认领): 原因进 error / line。path = 草稿目录。
     上线前已在的非空目录没有标记 = 不补标记(仍须走清单加确认)。返回 {path, created, marker, error, line}。"""
     from tools.aipos_cli.clock import iso_z
+    from tools.aipos_cli.file_layout import work_dir
     from tools.aipos_cli.subagent_kickoff import KickoffRefused, card_scratch_dir
     from tools.aipos_cli.workspace_config import read_project_json
     from tools.schema_loader import SchemaLoadError
@@ -258,13 +278,18 @@ def ensure_card_draft_dir(governance_root: str | Path, task_id: str, *, role: st
     out: dict[str, Any] = {"path": None, "created": False, "marker": False, "error": None, "line": ""}
     try:
         gov = Path(governance_root)
-        directory = card_scratch_dir(gov, task_id)
-        out["path"] = str(directory)
+        scratch = card_scratch_dir(gov, task_id)
+        out["path"] = str(scratch)
+        directory = work_dir(gov, task_id)
+        inner = [d for d in (scratch, *(card_scratch_dir(gov, task_id, kind) for kind in ("work_logs", "build"))) if d != directory]
         existed = directory.is_dir()
         directory.parent.mkdir(parents=True, exist_ok=True)
         directory.mkdir(mode=0o700, exist_ok=True)
         out["created"] = not existed
-        if existed and any(directory.iterdir()):
+        marked = existed and any(directory.iterdir())
+        for path in inner:
+            path.mkdir(mode=0o700, exist_ok=True)
+        if marked:
             out["marker"] = (directory / helper.SCRATCH_MARKER).is_file()
             return out
         helper.write_scratch_marker(str(directory), {"project": str(read_project_json(gov).get("project") or ""), "task_id": task_id,
@@ -302,8 +327,10 @@ def host_access(governance_root: Path, host: str | None, entries: list[dict[str,
 
 
 def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[str, Any]:
-    """一台主机上的扫描范围(只认声明): 本机 = paths.scratch_root + 本机 validation_roots 的 base; 他机 = 该主机 validation_roots 的 base。
+    """一台主机上的扫描范围(只认声明): 本机 = 卡工作文件的根(file_layout.draft_roots)+ 本机 validation_roots 的 base; 他机 = 该主机 validation_roots 的 base。
+    标准工作根(kinds 含 work)下一张卡一个条目(草稿、日志、构建、run 一起), 顾问目录往下一层列。
     他机须在 validation_roots.hosts 声明 ssh 别名且有已登记指纹。返回 {host, local, alias, fingerprint, roots, runs}。"""
+    from tools.aipos_cli.file_layout import declaration as layout, draft_roots, is_work_root
     from tools.aipos_cli.subagent_kickoff import KickoffRefused, card_scratch_dir
 
     gov = Path(governance_root).expanduser().resolve()
@@ -315,15 +342,20 @@ def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[
     kinds: dict[str, set[str]] = {}
     if local:
         try:
-            kinds.setdefault(str(card_scratch_dir(gov, "x").parent), set()).add("draft")
+            card_scratch_dir(gov, "x")
+            for path, standard in draft_roots(gov):
+                kinds.setdefault(str(path), set()).add("work" if standard else "draft")
         except KickoffRefused as exc:  # 草稿根落在治理根内: 开工稿同一拒因, 不扫
             raise ScratchRefused("declaration_invalid", problem=str(exc)) from exc
     for entry in entries:
         kinds.setdefault(entry["base"], set()).add("validation")
+        if is_work_root(gov, entry["base"]):
+            kinds[entry["base"]].add("work")
     for root in sorted(kinds):
         problem = helper.canonical_problem(root)
         forbidden = [problem] if problem else vr.base_problems(gov, root, local=local)
-        scope["roots"].append({"root": root, "kinds": sorted(kinds[root]), "forbidden": forbidden, "descend": [], "skip": []})
+        scope["roots"].append({"root": root, "kinds": sorted(kinds[root]), "forbidden": forbidden,
+                               "descend": [str(layout()["advisor_dir"])] if "work" in kinds[root] else [], "skip": []})
     for root in scope["roots"]:
         for other in scope["roots"]:
             if other is not root and helper.is_within(other["root"], root["root"]):
@@ -337,6 +369,8 @@ def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[
             if root is None:
                 continue
             rel = path[len(root["root"]) + 1:]
+            if "work" in root["kinds"]:
+                rel = rel.split("/")[0]
             root["descend"] = sorted(set(root["descend"]) | set(_ancestors(rel)))
             scope["runs"].setdefault((root["root"], rel), []).append((entry, run))
     return scope
@@ -550,6 +584,8 @@ def _git_toplevel(governance_root: Path) -> Path | None:
 def collect_references(governance_root: Path, forms: dict[str, list[str]], items: dict[str, list[str]], ancestors: dict[str, set[str]], *,
                        ignore_case: bool, deadline: float) -> _References:
     """forms = {根: [写法]}, items = {根: [条目 rel]}, ancestors = {根: 其下另有条目的中间目录}。检索失败 / 超时 = OSError(整份清单不完整)。"""
+    from tools.aipos_cli.file_layout import machine_log_globs
+
     refs = _References()
     where: dict[str, list[str]] = {}
     for root, names in forms.items():
@@ -564,7 +600,7 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
             *(["--untracked"] if top else [])]
     for form in sorted({f for root in items for f in forms.get(root, [])}):
         argv += ["-e", form]
-    argv += ["--", "."] + [f":(exclude,glob){pattern}" for pattern in declaration()["reference_excludes"]]
+    argv += ["--", "."] + [f":(exclude,glob){pattern}" for pattern in [*declaration()["reference_excludes"], *machine_log_globs()]]
     left = deadline - time.monotonic()
     if left <= 0:
         raise OSError(text("incomplete.time"))
@@ -690,7 +726,7 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
             if not run.get("finished_at"):
                 owned.append((KEEP, "run_open", {"run_id": run["run_id"], "task_id": entry["task_id"]}, {"task_id": entry["task_id"], "state": None}))
             owned.append(_card_verdict(cards, entry["task_id"], retention_days=retention_days, now=now))
-    elif "draft" in meta["kinds"] and row["type"] == "dir" and "/" not in name and name == name.lower() and len(cards["by_id"].get(name) or []) >= 1:
+    elif row["type"] == "dir" and "/" not in name and _names_card(cards, name, meta["kinds"]):
         owned.append(_card_verdict(cards, name, retention_days=retention_days, now=now))
         row["auto"] = bool(marker and marker["bound"])
     row["owner"] = next((o[3] for o in owned if o[3].get("task_id")), {"task_id": None, "state": None})
@@ -734,6 +770,12 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
     if row["error"]:
         add(UNREADABLE, "unreadable", error=row["error"])
     _settle(row)
+
+
+def _names_card(cards: dict[str, Any], name: str, kinds: list[str]) -> bool:
+    """目录名就是卡号: 标准工作根 = 原样卡号, 旧草稿根 = 小写卡号。"""
+    known = {c["task_id"] for c in cards["by_id"].get(name.lower()) or []}
+    return bool(known) and (("work" in kinds and name in known) or ("draft" in kinds and name == name.lower()))
 
 
 def _settle(row: dict[str, Any]) -> None:
@@ -1092,7 +1134,7 @@ def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor
         budget = float(declaration()["defaults"]["auto_seconds"])
         try:
             scope = resolve_scope(gov)
-            scope["roots"] = [r for r in scope["roots"] if "draft" in r["kinds"]]
+            scope["roots"] = [r for r in scope["roots"] if {"draft", "work"} & set(r["kinds"])]
             report = assess(gov, now=now, seconds=budget, only_keys=keys, scope=scope)
             if not report["complete"]:
                 raise ValueError(text("incomplete.line", why="; ".join(report["problems"])))
@@ -1123,17 +1165,18 @@ def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor
 def _auto_candidates(gov: Path, *, now: datetime | None) -> set[str]:
     """廉价预筛: 草稿根下带产品标记、且所属卡已终态并过保留期的目录(之后仍走完整判定)。根属禁区 / 不在盘 = 空。"""
     from tools.aipos_cli.clock import utc_now
+    from tools.aipos_cli.file_layout import draft_roots
     from tools.aipos_cli.subagent_kickoff import card_scratch_dir
 
-    root = card_scratch_dir(gov, "x").parent
-    if not root.is_dir() or helper.canonical_problem(str(root)) or vr.base_problems(gov, str(root), local=True):
-        return set()
-    names = [p.name for p in root.iterdir() if (p / helper.SCRATCH_MARKER).is_file() and not p.is_symlink()]
-    if not names:
+    card_scratch_dir(gov, "x")
+    roots = [r for r, _standard in draft_roots(gov)
+             if r.is_dir() and not helper.canonical_problem(str(r)) and not vr.base_problems(gov, str(r), local=True)]
+    found = [(root, p.name) for root in roots for p in root.iterdir() if (p / helper.SCRATCH_MARKER).is_file() and not p.is_symlink()]
+    if not found:
         return set()
     cards = _cards(gov)
     days = project_scratch(gov)["retention_days"]
-    return {helper.scratch_key(str(root), name) for name in names
+    return {helper.scratch_key(str(root), name) for root, name in found
             if _card_verdict(cards, name, retention_days=days, now=now or utc_now())[0] == CLEARABLE}
 
 
@@ -1204,6 +1247,8 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
         return codes["refused"]
     details = [text(f"changed.{args.scratch_command.replace('-', '_')}", path=outcome["path"], days=outcome["days"],
                     until=(outcome["entry"] or {}).get("expires_at") or "-", why=(outcome["entry"] or {}).get("purpose") or "-")]
+    if outcome["make_on"]:
+        details.append(text("make_dir", host=outcome["make_on"], path=outcome["path"]))
     payload = {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")}
     return {"outcome": payload, "extra": {"action": outcome["action"], "entry": outcome["entry"]}, "details": details}
 

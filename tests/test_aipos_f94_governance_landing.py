@@ -149,6 +149,7 @@ def test_item1_loop_claimed_to_completed_then_lands_task_scope_and_pushes(rig: d
     _card(gov, TASK, "claimed", assigned=EXEC)
     _claim_record(gov, TASK, EXEC)
     _policy(gov)
+    _git(gov.parents[1].parent / "product", "branch", f"card/{TASK}")  # 审计取证树的来源: 缺它时本例只在审计报告抢先落盘才过(时序竞态)
     _write(gov / "task_cards" / TASK / "RETURN.md", build_return_skeleton_markdown(TASK))
     # 认领时门落的卡与记录已在治理仓(顾问认领后落账的现场形): 结案搬动 = 旧位删除也属本卡
     _git(repo, "add", "--", f"{GOV_REL}/5_tasks/queue/claimed", f"{GOV_REL}/5_tasks/records/claims/{TASK}", f"{GOV_REL}/5_tasks/policies")

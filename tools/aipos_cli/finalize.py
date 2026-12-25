@@ -1368,9 +1368,9 @@ def _task_title_summary(governance_root: Path, task_id: str) -> str:
     if card_path is not None:
         candidates.append(card_path)
     # AIPOS-F89 件① H9: 台账根读项目声明(project.json paths.task_cards_root, 唯一读取口 workspace_config.project_paths)
-    from tools.aipos_cli.workspace_config import project_paths
+    from tools.aipos_cli.file_layout import card_dir
 
-    card_md = Path(project_paths(governance_root)["task_cards_root"]) / task_id / "CARD.md"
+    card_md = card_dir(governance_root, task_id, "task_cards_root") / "CARD.md"
     if card_md.exists():
         candidates.append(card_md)
 

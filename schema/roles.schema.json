@@ -381,7 +381,7 @@
       "description": "AIPOS-F215 件③(AIPOS-F212 RETURN 已知局限②: 开工稿静态 no_write_governance / no_write_product_auditor / no_write_harness 行独立于边界行措辞): 开工稿「禁写与禁止动作」节由写权限边界派生的行。选行 = write_boundary.role_rows(与章程边界表、开工稿边界行同一实现): 该角色级别为 read 且 surfaces 有条目的面各出一行(按 role_rows 序); 占位 {path} = 该面行路径(本卡已落), {slots} = 该角色 mutate 的本卡报告落点面(slot_surfaces)行路径(反引号包住, 多个以「、」连接)。唯一渲染 write_boundary.no_write_lines(lybra kickoff 经 verbs lybra_kickoff.item_templates.no_write_line 成行); 面行路径未解析(无声明根)或开工稿声明该面不适用(子 agent 无工位)= 不出该行; 同文行只出一次(多仓项目 product_repo 每仓一行而模板无 {path})。",
       "slot_surfaces": ["return_slot", "verdict_slot"],
       "surfaces": {
-        "governance_root": "禁写治理根 `{path}`(唯一例外: 本卡报告落点 {slots} 及其下 artifacts/、run_long/); 禁对治理仓 git add / commit / push。",
+        "governance_root": "禁写治理根 `{path}`(唯一例外: 本卡报告落点 {slots} 及其下子目录); 禁对治理仓 git add / commit / push。",
         "product_repo": "产品仓只读(审计不提交、不改文件, 取证工作树亦然)。",
         "harness_root": "禁写工位 `{path}`(章程 / 扩展由分发器写, 自改护栏 = 自我提权)。"
       }
@@ -508,11 +508,10 @@
         "SIM_NOT_OWN_RUN": "AIPOS-F194: 设备 UDID 绑定于他 run / 他卡 / 他实例(审计复用执行 run 的 UDID 同此拒), 或主机侧 device.plist 名不是本 run 名"
       },
       "run_evidence": {
-        "description": "AIPOS-F200(gap #205: 审计 run 在 Mac 等远端主机时门读不到 run 内证据, chris 理想 iOS UI 将撞): 远端 run 证据取回声明(唯一)。run 收尾(仍活动时)在目标主机以产品铸的 helper evidence-manifest 列本 run 证据目录(include_dirs)下文件(相对路径 / 大小 / sha256)+ 主机指纹 + 封签写 <run>/.lybra-vr/evidence-manifest.json; 治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 project.json validation_roots.hosts 声明的 ssh 别名只读拉取(helper evidence-bundle: 清单 + 清单内文件, 不跟软链 / 越界 / 超限即拒)到审计报告落点副本 <verdict_root>/<审计卡>/<copy_subdir>/<run_id>/, 逐个核 sha256; 裁决入口对远端 run 读副本, 判据与本机 run 同一函数(归属 / 已开启或收口 / 候选 / src-verify SRC_OK / 日志指纹 / 命令逐字), 只换读取源。只认审计实例的声明(执行 run 证据随交回, 不经此命令)。代码文件扩展名(config.schema code_files_blacklist)不取回(清单记 skipped; 报告落点零代码文件, AIPOS-F195)。上限缺省即本段, 改上限 = 改本声明(产品卡)。",
+        "description": "AIPOS-F200(gap #205: 审计 run 在 Mac 等远端主机时门读不到 run 内证据, chris 理想 iOS UI 将撞): 远端 run 证据取回声明(唯一)。run 收尾(仍活动时)在目标主机以产品铸的 helper evidence-manifest 列本 run 证据目录(include_dirs)下文件(相对路径 / 大小 / sha256)+ 主机指纹 + 封签写 <run>/.lybra-vr/evidence-manifest.json; 治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 project.json validation_roots.hosts 声明的 ssh 别名只读拉取(helper evidence-bundle: 清单 + 清单内文件, 不跟软链 / 越界 / 超限即拒)到审计卡取回证据目录(config.schema file_layout)/<run_id>/, 逐个核 sha256; 裁决入口对远端 run 读副本, 判据与本机 run 同一函数(归属 / 已开启或收口 / 候选 / src-verify SRC_OK / 日志指纹 / 命令逐字), 只换读取源。只认审计实例的声明(执行 run 证据随交回, 不经此命令)。代码文件扩展名(config.schema code_files_blacklist)不取回(清单记 skipped; 报告落点零代码文件, AIPOS-F195)。上限缺省即本段, 改上限 = 改本声明(产品卡)。",
         "include_dirs": [".lybra-vr", "logs", "evidence"],
         "helper_files": {"evidence_dir": ".lybra-vr", "init_run": ".lybra-vr/init-run.jsonl", "src_verify": ".lybra-vr/src-verify.jsonl", "evidence_manifest": ".lybra-vr/evidence-manifest.json", "run_cmd": ".lybra-vr/evidence-commands.jsonl", "run_cmd_log_dir": "logs", "deliverable_record": ".lybra-vr/deliverables.jsonl", "deliverable_dir": "deliverables"},
         "helper_files_description": "AIPOS-F214 件⑤(F208 P2-5): 目标主机 helper(tools/aipos_cli/validation_root_helper.py, 只用标准库、在目标主机脱离产品运行、不读 schema)的 run 内证据文件常量的声明侧——evidence_dir = run 内证据目录(须 ∈ include_dirs, 其余三项须在其下); init_run / src_verify / evidence_manifest 分别 = helper.INIT_EVIDENCE / SRC_EVIDENCE / EVIDENCE_MANIFEST。有意两份(helper 不读 schema), 读取口 validation_root.run_evidence_declaration 逐项核对 helper 常量 = 本表(不符 = SchemaLoadError), 测试 tests/test_aipos_f214_schema_cross_file.py 钉住; ios_simulator.evidence_file / side_evidence_file 两项由 F194 夹具钉。AIPOS-F289 件②: run_cmd = helper.RUN_CMD_EVIDENCE(run-cmd 记每条卡面命令的退出码 / 日志 sha256, 在 evidence_dir 下), run_cmd_log_dir = helper.RUN_CMD_LOG_DIR(run-cmd 日志目录, 须 ∈ include_dirs 以随证据清单取回)。AIPOS-F291: deliverable_record = helper.DELIVERABLE_EVIDENCE(执行体 deliverable-digest / 审计 deliverable-pull 的交付物摘要与取回记录, 在 evidence_dir 下, 随证据清单取回供裁决入口核), deliverable_dir = helper.DELIVERABLE_DIR(审计取回的交付物副本目录 <run>/deliverables/<序号>/; 须不在 include_dirs: 副本只在目标主机本 run 内被核验命令使用, 不取回治理根)。",
-        "copy_subdir": "run_evidence",
         "copy_layout": {"manifest": "manifest.json", "fetch_record": "fetch.json", "files": "files"},
         "max_file_bytes": 33554432,
         "max_total_bytes": 134217728,
@@ -667,7 +666,7 @@
           "运行中核验(可多次): `{sim_verify}`(末行 SIM_OK = 只多出本 run 这一台)",
           "删除本 run 这一台: `{sim_delete}`(先核 device.plist 名 = {sim_name} 再删; 只认末行 `SIM_DELETED` + 退出码 0, 删错他台 / 未删除 = 停线报告)",
           "系统临时目录后快照: `{side_after}`(SIDE_EFFECT 行 = Xcode 自写系统副作用, 不删除、不冒充 run 产物, 原文附报告)",
-          "证据回传: `{sim_evidence}` 与 `{side_evidence}` 原样复制进本卡报告落点 artifacts/; 收口由顾问 / 驱动方 `{run_finish_sim}`(核对未删除 / 多出他台 = 收口拒)"
+          "证据回传: `{sim_evidence}` 与 `{side_evidence}` 原样复制进本卡证据目录; 收口由顾问 / 驱动方 `{run_finish_sim}`(核对未删除 / 多出他台 = 收口拒)"
         ],
         "retracted": {
           "scheme": "xcrun simctl --set {run_dir}/simdevices(独立设备集; AIPOS-F190 件⑤)",

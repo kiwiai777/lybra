@@ -320,15 +320,15 @@ def test_accept5_legacy_pi_allowed_task_modes_upgrade(urig, monkeypatch):
     before = {m: route(f"F256-L-{m}", m) for m in ("config", "docs")}
     rc, out, err = _upgrade(urig)
     _show(f"[验收⑤·预演] rc={rc}\n{out}{err}")
-    assert rc == 0 and re.search(r"^\[5/5\] 执行分工迁移\(非代码一律 pi\): 待升级 — ", out, re.M)
+    assert rc == 0 and re.search(r"^\[5/6\] 执行分工迁移\(非代码一律 pi\): 待升级 — ", out, re.M)
     assert "删退役键 execution.pi_allowed_task_modes = [\"config\"]" in out
     rc, out, err = _upgrade(urig, "--confirm", "--actor", UADV)
     _show(f"[验收⑤·确认] rc={rc}\n{out}{err}")
-    assert re.search(r"^\[5/5\] 执行分工迁移\(非代码一律 pi\): 已执行 — ", out + err, re.M), out + err
+    assert re.search(r"^\[5/6\] 执行分工迁移\(非代码一律 pi\): 已执行 — ", out + err, re.M), out + err
     data = json.loads((gov / "project.json").read_text(encoding="utf-8"))["execution"]
     assert "pi_allowed_task_modes" not in data and data["pi_executor"] == pi_exec
     rc, out, err = _upgrade(urig)
-    assert re.search(r"^\[5/5\] 执行分工迁移\(非代码一律 pi\): 已是最新", out, re.M), out
+    assert re.search(r"^\[5/6\] 执行分工迁移\(非代码一律 pi\): 已是最新", out, re.M), out
     after = {m: route(f"F256-L2-{m}", m) for m in ("config", "docs")}
     _show(f"[验收⑤·路由前后] 升级前 {before} / 升级后 {after}(docs 不在旧列表亦派 pi: 旧键不再改变路由)")
     assert before == after and all(v == ("WARN", f"pi/{pi_exec}") or v[1] == f"pi/{pi_exec}" for v in after.values()), after

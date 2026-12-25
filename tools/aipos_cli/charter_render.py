@@ -248,6 +248,8 @@ def charter_render_context(
             f"工位实例 {identity.get('instance')} 的项目段 {identity.get('project')!r} ≠ 治理根 {gov} 的 project={project!r}"
             f"(分发按工位项目归属过滤, 禁跨项目渲染)"
         )
+    from tools.aipos_cli.file_layout import layout_values
+
     paths = project_paths(gov)
     repos = project_repos(gov)
     # AIPOS-F80 件②: 母本占位化所需的机器段/兄弟实例名(本声明处是唯一键表)——机器段取工位实例名(注册表模板唯一解析),
@@ -280,6 +282,7 @@ def charter_render_context(
         "verdict_root": str(paths["verdict_root"]),
         "queue_root": str(paths["queue_root"]),
         "task_cards_root": str(paths["task_cards_root"]),
+        **layout_values(gov),  # AIPOS-F334: 证据 / 日志 / 研究 / 交接 / 交付物 / 工作根的具体位置(唯一推导 file_layout)
         # AIPOS-F89 件② M17: 硬规矩来源读项目声明(paths.hard_rules_source), 与提取器同一函数; 未声明 = 母本自带条文为准
         "hard_rules_source": hard_rules_source_ref(gov),
         "gate_url": str(identity.get("gate_url") or get_config_default_gate_url()),
@@ -303,7 +306,7 @@ def charter_render_context(
         ctx[f"{kind}_required_frontmatter"] = render_report_frontmatter_clause(report_frontmatter_contract(kind))
         # AIPOS-F197 件②: 只写治理根的卡(及其审计卡)的契约分形(transitions artifact_ingest.<kind>.governance_root), 同一渲染
         ctx[f"{kind}_governance_required_frontmatter"] = render_report_frontmatter_clause(
-            report_frontmatter_contract(kind, governance=True, report_dir=f"{paths['return_root']}/<卡ID>/"))
+            report_frontmatter_contract(kind, governance=True, report_dir=f"{paths['return_root']}/<卡ID>/", evidence_dir=f"{ctx['evidence_dir']}/"))
     # AIPOS-F195 件①: 报告落点不得放代码文件(与开工稿同一渲染 governance_guardrails.slot_code_rule_text; 判据只读 code_files_blacklist)
     from tools.aipos_cli.governance_guardrails import load_guardrail_declarations, slot_code_rule_text
 
