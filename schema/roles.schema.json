@@ -745,7 +745,7 @@
     }
   },
   "rule_registry": {
-    "description": "AIPOS-F335: 规则登记, 每条硬规则的唯一声明(读取口 rule_registry.rule_registry)。charter_roles = 哪些角色类的章程要写出这条(章程「红线」节只由此渲染); category = Owner 裁定的红线类(空 = 其他硬规则); incident = 防的是哪次真实事故(空 = 没有查到); basis = 出处与现状说明; enforced_by = 执行它的代码位置(`文件:名字`); tests = 去掉执行后会失败的测试。非红线类而 incident 或 enforced_by 为空 = 退役候选(rule_registry.rule_status), 交 Owner 定去留, 定之前照常渲染。required_categories = 执行 / 审计 / 顾问章程必须齐全的红线类, 缺一类拒绝渲染。",
+    "description": "AIPOS-F335: 规则登记, 每条硬规则的唯一声明(读取口 rule_registry.rule_registry)。charter_roles = 哪些角色类的章程要写出这条(章程「红线」节只由此渲染); category = Owner 裁定的红线类(空 = 其他硬规则); incident = 防的是哪次真实事故(空 = 没有查到); basis = 出处与现状说明; enforced_by = 执行它的代码位置(`文件:名字`); tests = 去掉执行后会失败的测试。非红线类而 incident 或 enforced_by 为空 = 退役候选, 交 Owner 定去留, 定之前照常渲染。required_categories = 执行 / 审计 / 顾问章程必须齐全的红线类, 缺一类拒绝渲染。",
     "required_categories": [
       "production",
       "credentials",
@@ -786,7 +786,7 @@
         "incident": "2026-08-24 AIPOS-F41: 审计翻出过期凭据副本, 令牌明文上屏; 2026-10-26 AIPOS-F239: 交回报告正文写入了测试口令",
         "basis": "Owner 2026-12-25 裁定的四类红线之一",
         "enforced_by": [
-          "tools/aipos_cli/artifact_ingest.py:credential_guard"
+          "tools/aipos_cli/artifact_ingest.py:credential_refusal"
         ],
         "tests": [
           "tests/test_aipos_f333_gate_policy.py::test_redline_credential_after_notices_is_still_blocked"
@@ -821,7 +821,7 @@
         "basis": "Owner 2026-12-25 裁定的四类红线之一; AIPOS-F66B 声明写边界, AIPOS-F333 起跨项目改动硬拦",
         "enforced_by": [
           "tools/aipos_cli/write_boundary.py:check_access",
-          "tools/aipos_cli/board_adapter.py:CROSS_PROJECT_CHANGE"
+          "tools/aipos_cli/board_adapter.py:_check_changes_in_scope"
         ],
         "tests": [
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed",
@@ -839,7 +839,7 @@
         "basis": "Owner 2026-12-25 裁定的四类红线之一; 顾问不改产品仓出自 LOOP-REDESIGN A6",
         "enforced_by": [
           "tools/aipos_cli/write_boundary.py:check_access",
-          "tools/aipos_cli/board_adapter.py:CROSS_PROJECT_CHANGE"
+          "tools/aipos_cli/board_adapter.py:_check_changes_in_scope"
         ],
         "tests": [
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed",
@@ -858,7 +858,7 @@
         "incident": "",
         "basis": "Owner 2026-12-25 裁定须写出; 独立性核对自 AIPOS-218 起身份读不出也拦",
         "enforced_by": [
-          "tools/aipos_cli/board_adapter.py:INDEPENDENCE_FAILED"
+          "tools/aipos_cli/board_adapter.py:_build_audit_verdict_preview"
         ],
         "tests": [
           "tests/test_aipos_f333_gate_policy.py::test_redline_executor_cannot_audit_own_work_in_lean"
@@ -875,7 +875,7 @@
         "basis": "",
         "enforced_by": [
           "tools/aipos_cli/write_boundary.py:check_access",
-          "tools/mcp_server/tools.py:also_requires_scope"
+          "tools/mcp_server/tools.py:_verb_scope_allowed"
         ],
         "tests": [
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed"
@@ -907,8 +907,8 @@
         "incident": "",
         "basis": "没有查到具体事故; AIPOS-F170 起口头裁决必须写明转达人和 Owner 原话",
         "enforced_by": [
-          "tools/mcp_server/tools.py:also_requires_scope",
-          "tools/aipos_cli/owner_inbox.py:relayed_by"
+          "tools/mcp_server/tools.py:_verb_scope_allowed",
+          "tools/aipos_cli/owner_inbox.py:relay_fields"
         ],
         "tests": [
           "tests/test_aipos_f170_inbox_cleanup.py::test_item3_decide_requires_relayed_by_and_owner_words"
@@ -1006,7 +1006,7 @@
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 保证 Owner 撤销立即生效",
         "enforced_by": [
-          "tools/aipos_cli/owner_delegation.py:DELEGATION_REVOKED"
+          "tools/aipos_cli/owner_delegation.py:_judge_delegation"
         ],
         "tests": [
           "tests/test_aipos_f303_lybra_advisor_delegation.py::test_e_offline_immediate_revocation"

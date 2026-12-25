@@ -73,7 +73,7 @@ def requirement_ids(card_frontmatter: dict[str, Any] | None) -> list[str]:
     return [str(item["id"]).strip() for item in value if isinstance(item, dict) and str(item.get("id") or "").strip()] if isinstance(value, list) else []
 
 
-_MARKERS = re.compile(r"^[\s>#*\-+|`_\[\]()(（【\d.、)）】]*")
+_MARKERS = re.compile(r"^[\s>#*\-+|`_\[\]()(（【\d.、)）】]*(?:[xX]\]\s*[*`_\[【(（]*)?")
 _AFTER_ID = re.compile(r"[*`_\]】)）]*\s*")
 _JOIN = re.compile(r"[、,，/&+]\s*[*`_\[【(（]*")
 _FILLER = re.compile(r"[\s|:：\-—*`_.。]*")
@@ -150,19 +150,19 @@ def gap_notice(governance_root: Path, task_id: str, report_path: Path | str) -> 
 
 
 def closure_notices(governance_root: Path, task_id: str) -> list[str]:
-    """结案前核对: 执行报告与各轮审计报告都没有说明的编号, 按报告点名(进结案记录, 不拦结案)。"""
-    from tools.aipos_cli.audit_derivation import derive_audit_task_id
+    """结案前核对: 执行报告与最近一轮审计报告各自没有说明的编号, 按报告点名(进结案记录, 不拦结案)。"""
+    from tools.aipos_cli.audit_derivation import audit_round_ids
     from tools.aipos_cli.frontmatter import require_frontmatter
-    from tools.aipos_cli.next_resolver import card_report_path
+    from tools.aipos_cli.next_resolver import _check_verdict_artifact, card_report_path
     from tools.aipos_cli.task_loader import find_task_card
 
     gov, out = Path(governance_root), []
-    for tid in (task_id, derive_audit_task_id(task_id, repo_root=None)):
+    for tid in (task_id, *audit_round_ids(task_id, gov)[-1:]):
         card, _state = find_task_card(gov, tid)
         if card is None:
             continue
         fm = require_frontmatter(card)[0]
-        report = Path(card_report_path(gov, tid, fm))
+        report = Path(_check_verdict_artifact(gov, tid, fm) or card_report_path(gov, tid, fm))
         missing = report_gap(gov, tid, fm, report) if report.is_file() else []
         if missing:
             out.append(text("closure_missing", ids="、".join(missing), report=report.name if tid == task_id else f"{tid}/{report.name}"))

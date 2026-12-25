@@ -126,7 +126,7 @@ def _agent_follows_kickoff(rig, seen: dict, *, report_at: dict | None = None, ex
         rc, out, err = _cli("kickoff", "--task-id", task_id, "--workspace-root", str(gov), "--json")
         assert rc == 0, err
         values = json.loads(out)["values"]
-        seen[task_id] = values
+        seen[task_id], seen[f"brief:{task_id}"] = values, json.loads(out)["text"]
         for key, name in (("evidence_dir", "shot.txt"), ("card_logs_dir", "verify.log"), ("scratch_dir", "note.md")):
             _write(Path(values[key]) / name, f"{task_id} {key}\n")
         # AIPOS-F335: 日志 / 构建目录与草稿目录同在开工稿一句里(work_dirs), 标准布局才给

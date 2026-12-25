@@ -121,8 +121,25 @@ def field(kickoff: str, label: str) -> str:
     return match.group(1).strip()
 
 
+GAP_MARK = "没有说明要求 "
+
+
+def answer_requirements(report: Path) -> None:
+    """AIPOS-F335: 照开工提示逐条答编号要求(没有该行 = 旧卡, 不加)。FAKE_SKIP_IDS = 首次漏答的编号; FAKE_SKIP_STAY = 续接补答也不补。"""
+    prompt = os.environ.get("FAKE_PI_PROMPT") or ""
+    gap = re.search(rf"{GAP_MARK}([^\s。]+)。", prompt)
+    asked = gap or re.search(r"要求 (\S+): 报告正文每条以编号起行", sys.argv[1])
+    if not asked or (gap and os.environ.get("FAKE_SKIP_STAY")):
+        return
+    skip = set() if gap else set(filter(None, os.environ.get("FAKE_SKIP_IDS", "").split(",")))
+    text = report.read_text(encoding="utf-8").rstrip("\n")
+    lines = [f"- {rid}: 已完成(假 harness 逐条说明)" for rid in asked.group(1).split("、") if rid not in skip]
+    report.write_text(text + "\n\n## 逐条结果\n" + "\n".join(lines) + "\n", encoding="utf-8")
+
+
 def pi_session(report: Path, model: str) -> None:
     """模拟 pi 会话记录(产品按 card.schema session_record_locators 取运行时模型)。"""
+    answer_requirements(report)
     cwd = os.getcwd()
     path = Path(os.environ["HOME"]) / ".pi" / "agent" / "sessions" / ("--" + cwd.strip("/").replace("/", "-") + "--") / "fake.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -656,6 +673,10 @@ def main() -> int:
         return 0
     if mode in ("provider_401", "provider_429", "length") or (mode == "provider_429_once" and os.environ.get("FAKE_PI_RESUMES", "0") == "0"):
         provider_session("provider_429" if mode == "provider_429_once" else mode)  # AIPOS-F231: 早退真实原因在会话记录里
+        emit({"type": "agent_end", "messages": []})
+        return 0
+    if GAP_MARK in (os.environ.get("FAKE_PI_PROMPT") or ""):  # AIPOS-F335: 续接只补编号, 其余产物不动
+        pi_session(Path(field(kickoff, "报告落点")), "fake-audit-model" if reviewed_of(task_id) else "fake-exec-model")
         emit({"type": "agent_end", "messages": []})
         return 0
     resumed = os.environ.get("FAKE_PI_RESUMES", "0") != "0"
