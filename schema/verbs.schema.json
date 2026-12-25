@@ -9776,6 +9776,7 @@
           "stopped": "没有走完: {error}",
           "groups": {
             "misplaced": "名字说明了用途, 只是没放对地方",
+            "stray_card": "散在标准卡目录之外的卡目录",
             "regenerable": "缓存与日志",
             "product_file": "产品使用的文件",
             "session_dir": "产品与会话自用目录",
@@ -9821,6 +9822,7 @@
           },
           "reasons": {
             "misplaced": "名字带日期且只对应一类用途",
+            "stray_card": "卡 {name} 的目录, 该在标准卡目录里",
             "regenerable": "可再生的缓存或日志",
             "product_file": "产品按固定名字读写",
             "session_dir": "产品或会话自用",
@@ -9934,6 +9936,7 @@
           "stopped": "Did not finish: {error}",
           "groups": {
             "misplaced": "Purpose is clear from the name, only the place is wrong",
+            "stray_card": "Card directories outside the standard place",
             "regenerable": "Caches and logs",
             "product_file": "Files the product uses",
             "session_dir": "Product and session directories",
@@ -9979,6 +9982,7 @@
           },
           "reasons": {
             "misplaced": "The name has a date and matches exactly one kind",
+            "stray_card": "Directory of card {name}, belongs with the other card directories",
             "regenerable": "Regenerable cache or log",
             "product_file": "Read or written by the product under a fixed name",
             "session_dir": "Used by the product or a session",

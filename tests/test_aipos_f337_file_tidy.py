@@ -183,6 +183,28 @@ def test_named_card_directory_move_keeps_reports_readable(site):
     assert rows[0]["citations"] == ["governance/decision_log/2026-02/2026-02-02-a.md"]
 
 
+def test_works_the_same_after_adopting_the_standard(site):
+    """采用标准后(旧卡在旧位置)归位、清理工作根、退回照常。"""
+    from tools.aipos_cli import file_layout as fl
+
+    stray = "5_tasks/task_cards/HBLX-1"
+    site.put(f"{stray}/RETURN.md")
+    work = fl.work_root("demo") / "LANTU-1"
+    _write(work / "scratch" / "a.txt", "1")
+    site.start()
+    assert "还没采用" in site.run("list") and fl.layout_upgrade_step(site.gov, dry_run=False)["written"]
+    site.commit()
+    items = site.list()
+    assert "还没采用" not in site.run("list") and items[str(work)]["category"] == "clean" and "stray_card" in items[stray]["reason_codes"]
+    site.do("move")
+    site.do("move", "--path", stray)
+    site.do("clean")
+    assert not work.exists() and (site.gov / "task_cards/HBLX-1/RETURN.md").is_file()
+    for run in reversed(_runs(site)):
+        site.do("undo", "--run", run)
+    assert (site.gov / HANDOFF).is_file() and (site.gov / stray / "RETURN.md").is_file()
+
+
 def test_history_search_finds_the_new_place(tmp_path, monkeypatch):
     from test_aipos_f247_history_search import C, rig as _rig
 

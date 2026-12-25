@@ -40,7 +40,7 @@ _KEY_BYTES, _HASH_BYTES = 6, 9
 
 #: 判定理由 → (单独成立时归哪类, 点名归位, 点名清理); 后两格 True = 点名即可, False = 点名也不行
 _CODES: dict[str, tuple[str, bool, bool]] = {
-    "misplaced": (MOVE, True, True), "regenerable": (CLEAN, False, True),
+    "misplaced": (MOVE, True, True), "stray_card": (MOVE, True, True), "regenerable": (CLEAN, False, True),
     # 产品管的位置
     "product_file": (KEEP, False, False), "session_dir": (KEEP, False, False), "task_area": (KEEP, False, False), "card_dirs": (KEEP, False, False),
     "standard_place": (KEEP, False, False), "draft_companion": (KEEP, False, False),
@@ -206,7 +206,7 @@ def _survey(gov: Path, cards: _Cards, rules: dict[str, Any]) -> Iterator[dict[st
     def stray(directory: Path) -> Iterator[dict[str, Any]]:
         for entry in sorted(directory.iterdir()):
             task_id = cards.known(entry.name) if entry.is_dir() and not entry.is_symlink() else None
-            row = _row(entry.relative_to(gov).as_posix(), "misplaced" if task_id else "card_unknown", name=entry.name)
+            row = _row(entry.relative_to(gov).as_posix(), "stray_card" if task_id else "card_unknown", name=entry.name)
             row.update(kind="report", task_id=task_id, target=f"{card_root}/{entry.name}" if task_id else None)
             yield row
 
