@@ -269,6 +269,7 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
     site.put("deliverables/current/manual.md")
     site.put("governance/deliverables/LANTU-1/v1/manual.md")
     site.put("odd-directory/a.txt")
+    site.put("governance/enrollment_log.md", "---\nstatus: live\n---\n")
     site.put("5_tasks/drafts/lantu-1.md", dated)
     site.put("5_tasks/drafts/lantu-1-input.json", "{}")
     site.put("5_tasks/drafts/unrelated.json", "{}")
@@ -276,6 +277,7 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
     site.put("5_tasks/task_cards/LANTU-1/RETURN.md")
     site.put("task_cards/LANTU-1/RETURN.md")
     site.put("governance/2026-03-12-dirty-handoff.md", dated)
+    site.put("governance/2026-03-15-linking-handoff.md", dated + "[路线](roadmap.md) [外部](https://example.com/a)\n")
     return {
         "governance/2026-03-03-cited-handoff.md": ("ask", "referenced", True),
         "governance/2026-03-04-open-handoff.md": ("keep", "cited_in_flight", False),
@@ -296,7 +298,9 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
         "governance/2026-03-12-dirty-handoff.md": ("ask", "uncommitted", False),
         "governance/2026-03-13-new-handoff.md": ("ask", "untracked", True),
         "governance/2026-03-14-local-handoff.md": ("ask", "unpushed", True),
+        "governance/2026-03-15-linking-handoff.md": ("ask", "relative_links", True),
         "5_tasks/records": ("keep", "task_area", False),
+        "governance/enrollment_log.md": ("keep", "product_file", False),
         "project.json": ("keep", "product_file", False),
         "AGENTS.md": ("keep", "product_file", False),
     }
@@ -321,7 +325,7 @@ def test_reverse_cases_are_never_in_the_default_batch(site):
     batch = {i["path"] for i in json.loads(site.run("move", "--json"))["items"]}
     assert batch == {HANDOFF, RESEARCH}
     for path, (_category, _code, movable) in want.items():
-        if not movable and path not in ("5_tasks/records", "project.json", "AGENTS.md", "governance/deliverables/LANTU-1"):
+        if not movable and path not in ("5_tasks/records", "governance/enrollment_log.md", "project.json", "AGENTS.md", "governance/deliverables/LANTU-1"):
             assert "不能动" in site.run("move", "--path", path, rc=1), path
     before = site.files()
     out = site.run("move", "--path", "governance/2026-03-*", "--json")  # 通配: 能动的列入, 不能动的不拦整批

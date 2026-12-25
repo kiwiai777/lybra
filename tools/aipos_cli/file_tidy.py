@@ -53,7 +53,7 @@ _CODES: dict[str, tuple[str, bool, bool]] = {
     "in_use_unknown": (KEEP, False, False), "not_regular": (KEEP, False, False), "foreign_owner": (KEEP, False, False), "has_git": (KEEP, False, False),
     "recent": (KEEP, False, False), "referenced": (ASK, True, False), "uncommitted": (ASK, False, False), "untracked": (ASK, True, False),
     "unpushed": (ASK, True, False), "ignored_only_copy": (ASK, True, True), "unreadable": (ASK, False, False), "unfinished": (ASK, False, False),
-    "reading_changes": (ASK, False, False),
+    "reading_changes": (ASK, False, False), "relative_links": (ASK, True, True),
     # 只拦归位
     "target_exists": (ASK, False, True), "target_shared": (ASK, False, True), "target_loses_history": (ASK, False, True),
     "target_enters_git": (ASK, False, True), "target_code": (ASK, False, True), "no_target": (ASK, False, True),
@@ -80,7 +80,7 @@ def _rules() -> dict[str, Any]:
     from tools.schema_loader import SchemaLoadError
 
     rules = fl.declaration().get("existing")
-    lists = ("root_files", "disposable", "restricted_words", "restricted_suffixes", "document_suffixes", "stage_words")
+    lists = ("product_files", "disposable", "restricted_words", "restricted_suffixes", "document_suffixes", "stage_words")
     if (not isinstance(rules, dict) or any(not isinstance(rules.get(k), list) for k in lists) or not isinstance(rules.get("kind_words"), dict)
             or not set(rules["kind_words"]) <= set(fl.document_kinds()) or rules.get("stage_kind") not in fl.document_kinds()
             or not isinstance(rules.get("preview_seconds"), int)):
@@ -107,13 +107,14 @@ def _run_records(governance_root: Path) -> list[tuple[str, dict[str, Any], dict[
 
 def _moved_items(governance_root: Path, intent: dict[str, Any], result: dict[str, Any]) -> list[dict[str, Any]]:
     """一次执行真正移动了的项。中断时没来得及记结果的, 看盘上: 旧路径没了而新位置在 = 已移动。"""
-    known = {i["path"]: i for i in map(json.loads, result.get("items") or [])}
-    out = []
-    for item in map(json.loads, intent.get("items") or []):
-        done = known.get(item["path"])
-        if done["result"] == "moved" if done else (not os.path.lexists(governance_root / item["path"]) and os.path.lexists(governance_root / item["target"])):
-            out.append(item)
-    return out
+    known = {i["path"]: i["result"] for i in map(json.loads, result.get("items") or [])}
+
+    def moved(item: dict[str, Any]) -> bool:
+        if item["path"] in known:
+            return known[item["path"]] == "moved"
+        return not os.path.lexists(governance_root / item["path"]) and os.path.lexists(governance_root / item["target"])
+
+    return [i for i in map(json.loads, intent.get("items") or []) if moved(i)]
 
 
 def moved_paths(governance_root: str | Path) -> dict[str, tuple[str, str]]:
@@ -203,7 +204,7 @@ class _Cards:
                 if hit:
                     found.setdefault(hit)
                     break
-        return [self.by_id[tid][0] for tid in found]
+        return [card for tid in found for card in self.by_id[tid]]
 
     def known(self, name: str) -> str | None:
         cards = self.by_id.get(name.lower()) or []
@@ -275,6 +276,8 @@ def _survey(gov: Path, cards: _Cards, rules: dict[str, Any]) -> Iterator[dict[st
                 yield _row(entry.relative_to(gov).as_posix(), "regenerable")
             elif entry == deliverables:
                 yield from delivered(entry)
+            elif not inside and entry.name in rules["product_files"]:
+                yield bulk(entry, "product_file")
             elif entry in standard or entry in declared:
                 yield bulk(entry, "standard_place")
             elif real_dir and not _DATE.search(entry.name) and not _has_word(entry.name, rules["restricted_words"]) and not (entry / ".git").exists():
@@ -329,7 +332,7 @@ def _survey(gov: Path, cards: _Cards, rules: dict[str, Any]) -> Iterator[dict[st
             yield bulk(entry, "standard_place")
         elif name == deliverables.name and entry.is_dir():
             yield from delivered(entry)
-        elif name in rules["root_files"]:
+        elif name in rules["product_files"]:
             yield bulk(entry, "product_file")
         elif name.startswith("."):
             yield bulk(entry, "session_dir")
@@ -424,12 +427,12 @@ class _Git:
 
 
 def _citation_patterns(rows: list[dict[str, Any]], tracked_names: Counter, former: dict[str, list[str]]) -> dict[str, list[dict[str, Any]]]:
-    """按什么字样找引用: 文件名本身; 名字不止一处用(README 之类)或卡目录 = 带上一级目录名。归位过的连旧名一起找。"""
+    """按什么字样找引用: 名字本身; 名字太普通(不止一处用 / 没有后缀也没有数字)或卡目录 = 带上一级目录名。归位过的连旧名一起找。"""
     out: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         for rel in [row["path"], *former.get(row["path"], [])]:
             parts = rel.split("/")
-            broad = row["kind"] == "report" or tracked_names[parts[-1]] > 1 or "." not in parts[-1]
+            broad = row["kind"] == "report" or tracked_names[parts[-1]] > 1 or not re.search(r"[.\d]", parts[-1])
             out.setdefault("/".join(parts[-2:]) if broad else parts[-1], []).append(row)
     return out
 
@@ -555,6 +558,8 @@ def assess(governance_root: str | Path, *, subprojects: list[str] | None = None,
     if wanted:
         out["unattributed"] = sum(r["subproject"] is None and not r["bulk"] for r in rows)
         rows = [r for r in rows if r["subproject"] in wanted]
+    if count := sum(r["area"] == "work" and r["size"] is None for r in rows):
+        out["notes"].append(text("work_unmeasured", count=count))
     out["names"] = owners.names
     out["items"] = sorted(rows, key=lambda r: (-(r["size"] or 0), r["path"]))
     if not fl._paths(gov).get("adopted_at"):
@@ -596,10 +601,12 @@ def _governance_facts(gov: Path, rows: list[dict[str, Any]], cards: _Cards, git:
         if row["path"] not in seen:
             row["codes"].append(("unfinished", {}))
             continue
+        if cards.raw["unreadable"]:
+            row["codes"].append(("unfinished", {}))
         name = os.path.basename(row["path"])
         if name in settings:
             row["codes"].append(("project_setting", {}))
-        busy = next((c for c in ([cards.by_id[row["task_id"].lower()][0]] if row["task_id"] else cards.named(name)) if cards.open(c)), None)
+        busy = next((c for c in (cards.by_id[row["task_id"].lower()] if row["task_id"] else cards.named(name)) if cards.open(c)), None)
         if busy:
             row["codes"].append(("in_flight", {"task_id": busy["task_id"], "state": busy["state"]}))
         row["git"] = state = git.state(row["path"])
@@ -611,6 +618,8 @@ def _governance_facts(gov: Path, rows: list[dict[str, Any]], cards: _Cards, git:
             row["codes"] += [("unpushed", {})] if git._under(git.unpushed, row["path"]) else []
         if regenerable and now.timestamp() - row["mtime"] / 1e9 < keep_days.total_seconds():
             row["codes"].append(("recent", {"days": keep_days.days}))
+        if row["target"] and (count := _relative_links(gov / row["path"])):
+            row["codes"].append(("relative_links", {"count": count}))
         if row["kind"] == "report" and row["task_id"] and _reading_changes(gov, row["task_id"]):
             row["codes"].append(("reading_changes", {"task_id": row["task_id"]}))
     cited = [r for r in judged if r["codes"][0][0] != "regenerable" and r["path"] in seen]
@@ -629,6 +638,14 @@ def _governance_facts(gov: Path, rows: list[dict[str, Any]], cards: _Cards, git:
         elif row["citations"]:
             row["codes"].append(("referenced", {"count": len(row["citations"]), "source": row["citations"][0]}))
     _check_targets(gov, judged, git)
+
+
+def _relative_links(path: Path) -> int:
+    """文档里按自己位置写、现在有效的相对链接数: 换了目录就断, 而内容不许改。"""
+    if path.suffix != ".md" or not path.is_file():
+        return 0
+    links = re.findall(r"\]\((?![a-z]+:|[/#])([^)\s#]+)", path.read_text(encoding="utf-8", errors="replace"))
+    return sum((path.parent / link).exists() for link in links)
 
 
 def _open_queue(gov: Path) -> tuple[str, ...]:
@@ -697,8 +714,6 @@ def _work_rows(gov: Path, out: dict[str, Any], *, now: datetime, deadline: float
         out["problems"].append(str(exc))
         return []
     out["problems"] += report["problems"]
-    if kept:
-        out["notes"].append(text("work_unmeasured", count=len(kept)))
     judged = {r["key"]: r for r in report["items"]}
     rows = kept + [judged.get(r["key"], r) for r in first if r["verdict"] != sl.KEEP] if keys is None else list(judged.values())
     out_rows = []
@@ -815,10 +830,15 @@ def _target_for(gov: Path, row: dict[str, Any], kind: str, task_id: str | None) 
     return (base / (row["inside"] if keep_tree else "") / os.path.basename(row["path"])).resolve().relative_to(gov).as_posix()
 
 
+def _full(gov: Path, options: dict[str, Any], now: datetime | None, *, work: bool | set[str]) -> dict[str, Any]:
+    """归位 / 清理的预演与复核要查完整, 时限同临时目录清单(清单本身求快, 用 preview_seconds)。"""
+    return assess(gov, subprojects=options["subprojects"], now=now, work=work, seconds=float(sl.declaration()["defaults"]["list_seconds"]))
+
+
 def plan(governance_root: str | Path, action: str, *, options: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     """归位 / 清理的预演(零写入): {report, items, more, digest, pending: 上次没落账的文件数}。"""
     gov = Path(governance_root).expanduser().resolve()
-    report = assess(gov, subprojects=options["subprojects"], now=now, work=action == CLEAN)
+    report = _full(gov, options, now, work=action == CLEAN)
     chosen, blocked = _choose(gov, report, action, options)
     limit = int(sl.declaration()["defaults"]["max_confirm_items"])
     pending = _unlanded(gov) if action == MOVE else []
@@ -906,7 +926,7 @@ def move(governance_root: str | Path, *, digest: str, actor: str, options: dict[
     """按预演摘要归位: 逐项重判, 有变化的跳过。摘要不符 = TidyRefused(什么都没动)。"""
     gov = Path(governance_root).expanduser().resolve()
     expected = _expected(gov, MOVE, options, digest)
-    items, skipped = _recheck(gov, assess(gov, subprojects=options["subprojects"], now=now, work=False), options, MOVE, expected) if expected else ([], [])
+    items, skipped = _recheck(gov, _full(gov, options, now, work=False), options, MOVE, expected) if expected else ([], [])
     done = _run_moves(gov, [{**r, "reason": reason_text(r)} for r in items], skipped, digest=digest, actor=actor) if expected else \
         {"host": helper.host_label(), "run_id": None, "results": [], "records": [], "done": True, "error": None}
     return {**done, "landing_paths": sorted({*done["records"], *_unlanded(gov)})}
@@ -967,7 +987,7 @@ def undo(governance_root: str | Path, run_id: str, *, digest: str, actor: str) -
 def clean(governance_root: str | Path, *, digest: str, actor: str, options: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     gov = Path(governance_root).expanduser().resolve()
     expected = _expected(gov, CLEAN, options, digest)
-    report = assess(gov, subprojects=options["subprojects"], now=now, work=set(expected))
+    report = _full(gov, options, now, work=set(expected))
     items, skipped = _recheck(gov, report, options, CLEAN, expected)
     index = _Git(gov).tracked
     tracked = [n for r in items if r["area"] == "governance" for n in _Git._under(index, r["path"])]

@@ -1614,16 +1614,24 @@
         }
       },
       "existing": {
-        "description": "AIPOS-F337: 整理存量文件时认旧文件用的词表(`lybra project tidy`, 唯一读取口 file_tidy._rules)。英文词按整词、中文按包含比对文件名。kind_words 命中唯一一类且名字带日期的文档才自动归位; restricted_* 只列出、不建议删; stage_words 像阶段进展, 建议归 stage_kind 但要人点名; disposable 是可再生的缓存与日志; root_files 是治理根顶层该有的文件。preview_seconds = 清单缺省时限。",
+        "description": "AIPOS-F337: 整理存量文件时认旧文件用的词表(`lybra project tidy`, 唯一读取口 file_tidy._rules)。英文词按整词、中文按包含比对文件名。kind_words 命中唯一一类且名字带日期的文档才自动归位; restricted_* 只列出、不建议删; stage_words 像阶段进展, 建议归 stage_kind 但要人点名; disposable 是可再生的缓存与日志; product_files 是产品或会话按固定名字读写的文件, 在治理根与 governance 顶层都原地不动。preview_seconds = 清单缺省时限。",
         "preview_seconds": 50,
-        "root_files": [
+        "product_files": [
           "AGENTS.md",
           "CLAUDE.md",
           "README.md",
           "project.json",
           "card_policy.json",
           "roadmap.json",
-          "workspace_artifacts"
+          "roadmap.yaml",
+          "workspace_artifacts",
+          "LEDGER.md",
+          "INDEX.md",
+          "decision_log.md",
+          "enrollment_log.md",
+          "custom_roles_log.md",
+          "dispatch_mode_log.md",
+          "naming_profile_log.md"
         ],
         "disposable": [
           ".pytest_cache",
