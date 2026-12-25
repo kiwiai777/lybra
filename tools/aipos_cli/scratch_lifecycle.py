@@ -816,8 +816,256 @@ def _command(report: dict[str, Any], workspace: str, action: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 件⑥ 预演摘要 → 确认删除
+# ---------------------------------------------------------------------------
+
+def _item_digest(report: dict[str, Any], row: dict[str, Any]) -> bytes:
+    root = next(r for r in report["scope"]["roots"] if r["root"] == row["root"])
+    body = json.dumps([row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"])], sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).digest()[:_HASH_BYTES]
+
+
+def _token_head(report_scope: dict[str, Any], body: str, paths: list[str], owner_ref: str | None) -> str:
+    context = json.dumps([str(report_scope["governance_root"]), report_scope["host"], report_scope["fingerprint"], vr.helper_sha256(), sorted(paths),
+                          owner_ref or "", body])
+    return hashlib.sha256(context.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def plan(governance_root: str | Path, host: str | None = None, *, paths: list[str] | None = None, owner_ref: str | None = None,
+         now: datetime | None = None) -> dict[str, Any]:
+    """预演(零写入): 要删哪些、摘要是什么。不点名 = 全部可清项; 点名 = 只这些(待确认项须附 Owner 依据; 保留 / 读不出 = 拒, 无强删)。"""
+    named = [str(p).strip().rstrip("/") for p in paths or []]
+    report = assess(governance_root, host, now=now)
+    chosen = _choose(report, named, owner_ref) if report["complete"] else []
+    limit = int(declaration()["defaults"]["max_confirm_items"])
+    body = base64.urlsafe_b64encode(b"".join(bytes.fromhex(r["key"]) + _item_digest(report, r) for r in chosen[:limit])).decode("ascii")
+    token = f"{_TOKEN_PREFIX}.{_token_head(report['scope'], body, named, owner_ref)}.{body}" if chosen else None
+    return {"report": report, "items": chosen[:limit], "more": max(0, len(chosen) - limit), "digest": token,
+            "interrupted": interrupted_runs(Path(governance_root), report["host"])}
+
+
+def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None) -> list[dict[str, Any]]:
+    if not named:
+        return [r for r in report["items"] if r["verdict"] == CLEARABLE]
+    by_path = {r["path"]: r for r in report["items"]}
+    chosen = []
+    for path in dict.fromkeys(named):
+        row = by_path.get(path)
+        if row is None:
+            raise ScratchRefused("path_not_listed", path=path)
+        if row["verdict"] in (KEEP, UNREADABLE):
+            raise ScratchRefused("path_protected", path=path, reason=reason_text(row))
+        if row["verdict"] == PENDING and not _owner_basis(owner_ref):
+            raise ScratchRefused("owner_ref_required", path=path)
+        chosen.append(row)
+    return chosen
+
+
+def _owner_basis(value: str | None) -> str:
+    basis = str(value or "").strip()
+    return "" if "\n" in basis else basis
+
+
+def execute(governance_root: str | Path, host: str | None = None, *, digest: str, actor: str, paths: list[str] | None = None,
+            owner_ref: str | None = None, now: datetime | None = None, trigger: str = "manual", record_key: str | None = None,
+            prepared: dict[str, Any] | None = None, seconds: float | None = None) -> dict[str, Any]:
+    """按预演摘要逐项重判并删除。摘要不符 / 主机 helper 已变 = ScratchRefused(零删除); 单项有变 = 只跳过该项。
+    先落意图记录, 写不成即拒; 每删一项把结果落进结果记录, 写不成即停。prepared = 自动清理已判好的 {report, items}(同一执行路径)。"""
+    gov = Path(governance_root).expanduser().resolve()
+    named = [str(p).strip().rstrip("/") for p in paths or []]
+    skipped: list[dict[str, Any]] = []
+    pinned: dict[str, Any] | None = None
+    if prepared is None:
+        scope = resolve_scope(gov, host)
+        expected = _decode_token(scope, digest, named, owner_ref)
+        if not scope["local"]:
+            pinned = vr.pin_helper_snapshot(gov, dry_run=False)  # 本次送入目标主机的那份原文留底(内容寻址, 与 run 固定同一快照库)
+        report = assess(gov, host, now=now, only_keys=set(expected), scope=scope)
+        if not report["complete"]:
+            raise ScratchRefused("incomplete", why="; ".join(report["problems"]))
+        rows = {r["key"]: r for r in report["items"]}
+        items = []
+        for key, want in expected.items():
+            row = rows.get(key)
+            if row is None:
+                skipped.append({"path": f"#{key}", "size": 0, "reason": text("results.gone"), "result": "skipped", "bytes": 0})
+            elif _item_digest(report, row) != want:
+                changed = row["verdict"] in (KEEP, UNREADABLE)
+                skipped.append({"path": row["path"], "size": row["size"], "result": "skipped", "bytes": 0,
+                                "reason": text("results.now_protected", reason=reason_text(row)) if changed else text("results.changed")})
+            else:
+                items.append(row)
+    else:
+        report, items = prepared["report"], prepared["items"]
+    record = _RunRecord(gov, report["host"], actor=actor, digest=digest, owner_ref=_owner_basis(owner_ref), trigger=trigger, key=record_key,
+                        planned=items, skipped=skipped)
+    if pinned and pinned["written"]:
+        record.paths.append(str(Path(pinned["path"]).resolve().relative_to(gov)))
+    out = {"host": report["host"], "results": record.results, "records": record.paths, "done": True, "error": None}
+    if not items:
+        record.finish(None)
+        return out
+    roots = {r["root"]: r for r in report["scope"]["roots"]}
+    todo = {(r["root"], r["rel"]): r for r in items}
+    spec = {"seconds": float(seconds if seconds is not None else declaration()["defaults"]["clean_seconds"]), "items": [
+        {"root": r["root"], "rel": r["rel"], "fp": r["fp"], "keep": r["keep_files"],
+         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}} for r in items]}
+    try:
+        done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"])), row))
+        out.update(done=done["done"] and not todo, error=done["error"])
+    except _RecordFailed as exc:
+        out.update(done=False, error=text("record_failed", error=str(exc)))
+        return out
+    except ScratchRefused as exc:
+        out.update(done=False, error=str(exc))
+    try:
+        for row in todo.values():
+            record.add(row, {"result": "unknown", "bytes": 0, "detail": "", "reason": "no_answer"})
+        record.finish(out["error"])
+    except _RecordFailed as exc:
+        out.update(done=False, error=text("record_failed", error=str(exc)))
+    return out
+
+
+def _decode_token(scope: dict[str, Any], digest: str, named: list[str], owner_ref: str | None) -> dict[str, bytes]:
+    parts = str(digest or "").strip().split(".")
+    if len(parts) != 3 or parts[0] != _TOKEN_PREFIX or parts[1] != _token_head(scope, parts[2], named, owner_ref):
+        raise ScratchRefused("digest_mismatch")
+    raw = base64.urlsafe_b64decode(parts[2])
+    step = _KEY_BYTES + _HASH_BYTES
+    return {raw[i:i + _KEY_BYTES].hex(): raw[i + _KEY_BYTES:i + step] for i in range(0, len(raw), step)}
+
+
+# ---------------------------------------------------------------------------
+# 记录: 意图一份(写后不再改)+ 结果一份(每删一项改写)
+# ---------------------------------------------------------------------------
+
+RECORD_PREFIX = "scratch_cleanup"
+
+
+class _RunRecord:
+    """一次清理的记录。key = 卡号(自动清理, 落 events/<卡>/ 随该卡落账)或 None(手动, 落 scratch_cleanups/<主机>/)。"""
+
+    def __init__(self, governance_root: Path, host: str, *, actor: str, digest: str, owner_ref: str, trigger: str, key: str | None,
+                 planned: list[dict[str, Any]], skipped: list[dict[str, Any]]) -> None:
+        from tools.aipos_cli.clock import file_slug, iso_z, utc_now
+
+        self.root, self.key, self.host = governance_root, key, host
+        self.results: list[dict[str, Any]] = list(skipped)
+        self.paths: list[str] = []
+        at = utc_now()
+        name = key or host
+        stem = f"{RECORD_PREFIX}_{name}_{file_slug('compact', at)}"
+        taken = {p.stem for p in self._directory().glob(f"{stem}*.md")} if self._directory().is_dir() else set()
+        self.run_id = next(c for c in (stem if n == 0 else f"{stem}_{n}" for n in range(1000)) if c not in taken)
+        self.base = {"host": host, "actor": actor or "-", "trigger": trigger, "plan_digest": digest, "owner_ref": owner_ref or "-",
+                     "run_id": self.run_id, "started_at": iso_z(at)}
+        resumes = [r["run_id"] for r in interrupted_runs(governance_root, host)] if key is None else []
+        self._write(self.run_id, {**self.base, "phase": "intent", "resumes": resumes},
+                    [{"path": r["path"], "size": r["size"], "reason": reason_text(r), "keep_files": r["keep_files"]} for r in planned])
+        self._flush("running", None)
+
+    def _directory(self) -> Path:
+        from tools.aipos_cli.record_writer import record_dir
+
+        return record_dir(self.root, "events" if self.key else "scratch_cleanups", self.key or self.host)
+
+    def _write(self, record_id: str, meta: dict[str, Any], items: list[dict[str, Any]]) -> None:
+        from tools.aipos_cli.record_writer import render_markdown, write_records_atomic
+        from tools.schema_constants import RecordType
+
+        metadata: dict[str, Any] = {"record_type": RecordType.TASK_PROGRESS_EVENT if self.key else RecordType.SCRATCH_CLEANUP,
+                                    "event_type": RECORD_PREFIX, **({"task_id": self.key} if self.key else {}), **meta,
+                                    "items": [json.dumps(i, ensure_ascii=False, sort_keys=True) for i in items]}
+        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}" for i in items), ""])
+        try:
+            written = write_records_atomic(self.root, [("event" if self.key else RecordType.SCRATCH_CLEANUP, record_id,
+                                                        render_markdown(metadata, body, list(metadata)), self.key or self.host)])
+        except (OSError, ValueError, RuntimeError) as exc:  # RuntimeError = 写入器回滚后上抛
+            raise _RecordFailed(f"{type(exc).__name__}: {exc}") from exc
+        if written["paths"][0] not in self.paths:
+            self.paths.append(written["paths"][0])
+
+    def _flush(self, status: str, error: str | None) -> None:
+        from tools.aipos_cli.clock import iso_z
+
+        self._write(f"{self.run_id}_result", {**self.base, "phase": "result", "status": status, "updated_at": iso_z(),
+                                              "freed_bytes": sum(r["bytes"] for r in self.results), "error": error or "-"}, self.results)
+
+    def add(self, row: dict[str, Any], outcome: dict[str, Any]) -> None:
+        reason = reason_text(row) if outcome["result"] in ("deleted", "kept_files") else text(f"results.{outcome['reason']}")
+        self.results.append({"path": row["path"], "size": row["size"], "reason": reason, "result": outcome["result"], "bytes": outcome["bytes"],
+                             "detail": outcome.get("detail") or "", "keep_files": row["keep_files"]})
+        self._flush("running", None)
+
+    def finish(self, error: str | None) -> None:
+        self._flush("incomplete" if error else "finished", error)
+
+
+def interrupted_runs(governance_root: Path, host: str) -> list[dict[str, Any]]:
+    """本主机没走完的手动清理(意图在、结果不是 finished, 且后来没有别的清理接上): [{run_id, planned, deleted}]。读不出的记录点名为 0 项。"""
+    from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
+    from tools.aipos_cli.record_writer import record_dir
+
+    base = record_dir(Path(governance_root), "scratch_cleanups", host)
+    if not base.is_dir():
+        return []
+    metas: dict[str, dict[str, Any]] = {}
+    for path in sorted(base.glob(f"{RECORD_PREFIX}_*.md")):
+        try:
+            metas[path.stem] = require_frontmatter(path)[0]
+        except (FrontmatterReadError, OSError):
+            metas[path.stem] = {}
+    resumed = {str(r) for m in metas.values() for r in m.get("resumes") or []}
+    out = []
+    for stem, meta in metas.items():
+        if stem.endswith("_result") or stem in resumed:
+            continue
+        result = metas.get(f"{stem}_result") or {}
+        if result.get("status") == "finished":
+            continue
+        gone = [i for i in result.get("items") or [] if json.loads(i).get("result") in ("deleted", "kept_files")]
+        out.append({"run_id": stem, "planned": len(meta.get("items") or []), "deleted": len(gone)})
+    return out
+
+
+# ---------------------------------------------------------------------------
 # CLI 薄壳
 # ---------------------------------------------------------------------------
+
+def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | None, owner_ref: str | None) -> list[str]:
+    import shlex
+
+    report = outcome["report"]
+    lines = [text("interrupted", **run) for run in outcome["interrupted"]]
+    if not report["complete"]:
+        return lines + [text("incomplete.line", why="; ".join(report["problems"]))]
+    items = outcome["items"]
+    if not items:
+        return lines + [text("plan_empty", host=report["host"])]
+    lines.append(text("plan_title", host=report["host"], count=len(items), size=size_text(sum(r["reclaim"] for r in items))))
+    for row in items:
+        lines.append("  " + text("item_line", path=row["path"], size=size_text(row["size"]), files=row["files"], modified=_day(row["mtime"]),
+                                 owner=row["owner"].get("task_id") or row["owner"].get("registered_by") or "-"))
+        lines.append("      " + reason_text(row))
+        lines += ["      " + text("keep_file_line", path=f"{row['path']}/{name}") for name in row["keep_files"]]
+    if outcome["more"]:
+        lines.append(text("plan_more", count=outcome["more"]))
+    extra = "".join(f" --path {shlex.quote(p)}" for p in paths or []) + (f" --owner-ref {shlex.quote(owner_ref)}" if owner_ref else "")
+    lines.append(text("plan_confirm", command=f"{_command(report, workspace, 'clean')}{extra} --confirm {outcome['digest']}"))
+    return lines
+
+
+def render_results(outcome: dict[str, Any]) -> list[str]:
+    results = outcome["results"]
+    gone = [r for r in results if r["result"] in ("deleted", "kept_files")]
+    lines = [text("done_title", host=outcome["host"], count=len(gone), size=size_text(sum(r["bytes"] for r in gone)), rest=len(results) - len(gone))]
+    lines += ["  " + text("result_line", path=r["path"], result=text(f"outcomes.{r['result']}"), reason=r["reason"])
+              + (f" ({r['detail']})" if r.get("detail") else "") for r in results]
+    if outcome["error"]:
+        lines.append(text("stopped", error=outcome["error"]))
+    return lines
+
 
 def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
     """`lybra project scratch list|clean|register|keep|release|set-retention`。target = 目标项目解析结果。
@@ -838,6 +1086,8 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
             else:
                 print("\n".join(render_list(report, workspace=str(root))))
             return codes["ok"] if report["complete"] else codes["incomplete"]
+        if args.scratch_command == "clean":
+            return _clean_cli(args, root, codes, as_json)
         outcome = apply_scratch_change(root, args.scratch_command, dry_run=not args.confirm, actor=args.actor, host=getattr(args, "host", None),
                                        path=getattr(args, "path", None), purpose=getattr(args, "purpose", None) or getattr(args, "reason", None),
                                        expires_at=getattr(args, "expires_at", None), days=getattr(args, "days", None))
@@ -848,6 +1098,32 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
                     until=(outcome["entry"] or {}).get("expires_at") or "-", why=(outcome["entry"] or {}).get("purpose") or "-")]
     payload = {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")}
     return {"outcome": payload, "extra": {"action": outcome["action"], "entry": outcome["entry"]}, "details": details}
+
+
+def _clean_cli(args: Any, root: Path, codes: dict[str, int], as_json: bool) -> int:
+    if args.confirm is None:
+        outcome = plan(root, args.host, paths=args.path, owner_ref=args.owner_ref)
+        report = outcome["report"]
+        if as_json:
+            print(json.dumps({"host": report["host"], "complete": report["complete"], "problems": report["problems"], "digest": outcome["digest"],
+                              "more": outcome["more"], "interrupted": outcome["interrupted"], "items": [item_view(r) for r in outcome["items"]]},
+                             ensure_ascii=False, indent=2))
+        else:
+            print("\n".join(render_plan(outcome, workspace=str(root), paths=args.path, owner_ref=args.owner_ref)))
+        return codes["ok"] if report["complete"] else codes["incomplete"]
+    from tools.aipos_cli.board_adapter import land_after_write, landing_view
+
+    done = execute(root, args.host, digest=args.confirm, actor=args.actor, paths=args.path, owner_ref=args.owner_ref)
+    landing = land_after_write(root, done["records"], actor=args.actor, command="scratch_clean", host=done["host"])
+    if as_json:
+        print(json.dumps({**done, "landing": landing_view(landing)}, ensure_ascii=False, indent=2))
+    else:
+        print("\n".join(render_results(done)))
+        if landing:
+            print(landing["line"], file=sys.stdout if landing.get("landed") else sys.stderr)
+    if not done["done"]:
+        return codes["incomplete"]
+    return codes["ok"] if landing is None or landing.get("landed") else int(landing.get("exit_code") or codes["landing_failed"])
 
 
 # AIPOS-316: Guard against direct invocation

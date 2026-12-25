@@ -520,6 +520,32 @@ def test_item4_register_keep_release_and_retention(box):
         assert exc.value.code == code
 
 
+# --- 件⑤ 判定 ---------------------------------------------------------------
+
+def test_item5_full_chain_local(box, capsys):
+    """清单 → 预演 → 确认 → 删除 → 记录; 清单与预演零写入。"""
+    box.card("DEMO-1")
+    box.card("DEMO-2", "claimed", None)
+    done, live = box.draft("demo-1", marker=True), box.draft("demo-2", marker=True)
+    box.draft("mystery")
+    state = (_tree_digest(box.tmp), sorted(str(p) for p in box.tmp.rglob("*")))
+    report = box.list()
+    lines = sl.render_list(report, workspace=str(box.gov))
+    outcome = box.plan()
+    _show("\n".join([*lines, "---", *sl.render_plan(outcome, workspace=str(box.gov), paths=None, owner_ref=None)]))
+    assert state == (_tree_digest(box.tmp), sorted(str(p) for p in box.tmp.rglob("*"))), "清单与预演零写入"
+    assert {r["rel"]: r["verdict"] for r in report["items"]} == {"demo-1": "clearable", "demo-2": "keep", "mystery": "pending"}
+    assert [r["rel"] for r in outcome["items"]] == ["demo-1"]
+    result = box.confirm(outcome["digest"])
+    _show("\n".join(sl.render_results(result)))
+    assert result["done"] and [r["result"] for r in result["results"]] == ["deleted"]
+    assert not done.exists() and live.is_dir() and (box.drafts / "mystery").is_dir()
+    intent, final = (require_frontmatter(p)[0] for p in box.records())
+    assert intent["phase"] == "intent" and final["status"] == "finished" and intent["actor"] == "advisor.x"
+    assert intent["plan_digest"] == outcome["digest"] and json.loads(final["items"][0])["path"] == str(done)
+    assert json.loads(final["items"][0])["result"] == "deleted" and final["freed_bytes"] > 0
+
+
 def test_item5_protections_never_clearable(box):
     box.card("DEMO-1", "claimed", None)
     box.card("DEMO-2", closed=RECENT)
@@ -570,6 +596,19 @@ def test_item5_other_names_are_not_references(box, mention):
     assert box.codes("demo-1")[0] == "clearable"
 
 
+def test_item5_only_referenced_files_stay(box):
+    box.card("DEMO-1")
+    path = box.draft("demo-1", files=("run.log", "sub/data.bin", "sub/keep.txt"))
+    _write(box.gov / "5_tasks" / "return.md", f"日志 `{path}/run.log`, 数据({path}/sub/keep.txt:12)。\n")
+    before = _tree_digest(path)
+    outcome = box.plan()
+    assert outcome["items"][0]["keep_files"] == ["run.log", "sub/keep.txt"]
+    result = box.confirm(outcome["digest"])
+    assert result["results"][0]["result"] == "kept_files" and result["done"]
+    assert _tree_digest(path) == {k: v for k, v in before.items() if k != "sub/data.bin"}, "被引用的文件原地不动"
+    assert box.codes("demo-1") == ("keep", ["only_evidence_left", "closed"])
+
+
 def test_item5_process_and_git_protection(box):
     for n in range(1, 7):
         box.card(f"DEMO-{n}")
@@ -597,3 +636,291 @@ def test_item5_process_and_git_protection(box):
     assert got == {2: "git_unpushed", 3: "git_dirty", 4: "git_has_worktrees", 5: "git_has_worktrees", 6: "git_worktree"}
     _git(repos[4], "worktree", "remove", str(box.tmp / "elsewhere"))
     assert box.codes("demo-4")[0] == "clearable", "干净且已推送的仓不拦"
+
+
+def test_item5_incomplete_list_cannot_delete(box, monkeypatch):
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    digest = box.plan()["digest"]
+    report = sl.assess(box.gov, now=NOW, seconds=0)
+    assert not report["complete"] and sl.text("incomplete.time") in "".join(sl.render_list(report, workspace="w"))
+    monkeypatch.setattr(sl, "collect_references", lambda *a, **k: (_ for _ in ()).throw(OSError("检索失败")))
+    assert box.plan()["digest"] is None
+    with pytest.raises(sl.ScratchRefused) as exc:
+        box.confirm(digest)
+    assert exc.value.code == "incomplete" and path.is_dir() and not box.records()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 无视目录权限")
+def test_item5_unreadable_is_listed_not_deleted(box):
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    (path / "sub").chmod(0)
+    try:
+        assert box.codes("demo-1")[0] == "unreadable" and box.plan()["digest"] is None
+    finally:
+        (path / "sub").chmod(0o700)
+
+
+# --- 件⑥ 确认删除 ------------------------------------------------------------
+
+def test_item6_changed_item_is_skipped_others_proceed(box):
+    for n in (1, 2, 3):
+        box.card(f"DEMO-{n}")
+    one, two, three = (box.draft(f"demo-{n}") for n in (1, 2, 3))
+    digest = box.plan()["digest"]
+    _write(one / "late.txt", "预演后新写")
+    _write(box.gov / "late.md", f"证据 {two}\n")
+    result = box.confirm(digest)
+    _show("\n".join(sl.render_results(result)))
+    got = {Path(r["path"]).name: r["result"] for r in result["results"]}
+    assert got == {"demo-1": "skipped", "demo-2": "skipped", "demo-3": "deleted"} and one.is_dir() and two.is_dir() and not three.exists()
+
+
+def test_item6_digest_must_match(box):
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    digest = box.plan()["digest"]
+    bad = [digest[:-3] + ("AAA" if digest[-3:] != "AAA" else "BBB"), "", "sc1.x.y", digest.replace("sc1.", "sc2.")]
+    for value, kw in [*((b, {}) for b in bad), (digest, {"paths": [str(path)]}), (digest, {"owner_ref": "o"})]:
+        with pytest.raises(sl.ScratchRefused) as exc:
+            box.confirm(value, **kw)
+        assert exc.value.code == "digest_mismatch"
+    assert path.is_dir() and not box.records()
+
+
+def test_item6_pending_needs_name_and_owner_basis(box):
+    box.card("DEMO-1", "claimed", None)
+    live, scrap = box.draft("demo-1"), box.draft("scrap")
+    for paths, ref, code in [([str(scrap)], None, "owner_ref_required"), ([str(box.drafts / "*")], "o", "path_not_listed"),
+                             (["全部"], "o", "path_not_listed"), ([str(live)], "o", "path_protected"), ([str(box.drafts)], "o", "path_not_listed"),
+                             ([f"{scrap}/../scrap"], "o", "path_not_listed"), (["/etc"], "o", "path_not_listed")]:
+        with pytest.raises(sl.ScratchRefused) as exc:
+            box.plan(paths=paths, owner_ref=ref)
+        assert exc.value.code == code
+    kw = {"paths": [str(scrap)], "owner_ref": "OWNER-2030-06-30"}
+    result = box.confirm(box.plan(**kw)["digest"], **kw)
+    assert result["done"] and not scrap.exists() and live.is_dir()
+    assert require_frontmatter(box.records()[0])[0]["owner_ref"] == "OWNER-2030-06-30"
+
+
+def test_item6_links_out_of_root_never_followed(box):
+    """条目本身 / 条目内的符号链接指向根外, 以及检查后被换成符号链接: 根外文件前后校验和一致。"""
+    outside = box.tmp / "outside"
+    _write(outside / "precious.txt", "根外")
+    before = _tree_digest(outside)
+    box.card("DEMO-1")
+    box.card("DEMO-2")
+    box.card("DEMO-3")
+    one = box.draft("demo-1")
+    (one / "link").symlink_to(outside)
+    (box.drafts / "demo-2").symlink_to(outside)
+    swapped = box.draft("demo-3")
+    assert box.codes("demo-2")[0] == "keep"
+    outcome = box.plan()
+    report = sl.assess(box.gov, now=NOW)
+    rows = {r["rel"]: r for r in report["items"]}
+    root = report["scope"]["roots"][0]["scan"]
+    want = {"root": str(box.drafts), "rel": "demo-3", "fp": rows["demo-3"]["fp"], "keep": [], **{k: root[k] for k in ("real", "dev", "ino")}}
+    shutil.move(swapped, box.tmp / "moved")
+    swapped.symlink_to(outside)
+    assert helper.scratch_delete_one(want, time.monotonic() + 60)["result"] == "skipped"
+    inner = box.tmp / "moved"
+    swapped.unlink()
+    shutil.move(inner, swapped)
+    shutil.rmtree(swapped / "sub")
+    (swapped / "sub").symlink_to(outside)
+    result = box.confirm(outcome["digest"])
+    assert {Path(r["path"]).name: r["result"] for r in result["results"]} == {"demo-1": "deleted", "demo-3": "skipped"}
+    _show(f"[件⑥ 根外文件] 前 {before}\n           后 {_tree_digest(outside)}")
+    assert _tree_digest(outside) == before and not one.exists()
+
+
+def test_item6_swap_during_deletion_leaves_outside_intact(box, monkeypatch):
+    """复核之后、动手之前把子目录换成指向根外的链接: 停在那里, 根外完好。"""
+    outside = box.tmp / "outside"
+    _write(outside / "data.bin", "根外")
+    before = _tree_digest(outside)
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    digest = box.plan()["digest"]
+    real = helper._attach_blocks
+    fired = []
+
+    def swap(node, rel, sizes):  # noqa: ANN001, ANN202
+        if not fired:
+            fired.append(1)
+            (path / "sub").rename(box.tmp / "aside")
+            (path / "sub").symlink_to(outside)
+        return real(node, rel, sizes)
+
+    monkeypatch.setattr(helper, "_attach_blocks", swap)
+    result = box.confirm(digest)
+    _show("\n".join(sl.render_results(result)))
+    assert result["results"][0]["result"] == "partial" and _tree_digest(outside) == before and (box.tmp / "aside" / "data.bin").is_file()
+
+
+def test_item6_helper_refuses_bad_paths(box):
+    box.draft("scrap")
+    _write(box.tmp / "outside.txt", "x")
+    st = os.stat(box.drafts)
+    base = {"root": str(box.drafts), "real": str(box.drafts), "dev": st.st_dev, "ino": st.st_ino, "fp": "0" * 64, "keep": []}
+    for change in ({"rel": ""}, {"rel": "."}, {"rel": ".."}, {"rel": "../outside.txt"}, {"rel": "scrap/../scrap"}, {"rel": "/etc"},
+                   {"root": "/", "rel": "etc"}, {"rel": "scrap"}, {"rel": "scrap", "ino": 1}, {"rel": "scrap", "real": "/"}):
+        got = helper.scratch_delete_one({**base, **change}, time.monotonic() + 60)
+        assert got["result"] == "skipped", (change, got)
+    assert (box.drafts / "scrap" / "run.log").is_file() and (box.tmp / "outside.txt").is_file()
+
+
+def test_item6_forbidden_root_is_never_cleaned(box, monkeypatch):
+    """草稿根落在禁区(roles.schema forbidden_bases, 如 ~/.claude 下): 只列不删, 自动清理也不动。"""
+    monkeypatch.setenv("HOME", str(box.tmp))
+    box.drafts = box.tmp / ".claude" / "scratch"
+    box.drafts.mkdir(parents=True)
+    box.project["paths"]["scratch_root"] = str(box.drafts)
+    box.save()
+    box.card("DEMO-1")
+    path = box.draft("demo-1", marker=True)
+    assert box.codes("demo-1") == ("keep", ["root_forbidden", "closed"]) and box.plan()["digest"] is None
+    assert path.is_dir()
+
+
+def test_item6_no_record_no_deletion(box):
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    digest = box.plan()["digest"]
+    _write(box.gov / "5_tasks" / "records", "占位: 记录目录建不成")
+    with pytest.raises(OSError):
+        box.confirm(digest)
+    assert path.is_dir() and _tree_digest(path)
+
+
+def test_item6_interrupted_run_shows_where_it_stopped_and_resumes(box, monkeypatch):
+    for n in (1, 2, 3):
+        box.card(f"DEMO-{n}")
+        box.draft(f"demo-{n}")
+    digest = box.plan()["digest"]
+    real = sl._RunRecord.add
+    count = []
+
+    def fail_second(self, row, outcome):  # noqa: ANN001, ANN202
+        count.append(1)
+        if len(count) == 2:
+            raise sl._RecordFailed("磁盘满")
+        return real(self, row, outcome)
+
+    monkeypatch.setattr(sl._RunRecord, "add", fail_second)
+    first = box.confirm(digest)
+    monkeypatch.setattr(sl._RunRecord, "add", real)
+    left = sorted(p.name for p in box.drafts.iterdir())
+    assert not first["done"] and len(left) == 1, "第二项结果落不了记录 = 第三项不动"
+    again = box.plan()
+    _show("\n".join(sl.render_plan(again, workspace="w", paths=None, owner_ref=None)))
+    assert again["interrupted"][0]["planned"] == 3 and again["interrupted"][0]["deleted"] == 1
+    assert box.confirm(again["digest"])["done"] and not list(box.drafts.iterdir()) and box.plan()["interrupted"] == []
+
+
+# --- 件⑦ 跨机(假 ssh) ----------------------------------------------------------
+
+def _remote_box(box: Box) -> tuple[Path, Path, Path]:
+    for tid, runs in (("DEMO-1", [("run-1", True), ("run-2", False)]), ("DEMO-2", [("run-1", True)])):
+        box.card(tid)
+        box.run_decl(tid, runs)
+    for rel in ("DEMO-1/run-1", "DEMO-1/run-2", "DEMO-2/run-1", "DEMO-2/stray", "leftover"):
+        _write(box.base / rel / "out.log", "x" * 9000)
+    return box.base / "DEMO-1" / "run-1", box.base / "DEMO-1" / "run-2", box.base / "DEMO-2" / "run-1"
+
+
+def test_item7_remote_full_chain(box, ssh):
+    done, open_run, other = _remote_box(box)
+    _write(box.gov / "ret.md", f"fake-mac:{other}/out.log\n")
+    report = box.list("fake-mac")
+    _show("\n".join(sl.render_list(report, workspace=str(box.gov))))
+    got = {r["rel"]: (r["verdict"], r["reasons"][0][1]) for r in report["items"]}
+    assert got == {"DEMO-1/run-1": ("clearable", "closed"), "DEMO-1/run-2": ("keep", "run_open"), "DEMO-2/run-1": ("keep", "only_evidence_left"),
+                   "DEMO-2/stray": ("pending", "owner_unknown"), "leftover": ("pending", "owner_unknown")}
+    result = box.confirm(box.plan("fake-mac")["digest"], "fake-mac")
+    _show("\n".join(sl.render_results(result)))
+    assert result["done"] and not done.exists() and (open_run / "out.log").is_file() and (other / "out.log").is_file()
+    assert any("validation_root_helpers" in p for p in result["records"]), "送入的 helper 原文留底随同落账"
+    assert "fake-alias" in ssh.read_text()
+
+
+@pytest.mark.parametrize("mode", ["down", "tamper", "fingerprint"])
+def test_item7_refuses_when_host_cannot_be_trusted(box, ssh, monkeypatch, mode):
+    done, *_ = _remote_box(box)
+    digest = box.plan("fake-mac")["digest"]
+    if mode == "fingerprint":
+        for entry in box.project["validation_roots"]["declarations"]:
+            entry["host_fingerprint"] = "hfp1:" + "0" * (len(entry["host_fingerprint"]) - 5)
+        box.save()
+    else:
+        monkeypatch.setenv("FAKE_SSH", mode)
+    with pytest.raises(sl.ScratchRefused) as exc:
+        box.plan("fake-mac")
+    _show(f"[件⑦ {mode}] {exc.value}")
+    assert exc.value.code == "remote_failed"
+    with pytest.raises(sl.ScratchRefused):
+        box.confirm(digest, "fake-mac")
+    assert (done / "out.log").is_file()
+
+
+def test_item7_disconnect_never_claims_deleted(box, ssh, monkeypatch):
+    box.card("DEMO-3")
+    _remote_box(box)
+    box.run_decl("DEMO-3", [("run-1", True), ("run-2", True)])
+    for rel in ("DEMO-3/run-1", "DEMO-3/run-2"):
+        _write(box.base / rel / "out.log", "x")
+    digest = box.plan("fake-mac")["digest"]
+    monkeypatch.setenv("FAKE_SSH", "cut")
+    result = box.confirm(digest, "fake-mac")
+    _show("\n".join(sl.render_results(result)))
+    kinds = [r["result"] for r in result["results"]]
+    assert not result["done"] and result["error"] and kinds.count("deleted") == 1 and set(kinds) == {"deleted", "unknown"}
+    assert require_frontmatter(box.records()[-1])[0]["status"] == "incomplete"
+
+
+def test_item7_only_declared_hosts(box):
+    for host in ("nobody", "evil;rm", "-oProxyCommand=x"):
+        with pytest.raises(sl.ScratchRefused) as exc:
+            box.list(host)
+        assert exc.value.code == "host_undeclared"
+
+
+def test_item7_case_insensitive_and_private_prefix_forms():
+    forms = sl._path_forms("/tmp/scratch/x", "/private/tmp/scratch/x", "/Users/u", True)
+    assert set(forms) == {"/tmp/scratch/x", "/private/tmp/scratch/x"}
+    refs = sl._References()
+    sl._match_reference(refs, "/r", helper.path_norm("DEMO-1/RUN-1/Out.log", True), {"demo-1/run-1": "Demo-1/run-1"}, {"demo-1"}, "f")
+    assert refs.hits == {("/r", "Demo-1/run-1"): {"out.log": "f"}}
+
+
+# --- 命令与文案 ---------------------------------------------------------------
+
+def test_cli_list_clean_json_and_texts(box):
+    box.card("DEMO-1", closed="2020-01-01T00:00:00Z")
+    path = box.draft("demo-1")
+    _git(box.tmp, "init", "-q", "--bare", str(box.tmp / "origin.git"))
+    _git(box.gov, "remote", "add", "origin", str(box.tmp / "origin.git"))
+    _commit_all(box.gov, "init")
+    rc, out, err = _cli("project", "scratch", "list", "--workspace-root", str(box.gov), "--json")
+    view = json.loads(out)
+    assert rc == 0 and view["complete"] and view["items"][0]["path"] == str(path) and view["totals"]["clearable"]["count"] == 1, err
+    rc, out, err = _cli("project", "scratch", "clean", "--workspace-root", str(box.gov))
+    digest = re.search(r"--confirm (\S+)", out).group(1)
+    rc, out, err = _cli("project", "scratch", "clean", "--workspace-root", str(box.gov), "--confirm", digest, "--actor", "advisor.x")
+    _show(f"[clean --confirm] exit {rc}\n{out}{err}")
+    assert not path.exists() and _git(box.gov, "log", "-1", "--format=%s").strip().endswith(vr.local_host_label())
+    rc, out, err = _cli("project", "scratch", "set-retention", "--workspace-root", str(box.gov), "--days", "30", "--confirm")
+    assert json.loads((box.gov / "project.json").read_text())["scratch"]["retention_days"] == 30, err
+
+
+def test_texts_english_has_no_chinese_and_codes_are_declared():
+    from tools.aipos_cli.i18n import has_cjk
+
+    decl = sl._verb_declaration()["texts"]
+    assert not has_cjk(json.dumps(decl["en"], ensure_ascii=False))
+    source = Path(sl.__file__).read_text(encoding="utf-8")
+    used = set(re.findall(r'(?:KEEP|PENDING|CLEARABLE|UNREADABLE|add\(\w+), "([a-z_]+)"', source))
+    assert used - set(decl["zh"]["reasons"]) == set()
+    assert set(re.findall(r'ScratchRefused\("([a-z_]+)"', source)) == set(decl["zh"]["refusals"])

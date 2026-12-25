@@ -3579,6 +3579,16 @@ def build_parser() -> argparse.ArgumentParser:
     scratch_list = project_scratch_sub.add_parser("list", help="List every temporary directory with size, owner and verdict (read-only)")
     _vr_common(scratch_list)
     scratch_list.add_argument("--host", default=None, help=host_help)
+    scratch_clean = project_scratch_sub.add_parser(
+        "clean", help="Preview what would be deleted and print its digest (default, writes nothing); --confirm <digest> deletes exactly that")
+    _vr_common(scratch_clean)
+    scratch_clean.add_argument("--host", default=None, help=host_help)
+    scratch_clean.add_argument("--path", action="append", default=None, help="Only this listed item (full path, no wildcards); repeatable; "
+                                                                            "required for items without a known owner")
+    scratch_clean.add_argument("--owner-ref", default=None, help="Owner approval reference (single line, no credentials); required for items "
+                                                                "without a known owner")
+    scratch_clean.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
+    scratch_clean.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the cleanup record")
     scratch_register = project_scratch_sub.add_parser("register", help="Register a hand-made temporary directory: what for, and until when")
     _vr_common(scratch_register)
     scratch_register.add_argument("--host", default=None, help=host_help)
