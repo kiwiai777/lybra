@@ -9771,8 +9771,7 @@
           "results": {
             "gone": "已经不在了",
             "changed": "预演之后有变化: {reason}",
-            "content_changed": "内容与记录的不一致",
-            "outside": "新位置 {target} 经符号链接指到治理根之外"
+            "content_changed": "内容与记录的不一致"
           },
           "stopped": "没有走完: {error}",
           "groups": {
@@ -9816,6 +9815,7 @@
             "target_shared": "几项要去同一个位置",
             "target_loses_history": "新位置被 git 忽略",
             "target_enters_git": "移动后会进治理仓",
+            "target_linked": "新位置在符号链接后面",
             "target_code": "代码文件",
             "no_target": "没有给出新位置"
           },
@@ -9860,6 +9860,7 @@
             "target_shared": "有几项要去同一个位置 {target}",
             "target_loses_history": "新位置 {target} 被 git 忽略, 移过去就不再进历史",
             "target_enters_git": "现在被 git 忽略, 移到 {target} 会进治理仓",
+            "target_linked": "新位置 {target} 要经过符号链接",
             "target_code": "含代码文件, 治理仓不收新增代码",
             "no_target": "看不出该放哪, 用 --to 指明用途"
           }
@@ -9928,8 +9929,7 @@
           "results": {
             "gone": "No longer there",
             "changed": "Changed since the preview: {reason}",
-            "content_changed": "The content differs from the record",
-            "outside": "{target} leads outside the governance root through a symbolic link"
+            "content_changed": "The content differs from the record"
           },
           "stopped": "Did not finish: {error}",
           "groups": {
@@ -9973,6 +9973,7 @@
             "target_shared": "Several items share one new place",
             "target_loses_history": "The new place is ignored by git",
             "target_enters_git": "Moving would add it to the repository",
+            "target_linked": "The new place is behind a symbolic link",
             "target_code": "Code files",
             "no_target": "No new place given"
           },
@@ -10017,6 +10018,7 @@
             "target_shared": "Several items would go to {target}",
             "target_loses_history": "{target} is ignored by git, so the file would leave the history",
             "target_enters_git": "Ignored by git now; at {target} it would be added to the repository",
+            "target_linked": "{target} is behind a symbolic link",
             "target_code": "Contains code files, which the governance repository does not accept",
             "no_target": "No clear place; name a kind with --to"
           }

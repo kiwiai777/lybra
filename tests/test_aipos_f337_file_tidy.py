@@ -374,8 +374,9 @@ def test_symlinked_standard_directory_is_not_followed_out(site):
     (site.gov / "governance").mkdir(exist_ok=True)
     (site.gov / "governance/handoff").symlink_to(outside)
     site.start()
-    out = site.do("move", "--path", HANDOFF)
-    assert "治理根之外" in out and list(outside.iterdir()) == [] and (site.gov / HANDOFF).is_file()
+    assert site.list()[HANDOFF]["category"] == "ask" and site.list()[RESEARCH]["category"] == "move"
+    assert "符号链接" in site.run("move", "--path", HANDOFF, rc=1) and ft._move_one(site.gov, {"path": HANDOFF, "target": NEW_HANDOFF})["result"] == "skipped"
+    assert list(outside.iterdir()) == [] and (site.gov / HANDOFF).is_file()
 
 
 def test_named_kind_uses_the_standard_place_and_refuses_losing_history(site):

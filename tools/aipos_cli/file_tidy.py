@@ -56,7 +56,7 @@ _CODES: dict[str, tuple[str, bool, bool]] = {
     "reading_changes": (ASK, False, False), "relative_links": (ASK, True, True),
     # 只拦归位
     "target_exists": (ASK, False, True), "target_shared": (ASK, False, True), "target_loses_history": (ASK, False, True),
-    "target_enters_git": (ASK, False, True), "target_code": (ASK, False, True), "no_target": (ASK, False, True),
+    "target_enters_git": (ASK, False, True), "target_code": (ASK, False, True), "target_linked": (ASK, False, True), "no_target": (ASK, False, True),
 }
 _TARGET_CODES = {c for c in _CODES if c.startswith("target_") or c == "no_target"}
 _DATE = re.compile(r"(?<!\d)(20\d{2})-?(0[1-9]|1[0-2])-?(?:0[1-9]|[12]\d|3[01])(?!\d)")
@@ -594,6 +594,10 @@ def _check_targets(gov: Path, rows: list[dict[str, Any]], git: _Git) -> None:
         row["codes"] = [c for c in row["codes"] if c[0] not in _TARGET_CODES]
         if not row["target"] and all(_CODES[c][1] for c, _v in row["codes"]):
             row["codes"].append(("no_target", {}))
+    for row in going:
+        if (gov / row["target"]).parent.resolve() != (gov / row["target"]).parent:
+            row["codes"].append(("target_linked", {"target": row["target"]}))
+    going = [r for r in going if r["codes"][-1][0] != "target_linked"]
     shared = Counter(r["target"] for r in going)
     ignored = git.ignored([r["target"] + ("/x" if (gov / r["path"]).is_dir() else "") for r in going])
     code = load_guardrail_declarations()
@@ -801,8 +805,8 @@ def _move_one(gov: Path, item: dict[str, Any]) -> dict[str, Any]:
             return {"result": "skipped", "reason": str(before["problem"])}
         if item.get("sha256") and before["sha256"] != item["sha256"]:
             return {"result": "skipped", "reason": text("results.content_changed")}
-        if not helper.is_within(str(target.parent.resolve()), str(gov)):  # 中途有符号链接指到治理根外
-            return {"result": "skipped", "reason": text("results.outside", target=item["target"])}
+        if target.parent.resolve() != target.parent:
+            return {"result": "skipped", "reason": text("reasons.target_linked", target=item["target"])}
         target.parent.mkdir(parents=True, exist_ok=True)
         if before["kind"] == "file":
             if not (target.is_file() and os.path.samefile(source, target)):
