@@ -1853,6 +1853,15 @@
         "legacy_filenames": [],
         "note": "AIPOS-F331 件⑥: 确认删除临时目录的记录, 每次两份: 意图(先写, 写后不改)与 <同名>_result(每删一项改写一次, 中断后看得出删到哪)。结案后自动清理用同一形写在 records/events/<卡>/。写入唯一实现 scratch_lifecycle._RunRecord, 读取 scratch_lifecycle.interrupted_runs"
       },
+      "file_tidies": {
+        "location": "5_tasks/records/file_tidies/{host}/file_tidy_{host}_{timestamp}.md",
+        "record_types": [
+          "file_tidy"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F337: 存量文件归位 / 退回的记录, 每次两份: 意图(先写)与 <同名>_result(每移一项改写一次)。同时是旧路径 → 新位置的唯一登记。写入 file_tidy._MoveRecord, 读取 file_tidy.moved_paths"
+      },
       "owner_recommendations": {
         "location": "5_tasks/records/owner_recommendations/{item_id}/recommend_{item_id}_{timestamp}.md",
         "record_types": [

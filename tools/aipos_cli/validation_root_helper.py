@@ -1602,15 +1602,18 @@ def scratch_usage(spec: dict[str, Any]) -> dict[str, Any]:
     return {"processes_visible": processes is not None, "pids": {p: path_in_use(processes or [], both, ci) for p, both in forms.items()}}
 
 
+def node_type(name: str, dir_fd: int | None = None) -> str:
+    mode = os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode
+    return "symlink" if stat.S_ISLNK(mode) else "dir" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "other"
+
+
 def _scratch_item(fd: int, name: str, root_dev: int, deadline: float) -> dict[str, Any]:
     """一个条目的只读事实(不含归属)。读不出 = error。"""
     item: dict[str, Any] = {"type": "other", "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False,
                             "mount": False, "device": False, "error": None}
     try:
         name.encode("utf-8")
-        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        item["type"] = ("symlink" if stat.S_ISLNK(st.st_mode) else "dir" if stat.S_ISDIR(st.st_mode)
-                        else "file" if stat.S_ISREG(st.st_mode) else "other")
+        item["type"] = node_type(name, fd)
         walk = _ScratchWalk(deadline)
         walk.walk(fd, name, root_dev)
         if item["type"] == "dir":

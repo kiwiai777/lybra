@@ -16,6 +16,7 @@ import base64
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -584,23 +585,26 @@ def _git_toplevel(governance_root: Path) -> Path | None:
 def collect_references(governance_root: Path, forms: dict[str, list[str]], items: dict[str, list[str]], ancestors: dict[str, set[str]], *,
                        ignore_case: bool, deadline: float) -> _References:
     """forms = {根: [写法]}, items = {根: [条目 rel]}, ancestors = {根: 其下另有条目的中间目录}。检索失败 / 超时 = OSError(整份清单不完整)。"""
-    from tools.aipos_cli.file_layout import machine_log_globs
+    from tools.aipos_cli.file_tidy import former_paths_under
 
     refs = _References()
     where: dict[str, list[str]] = {}
+    former: dict[str, list[tuple[str, str]]] = {}  # AIPOS-F337: 归位前的旧路径 → (根, 现在的相对路径); 写旧路径 = 引用现在这一份
     for root, names in forms.items():
         if items.get(root):
             for form in names:
                 where.setdefault(helper.path_norm(form, ignore_case), []).append(root)
+            for old, rel in former_paths_under(governance_root, root):
+                former.setdefault(helper.path_norm(old, ignore_case), []).append((root, rel))
     if not where:
         return refs
     top = _git_toplevel(governance_root)
     base = top or governance_root
     argv = ["git", "-C", str(base), "grep", *([] if top else ["--no-index"]), "-l", "-z", "-I", "-F", *(["-i"] if ignore_case else []),
             *(["--untracked"] if top else [])]
-    for form in sorted({f for root in items for f in forms.get(root, [])}):
+    for form in sorted({f for root in items for f in forms.get(root, [])} | set(former)):
         argv += ["-e", form]
-    argv += ["--", "."] + [f":(exclude,glob){pattern}" for pattern in [*declaration()["reference_excludes"], *machine_log_globs()]]
+    argv += ["--", ".", *reference_exclude_specs()]
     left = deadline - time.monotonic()
     if left <= 0:
         raise OSError(text("incomplete.time"))
@@ -613,6 +617,8 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
     index = {root: {helper.path_norm(rel, ignore_case): rel for rel in rels} for root, rels in items.items()}
     middle = {root: {helper.path_norm(a, ignore_case) for a in names} for root, names in ancestors.items()}
     pattern = re.compile("(" + "|".join(re.escape(f) for f in sorted(where, key=len, reverse=True)) + r")/+(?=([^\n]{0,2048}))")
+    old_pattern = re.compile("(" + "|".join(re.escape(f) for f in sorted(former, key=len, reverse=True)) + r")(?![A-Za-z0-9_-])(?=([^\n]{0,2048}))") \
+        if former else None
     for name in sorted(n for n in proc.stdout.split(b"\0") if n):
         if time.monotonic() > deadline:
             raise OSError(text("incomplete.time"))
@@ -621,10 +627,21 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
             body = (base / name.decode("utf-8", "surrogateescape")).read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError:
             continue
-        for match in pattern.finditer(helper.path_norm(body, ignore_case)):
+        body = helper.path_norm(body, ignore_case)
+        for match in pattern.finditer(body):
             for root in where[match.group(1)]:
                 _match_reference(refs, root, match.group(2), index[root], middle.get(root) or set(), source)
+        for match in old_pattern.finditer(body) if old_pattern else ():
+            for root, rel in former[match.group(1)]:
+                _match_reference(refs, root, helper.path_norm(rel, ignore_case) + match.group(2), index[root], middle.get(root) or set(), source)
     return refs
+
+
+def reference_exclude_specs() -> list[str]:
+    """查引用时不看的产品自写文件(git pathspec)。"""
+    from tools.aipos_cli.file_layout import machine_log_globs
+
+    return [f":(exclude,glob){pattern}" for pattern in [*declaration()["reference_excludes"], *machine_log_globs()]]
 
 
 def _match_reference(refs: _References, root: str, tail: str, index: dict[str, str], middle: set[str], source: str) -> None:
@@ -687,17 +704,8 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     cards = _cards(gov)
     if cards["unreadable"]:
         out["problems"].append(text("incomplete.cards", paths=", ".join(cards["unreadable"][:5])))
-    entries = [e for e in settings["entries"] if vr.same_host(e["host"], scope["host"])]
-    declared = {r["root"]: r for r in scope["roots"]}
     ci = bool(scan["case_insensitive"])
-    for root in scan["roots"]:
-        meta = declared[root["root"]]
-        meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
-        for facts in root["items"]:
-            row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
-                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False}
-            _judge_item(row, scope, meta, cards, entries, scan, retention_days=settings["retention_days"], now=now)
-            out["items"].append(row)
+    out["items"] = _judge_scan(scope, scan, cards, settings, now=now)
     live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING)]
     if live and not out["problems"]:
         try:
@@ -707,6 +715,41 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     out["complete"] = not out["problems"]
     out["items"].sort(key=lambda r: (-r["reclaim"] if r["verdict"] in (CLEARABLE, PENDING) else 0, -r["size"], r["path"]))
     return out
+
+
+def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, Any], settings: dict[str, Any], *, now: datetime) -> list[dict[str, Any]]:
+    """扫描结果逐项按归属与自身事实判定。"""
+    entries = [e for e in settings["entries"] if vr.same_host(e["host"], scope["host"])]
+    declared = {r["root"]: r for r in scope["roots"]}
+    rows = []
+    for root in scan["roots"]:
+        meta = declared[root["root"]]
+        meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
+        for facts in root["items"]:
+            row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
+                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False}
+            _judge_item(row, scope, meta, cards, entries, scan, retention_days=settings["retention_days"], now=now)
+            rows.append(row)
+    return rows
+
+
+def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadline: float) -> list[dict[str, Any]]:
+    """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小未知): 判为保留的, 遍历后只会更保守, 仍是保留; 其余须再经 assess。"""
+    spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": 60.0, "only_keys": []}
+    if not spec["roots"]:
+        return []
+    scan = _run_op(scope, "scan", spec)
+    for root in scan["roots"]:
+        for name in root["names"]:
+            if not os.path.lexists(f"{root['root']}/{name}"):
+                continue  # 别人刚清掉
+            root["items"].append({"rel": name, "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False, "mount": False,
+                                  "device": False, "error": root["error"], "pids": [], "type": helper.node_type(f"{root['root']}/{name}")})
+    rows = _judge_scan(scope, scan, _cards(governance_root), project_scratch(governance_root), now=now)
+    live = [r for r in rows if r["verdict"] in (CLEARABLE, PENDING)]
+    if live:
+        _judge_references(governance_root, scope, scan, {"notes": []}, live, ci=bool(scan["case_insensitive"]), deadline=deadline)
+    return rows
 
 
 def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any], cards: dict[str, Any], entries: list[dict[str, Any]],
@@ -832,7 +875,9 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
 
 
 def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
-    """主因一句人话(附留下几个被引用文件)。"""
+    """主因一句人话(附留下几个被引用文件); 别处判好的条目自带 reason。"""
+    if row.get("reason"):
+        return row["reason"]
     _verdict, code, values = row["reasons"][0]
     line = text(f"reasons.{code}", lang=lang, **values)
     if row["keep_files"] and row["verdict"] in (CLEARABLE, PENDING):
@@ -1030,10 +1075,12 @@ RECORD_PREFIX = "scratch_cleanup"
 
 
 class _RunRecord:
-    """一次清理的记录。key = 卡号(自动清理, 落 events/<卡>/ 随该卡落账)或 None(手动, 落 scratch_cleanups/<主机>/)。"""
+    """一次执行的记录(清理; 归位 = file_tidy 的子类, 换 prefix / kind / record_type)。key = 卡号(自动清理, 落 events/<卡>/ 随该卡落账)或 None(手动, 落 <kind>/<主机>/)。"""
+
+    prefix, kind, record_type = RECORD_PREFIX, "scratch_cleanups", "SCRATCH_CLEANUP"
 
     def __init__(self, governance_root: Path, host: str, *, actor: str, digest: str, owner_ref: str, trigger: str, key: str | None,
-                 planned: list[dict[str, Any]], skipped: list[dict[str, Any]]) -> None:
+                 planned: list[dict[str, Any]], skipped: list[dict[str, Any]], **extra: Any) -> None:
         from tools.aipos_cli.clock import file_slug, iso_z, utc_now
 
         self.root, self.key, self.host = governance_root, key, host
@@ -1041,31 +1088,34 @@ class _RunRecord:
         self.paths: list[str] = []
         at = utc_now()
         name = key or host
-        stem = f"{RECORD_PREFIX}_{name}_{file_slug('compact', at)}"
+        stem = f"{self.prefix}_{name}_{file_slug('compact', at)}"
         taken = {p.stem for p in self._directory().glob(f"{stem}*.md")} if self._directory().is_dir() else set()
         self.run_id = next(c for c in (stem if n == 0 else f"{stem}_{n}" for n in range(1000)) if c not in taken)
         self.base = {"host": host, "actor": actor or "-", "trigger": trigger, "plan_digest": digest, "owner_ref": owner_ref or "-",
-                     "run_id": self.run_id, "started_at": iso_z(at)}
-        resumes = [r["run_id"] for r in interrupted_runs(governance_root, host)] if key is None else []
-        self._write(self.run_id, {**self.base, "phase": "intent", "resumes": resumes},
-                    [{"path": r["path"], "size": r["size"], "reason": reason_text(r), "keep_files": r["keep_files"]} for r in planned])
+                     "run_id": self.run_id, "started_at": iso_z(at), **extra}
+        resumes = [r["run_id"] for r in interrupted_runs(governance_root, host, self.kind)] if key is None else []
+        self._write(self.run_id, {**self.base, "phase": "intent", "resumes": resumes}, [self._planned(r) for r in planned])
         self._flush("running", None)
+
+    def _planned(self, row: dict[str, Any]) -> dict[str, Any]:
+        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": row["keep_files"]}
 
     def _directory(self) -> Path:
         from tools.aipos_cli.record_writer import record_dir
 
-        return record_dir(self.root, "events" if self.key else "scratch_cleanups", self.key or self.host)
+        return record_dir(self.root, "events" if self.key else self.kind, self.key or self.host)
 
     def _write(self, record_id: str, meta: dict[str, Any], items: list[dict[str, Any]]) -> None:
         from tools.aipos_cli.record_writer import render_markdown, write_records_atomic
         from tools.schema_constants import RecordType
 
-        metadata: dict[str, Any] = {"record_type": RecordType.TASK_PROGRESS_EVENT if self.key else RecordType.SCRATCH_CLEANUP,
-                                    "event_type": RECORD_PREFIX, **({"task_id": self.key} if self.key else {}), **meta,
+        kind = getattr(RecordType, self.record_type)
+        metadata: dict[str, Any] = {"record_type": RecordType.TASK_PROGRESS_EVENT if self.key else kind,
+                                    "event_type": self.prefix, **({"task_id": self.key} if self.key else {}), **meta,
                                     "items": [json.dumps(i, ensure_ascii=False, sort_keys=True) for i in items]}
-        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}" for i in items), ""])
+        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']}{' → ' + i['target'] if i.get('target') else ''} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}" for i in items), ""])
         try:
-            written = write_records_atomic(self.root, [("event" if self.key else RecordType.SCRATCH_CLEANUP, record_id,
+            written = write_records_atomic(self.root, [("event" if self.key else kind, record_id,
                                                         render_markdown(metadata, body, list(metadata)), self.key or self.host)])
         except (OSError, ValueError, RuntimeError) as exc:  # RuntimeError = 写入器回滚后上抛
             raise _RecordFailed(f"{type(exc).__name__}: {exc}") from exc
@@ -1088,16 +1138,16 @@ class _RunRecord:
         self._flush("incomplete" if error else "finished", error)
 
 
-def interrupted_runs(governance_root: Path, host: str) -> list[dict[str, Any]]:
-    """本主机没走完的手动清理(意图在、结果不是 finished, 且后来没有别的清理接上): [{run_id, planned, deleted}]。读不出的记录点名为 0 项。"""
+def interrupted_runs(governance_root: Path, host: str, kind: str = "scratch_cleanups") -> list[dict[str, Any]]:
+    """本主机没走完的手动清理 / 归位(kind = 记录类; 意图在、结果不是 finished, 且后来没有别的清理接上): [{run_id, planned, deleted}]。读不出的记录点名为 0 项。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
     from tools.aipos_cli.record_writer import record_dir
 
-    base = record_dir(Path(governance_root), "scratch_cleanups", host)
+    base = record_dir(Path(governance_root), kind, host)
     if not base.is_dir():
         return []
     metas: dict[str, dict[str, Any]] = {}
-    for path in sorted(base.glob(f"{RECORD_PREFIX}_*.md")):
+    for path in sorted(base.glob("*.md")):
         try:
             metas[path.stem] = require_frontmatter(path)[0]
         except (FrontmatterReadError, OSError):
@@ -1110,7 +1160,7 @@ def interrupted_runs(governance_root: Path, host: str) -> list[dict[str, Any]]:
         result = metas.get(f"{stem}_result") or {}
         if result.get("status") == "finished":
             continue
-        gone = [i for i in result.get("items") or [] if json.loads(i).get("result") in ("deleted", "kept_files")]
+        gone = [i for i in result.get("items") or [] if json.loads(i).get("result") in ("deleted", "kept_files", "moved")]
         out.append({"run_id": stem, "planned": len(meta.get("items") or []), "deleted": len(gone)})
     return out
 

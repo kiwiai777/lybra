@@ -30,7 +30,7 @@ _KEYS = ("legacy_default", "since_days_suffix", "result_limit", "field_chars", "
          "texts", "exit_codes", "parameters")
 _TEXT_KEYS = ("header", "header_all", "scope_all", "row", "legacy_mark", "goal", "done", "verify", "verify_none", "audit", "audit_rounds",
               "rejected", "reports", "artifacts", "none", "more", "index", "index_write_failed", "errors", "unknown_project", "bad_since",
-              "verdict_words")
+              "verdict_words", "moved")
 VERDICT_WORDS = ("pass", "pass_with_notes", "fail", "block", "needs_owner", "other", "none", "conclusion", "legacy")
 
 _INDEX_LOCKS: dict[str, threading.Lock] = {}
@@ -174,6 +174,7 @@ def card_entry(governance_root: Path, path: Path, queue_state: str, decl: dict[s
     from tools.aipos_cli.audit_derivation import is_audit_card
     from tools.aipos_cli.board_home import closed_at
     from tools.aipos_cli.card_render import card_goal
+    from tools.aipos_cli.file_tidy import resolve
     from tools.aipos_cli.frontmatter import require_frontmatter
     from tools.aipos_cli.machine_zone import card_owner
     from tools.aipos_cli.next_resolver import (
@@ -215,7 +216,7 @@ def card_entry(governance_root: Path, path: Path, queue_state: str, decl: dict[s
         records = _read_task_records(root, task_id)
         ret = records.get("latest_return") or {}
         ref = str(ret.get("completion_report_ref") or "").strip()
-        report = (root / ref) if ref and not Path(ref).is_absolute() else (Path(ref) if ref else find_return_artifact(root, task_id))
+        report = resolve(root, ref) if ref else find_return_artifact(root, task_id)
         if report is not None and report.is_file():
             entry["return_ref"] = _rel(report, root)
             entry["done"] = shown(_summary_of(report, return_summary_source(root)))
@@ -488,6 +489,7 @@ def _search(home_root: str | Path | None, keywords: Any, *, project: str | None,
     from tools.aipos_cli.advisor_updates_cli import advisor_instances
     from tools.aipos_cli.board_home import _display_name
     from tools.aipos_cli.board_pages import home_entries, visible_entries
+    from tools.aipos_cli.file_tidy import moved_matching, resolve
 
     started = time.perf_counter()
     decl = declaration()
@@ -509,10 +511,13 @@ def _search(home_root: str | Path | None, keywords: Any, *, project: str | None,
     indexes: list[dict[str, Any]] = []
     projects: list[dict[str, Any]] = []
     pool: list[dict[str, Any]] = []
+    moved: list[dict[str, str]] = []  # AIPOS-F337: 关键字对上归位前旧路径的文件
+    roots = {str(e["name"]): Path(e["root"]) for e in chosen}
     for e in chosen:
         root = Path(e["root"])
         got = project_entries(str(e["name"]), root, decl)
         errors += got["errors"]
+        moved += [{"project": str(e["name"]), **m} for m in moved_matching(root, words)]
         indexes.append({"project": e["name"], **got["index"]})
         try:
             advisors = advisor_instances(root)
@@ -548,10 +553,15 @@ def _search(home_root: str | Path | None, keywords: Any, *, project: str | None,
         matched.append(item)
     matched.sort(key=lambda r: (-(float(r["closed_at"]) if r.get("closed_at") is not None else 0.0), str(r.get("task_id"))))
     cap = int(limit) if limit else int(decl["result_limit"])
+    for item in matched[:cap]:  # 索引里存的可能是归位前的路径
+        root, audit = roots[item["project"]], item.get("audit") or {}
+        for holder, key in ((item, "return_ref"), (audit, "report_ref")):
+            if holder.get(key):
+                holder[key] = _rel(resolve(root, holder[key]), root)
     return {"keywords": words, "filters": {"project": project, "advisor": advisor, "since": since, "since_day": since_day.isoformat()
                                            if since_day else None, "rejected_once": bool(rejected_once), "legacy": legacy_mode,
                                            "all_projects": bool(all_projects)},
-            "total": len(matched), "results": matched[:cap], "projects": projects, "errors": errors, "index": indexes,
+            "total": len(matched), "results": matched[:cap], "projects": projects, "errors": errors, "index": indexes, "moved": moved[:cap],
             "home_root": str(home["home_root"]), "took_ms": round((time.perf_counter() - started) * 1000)}
 
 
@@ -603,6 +613,7 @@ def render_text(result: dict[str, Any]) -> str:
         if r.get("artifacts"):
             lines.append(str(texts["artifacts"]).format(names=", ".join(a["name"] for a in r["artifacts"])))
         lines.append("")
+    lines += [str(texts["moved"]).format(**m) for m in result["moved"]]
     if result["total"] > len(result["results"]):
         lines.append(str(texts["more"]).format(count=result["total"] - len(result["results"])))
     idx = result["index"]
@@ -639,7 +650,7 @@ def run_history_cli(args: Any) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     else:
         print(render_text(result))
-    return declared_exit_code(VERB, "ok" if result["results"] else "no_results")
+    return declared_exit_code(VERB, "ok" if result["results"] or result["moved"] else "no_results")
 
 
 # AIPOS-316: Guard against direct invocation
