@@ -8,7 +8,8 @@
   known-failure <目标>     执行, 已知存量失败被容忍; 目标转绿 / 节点已不存在 = 报红, 须删该行(只减不增)
 输出格式与原清单一致: 每文件「── <文件> ──」段 + 子进程输出 + `✓ <文件> PASS` / `✗ <文件> FAIL` 行(各卡基线 grep 不失效)。
 
-夹具隔离: 子进程 HOME = 每次执行新建的临时目录(PYTHONUSERBASE 钉回原用户 site, 已装工具照用), 清掉 LYBRA_*/AIPOS_* 环境变量——
+夹具隔离: 子进程 HOME = 每次执行新建的临时目录, TMPDIR / TMP / TEMP = 其下专用目录(AIPOS-F331 件①, 随本轮删; 生命周期唯一实现
+runall_home)(PYTHONUSERBASE 钉回原用户 site, 已装工具照用), 清掉 LYBRA_*/AIPOS_* 环境变量——
 自动发现会纳入未经逐个审看的存量测试, 不得借真实 ~/.lybra 解析到真实治理根/工位/门凭据(执行体禁写真实治理根)。
 环境构造唯一实现 isolated_test_env; 各测试目录 conftest.py 经 isolate_test_session 复用(直接跑 pytest 同样隔离, AIPOS-F116 件②)。
 
@@ -54,7 +55,6 @@ import hashlib
 import os
 import re
 import secrets
-import shutil
 import signal
 import site
 import subprocess
@@ -147,31 +147,70 @@ def build_plan(repo_root: Path, runall_rel: str, contract: dict[str, Any]) -> di
 
 def isolated_test_env(home: str, base: Mapping[str, str] | None = None) -> dict[str, str]:
     """测试进程环境的唯一构造(run-all 子进程与 conftest 会话层共用): 清 LYBRA_*/AIPOS_*(含 LYBRA_HOME_ROOT), HOME = 给定临时目录,
-    PYTHONUSERBASE 钉回原用户 site(已装工具照用), 打已隔离标记。"""
+    PYTHONUSERBASE 钉回原用户 site(已装工具照用), 打已隔离标记。AIPOS-F331 件①: TMPDIR / TMP / TEMP 同指该临时 HOME 下的专用目录
+    (runall_home.home_vars; 目录由 runall_home.prepare_home 建), 随 HOME 一起删。"""
+    from tools.aipos_cli.runall_home import home_vars
+
     source = os.environ if base is None else base
     env = {k: v for k, v in source.items() if not (k.startswith("LYBRA_") or k.startswith("AIPOS_"))}
     env["PYTHONUSERBASE"] = source.get("PYTHONUSERBASE") or site.getuserbase()
-    env["HOME"] = home
+    env.update(home_vars(home))
     env[ISOLATED_HOME_ENV] = home
     return env
+
+
+#: 本进程会话层隔离新建的临时 HOME(isolate_test_session 写); None = 未隔离或已由外层隔离。
+_SESSION_HOME: str | None = None
+
+
+def pytest_configure(config: Any) -> None:
+    """AIPOS-F331 件①: 各测试目录 conftest.py 引入的 pytest 钩子——会话层自己建了临时 HOME 时 tmp_path 直接落其专用临时目录
+    (路径不长于 pytest 缺省落点); 命令行已给 --basetemp / 外层已隔离(目录归外层, 清空会伤及外层)= 不动。"""
+    from tools.aipos_cli.runall_home import pytest_basetemp
+
+    if _SESSION_HOME is not None and not config.option.basetemp:
+        config.option.basetemp = pytest_basetemp(_SESSION_HOME)
 
 
 def isolate_test_session() -> str | None:
     """AIPOS-F116 件②(gap #56): pytest 会话层 HOME 隔离, 由各测试目录 conftest.py 在导入时调用(早于测试模块导入——
     模块级 Path.home() 也拿到临时 HOME)。已由 run-all 执行器隔离(标记 == HOME)→ 不动, 返回 None; 否则新建临时 HOME 原地改写
     os.environ(isolated_test_env 同一构造), 进程退出时删除, 返回该目录。直接跑 pytest 也不借真实 ~/.lybra 解析到真实治理根。
-    AIPOS-F257 件④: 先钉宿主运行身份(deploy_runtime.hermetic_host_identity, 无论 HOME 是否已隔离)。"""
+    AIPOS-F257 件④: 先钉宿主运行身份(deploy_runtime.hermetic_host_identity, 无论 HOME 是否已隔离)。
+    AIPOS-F331 件①: 临时 HOME 含专用 TMPDIR(已缓存的 tempfile.tempdir 复位); 正常退出与 SIGTERM 都回收, 被 SIGKILL 的由下一次会话 /
+    下一轮执行器开跑时回收(runall_home.reclaim_dead_homes)。"""
+    from tools.aipos_cli import runall_home
     from tools.aipos_cli.deploy_runtime import hermetic_host_identity
 
     hermetic_host_identity()  # AIPOS-F257 件④: 从部署快照目录跑测试时宿主部署状态不泄漏进用例(run-all 已隔离 HOME 时也要钉)
     marked = os.environ.get(ISOLATED_HOME_ENV)
     if marked and marked == os.environ.get("HOME"):
         return None
-    home = tempfile.mkdtemp(prefix="lybra-test-home-")
+    runall_home.reclaim_dead_homes()
+    home = runall_home.create_home(runall_home.SESSION_HOME_PREFIX)
     env = isolated_test_env(home)
     os.environ.clear()
     os.environ.update(env)
-    atexit.register(shutil.rmtree, home)
+    tempfile.tempdir = None  # 导入前可能已有人调过 gettempdir(): 缓存值仍指系统临时目录, 复位后按新 TMPDIR 重算
+    owner = os.getpid()
+
+    def _remove() -> None:
+        if os.getpid() != owner:  # fork 出的子进程继承了本回调: 目录归会话进程, 子进程不删
+            return
+        error = runall_home.remove_home(home)
+        if error:
+            print(f"[runall_discovery] 警告: 临时 HOME 未能清理: {error}", file=sys.stderr)
+
+    def _on_sigterm(signum: int, _frame: Any) -> None:  # atexit 在 SIGTERM 缺省处置下不跑: 先回收, 再按缺省处置结束(退出状态不变)
+        _remove()
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    global _SESSION_HOME
+    _SESSION_HOME = home
+    atexit.register(_remove)
+    if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL:
+        signal.signal(signal.SIGTERM, _on_sigterm)
     return home
 
 
@@ -677,12 +716,14 @@ class _Round:
         """执行计划里第 seq 个测试文件 → (通过?, 本文件输出段各行(段头起, 不含前导空行), 判红的孤儿进程数)。
         每文件独立 HOME(临时根下 <序号>)与文件级标记; 结束后只回收带本文件标记的存活进程(其他 worker 的子进程一概不碰)。
         串行模式顺带做每文件快照守卫(主线程)。"""
+        from tools.aipos_cli import runall_home
+
         file_home = self.home_root / f"{seq:04d}"
-        file_home.mkdir()
+        runall_home.prepare_home(file_home)
         file_mark = _file_mark(self.run_id, seq)
         # 外层(本执行器自己是被某个 run-all 跑出来的测试, 嵌套)的标记不往下传: 每个测试进程只带本轮 1 个 run 级标记 + 本文件 1 个文件级标记
         env = {k: v for k, v in self.env_base.items() if not k.startswith((LEAK_MARK_PREFIX, FILE_LEAK_MARK_PREFIX))}
-        env.update({"HOME": str(file_home), ISOLATED_HOME_ENV: str(file_home), self.leak_mark: "1", file_mark: "1"})
+        env.update({**runall_home.home_vars(str(file_home)), ISOLATED_HOME_ENV: str(file_home), self.leak_mark: "1", file_mark: "1"})
         lines = [f"── {path} {_RULE}"]
         runner = runner_for(path)
         if runner is None:
@@ -690,6 +731,8 @@ class _Round:
             return False, lines, 0
         node_excludes = [t for t in self.plan["node_excluded"] if t.startswith(path + "::")]
         cmd = _command(path, runner, node_excludes)
+        if runner == "pytest":
+            cmd += ["--basetemp", runall_home.pytest_basetemp(file_home)]
         rc, output = _run(cmd, self.repo_root, env, self.isolation)
         if runner == "pytest" and rc == PYTEST_NO_TESTS_COLLECTED:
             lines.append("[runall_discovery] pytest 未收集到用例 → 脚本式夹具, 以 python3 直跑")
@@ -799,7 +842,7 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
     AIPOS-F315: jobs = 文件级并发度。None = 1(串行: 程序化 / 嵌套调用一律串行, 不读环境变量——测试子进程的隔离环境本就剥掉 LYBRA_*,
     外层并发度不该漏进嵌套执行); 命令行入口 main 传 resolve_jobs 决议值(--jobs N > LYBRA_RUNALL_JOBS > CPU 自适应)。
     1 = 精确串行回退路径; >1 = 线程池并发(每文件独立 HOME + 文件级孤儿进程守卫标记, 输出按计划顺序整段写出, 见 _Round)。"""
-    from tools.aipos_cli import runall_isolation
+    from tools.aipos_cli import runall_home, runall_isolation
     from tools.aipos_cli.workspace_config import default_test_contract
 
     out = out or sys.stdout
@@ -829,7 +872,10 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
          f"关键日志 {len(targets['key_logs'])} 个(md5); 只读")
     leak_mark = LEAK_MARK_PREFIX + secrets.token_hex(8)
     run_id = secrets.token_hex(8)  # AIPOS-F265: 本轮运行号(夹具登记标签前缀)
-    home = tempfile.mkdtemp(prefix="lybra-runall-home-")
+    reclaimed = runall_home.reclaim_dead_homes(emit)
+    if reclaimed:
+        emit(f"[runall_discovery] 回收上一轮被强制终止留下的临时 HOME {len(reclaimed)} 个: {', '.join(reclaimed)}")
+    home = runall_home.create_home(runall_home.RUNALL_HOME_PREFIX)
     protected = runall_isolation.protected_paths(targets)
     try:
         isolation = runall_isolation.resolve(
@@ -837,12 +883,12 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
             runall_isolation.writable_holes(protected, [repo_root, _git_common_dir(repo_root), Path(tempfile.gettempdir()), Path(home)]),
         )
     except BaseException:
-        shutil.rmtree(home)
+        runall_home.remove_home(home)
         raise
     emit(f"[runall_discovery] {isolation.header()}")
     if isolation.required_unavailable:
         isolation.close()
-        shutil.rmtree(home)
+        runall_home.remove_home(home)
         emit(f"✗ 隔离声明 mode={isolation.declared.get('mode')} 不可用, 不跑测试(改声明 auto / none 或补齐该后端) FAIL")
         return 1
     if isolation.active:
@@ -874,10 +920,9 @@ def run(repo_root: Path, runall_rel: str, contract: dict[str, Any], *, out=None,
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
         isolation.close()
-        try:
-            shutil.rmtree(home)
-        except OSError as exc:  # 清理失败出声, 不吞
-            print(f"[runall_discovery] 警告: 临时 HOME {home} 未能清理: {exc}", file=sys.stderr)
+        error = runall_home.remove_home(home)
+        if error:  # 清理失败出声, 不吞
+            print(f"[runall_discovery] 警告: 临时 HOME 未能清理: {error}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:

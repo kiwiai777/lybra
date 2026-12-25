@@ -2714,9 +2714,9 @@
       ],
       "cli_command": "lybra my-tasks",
       "kickoff": {
-        "template": "已认领任务卡 {task_id}。\n\n工作树路径: {worktree_path}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
-        "template_no_worktree": "已认领任务卡 {task_id}。\n\n工作树: {worktree_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
-        "template_governance_root": "已认领任务卡 {task_id}。\n\n产物落点: {outputs_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template": "已认领任务卡 {task_id}。\n\n工作树路径: {worktree_path}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template_no_worktree": "已认领任务卡 {task_id}。\n\n工作树: {worktree_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template_governance_root": "已认领任务卡 {task_id}。\n\n产物落点: {outputs_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
         "template_no_worktree_note": "AIPOS-F196 件①: 交付主体为固定候选的卡(enums.schema task_mode.candidate_subject: validation 卡及其审计卡)不建卡工作树, 照常入选 next_card, 开工提示按 template_no_worktree 渲染(worktree_note = card_workstation_view 的不建树说明)。AIPOS-F197 件①: 不建树判据仍唯一 next_resolver.card_needs_worktree; 显式声明只写治理根的执行卡(next_resolver.card_governance_outputs: task_mode docs / governance / config + lane.repo 解析到治理根, 保留值 governance_root; 交回契约 transitions artifact_ingest.return.governance_root)同样入选 next_card, 按 template_governance_root 渲染(outputs_note = 产物落点说明, 不提分支 / 工作树); 其审计卡与固定候选卡按 template_no_worktree; 缺 lane.repo / 缺 task_mode 的存量不建树卡照 F178 不入选。",
         "report_field_line": {
           "with_value": "- {key}: {value}({hint})",
@@ -2730,10 +2730,12 @@
           "refusal_clause": "AIPOS-F215 件③: 报告必填拒收条款 = transitions.schema artifact_ingest.report_refusal_clause(读取口 next_resolver.report_refusal_clause; 章程报告必填句与 lybra kickoff 交回节同读)",
           "report_field_lines": "next_card.report_required_frontmatter 逐项按 report_field_line 成行(声明 transitions artifact_ingest 单源; 审计卡附被审 tip/tree 实值), 以换行连接",
           "remote_material": "AIPOS-F110 件②: 本机工位 = 空串(开工提示与 F110 前逐字节相同); 跨机工位 = 按 remote_material 模板渲染的门机材料段(`my-tasks --remote-workstation` 经 next_resolver.remote_kickoff_context 取上下文交 render_kickoff; lybra loop 拉起跨机工位时传该参数)",
+          "draft_dir_line": "AIPOS-F331 件②: 本机工位且产品已在认领 / 派审时建好本卡草稿目录(next_card.draft_dir = subagent_kickoff.card_scratch_dir)时按 draft_dir_line 渲染; 跨机工位 / 目录不在盘 = 空串",
           "worktree_note": "AIPOS-F196: 只用于 template_no_worktree = next_card.worktree_note(不建树说明: 交付主体 = 固定候选, 产物只落验证根与报告落点; AIPOS-F197: 只写治理根卡的审计卡 = 审计对象是被审卡交回绑定的治理根产出清单)",
           "outputs_note": "AIPOS-F197 件①: 只用于 template_governance_root = next_card.outputs_note(只写治理根: 产物写本卡报告落点及其子目录, 受写权限边界判定; 报告 frontmatter outputs 列产出文件, 产品计算并核对 sha256)",
           "validation_root": "AIPOS-F196 件③: 本卡(本实例)验证根节 = validation_root.render_section_lines(实例 = 卡认领实例, 卡 = 本卡, harness = 卡面 harness, 含已撤销 / 到期; AIPOS-F206: 本卡声明 / run / 命令明细只在开工提示, 章程只留通用段 render_charter_section_lines); 无声明 = 空串(开工提示与 F196 前逐字节相同); 有 = 空行 + 节文本(经 ssh 操作目标主机时含 ssh 命令)"
         },
+        "draft_dir_line": "\n本卡草稿目录: {draft_dir}(测试日志、中间文件只写这里, 不写进工作树)",
         "remote_material": "\n以上工作树、报告落点、任务卡均在门机 {gate_host}(治理根 {governance_root}), 不在你的工位 {workstation_host} 本地; 门机在你的工位上的 ssh 别名: {gate_ssh_alias}; 材料访问方式(项目声明): {material_access}",
         "remote_material_note": "AIPOS-F110 件②: 占位 gate_host = 门机(驱动方)主机名, governance_root = 门机治理根, workstation_host = land 事件 host, gate_ssh_alias / material_access = project.json workstations.<实例> 声明(远端视角)。占位缺值 = 渲染失败(fail-closed); 声明值含凭据字样在读声明时即拒。",
         "note": "与 F95 前 go.ts 字面量文案等义(开工提示只含工作树/报告落点/卡路径/报告必填字段, 零门动词)。任一占位缺值或报告必填字段形变 = 渲染失败, 该卡不入选 next_card(拒因 KICKOFF_UNRESOLVED, fail-closed)。"
@@ -9489,6 +9491,22 @@
         "reason_failed": "删失败: {error}",
         "reason_removable": "已终态且干净, 尚未清理(lybra project cleanup-worktrees --confirm)",
         "loop_residual": "本卡保留的工作树: {items}"
+      },
+      "product_log_texts": {
+        "zh": {
+          "item": "  只剩产品日志(可清) {worktree}({task_id} {state}; 检出 {branch}): {logs}; 清理 = 日志移到该卡草稿目录后删工作树, 分支保留",
+          "moved": "    日志已移到: {logs}",
+          "reason": "只剩 {count} 个产品日志, 可清; 清理: lybra project cleanup-worktrees 预演后 --confirm",
+          "move_failed": "日志没能移到该卡草稿目录, 工作树未删: {error}",
+          "summary": "只剩产品日志的工作树: 可清 {count}"
+        },
+        "en": {
+          "item": "  Only product logs left (removable) {worktree} ({task_id} {state}; checked out {branch}): {logs}; cleanup = move the logs to the card's draft directory, then remove the tree (branch kept)",
+          "moved": "    Logs moved to: {logs}",
+          "reason": "only {count} product log(s) left, removable; clean up: lybra project cleanup-worktrees to preview, then --confirm",
+          "move_failed": "the logs could not be moved to the card's draft directory, so the work tree was not removed: {error}",
+          "summary": "Work trees with only product logs left: removable {count}"
+        }
       },
       "claim_residue_texts": {
         "zh": {

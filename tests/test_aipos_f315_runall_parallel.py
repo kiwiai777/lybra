@@ -30,6 +30,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.aipos_cli import runall_discovery  # noqa: E402
+from tools.aipos_cli.runall_home import RUNALL_HOME_PREFIX  # noqa: E402  (AIPOS-F331: 临时 HOME 前缀唯一声明)
 from tools.aipos_cli.workspace_config import default_test_contract  # noqa: E402
 
 RUNALL = "tests/run-all.sh"
@@ -392,7 +393,7 @@ def test_e_each_file_gets_its_own_home_and_marks_while_run_mark_is_shared(tmp_pa
     homes, file_marks, run_marks, fixture_runs = [], [], [], []
     for n in _MARK_NAMES:
         isolated_home, isolated_marker = (tl / f"{n}.home").read_text().split("|")
-        assert isolated_home == isolated_marker and "lybra-runall-home" in isolated_home, (n, isolated_home)
+        assert isolated_home == isolated_marker and f"/{RUNALL_HOME_PREFIX}" in isolated_home, (n, isolated_home)
         homes.append(isolated_home)
         marks = (tl / f"{n}.marks").read_text().split("\n")
         mine = [m for m in marks if m.startswith(runall_discovery.FILE_LEAK_MARK_PREFIX)]

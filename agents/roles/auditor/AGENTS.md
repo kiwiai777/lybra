@@ -84,7 +84,7 @@
        先运行只读命令 {{regression_baseline_command}}(缺省查当前 main HEAD, 取合并基时加 `--sha <合并基完整 sha>`;
        被审卡仓不是缺省产品仓时加 `--repo-root <取证锚点的产品仓>`),
 {{regression_baseline_states}}
-  2. **main 基线副本只准** `git worktree add --detach <本工位临时目录> <ref>` 建、跑完 `git worktree remove <该目录>`;
+  2. **main 基线副本只准** `git worktree add --detach <本卡草稿目录>/main-base <ref>` 建、跑完 `git worktree remove <该目录>`;
      这不属修改产品代码, 但**禁** `git stash` / `git checkout` 改动共享检出。
   3. **同一计数式样**:两边用同一 grep 式样计数(失败行数 `grep -c "^✗"`、pytest 失败数 `grep -c "^FAILED"` 等),
      报告附**两边计数原文 + 失败清单 diff 原文**。main 侧取记录基线时, 该侧计数与失败清单 = 命令输出的「✗ 行条目」与「失败节点」两列,
@@ -96,6 +96,7 @@
   7. **长测试写法(AIPOS-F137)**——全量清单耗时远超 bash 工具常用超时, 实撞: 工具超时掐断全量白跑、为取不同计数重复跑全量、
      后台跑后会话结束结果全丢:
      - **每侧只跑一次**, 命令一律 {{runall_command}}(两侧日志分开; main 侧已复用记录基线 = 只跑被审 tip 一侧);唯一例外 = 第 5 条计数异常的串行重跑, 同样 tee 到新日志。
+       日志只写开工材料给出的本卡草稿目录(材料未给 = 系统临时目录下自建), **禁写进取证工作树**(会让结案后的工作树清理判脏)。
      - **全量时限**: {{runall_timing_charter}}。
      - **计数一律 grep 该日志**(第 3 条各式样、失败清单 diff 都从日志取);**禁为取另一种计数再跑全量**。
      - **禁裸 `&` 后台跑后结束会话**(会话一结束, 后台全量随之被收, 结果不可得);全量只在前台同步跑完, 或经下条 run-long 脱离运行、分段 wait 等完(同样每侧只跑一次)。

@@ -2872,7 +2872,7 @@ def build_parser() -> argparse.ArgumentParser:
     workspace_roots_parser = workspace_subparsers.add_parser(
         "roots", help="Show resolved governance workspace / product repo / home roots (read-only, AIPOS-F88)")
     workspace_roots_parser.add_argument(
-        "--field", choices=["governance_root", "product_repo", "code_repo", "schema_dir", "home_root"],
+        "--field", choices=["governance_root", "product_repo", "worktree_root", "code_repo", "schema_dir", "home_root"],
         help="Print only this field's value (plain text, for shell command substitution); unresolvable = exit 1")
     workspace_roots_parser.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -4853,6 +4853,7 @@ def _render_token_lifecycle_result(result: dict[str, Any]) -> None:
 def _workspace_roots_command(args: argparse.Namespace) -> int:
     """AIPOS-F88 件③: `lybra workspace roots` —— 根路径语义分域的只读出口。
     governance_root = workspace_config.governance_workspace_root; product_repo = product_repo_root(治理根)(项目声明的产品仓);
+    worktree_root = next_resolver._resolve_worktree_root(治理根, 产品仓)(卡工作树根, 与认领建树同一推导);
     code_repo / schema_dir = product_repo_root()(运行中 Lybra 代码所在仓 / 其 schema/); home_root = resolve_home_root。
     各字段按需惰性解析; 解析失败的字段带拒因原文(不猜路径)。--field 取单值, 解析不到 = 退出码 1。"""
     from tools.aipos_cli.workspace_config import (
@@ -4871,9 +4872,16 @@ def _workspace_roots_command(args: argparse.Namespace) -> int:
         return governance_workspace_root(merge_workspace_root_flags(getattr(args, "global_workspace_root", None),
                                                                     getattr(args, "workspace_root", None)))
 
+    def _worktree_root() -> Path:
+        from tools.aipos_cli.next_resolver import _resolve_worktree_root
+
+        gov = _gov()
+        return _resolve_worktree_root(gov, product_repo_root(gov)).resolve()
+
     resolvers = {
         "governance_root": _gov,
         "product_repo": lambda: product_repo_root(_gov()),
+        "worktree_root": _worktree_root,  # AIPOS-F331 件③: 部署快照据此排除工作树根
         "code_repo": lambda: product_repo_root(),
         "schema_dir": lambda: product_repo_root() / "schema",
         "home_root": lambda: resolve_home_root(),

@@ -192,6 +192,17 @@ def scratch_dir(governance_root: Path, project: str, task_id: str, contract: dic
     return directory, source
 
 
+def card_scratch_dir(governance_root: Path, task_id: str) -> Path:
+    """本项目这张卡的草稿目录(AIPOS-F331: 工作树日志移出 / 认领建目录 / 工位开工提示与 `lybra kickoff` 同一推导 scratch_dir)。"""
+    from tools.aipos_cli.workspace_config import read_project_json
+
+    gov = Path(governance_root)
+    project = str(read_project_json(gov).get("project") or "").strip()
+    if not project:
+        raise ValueError(f"{gov}/project.json 缺 project 字段")
+    return scratch_dir(gov, project, task_id)[0]
+
+
 def _git(cwd: Path, *args: str) -> str:
     proc = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=30)
     if proc.returncode != 0:

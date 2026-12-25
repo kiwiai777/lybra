@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.aipos_cli.runall_discovery import ISOLATED_HOME_ENV, build_plan  # noqa: E402
+from tools.aipos_cli.runall_home import SESSION_HOME_PREFIX  # noqa: E402  (AIPOS-F331: 临时 HOME 前缀唯一声明)
 from tools.aipos_cli.workspace_config import default_test_contract  # noqa: E402
 
 PROBE = '''
@@ -73,7 +74,7 @@ def test_every_test_dir_is_isolated_by_conftest(tmp_path):
         seen = _probe(tmp_path, rel)
         print(f"[①] {directory:<32} {rel}: 真实形 HOME={seen['real_home']} → 会话 HOME={seen['HOME']} "
               f"LYBRA_HOME_ROOT={seen['LYBRA_HOME_ROOT']}")
-        assert seen["HOME"] != seen["real_home"] and Path(seen["HOME"]).name.startswith("lybra-test-home-"), (rel, seen)
+        assert seen["HOME"] != seen["real_home"] and Path(seen["HOME"]).name.startswith(SESSION_HOME_PREFIX), (rel, seen)
         assert seen["LYBRA_HOME_ROOT"] is None, (rel, seen)
 
 

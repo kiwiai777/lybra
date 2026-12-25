@@ -1391,6 +1391,19 @@ def card_delivery_subject(workspace_root: Path | None, task_id: str, card_frontm
     return branch_delivery_subject(subject_id, audit=audit, branch_pattern=branch_pattern, metadata=subject_fm or fm)
 
 
+def _card_draft_dir_on_disk(workspace_root: Path, task_id: str) -> str | None:
+    """AIPOS-F331 件②: 本卡草稿目录(subagent_kickoff.card_scratch_dir 唯一推导)——已由产品在认领 / 派审时建好才给出; 推不出或不在盘 = None
+    (开工提示不写这一行, 认领应答已说明原因)。"""
+    from tools.aipos_cli.subagent_kickoff import KickoffRefused, card_scratch_dir
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        directory = card_scratch_dir(Path(workspace_root), task_id)
+    except (KickoffRefused, SchemaLoadError, OSError, ValueError):
+        return None
+    return str(directory) if directory.is_dir() else None
+
+
 def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None, *,
                           branch_pattern: str | None = None) -> dict[str, Any]:
     """`lybra my-tasks --json` 每张 claimed 卡的开工面字段(工位 /go 只读这些字段, 不自行推导)。
@@ -1511,6 +1524,7 @@ def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: 
                     "code": "WORKTREE_NOT_CREATED",
                     "reason": f"工作树 {worktree} 尚未建立: 认领由驱动方完成并建树, 工位等待驱动方完成认领; 持续存在按 block-and-report 上报",
                 }
+    view["draft_dir"] = _card_draft_dir_on_disk(workspace_root, task_id)
     # AIPOS-F196 件③: 本卡验证根节(validation_root.render_section_lines; AIPOS-F206: 明细只在开工提示, 章程只留通用段; 实例 = 认领实例, 缺 = assigned_to)。
     # 声明读不出 = 开工面拒因(VALIDATION_ROOT_UNRESOLVED, select_next_card 不入选; fail-closed, 不出缺节的开工提示)
     # AIPOS-F212 件①: 本节只此一处算(工位 /go 与 lybra kickoff 同读本视图的 validation_root_lines / validation_root_refusal, 拒因同码);
@@ -1875,6 +1889,7 @@ def render_kickoff(next_card: dict[str, Any], *, remote: dict[str, Any] | None =
         "report_field_lines": "\n".join(field_lines),
         "refusal_clause": report_refusal_clause(),  # AIPOS-F215 件③: 拒收条款唯一声明
         "remote_material": "",
+        "draft_dir_line": "",
         # AIPOS-F196 件③: 本卡验证根节(章程同源); 无声明 = 空串(与 F196 前逐字节相同)
         "validation_root": ("\n\n" + "\n".join(vr_lines)) if vr_lines else "",
     }
@@ -1891,6 +1906,11 @@ def render_kickoff(next_card: dict[str, Any], *, remote: dict[str, Any] | None =
         if not isinstance(template, str) or not template:
             raise KickoffRenderError("verbs.schema.json verbs.lybra_my_tasks.kickoff.template_no_worktree 未声明")
         values["worktree_note"] = next_card.get("worktree_note")
+    if next_card.get("draft_dir") and remote is None:  # AIPOS-F331 件②: 本机工位才给(草稿目录在治理根所在机, 跨机工位用不到)
+        line = decl.get("draft_dir_line")
+        if not isinstance(line, str) or not line:
+            raise KickoffRenderError("verbs.schema.json verbs.lybra_my_tasks.kickoff.draft_dir_line 未声明")
+        values["draft_dir_line"] = _KICKOFF_PLACEHOLDER_RE.sub(lambda m: _kickoff_value(next_card, m.group(1)), line)
     if remote is not None:
         material_template = decl.get("remote_material")
         if not isinstance(material_template, str) or not material_template:
@@ -1969,7 +1989,7 @@ def _kickoff_value(values: dict[str, Any], name: str) -> str:
     if name not in values:
         raise KickoffRenderError(f"开工提示模板占位 {{{name}}} 未知")
     value = values[name]
-    if not isinstance(value, str) or (not value and name not in ("value", "hint", "remote_material", "validation_root")):
+    if not isinstance(value, str) or (not value and name not in ("value", "hint", "remote_material", "validation_root", "draft_dir_line")):
         raise KickoffRenderError(f"开工提示占位 {{{name}}} 缺值")
     return value
 
@@ -2078,6 +2098,8 @@ def select_next_card(cards: list[dict[str, Any]], *, remote: dict[str, Any] | No
             else:
                 # AIPOS-F196 件①: 不建树的验证卡 / 审计卡: 开工提示写明不建树原因 + 本卡验证根节(card_workstation_view 给出, 章程同源)
                 next_card["worktree_note"] = str((chosen.get("worktree_refusal") or {}).get("reason") or "")
+        if chosen.get("draft_dir"):
+            next_card["draft_dir"] = str(chosen["draft_dir"])
         if chosen.get("validation_root_lines"):
             next_card["validation_root_lines"] = list(chosen["validation_root_lines"])
         # AIPOS-F95 件①: 完整开工提示由产品按声明渲染(工位 /go 与 loop 拉起同读本字段, 逐字节相同); 渲染不出 = 不开工(fail-closed)

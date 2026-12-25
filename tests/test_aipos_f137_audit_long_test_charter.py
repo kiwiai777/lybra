@@ -63,7 +63,8 @@ def test_render_lybra_shape_contains_command_and_declared_timeout(tmp_path, monk
     assert "{{" not in rendered and "}}" not in rendered
     item = _long_test_item(rendered)
     print("\n----- F137 渲染样例: lybra 形·长测试写法 -----\n" + item)
-    assert "`bash tests/run-all.sh 2>&1 | tee <本工位临时目录>/runall-<tip|main>.log`" in item
+    assert ("`mkdir -p <开工材料给出的本卡草稿目录> && bash tests/run-all.sh 2>&1 | tee <开工材料给出的本卡草稿目录>/runall-<tip|main>.log`"
+            in item)  # AIPOS-F331 件②: 占位指明本卡草稿目录, 先建目录
     assert "全量时限句以开工稿「验证」节为准" in item and "全量时限 `1500` 秒" in item and "post_merge_regression 的 timeout_seconds" in item
     assert "禁省略" in item and "一律 run-long" in item
     assert "project.json test_contract" in item  # 来源指项目声明, 不是产品写死
@@ -74,7 +75,7 @@ def test_render_timeout_follows_declaration_and_schema_default(tmp_path, monkeyp
     gov = _make_gov(tmp_path, monkeypatch, project="otherproj", test_contract={
         "runall_path": "ci/full-suite.sh", "post_merge_regression": {"timeout_seconds": 2400}})
     item = _long_test_item(render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov, "otherproj")))
-    assert "`bash ci/full-suite.sh 2>&1 | tee" in item and "`2400` 秒" in item
+    assert "bash ci/full-suite.sh 2>&1 | tee" in item and "`2400` 秒" in item
     gov2 = _make_gov(tmp_path, monkeypatch, project="plainproj", test_contract={"runall_path": "ci/all.sh"})
     item2 = _long_test_item(render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov2, "plainproj")))
     assert f"`{_schema_default_timeout()}` 秒" in item2 and "config.schema" in item2

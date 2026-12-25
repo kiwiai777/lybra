@@ -8,5 +8,6 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.aipos_cli.runall_discovery import isolate_test_session  # noqa: E402
+from tools.aipos_cli.runall_discovery import pytest_configure  # noqa: E402,F401  AIPOS-F331 件①: tmp_path 落会话临时目录
 
 isolate_test_session()

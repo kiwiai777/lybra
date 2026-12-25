@@ -25,6 +25,9 @@ CLEANUP_TEXT_KEYS = (
 KEPT_ACTIONS = ("dirty", "in_flight", "carried", "unreadable", "failed", "claim_residue")
 
 
+#: 判为可删的动作: remove = 干净; log_only = 只剩产品已知日志(AIPOS-F331 件②, 先移出日志再删)
+REMOVABLE_ACTIONS = ("remove", "log_only")
+
 #: AIPOS-F214 件③: 投影键(声明段不得另列; 值由 cleanup_declaration 从单源投影)
 PROJECTED_STATE_KEYS = ("terminal_states", "carry_protect_states")
 
@@ -73,6 +76,117 @@ def uncommitted_count(worktree: Path) -> int:
     if proc.returncode != 0:
         raise ValueError((proc.stderr or proc.stdout).strip() or f"git status 退出码 {proc.returncode}")
     return len([ln for ln in proc.stdout.splitlines() if ln.strip()])
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F331 件②: 「仅余产品已知日志」的工作树——声明 transitions.schema queue_mutations.worktree_cleanup.product_log_patterns
+# ---------------------------------------------------------------------------
+
+#: 日志文件名的通配前最少要有的字面字符数(声明只许窄式样: `*.log` / `r*.log` 之类 = SchemaLoadError)
+_MIN_LOG_LITERAL_PREFIX = 4
+
+
+def product_log_patterns(decl: dict[str, Any]) -> tuple[str, ...]:
+    """产品写死命令可能留在工作树里的日志式样(相对工作树根, 逐段匹配, 通配只许在末段文件名)。过宽 / 形不合 = SchemaLoadError。"""
+    import re
+
+    from tools.schema_loader import SchemaLoadError
+
+    patterns = decl.get("product_log_patterns")
+    where = "transitions.schema.json queue_mutations.worktree_cleanup.product_log_patterns"
+    if not isinstance(patterns, list) or not patterns:
+        raise SchemaLoadError(f"{where} 未声明")
+    for pattern in patterns:
+        *dirs, name = str(pattern).split("/")
+        literal = re.split(r"[*?\[]", name, maxsplit=1)[0]
+        if (any(d in ("", ".", "..") or re.search(r"[*?\[]", d) for d in dirs) or len(literal) < _MIN_LOG_LITERAL_PREFIX
+                or not name.endswith(".log")):
+            raise SchemaLoadError(f"{where} 式样过宽或形不合: {pattern!r}(目录段须为字面, 文件名须有字面前缀且以 .log 结尾)")
+    return tuple(str(p) for p in patterns)
+
+
+def remaining_product_logs(worktree: Path, decl: dict[str, Any]) -> list[str] | None:
+    """工作树的未提交项**全部**是未跟踪的普通文件且命中 product_log_patterns → 相对路径清单; 有任何别的项(已跟踪改动 / 暂存 /
+    式样外文件 / 符号链接 / 其他类型)= None(仍按脏处理)。git 读不出 = ValueError。"""
+    import fnmatch
+    import os
+    import stat
+
+    try:
+        proc = subprocess.run(["git", "-C", str(worktree), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                              capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"git status 失败: {exc}") from exc
+    if proc.returncode != 0:
+        raise ValueError(os.fsdecode(proc.stderr or proc.stdout).strip() or f"git status 退出码 {proc.returncode}")
+    patterns = product_log_patterns(decl)
+    out: list[str] = []
+    for raw in filter(None, proc.stdout.split(b"\0")):
+        entry = os.fsdecode(raw)
+        if not entry.startswith("?? "):
+            return None
+        rel = entry[3:]
+        parts = rel.split("/")
+        if not any(len(parts) == len(p.split("/")) and all(fnmatch.fnmatchcase(a, b) for a, b in zip(parts, p.split("/")))
+                   for p in patterns):
+            return None
+        current = Path(worktree)
+        for index, part in enumerate(parts):
+            current = current / part
+            mode = os.lstat(current).st_mode
+            if not (stat.S_ISREG(mode) if index == len(parts) - 1 else stat.S_ISDIR(mode)):
+                return None
+        out.append(rel)
+    return out or None
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+    import os
+
+    digest = hashlib.sha256()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def move_product_logs(governance_root: Path, task_id: str, worktree: Path, logs: list[str]) -> list[str]:
+    """把日志移到本卡草稿目录(subagent_kickoff.scratch_dir 唯一推导): 逐个复制 → 落盘 → 内容摘要相同才删原件; 同名异内容 = 另起名,
+    不覆盖。返回目标路径。任一步失败 = 抛 OSError / ValueError(原件未删或已有等同副本, 调用方不删工作树)。"""
+    import os
+    import shutil
+
+    from tools.aipos_cli.subagent_kickoff import card_scratch_dir
+
+    dest_dir = card_scratch_dir(Path(governance_root), task_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    moved: list[str] = []
+    for rel in logs:
+        source = Path(worktree) / rel
+        digest = _sha256(source)
+        target, serial = dest_dir / source.name, 0
+        while os.path.lexists(target) and not (target.is_file() and not target.is_symlink() and _sha256(target) == digest):
+            serial += 1
+            target = dest_dir / f"{source.stem}-{serial}{source.suffix}"
+        if not os.path.lexists(target):
+            partial = dest_dir / f".{target.name}.partial-{os.getpid()}"
+            try:
+                with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW), "rb") as src, open(partial, "xb") as dst:
+                    shutil.copyfileobj(src, dst)
+                    dst.flush()
+                    os.fsync(dst.fileno())
+                shutil.copystat(source, partial, follow_symlinks=False)
+                if _sha256(partial) != digest:
+                    raise ValueError(f"日志 {source} 复制后内容不一致")
+                os.rename(partial, target)
+            finally:
+                partial.unlink(missing_ok=True)
+        if _sha256(source) != digest:
+            raise ValueError(f"日志 {source} 在移出过程中被改写")
+        source.unlink()
+        moved.append(str(target))
+    return moved
 
 
 def _checked_out_branch(worktree: Path) -> str:
@@ -126,6 +240,8 @@ def carry_referrers(governance_root: Path, decl: dict[str, Any] | None = None) -
 # ---------------------------------------------------------------------------
 
 RESIDUE_TEXTS_KEY = "claim_residue_texts"
+#: AIPOS-F331 件②: 「仅余产品已知日志」文案块(中英双语, 与认领残留文案同一读取口)
+PRODUCT_LOG_TEXTS_KEY = "product_log_texts"
 
 
 def claim_residue_declaration() -> dict[str, Any]:
@@ -140,15 +256,15 @@ def claim_residue_declaration() -> dict[str, Any]:
     return decl
 
 
-def residue_text(key: str, /, **values: Any) -> str:
-    """认领残留文案(verbs.schema lybra_project_cleanup_worktrees.claim_residue_texts, 中英双语经 i18n 唯一读取器), 按用户语言填好。"""
+def residue_text(key: str, /, *, block: str = RESIDUE_TEXTS_KEY, **values: Any) -> str:
+    """认领残留 / 产品日志文案(verbs.schema lybra_project_cleanup_worktrees.<block>, 中英双语经 i18n 唯一读取器), 按用户语言填好。"""
     from tools.aipos_cli.i18n import fill, resolve_language, surface_texts
     from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
 
-    where = f"verbs.schema.json verbs.{CLEANUP_VERB}.{RESIDUE_TEXTS_KEY}"
-    block = (((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(CLEANUP_VERB) or {}).get(RESIDUE_TEXTS_KEY))
+    where = f"verbs.schema.json verbs.{CLEANUP_VERB}.{block}"
+    declared = (((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(CLEANUP_VERB) or {}).get(block))
     lang = resolve_language()
-    table = surface_texts(block, lang, where=where)
+    table = surface_texts(declared, lang, where=where)
     if not isinstance(table.get(key), str):
         raise SchemaLoadError(f"{where}.{lang}.{key} 未声明")
     return fill(table[key], values, where=f"{where}.{key}", lang=lang)
@@ -332,7 +448,7 @@ def judge_worktree(governance_root: Path, *, task_id: str, worktree: Path, code_
     """判一棵卡工作树(唯一判据; 声明 transitions.schema queue_mutations.worktree_cleanup), 只读。
 
     依次: 不在盘 = absent; 所属卡(审计树 = 审计卡或其被审卡任一)不在终态 = in_flight; 被 carry_protect_states 卡的
-    carried_from 引用 = carried; 未提交改动 > 0 = dirty; 读不出 = unreadable; 否则 = remove。"""
+    carried_from 引用 = carried; 未提交改动 > 0 = dirty(未提交项全是产品已知日志 = log_only); 读不出 = unreadable; 否则 = remove。"""
     from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
 
     fm = card_frontmatter if isinstance(card_frontmatter, dict) else {}
@@ -381,7 +497,34 @@ def judge_worktree(governance_root: Path, *, task_id: str, worktree: Path, code_
         return item
     item["uncommitted"] = count
     item["action"] = "dirty" if count else "remove"
+    if count:  # AIPOS-F331 件②: 只剩产品自己那条全量命令写下的日志 = 不算脏(清理时先移出日志)
+        try:
+            logs = remaining_product_logs(Path(worktree), decl)
+        except (ValueError, OSError) as exc:
+            item.update(action="unreadable", error=str(exc))
+            return item
+        if logs:
+            item.update(action="log_only", logs=logs)
     return item
+
+
+def _remove_judged_tree(governance_root: Path, item: dict[str, Any], repo_path: Path) -> None:
+    """删一棵判为 remove / log_only 的工作树(唯一实现; 自动清理与批量命令同走), 就地改 item.action = removed / failed。
+    log_only: 先把日志移到本卡草稿目录(逐个核对内容), 再复核已干净, 最后 `git worktree remove`(不加 --force); 移不成 = 不删树。"""
+    error = None
+    if item["action"] == "log_only":
+        try:
+            logs = remaining_product_logs(Path(item["worktree"]), cleanup_declaration())
+            if not logs:
+                raise ValueError(f"{item['worktree']} 判定后内容有变化")
+            item["logs_moved_to"] = move_product_logs(Path(governance_root), item["task_id"], Path(item["worktree"]), logs)
+            left = uncommitted_count(Path(item["worktree"]))
+            if left:
+                raise ValueError(f"日志移出后仍有未提交项 {left} 个")
+        except (OSError, ValueError, RuntimeError) as exc:
+            error = residue_text("move_failed", block=PRODUCT_LOG_TEXTS_KEY, error=str(exc))
+    error = error or remove_worktree(repo_path, Path(item["worktree"]))
+    item.update({"action": "failed", "error": error} if error else {"action": "removed"})
 
 
 def remove_worktree(code_repo: Path, worktree: Path) -> str | None:
@@ -468,9 +611,8 @@ def card_worktree_view(governance_root: Path, task_id: str, *, confirm: bool, in
                 continue
             item = judge_worktree(gov, task_id=target["task_id"], worktree=target["worktree"], code_repo=target["code_repo"],
                                   state=target["state"], card_frontmatter=target["fm"], referrers=referrers, decl=decl)
-            if confirm and item["action"] == "remove":
-                error = remove_worktree(Path(item["code_repo"]), Path(item["worktree"]))
-                item.update({"action": "failed", "error": error} if error else {"action": "removed"})
+            if confirm and item["action"] in REMOVABLE_ACTIONS:
+                _remove_judged_tree(gov, item, Path(item["code_repo"]))
             items.append(item)
     return {"task_id": task_id, "items": items,
             "removed": [i for i in items if i["action"] == "removed"],
@@ -509,6 +651,9 @@ def _write_cleanup_record(governance_root: Path, view: dict[str, Any], *, trigge
         "removed": [i["worktree"] for i in view["removed"]],
         "kept": [f"{i['worktree']} — {_kept_reason(i, texts)}" for i in view["kept"]],
     }
+    logs_moved = [path for i in view["items"] for path in i.get("logs_moved_to") or []]
+    if logs_moved:  # AIPOS-F331 件②: 移出工作树的日志落点
+        metadata["logs_moved_to"] = logs_moved
     body = (f"# Worktree Cleanup: {task_id}\n\n{line}\n\n"
             "判据 transitions.schema queue_mutations.worktree_cleanup; 实现 tools/aipos_cli/worktree_cleanup.cleanup_after"
             "(分支保留, 脏树不碰)。\n")
@@ -560,11 +705,13 @@ def residual_line(governance_root: Path, task_id: str) -> str | None:
         view = card_worktree_view(Path(governance_root), task_id, confirm=False)
     except (SchemaLoadError, FrontmatterReadError, OSError, ValueError, subprocess.SubprocessError) as exc:
         return f"工作树清理状态判不出: {type(exc).__name__}: {exc}"
-    pending = [i for i in view["items"] if i["action"] in KEPT_ACTIONS or i["action"] == "remove"]
+    pending = [i for i in view["items"] if i["action"] in KEPT_ACTIONS or i["action"] in REMOVABLE_ACTIONS]
     if not pending:
         return None
     listed = "; ".join(_fill(texts["auto_kept_item"], worktree=i["worktree"],
-                             reason=_kept_reason(i, texts) if i["action"] != "remove" else texts["reason_removable"]) for i in pending)
+                             reason=(texts["reason_removable"] if i["action"] == "remove" else
+                                     residue_text("reason", block=PRODUCT_LOG_TEXTS_KEY, count=len(i["logs"])) if i["action"] == "log_only"
+                                     else _kept_reason(i, texts))) for i in pending)
     return _fill(texts["loop_residual"], items=listed)
 
 
@@ -579,9 +726,8 @@ def _listed_worktrees(code_repo: Path) -> list[Path]:
 
 def _apply_confirm(item: dict[str, Any], repo_path: Path, result: dict[str, Any]) -> None:
     """--confirm 执行: remove = git worktree remove(分支保留); claim_residue = 删残留树 + 删 0 提交卡分支(AIPOS-F285)。"""
-    if item["action"] == "remove":
-        error = remove_worktree(repo_path, Path(item["worktree"]))
-        item.update({"action": "failed", "error": error} if error else {"action": "removed"})
+    if item["action"] in REMOVABLE_ACTIONS:
+        _remove_judged_tree(Path(result["governance_root"]), item, repo_path)
     elif item["action"] == "claim_residue":
         from tools.aipos_cli.next_resolver import card_branch_name
 
@@ -714,15 +860,24 @@ def render_project_cleanup(result: dict[str, Any]) -> list[str]:
             if item["action"] in ("claim_residue", "residue_removed"):
                 lines.append(_residue_line(item))
                 continue
+            if item["action"] == "log_only":
+                lines.append(residue_text("item", block=PRODUCT_LOG_TEXTS_KEY, worktree=item["worktree"], task_id=item["task_id"],
+                                          state=item["state"], branch=item["branch"], logs=", ".join(item["logs"])))
+                continue
             lines.append(_fill(texts[item["action"]], worktree=item["worktree"], task_id=item["task_id"], state=item["state"],
                                branch=item["branch"], uncommitted=item["uncommitted"], error=item["error"], by=item["by"]))
+            if item.get("logs_moved_to"):
+                lines.append(residue_text("moved", block=PRODUCT_LOG_TEXTS_KEY, logs=", ".join(item["logs_moved_to"])))
     counts = result["counts"]
     lines.append(_fill(texts["summary"], **{k: counts.get(k, 0) + (counts.get("removed", 0) if k == "remove" else 0)
                                             for k in ("remove", "dirty", "in_flight", "carried", "unknown", "unreadable", "failed")}))
     if counts.get("claim_residue") or counts.get("residue_removed"):
         lines.append(residue_text("summary", residue=counts.get("claim_residue", 0) + counts.get("residue_removed", 0),
                                   removed=counts.get("residue_removed", 0)))
-    if not result["confirm"] and (counts.get("claim_residue") or (counts.get("remove") and result.get("task_id"))):
+    if counts.get("log_only"):
+        lines.append(residue_text("summary", block=PRODUCT_LOG_TEXTS_KEY, count=counts["log_only"]))
+    if not result["confirm"] and (counts.get("claim_residue") or counts.get("log_only")
+                                  or (counts.get("remove") and result.get("task_id"))):
         flag = f" --task-id {result['task_id']}" if result.get("task_id") else ""
         lines.append(residue_text("confirm_hint", governance_root=result["governance_root"], task_flag=flag))
     elif not result["confirm"] and counts.get("remove"):
