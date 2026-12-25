@@ -1625,7 +1625,6 @@
           "roadmap.json",
           "roadmap.yaml",
           "workspace_artifacts",
-          "LEDGER.md",
           "INDEX.md",
           "decision_log.md",
           "enrollment_log.md",

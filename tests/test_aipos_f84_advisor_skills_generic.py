@@ -66,6 +66,10 @@ PLACEHOLDER_VALUES = {
     "<到期日>": "2027-01-31",
     "<保留天数>": "30",
     "<Owner依据>": "OWNER-REF",
+    # AIPOS-F337: 旧文件整理(lybra project tidy)占位
+    "<子项目>": "web",
+    "<名字>": "2026-01-01-note",
+    "<执行编号>": "file_tidy_host_20260101_000000",
     # AIPOS-F92: 九步接入流程(lybra-onboarding / advisor-commands)新增占位
     "<home根>": "/tmp/f84-home",
     "<会话目录>": "/tmp/f84-session",
