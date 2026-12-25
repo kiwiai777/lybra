@@ -42,7 +42,7 @@ def _source_ref(path: Any) -> str | None:
 
 
 def _path_status(repo_root: Path, ref: Any) -> dict[str, Any]:
-    from tools.aipos_cli.file_tidy import resolve
+    from tools.aipos_cli.moved_files import resolve
 
     value = str(ref or "").strip()
     if not value:

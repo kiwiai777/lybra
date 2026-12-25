@@ -5,7 +5,7 @@
 不另立第二份:
 - 该放哪 = file_layout(locate / governance_dir / standard_card_root); 认旧文件的词表 = config.schema file_layout.existing。
 - 工作目录的归属、引用、在用、git 保护与删除 = scratch_lifecycle(owned / assess / execute); 治理根内的删除走同一个 execute。
-- 归位记录 records/file_tidies/<主机>/ 同时是旧路径 → 新位置的唯一登记(moved_paths 按记录重放), 不另存对照表。
+- 归位记录 records/file_tidies/<主机>/ 同时是旧路径 → 新位置的唯一登记(moved_files 按记录重放), 不另存对照表。
 """
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ from typing import Any, Iterator
 from tools.aipos_cli import file_layout as fl
 from tools.aipos_cli import scratch_lifecycle as sl
 from tools.aipos_cli import validation_root_helper as helper
+from tools.aipos_cli.moved_files import RECORD_KIND, current_path, governance_rel, moved_items, moved_paths, run_records
 
 VERB = "lybra_project_tidy"
-RECORD_KIND = "file_tidies"
 MOVE, CLEAN, KEEP, ASK = "move", "clean", "keep", "ask"
 CATEGORIES = (MOVE, CLEAN, ASK, KEEP)
 _TOKEN_PREFIX = "ft1"
@@ -86,93 +86,6 @@ def _rules() -> dict[str, Any]:
             or not isinstance(rules.get("preview_seconds"), int)):
         raise SchemaLoadError("config.schema.json governance_structure.file_layout.existing is missing or malformed")
     return rules
-
-
-# ---------------------------------------------------------------------------
-# 旧路径 → 新位置(归位记录按时间重放)
-# ---------------------------------------------------------------------------
-
-_MOVED: dict[str, tuple[Any, dict[str, tuple[str, str]]]] = {}
-
-
-def _run_records(governance_root: Path) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
-    """归位 / 退回的全部执行 [(run_id, 意图, 结果)], 按开始时刻。读不出 = FrontmatterReadError。"""
-    from tools.aipos_cli.frontmatter import require_frontmatter
-    from tools.aipos_cli.record_writer import record_dir
-
-    metas = {p.stem: require_frontmatter(p)[0] for p in sorted(record_dir(governance_root, RECORD_KIND).glob("*/*.md"))}
-    runs = [(stem, meta, metas.get(f"{stem}_result") or {}) for stem, meta in metas.items() if not stem.endswith("_result")]
-    return sorted(runs, key=lambda r: (str(r[1].get("started_at")), r[0]))
-
-
-def _moved_items(governance_root: Path, intent: dict[str, Any], result: dict[str, Any]) -> list[dict[str, Any]]:
-    """一次执行真正移动了的项。中断时没来得及记结果的, 看盘上: 旧路径没了而新位置在 = 已移动。"""
-    known = {i["path"]: i["result"] for i in map(json.loads, result.get("items") or [])}
-
-    def moved(item: dict[str, Any]) -> bool:
-        if item["path"] in known:
-            return known[item["path"]] == "moved"
-        return not os.path.lexists(governance_root / item["path"]) and os.path.lexists(governance_root / item["target"])
-
-    return [i for i in map(json.loads, intent.get("items") or []) if moved(i)]
-
-
-def moved_paths(governance_root: str | Path) -> dict[str, tuple[str, str]]:
-    """唯一对照: {旧路径: (新位置, 执行编号)}(治理根相对)。退回 = 反向再记一次, 重放后旧路径重新有效。"""
-    from tools.aipos_cli.record_writer import record_dir
-
-    gov = Path(governance_root)
-    base = record_dir(gov, RECORD_KIND)
-    if not base.is_dir():
-        return {}
-    signature = [(str(p), st.st_mtime_ns, st.st_size) for p in sorted(base.glob("*/*.md")) for st in [p.stat()]]
-    hit = _MOVED.get(str(gov))
-    if hit and hit[0] == signature:
-        return hit[1]
-    table: dict[str, tuple[str, str]] = {}
-    for run_id, intent, result in _run_records(gov):
-        for item in _moved_items(gov, intent, result):
-            table.pop(item["target"], None)
-            table[item["path"]] = (item["target"], run_id)
-    _MOVED[str(gov)] = (signature, table)
-    return table
-
-
-def current_path(governance_root: str | Path, ref: str | Path) -> tuple[Path, str] | None:
-    """一个旧路径(治理根相对或绝对; 可以是被移目录里的文件)现在在哪 = (绝对路径, 执行编号); 没归位过 = None。"""
-    gov = Path(governance_root)
-    table = moved_paths(gov)
-    rel = _gov_rel(gov, ref) if table else None
-    run_id = ""
-    for _hop in range(len(table) + 1 if rel is not None else 0):
-        parts = rel.split("/")
-        head = next((h for h in ("/".join(parts[:i]) for i in range(len(parts), 0, -1)) if h in table), None)
-        if head is None:
-            break
-        rel, run_id = table[head][0] + rel[len(head):], table[head][1]
-    return (gov / rel, run_id) if rel is not None and run_id else None
-
-
-def resolve(governance_root: str | Path, ref: str | Path) -> Path:
-    """产品读文件用: 路径在 = 原样; 不在而归位过 = 新位置; 否则原样。"""
-    path = Path(governance_root) / ref
-    found = None if os.path.lexists(path) else current_path(governance_root, ref)
-    return found[0] if found else path
-
-
-def moved_matching(governance_root: str | Path, words: list[str]) -> list[dict[str, str]]:
-    """历史查询用: 旧路径里含任一关键字的归位项。"""
-    needles = [w.casefold() for w in words if len(w) >= 3]
-    return [{"path": old, "target": _gov_rel(Path(governance_root), current_path(governance_root, old)[0]), "run_id": run_id}
-            for old, (_new, run_id) in sorted(moved_paths(governance_root).items()) if any(n in old.casefold() for n in needles)] if needles else []
-
-
-def _gov_rel(gov: Path, path: str | Path) -> str | None:
-    raw = os.path.normpath(os.path.join(gov, os.path.expanduser(str(path))))
-    for base in (str(gov), str(gov.resolve())):
-        if helper.is_within(raw, base) and raw != base:
-            return raw[len(base) + 1:]
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -448,7 +361,7 @@ def _find_citations(gov: Path, rows: list[dict[str, Any]], git: _Git, deadline: 
         names = [os.path.relpath(os.path.join(d, f), base).encode() for d, _dirs, files in os.walk(base) for f in files]
     former: dict[str, list[str]] = {}
     for old in moved_paths(gov):
-        former.setdefault(_gov_rel(gov, current_path(gov, old)[0]), []).append(old)
+        former.setdefault(governance_rel(gov, current_path(gov, old)[0]), []).append(old)
     patterns = _citation_patterns(rows, Counter(os.path.basename(n) for n in git.tracked), former)
     if not patterns or not names:
         return
@@ -788,7 +701,7 @@ def _choose(gov: Path, report: dict[str, Any], action: str, options: dict[str, A
     exact: set[str] = set()
     chosen: dict[str, dict[str, Any]] = {}
     for pattern in options["paths"]:
-        wanted = _gov_rel(gov, pattern) or str(pattern).rstrip("/")
+        wanted = governance_rel(gov, pattern) or str(pattern).rstrip("/")
         hits = [r for r in report["items"] if not r["bulk"] and (r["path"] == wanted or fnmatch.fnmatchcase(r["path"], wanted))]
         if not hits:
             raise TidyRefused("path_not_listed", path=pattern)
@@ -951,13 +864,13 @@ def _unlanded(gov: Path) -> list[str]:
 def plan_undo(governance_root: str | Path, run_id: str) -> dict[str, Any]:
     """退回一次归位的预演: 该次移过、现在仍在新位置、旧位置空着的项。"""
     gov = Path(governance_root).expanduser().resolve()
-    run = next((r for r in _run_records(gov) if r[0] == run_id), None)
+    run = next((r for r in run_records(gov) if r[0] == run_id), None)
     if run is None:
-        raise TidyRefused("run_unknown", run_id=run_id, runs=", ".join(r[0] for r in _run_records(gov)[-5:]) or "-")
+        raise TidyRefused("run_unknown", run_id=run_id, runs=", ".join(r[0] for r in run_records(gov)[-5:]) or "-")
     shas = {i["path"]: i.get("sha256") for i in map(json.loads, run[2].get("items") or [])}
     table = moved_paths(gov)
     items, skipped = [], []
-    for item in _moved_items(gov, run[1], run[2]):
+    for item in moved_items(gov, run[1], run[2]):
         row = {"path": item["target"], "target": item["path"], "size": item.get("size") or 0, "git": item.get("git"), "sha256": shas.get(item["path"]),
                "area": "governance", "category": MOVE, "codes": [], "reason": text("undo_reason", run_id=run_id)}
         now = helper.deliverable_digest(str(gov / row["path"])) if os.path.lexists(gov / row["path"]) else {"ok": False, "sha256": None}

@@ -209,7 +209,7 @@ def card_evidence(root: Path, card: dict[str, Any], truth: dict[str, Any], crite
         "unreadable": truth.get("unreadable"), "evidence_required": None, "declaration_problem": None, "report_ref": None,
         "evidence": None, "evidence_problem": None, "artifacts": None, "criterion": criterion,
     }
-    from tools.aipos_cli.file_tidy import resolve
+    from tools.aipos_cli.moved_files import resolve
 
     if criterion is not None:
         from tools.aipos_cli.roadmap import card_artifacts

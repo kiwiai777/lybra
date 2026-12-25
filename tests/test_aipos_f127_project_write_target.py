@@ -231,7 +231,7 @@ def test_item1_resolver_is_single_implementation_and_cli_has_no_active_project_w
     # AIPOS-F198: + project workstation-plan(同一目标解析); AIPOS-F224: + project grant(同一目标解析)
     # AIPOS-F237: + project set-test-contract(同一目标解析); AIPOS-F251: + project release-target(同一目标解析)
     # AIPOS-F252: + project card-policy(同一目标解析); AIPOS-F325: + project set-gate-profile(同一目标解析)
-    assert len(calls) == 23  # AIPOS-F331: + `project scratch`; AIPOS-F334: + `project where`(只读, 同一解析)
+    assert len(calls) == 24  # AIPOS-F331: + `project scratch`; AIPOS-F334: + `project where`(只读, 同一解析); AIPOS-F337: + `project tidy`
     wc_src = (REPO_ROOT / "tools/aipos_cli/workspace_config.py").read_text(encoding="utf-8")
     fn = next(n for n in ast.parse(wc_src).body if isinstance(n, ast.FunctionDef) and n.name == "resolve_project_write_target")
     names = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}

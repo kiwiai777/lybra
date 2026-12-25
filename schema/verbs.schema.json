@@ -9677,13 +9677,13 @@
       }
     },
     "lybra_project_tidy": {
-      "description": "AIPOS-F337: `lybra project tidy list|move|clean|undo` —— 整理存量文件。list 只读, 每项归为归位 / 可清 / 需要人判断 / 保持原样并写明原因, --subproject 按子项目看。move / clean 缺省预演并给出摘要, --confirm <摘要> 时逐项重判, 有变化的跳过; --path 点名(可通配), --to 指定用途。undo --run 整批退回一次归位。新位置由 file_layout 推导, 词表 = config.schema file_layout.existing; 删除走 scratch_lifecycle.execute; 旧路径 → 新位置由归位记录重放(file_tidy.moved_paths)。",
+      "description": "AIPOS-F337: `lybra project tidy list|move|clean|undo` —— 整理存量文件。list 只读, 每项归为归位 / 可清 / 需要人判断 / 保持原样并写明原因, --subproject 按子项目看。move / clean 缺省预演并给出摘要, --confirm <摘要> 时逐项重判, 有变化的跳过; --path 点名(可通配), --to 指定用途。undo --run 整批退回一次归位。新位置由 file_layout 推导, 词表 = config.schema file_layout.existing; 删除走 scratch_lifecycle.execute; 旧路径 → 新位置由归位记录重放(moved_files.moved_paths)。",
       "phase": "two_phase",
       "surface": [
         "cli"
       ],
       "cli_command": "lybra project tidy",
-      "single_implementation": "tools/aipos_cli/file_tidy.py(清单 assess; 归位 move; 退回 undo; 旧路径 resolve)",
+      "single_implementation": "tools/aipos_cli/file_tidy.py(清单 assess; 归位 move; 退回 undo)",
       "exit_codes": {
         "ok": {
           "code": 0,

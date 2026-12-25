@@ -25,6 +25,7 @@ from test_aipos_f187_kickoff_worktree_cleanup import _cli, _show, _write  # noqa
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import _git  # noqa: E402
 from tools.aipos_cli import file_tidy as ft  # noqa: E402
+from tools.aipos_cli import moved_files as mf  # noqa: E402
 from tools.aipos_cli import scratch_lifecycle as sl  # noqa: E402
 
 ADV_A, ADV_B = "advisor-lantu.demo.host-a", "advisor-lixiang.demo.host-a"
@@ -149,15 +150,15 @@ def test_full_round_moves_resolves_and_undoes(tmp_path, monkeypatch, shape):
 
     rc, out, _err = _cli("project", "where", "--path", HANDOFF, "--workspace-root", str(site.gov))
     assert rc == 0 and str(site.gov / NEW_HANDOFF) in out
-    assert ft.resolve(site.gov, str(site.gov / RESEARCH)) == site.gov / NEW_RESEARCH
-    assert ft.resolve(site.gov, "governance/roadmap.md") == site.gov / "governance/roadmap.md"
+    assert mf.resolve(site.gov, str(site.gov / RESEARCH)) == site.gov / NEW_RESEARCH
+    assert mf.resolve(site.gov, "governance/roadmap.md") == site.gov / "governance/roadmap.md"
     _show(f"[① {shape}] {done}\n{out}")
 
     run = _runs(site)[0]
     undone = site.do("undo", "--run", run)
     assert "已退回 2 项" in undone and site.files() == before and _git(site.gov, "status", "--porcelain") == ""
     assert {p for p, i in site.list().items() if i["category"] == "move"} == {HANDOFF, RESEARCH}
-    assert ft.current_path(site.gov, HANDOFF) is None
+    assert mf.current_path(site.gov, HANDOFF) is None
     assert "没有可退回" in site.run("undo", "--run", run)
 
 
@@ -219,7 +220,7 @@ def test_interrupted_move_is_picked_up(site, monkeypatch):
         site.do("move")
     monkeypatch.setattr(ft, "_move_one", real)
     moved = calls[0]
-    assert not (site.gov / moved).exists() and ft.resolve(site.gov, moved).is_file()  # 断了也查得到
+    assert not (site.gov / moved).exists() and mf.resolve(site.gov, moved).is_file()  # 断了也查得到
     preview = site.run("move")
     assert "上次归位有" in preview and "将归位 1 项" in preview
     out = site.do("move")
@@ -240,7 +241,7 @@ def test_crash_between_link_and_unlink_and_before_the_record(site, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         site.do("move", "--path", HANDOFF)
     monkeypatch.setattr(ft._MoveRecord, "add", real)
-    assert not (site.gov / HANDOFF).exists() and ft.resolve(site.gov, HANDOFF) == target
+    assert not (site.gov / HANDOFF).exists() and mf.resolve(site.gov, HANDOFF) == target
     site.do("move")
     assert _git(site.gov, "status", "--porcelain") == "" and target.is_file()
     assert site.do("undo", "--run", _runs(site)[0]).count("已移动") == 1 and (site.gov / HANDOFF).is_file()
@@ -364,7 +365,7 @@ def test_target_taken_at_the_last_moment_is_not_overwritten(site, monkeypatch):
     out = site.do("move", "--path", HANDOFF)
     after = site.files()
     assert "已归位 0 项" in out and after[HANDOFF] == before[HANDOFF] and (site.gov / NEW_HANDOFF).read_text(encoding="utf-8") == "抢先一步\n"
-    assert ft.current_path(site.gov, HANDOFF) is None
+    assert mf.current_path(site.gov, HANDOFF) is None
 
 
 def test_named_kind_uses_the_standard_place_and_refuses_losing_history(site):

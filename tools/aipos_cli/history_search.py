@@ -174,7 +174,7 @@ def card_entry(governance_root: Path, path: Path, queue_state: str, decl: dict[s
     from tools.aipos_cli.audit_derivation import is_audit_card
     from tools.aipos_cli.board_home import closed_at
     from tools.aipos_cli.card_render import card_goal
-    from tools.aipos_cli.file_tidy import resolve
+    from tools.aipos_cli.moved_files import resolve
     from tools.aipos_cli.frontmatter import require_frontmatter
     from tools.aipos_cli.machine_zone import card_owner
     from tools.aipos_cli.next_resolver import (
@@ -489,7 +489,7 @@ def _search(home_root: str | Path | None, keywords: Any, *, project: str | None,
     from tools.aipos_cli.advisor_updates_cli import advisor_instances
     from tools.aipos_cli.board_home import _display_name
     from tools.aipos_cli.board_pages import home_entries, visible_entries
-    from tools.aipos_cli.file_tidy import moved_matching, resolve
+    from tools.aipos_cli.moved_files import moved_matching, resolve
 
     started = time.perf_counter()
     decl = declaration()
