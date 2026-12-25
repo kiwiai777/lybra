@@ -397,7 +397,7 @@
           "deliverable_action_type": "candidate_deliverable_fail",
           "deliverable_end_reason": "candidate_deliverable_fail",
           "texts": {
-            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。deliverable 只作提醒(产品改记 PASS_WITH_NOTES); 交付物造假且结果不成立、或产物本身就是证据且已失去用途 = 另写 fail_basis: false_claim / evidence_unusable",
+            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
             "criterion": "审计发现全部指向交付物(报告 / 证据 / 声明产物)、无任何候选行为缺陷",
             "scope_declared": "审计声明 fail_scope={scope}({meaning})",
             "scope_undeclared": "审计未声明 fail_scope, 按 candidate 处理(兼容)",
@@ -2813,7 +2813,7 @@
         "not_ready_meaning": "空模板/占位 = 审计体尚未写完 → 推导核判 await_artifact, loop 继续经 agent watch 等待"
       },
       "fail_basis": {
-        "description": "AIPOS-F333: 审计判 FAIL / BLOCK 的依据(报告头 report_key, 值域 enums.schema audit_fail_basis)。判定唯一 gate_policy.effective_audit_verdict: 全部为非项目依据 = 门改记 converts_to(environment 除外: 保持原裁决, 由产品自动重试), 裁决记录留审计原值与说明, 报告快照不改; 含任一项目依据 = 保持原裁决。未写依据时, 固定候选卡的 fail_scope=deliverable(候选无缺陷)同样改记; 其余保持原裁决。strict 档与历史裁决不变。",
+        "description": "AIPOS-F333: 审计判 FAIL / BLOCK 的依据(报告头 report_key, 值域 enums.schema audit_fail_basis)。判定唯一 gate_policy.effective_audit_verdict: 全部为非项目依据 = 门改记 converts_to(environment 除外: 保持原裁决, 由产品自动重试), 裁决记录留审计原值与说明, 报告快照不改; 含任一项目依据 = 保持原裁决。未写依据 = 保持原裁决并记提醒(fail_scope=deliverable 也不代替依据: 它可能是验收没做或结论不实)。strict 档与历史裁决不变。",
         "report_key": "fail_basis",
         "applies_to": [
           "FAIL",
@@ -2821,23 +2821,22 @@
         ],
         "converts_to": "PASS_WITH_NOTES",
         "retry_value": "environment",
-        "candidate_scope_value": "deliverable",
         "texts": {
           "zh": {
             "rule": "判定只看项目: 结果能不能用、是否满足项目验收、有没有真实损害、关键结论是否属实。格式、证据编排、流程条款、登记缺漏只写提醒。结论写错但你独立核验证明结果成立 = 更正并写提醒; 造假且结果不成立 = FAIL。判 FAIL / BLOCK 时报告头写 `fail_basis`(可多值): 项目问题 {project}; 其他 {other}(只有其他 = 产品改记 PASS_WITH_NOTES, environment = 产品自动重试)。卡面命令写错而意图明确 = 用等效命令核验, 该条运行记录加 `equivalent_to`(声明命令原文)与 `equivalent_reason`, 不停线",
             "value": "{value}({meaning})",
             "converted_basis": "审计原裁决 {verdict}, 依据 {basis} 均不是项目问题, 改记 {to}",
-            "converted_scope": "审计原裁决 {verdict}, 报告声明候选无缺陷、只有材料问题({scope}), 改记 {to}",
             "unknown": "报告头 {report_key} 含未声明的值 {values}, 按项目问题处理",
-            "environment": "审计原裁决 {verdict}, 依据只有环境暂时不可用, 改记 {to}, 由产品自动重试"
+            "environment": "审计原裁决 {verdict}, 依据只有环境暂时不可用, 改记 {to}, 由产品自动重试",
+            "missing": "裁决 {verdict} 未写 {report_key}, 按项目问题处理"
           },
           "en": {
             "rule": "Judge the project only: is the result usable, does it meet the project's acceptance, is there real damage, are the key conclusions true. Report format, evidence layout, process clauses and missing registrations are notices. A wrong statement whose result you independently verified as correct = correct it and add a notice; a false or forged claim whose result does not hold = FAIL. For FAIL / BLOCK write `fail_basis` in the report header (list allowed): project problems {project}; other {other} (only other problems = the product records PASS_WITH_NOTES; environment = the product retries). If a card command is wrong but its intent is clear, verify with an equivalent command and add `equivalent_to` (the declared command) and `equivalent_reason` to that run entry; do not stop",
             "value": "{value} ({meaning})",
             "converted_basis": "Auditor verdict {verdict}; basis {basis} is not a project problem, recorded as {to}",
-            "converted_scope": "Auditor verdict {verdict}; the report states the candidate has no defect and only material is incomplete ({scope}), recorded as {to}",
             "unknown": "Report header {report_key} has undeclared values {values}; treated as a project problem",
-            "environment": "Auditor verdict {verdict}; the only basis is a temporarily unavailable environment, recorded as {to} and retried by the product"
+            "environment": "Auditor verdict {verdict}; the only basis is a temporarily unavailable environment, recorded as {to} and retried by the product",
+            "missing": "Verdict {verdict} has no {report_key}; treated as a project problem"
           }
         },
         "retry_verdict": "BLOCK"

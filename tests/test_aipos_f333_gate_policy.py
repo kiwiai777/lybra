@@ -181,8 +181,8 @@ def _val_loop(rig, verdict: str, extra: dict):
     return f218._loop(rig, watch)
 
 
-@pytest.mark.parametrize("extra", [{"fail_scope": "deliverable"}, {"fail_scope": "deliverable", "fail_basis": ["material", "format"]}],
-                         ids=["legacy-report", "with-basis"])
+@pytest.mark.parametrize("extra", [{"fail_basis": "material"}, {"fail_scope": "deliverable", "fail_basis": ["material", "format"]}],
+                         ids=["basis-only", "with-scope"])
 def test_case_a_material_only_fail_becomes_pass_with_notes_and_completes(vrig, extra):  # noqa: F811
     res, text = _val_loop(vrig, "FAIL", extra)
     assert res.exit_code == 0 and res.outcome == "completed", text
@@ -205,6 +205,14 @@ def test_project_basis_keeps_fail_even_with_deliverable_scope(vrig, basis):  # n
     assert record["verdict"] == "FAIL" and "auditor_verdict" not in record and res.outcome != "completed"
 
 
+def test_deliverable_scope_alone_is_not_converted(vrig):  # noqa: F811
+    """真实反例(脱敏): 旧口径 fail_scope=deliverable 里混有「核心验收没做、结论被证伪」——没写依据就不改判, 走同候选补正, 并提醒。"""
+    res, _text = _val_loop(vrig, "FAIL", {"fail_scope": "deliverable"})
+    record = _records(vrig.gov, VAL)[0]
+    assert record["verdict"] == "FAIL" and any("fail_basis" in w for w in record["gate_warnings"])
+    assert res.outcome != "completed"
+
+
 def test_strict_project_keeps_auditor_fail(vrig):  # noqa: F811
     strict_gate(vrig.gov)
     _val_loop(vrig, "FAIL", {"fail_scope": "deliverable", "fail_basis": "material"})
@@ -212,13 +220,10 @@ def test_strict_project_keeps_auditor_fail(vrig):  # noqa: F811
 
 
 def test_effective_verdict_rules(tmp_path):
-    val, code = {"task_mode": "validation"}, {"task_mode": "code"}
+    def got(verdict, fm):
+        return gp.effective_audit_verdict(tmp_path, verdict, fm)["verdict"]
 
-    def got(verdict, fm, reviewed=code):
-        return gp.effective_audit_verdict(tmp_path, verdict, fm, reviewed)["verdict"]
-
-    assert got("FAIL", {}) == "FAIL" and got("FAIL", {}, val) == "FAIL", "没说依据 = 不替审计改判"
-    assert got("FAIL", {"fail_scope": "deliverable"}) == "FAIL", "非固定候选卡不认 fail_scope"
+    assert got("FAIL", {}) == got("FAIL", {"fail_scope": "deliverable"}) == "FAIL", "没说依据 = 不替审计改判"
     assert got("BLOCK", {"fail_basis": "card_command"}) == got("FAIL", {"fail_basis": "process, format"}) == "PASS_WITH_NOTES"
     assert got("FAIL", {"fail_basis": "environment"}) == got("BLOCK", {"fail_basis": ["environment", "material"]}) == "BLOCK"
     assert got("PASS", {"fail_basis": "material"}) == "PASS"

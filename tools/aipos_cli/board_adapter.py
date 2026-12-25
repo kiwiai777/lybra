@@ -4318,6 +4318,10 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
 
     decl = runtime_evidence_declaration()
     workspace_root = Path(workspace_root)
+    verdict_value = str(verdict or effective_audit_verdict(workspace_root, str((report_fm or {}).get("verdict") or ""),
+                                                           report_fm)["verdict"]).strip().upper()
+    if verdict_value not in {str(v).upper() for v in decl["applies_to_verdicts"]}:
+        return None
     lean = gate_is_lean(workspace_root)
     noted = notices if notices is not None else []
     reviewed = (str(reviewed_task_id or "").strip() or str((report_fm or {}).get("reviewed_task_id") or "").strip()
@@ -4325,10 +4329,6 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
     if reviewed_fm is None:
         reviewed_path, _q = _find_task_in_queue(workspace_root, reviewed) if reviewed else (None, None)
         reviewed_fm = _read_frontmatter(reviewed_path) if reviewed_path else {}
-    verdict_value = str(verdict or effective_audit_verdict(workspace_root, str((report_fm or {}).get("verdict") or ""), report_fm,
-                                                           reviewed_fm)["verdict"]).strip().upper()
-    if verdict_value not in {str(v).upper() for v in decl["applies_to_verdicts"]}:
-        return None
     declaration_error = ""
     try:
         requirement = runtime_evidence_requirement(audit_fm, reviewed_fm)
@@ -4733,8 +4733,7 @@ def _build_audit_verdict_preview(
     # AIPOS-F333: 审计判定只看项目——只有材料 / 格式 / 流程问题的 FAIL / BLOCK 由门改记(唯一判定 gate_policy.effective_audit_verdict)
     from tools.aipos_cli.gate_policy import effective_audit_verdict
 
-    effective = effective_audit_verdict(repo_root, verdict_value, _submitted_report_frontmatter(repo_root, str(audit_task.get("task_id") or "")),
-                                        reviewed_metadata)
+    effective = effective_audit_verdict(repo_root, verdict_value, _submitted_report_frontmatter(repo_root, str(audit_task.get("task_id") or "")))
     normalized_verdict, gate_warnings = effective["verdict"], list(effective["notices"])
     # AIPOS-R6J: verdict值域单一源——从schema_constants.Verdict读取,禁手写集合
     valid_verdicts = {Verdict.PASS, Verdict.PASS_WITH_NOTES, Verdict.FAIL, Verdict.BLOCK, Verdict.WARN, Verdict.NEEDS_OWNER}

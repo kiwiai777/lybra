@@ -93,7 +93,7 @@ def fail_basis_declaration() -> dict[str, Any]:
     from tools.schema_loader import SchemaLoadError
 
     decl = (_artifact_ingest_declaration().get("verdict") or {}).get("fail_basis")
-    keys = ("report_key", "applies_to", "converts_to", "retry_value", "retry_verdict", "candidate_scope_value", "texts")
+    keys = ("report_key", "applies_to", "converts_to", "retry_value", "retry_verdict", "texts")
     if not isinstance(decl, dict) or any(not decl.get(k) for k in keys):
         raise SchemaLoadError(f"transitions.schema.json artifact_ingest.verdict.fail_basis{list(keys)} 未声明齐(AIPOS-F333)")
     return decl
@@ -142,14 +142,11 @@ def environment_only(report_fm: dict[str, Any] | None) -> bool:
     return fail_basis_declaration()["retry_value"] in basis and not unknown and not any(known[b].get("project") for b in basis)
 
 
-def effective_audit_verdict(workspace_root: Path | str, verdict: str, report_fm: dict[str, Any] | None,
-                            reviewed_fm: dict[str, Any] | None) -> dict[str, Any]:
+def effective_audit_verdict(workspace_root: Path | str, verdict: str, report_fm: dict[str, Any] | None) -> dict[str, Any]:
     """门记录的裁决值(唯一判定)= {verdict, auditor_verdict, converted, notices}。
 
-    FAIL / BLOCK 的依据全部不是项目问题 = 改记 converts_to; 未写依据时只认固定候选卡的 fail_scope=deliverable(候选无缺陷)。
-    含项目依据、未声明的值、strict 档 = 原值不动; 环境暂时不可用 = retry_verdict(产品自动重试)。"""
-    from tools.aipos_cli.next_resolver import candidate_fail_declaration, task_mode_subject_is_candidate
-
+    FAIL / BLOCK 的依据全部不是项目问题 = 改记 converts_to; 环境暂时不可用 = retry_verdict(产品自动重试)。
+    含项目依据、未声明的值、未写依据、strict 档 = 原值不动(不替审计改判)。"""
     value = str(verdict or "").strip().upper()
     out: dict[str, Any] = {"verdict": value, "auditor_verdict": value, "converted": False, "notices": []}
     decl = fail_basis_declaration()
@@ -159,20 +156,18 @@ def effective_audit_verdict(workspace_root: Path | str, verdict: str, report_fm:
     if unknown:
         out["notices"].append(str(_basis_text("unknown", report_key=decl["report_key"], values=", ".join(unknown))))
         return out
+    if not basis:
+        out["notices"].append(str(_basis_text("missing", verdict=value, report_key=decl["report_key"])))
+        return out
     known, target = _basis_values(), str(decl["converts_to"])
-    if basis:
-        if any(known[b].get("project") for b in basis):
+    if any(known[b].get("project") for b in basis):
+        return out
+    text = _basis_text("converted_basis", verdict=value, basis=", ".join(basis), to=target)
+    if decl["retry_value"] in basis:
+        target = str(decl["retry_verdict"])
+        if value == target:
             return out
-        if decl["retry_value"] in basis:
-            target = str(decl["retry_verdict"])
-            if value == target:
-                return out
-        text = _basis_text("environment", verdict=value, to=target) if decl["retry_value"] in basis else _basis_text("converted_basis", verdict=value, basis=", ".join(basis), to=target)
-    else:
-        scope = str(report_fm.get(candidate_fail_declaration()["fail_scope"]["report_key"]) or "").strip()
-        if scope != decl["candidate_scope_value"] or not task_mode_subject_is_candidate(str((reviewed_fm or {}).get("task_mode") or "")):
-            return out
-        text = _basis_text("converted_scope", verdict=value, scope=scope, to=target)
+        text = _basis_text("environment", verdict=value, to=target)
     out.update({"verdict": target, "converted": True})
     out["notices"].append(str(text))
     return out

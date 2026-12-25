@@ -47,8 +47,6 @@ def _audit_45v(rig, audit_id: str, verdict: str, basis: str, scope: str | None) 
     head = {"task_id": audit_id, "reviewed_task_id": VAL, "verdict": verdict, "commit_sha": rig.candidate, "model": f90.SELF_AUDIT_MODEL}
     if scope is not None:
         head["fail_scope"] = scope
-        if scope == "deliverable":  # AIPOS-F333: 只有材料不齐 = 门改记 PASS_WITH_NOTES; 同候选返工只剩「产物已失去用途」这类项目问题
-            head["fail_basis"] = "evidence_unusable"
     _write(report, _fm(head, f"# 审计报告 {audit_id}\n\n## 审计概要\n\n- 被审卡 {VAL}\n\n## 发现清单\n\n"
                              "| 编号 | 级别 | 描述 |\n|---|---|---|\n| F-1-1 | P1 | artifacts 缺失: software-readiness.json 未落盘 |\n\n"
                              f"## 裁决依据\n\n**通过项**:\n- 58 项测试全部通过\n\n{basis}\n\n## 模型与资源\n\n- 夹具\n"))

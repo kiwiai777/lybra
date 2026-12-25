@@ -1612,7 +1612,7 @@ def _validate_task_artifact(
     # AIPOS-F333: 审计判定只看项目——只有材料 / 格式 / 流程问题的 FAIL / BLOCK 改记(唯一判定, 门侧裁决写入同读)
     from tools.aipos_cli.gate_policy import effective_audit_verdict
 
-    effective = effective_audit_verdict(workspace_root, str(fm.get("verdict") or ""), fm, repo_fm)
+    effective = effective_audit_verdict(workspace_root, str(fm.get("verdict") or ""), fm)
     out.setdefault("gate_warnings", []).extend(effective["notices"])
     # AIPOS-F89 件③c: 报告完成判据唯一实现 next_resolver.missing_verdict_frontmatter(占位 = 未填, 空模板不算产物)
     from tools.aipos_cli.next_resolver import card_branch_name, missing_verdict_frontmatter
