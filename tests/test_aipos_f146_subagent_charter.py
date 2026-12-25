@@ -36,14 +36,10 @@ from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
 MASTER = REPO_ROOT / "agents" / "roles" / "executor" / "AGENTS.md"
 SECRET = "fixture-subagent-exec"
-ZERO_GATE = (
-    "**你不接触门** — 不调用任何 `lybra_*` 动词、不读 `connection.json`/token。",
-    "**职责终点=写完报告** — `RETURN.md` 写完即停;认领/交回/裁决/finalize 由产品做(产品执行 `lybra next --run` 等命令)。",
-    "**认领/进度/交回全由驱动方经门完成**",
-)
-PI_ONLY = ("跑在 Pi 上", "**开工只走 `/go`**", "**不接受贴卡号/卡路径冷启动**", "(以 `/go` 开工提示所列为准")
-SUB_ONLY = ("是顾问在其会话里派生的子 agent 执行者", "**开工 = 顾问按卡路径派活**", "你不敲 `/go`、不自己找卡、不自己认领",
-            "(以卡面「报告必填」所列为准")
+# AIPOS-F335 短版原文(红线由 roles.schema rule_registry 渲染)
+ZERO_GATE = ("**账务归产品**:不调门动词,不改 `queue/` 与 `records/`,不 push、不部署", "驱动方已经替你认领的这一张卡", "最后才写报告,写完就停")
+PI_ONLY = ("用 `/go` 开工,由产品选卡并核验", "你以单发方式运行")
+SUB_ONLY = ("顾问用开工稿把卡派给你", "告诉顾问后停下")
 
 
 def _show(text: str) -> None:
@@ -95,7 +91,7 @@ def test_item1_subagent_executor_charter_by_land_harness(rig, harness):
         assert needle not in out, f"子 agent 章程不应含 pi 口径 {needle!r}"
     assert "lybra:executor-mode" not in out and "{{" not in out and f"实例 `{EXEC}`" in out
     assert SECRET not in out and "fixture-not-a-secret" not in out
-    zero = [ln for ln in out.splitlines() if "你不接触门" in ln or "职责终点=写完报告" in ln]
+    zero = [ln for ln in out.splitlines() if any(n in ln for n in ZERO_GATE)]
     _show("[① 零门规则原文]\n" + "\n".join(zero))
 
     result = cr.instance_charter(rig.gov, role_class="executor", instance=EXEC)
@@ -155,8 +151,8 @@ def test_item1_pi_workstation_unchanged_and_two_renders_side_by_side(rig, tmp_pa
 
     diff = [ln for ln in difflib.unified_diff(pi_lines, sub_lines, "pi 工位渲染", "子 agent 渲染", n=0, lineterm="")]
     _show("---- ① 同一母本两种渲染原文对照(unified diff, 只列不同行) ----\n" + "\n".join(diff))
-    assert any("开工只走 `/go`" in ln for ln in diff if ln.startswith("-"))
-    assert any("开工 = 顾问按卡路径派活" in ln for ln in diff if ln.startswith("+"))
+    assert any("用 `/go` 开工" in ln for ln in diff if ln.startswith("-"))
+    assert any("顾问用开工稿把卡派给你" in ln for ln in diff if ln.startswith("+"))
 
 
 def test_item1_unenrolled_and_voided_instances_refused(rig):

@@ -2679,6 +2679,14 @@ def _drive(
             result.reason = "command_unparseable"
             return result
 
+        if action_type in ("verdict", "return"):  # AIPOS-F335: 报告漏了编号要求 = 先请原会话补一次, 补不成照常往下
+            gap = _requirement_gap(governance_root, target_card)
+            if gap and _report_fix(index, task_id, target_card, governance_root, result,
+                                   role="auditor" if action_type == "verdict" else "executor", steps=steps, contract=contract,
+                                   launch_decl=launch_decl, policy=policy, no_launch=no_launch, launched=launched,
+                                   fixes=report_fixes, watch=watch, max_wait=max_wait, interval=interval, say=say,
+                                   actor=driver_actor, recorder=recorder, node=node, state=state, gap=gap) == "resumed":
+                continue
         if action_type == "claim" and target_card == task_id:  # AIPOS-F188 件③: 起跑认领前提示同仓车道重叠(只提示不拒)
             _lane_overlap_before_claim(index, task_id, governance_root, task_fm, say=say, recorder=recorder)
         recorder.step_started(index, "execute", node, state, target_card, action=action_type)
@@ -3156,12 +3164,28 @@ def executor_report_fix_prompt(contract: dict[str, Any], artifact: str, problem:
     return prompt
 
 
+def _requirement_gap(governance_root: Path, card: str) -> dict[str, Any] | None:
+    """AIPOS-F335: 入门校验已通过、但漏说明编号要求的报告 = {report, ids}; 其余(没有编号要求 / 没有缺漏 / 报告本身会被拒)= None。"""
+    from tools.aipos_cli.artifact_ingest import validate_task_artifact
+    from tools.aipos_cli.card_requirements import report_gap, reviewed_requirement_ids
+    from tools.aipos_cli.frontmatter import require_frontmatter
+    from tools.aipos_cli.task_loader import find_task_card
+
+    path, _state = find_task_card(governance_root, card)
+    fm = require_frontmatter(path)[0] if path is not None else {}
+    if not reviewed_requirement_ids(governance_root, fm, task_id=card):
+        return None
+    check = validate_task_artifact(card, governance_root)
+    ids = report_gap(governance_root, card, fm, Path(str(check["path"]))) if check.get("ok") else []
+    return {"report": check["path"], "ids": ids} if ids else None
+
+
 def _report_fix(index: int, task_id: str, card: str, governance_root: Path, result: LoopResult, *, role: str, steps: list[LoopStep],
                 contract: dict[str, Any], launch_decl: dict[str, Any], policy: dict[str, Any] | None, no_launch: bool,
                 launched: set[str], fixes: dict[str, int], watch: Callable[..., int], max_wait: float, interval: float,
                 say: Callable[[str], None], actor: str, recorder: LoopRunRecorder, node: Any, state: Any,
                 artifact_fix: bool = False, same_round: dict[str, Any] | None = None,
-                evidence: dict[str, Any] | None = None) -> str | None:
+                evidence: dict[str, Any] | None = None, gap: dict[str, Any] | None = None) -> str | None:
     """AIPOS-F180B item 2 / AIPOS-F204 item 2 (verbs.schema lybra_loop.launch.report_fix[.executor]): the report of `card` was
     rejected for a header error. Diagnosis comes from the same artifact-ingest check (validate_task_artifact: auditor =
     tip_diagnosis of INGEST_TIP_MISMATCH; executor = header_problem), never judged here. Returns None = not this case / not
@@ -3172,11 +3196,16 @@ def _report_fix(index: int, task_id: str, card: str, governance_root: Path, resu
     report-header and artifact fixes); never returns None in that mode.
     AIPOS-F241 item 2: evidence = the audit card derivation's runtime_evidence (evidence_rework, judged by runtime_evidence_check) = resume
     the audit session once per run to supplement only the runtime evidence (report_fix.runtime_evidence; separate counter); not resumable =
-    returns None after recording not_resumable (caller relaunches by the original rule with the same instruction in the kickoff)."""
+    returns None after recording not_resumable (caller relaunches by the original rule with the same instruction in the kickoff).
+    AIPOS-F335: gap = _requirement_gap (numbered requirements the report does not cover) = ask the same session to add them; anything but
+    "resumed" returns None with result untouched (the caller goes on, the ingest records the notice)."""
     from tools.aipos_cli.artifact_ingest import validate_task_artifact
     from tools.aipos_cli.loop_run_record import latest_launch_session
 
-    if evidence is not None:
+    if gap is not None:
+        check: dict[str, Any] = {}
+        report, unreadable = str(gap["report"]), False
+    elif evidence is not None:
         check: dict[str, Any] = {}
         report = str(evidence.get("report") or "")
         unreadable = False
@@ -3194,7 +3223,19 @@ def _report_fix(index: int, task_id: str, card: str, governance_root: Path, resu
     exits_text = ""
     extra: dict[str, Any] = {}
     step_detail = ""
-    if evidence is not None:
+    if gap is not None:
+        from tools.aipos_cli.card_requirements import coverage_declaration, text
+
+        coverage = coverage_declaration()
+        ids = "、".join(gap["ids"])
+        decl = {"max_per_run": coverage["resume_max_per_run"]}
+        kinds, extra = [str(coverage["notice_code"])], {"kind": "requirements"}
+        head = resume_why = text("resume_head", ids=ids)
+        prompt = text("resume_prompt", report=report, ids=ids)
+        who = "审计" if role == "auditor" else "执行"
+        watch_root, patterns = (auditor_artifact_watch if role == "auditor" else executor_artifact_watch)(governance_root, card)
+        fix_key, fix_label = f"{card}#requirements", ""
+    elif evidence is not None:
         # AIPOS-F241 item 2: runtime evidence rejected by the same judgement as the verdict entry = resume the audit session to supplement
         # only the missing / unequal declared commands and rewrite only the evidence section (one declared template)
         decl = runtime_evidence_fix_declaration(contract)
@@ -3324,9 +3365,12 @@ def _report_fix(index: int, task_id: str, card: str, governance_root: Path, resu
         watch_root, patterns = auditor_artifact_watch(governance_root, card)
         resume_why = "AIPOS-F180B 修报告头 commit_sha"
 
-    def end(outcome: str, why: str, session_id: str | None = None) -> str:
+    def end(outcome: str, why: str, session_id: str | None = None) -> str | None:
         recorder.report_fix({"card": card, "role": role, "outcome": outcome, "kinds": kinds, "session_id": session_id, "detail": f"{why}; {head}",
                              **extra})
+        if gap is not None:
+            say(f"[{index}] report_fix: {card} " + text("resume_continue", ids=ids, why=why))
+            return None
         code = exit_code_for(contract, code_outcome)
         msg = (f"{what}, {why}: {head}。出口(advisor_fix, 不升 Owner): {outlet}, "
                f"见 lybra loop status --task-id {task_id} --workspace-root {governance_root} 的下一条")
@@ -3374,6 +3418,7 @@ def _report_fix(index: int, task_id: str, card: str, governance_root: Path, resu
     def _ready(_matched: list[str]) -> bool:
         return _report_fingerprint(report) != start  # rewritten report only (the rejected one does not count)
 
+    untouched = (result.outcome, result.exit_code, result.message, result.reason)
     with _signals_raise_interrupt():
         run = _launch_once(index, step, plan, governance_root, result, contract=contract, decl=launch_decl, watch=watch,
                            watch_args=watch_args, ready=_ready, say=say, actor=actor,
@@ -3385,6 +3430,9 @@ def _report_fix(index: int, task_id: str, card: str, governance_root: Path, resu
                              "detail": f"同会话 {sid} 续接后报告已改写, 重新入门; {head}", **extra})
         return "resumed"
     if run["outcome"] not in ("early_exit", "timeout"):
+        if gap is not None:
+            result.outcome, result.exit_code, result.message, result.reason = untouched
+            return end("not_resumable", run["outcome"], sid)
         return "ended"  # launch_failed / record_failed: _launch_once already filled result
     step.ok = False
     why = (f"续接后报告未改写({who}进程已退出)" if run["outcome"] == "early_exit"

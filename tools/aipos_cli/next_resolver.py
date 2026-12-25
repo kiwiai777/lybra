@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from tools.schema_loader import code_repo_schema_root, resolve_governance_path
 from tools.aipos_cli.clock import iso_z, utc_now
@@ -1513,7 +1513,7 @@ def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: 
             view["worktree_refusal"] = {
                 "code": "WORKTREE_NOT_REQUIRED",
                 "reason": (f"本卡只写治理根(不写产品仓, 不建卡工作树/卡分支; 判据 enums.schema task_mode.product_repo_write): "
-                           f"产物写治理根报告落点 {where}; 工位开工提示只给建树卡与显式声明只写治理根的卡(AIPOS-F197: 卡面 task_mode "
+                           f"产物写治理根报告落点 {where}; 工位开工提示只给建树卡与显式声明只写治理根的卡(卡面 task_mode "
                            f"docs / governance / config + lane.repo: governance_root), 本卡开工说明见卡渲染物(card render)"),
             }
         else:
@@ -1911,6 +1911,7 @@ def render_kickoff(next_card: dict[str, Any], *, remote: dict[str, Any] | None =
         "refusal_clause": report_refusal_clause(),  # AIPOS-F215 件③: 拒收条款唯一声明
         "remote_material": "",
         "draft_dir_line": "",
+        "work_lines": "".join(f"\n{line}" for line in next_card.get("work_lines") or []),  # AIPOS-F335: 验证命令 / 基线 / 证据位置
         # AIPOS-F196 件③: 本卡验证根节(章程同源); 无声明 = 空串(与 F196 前逐字节相同)
         "validation_root": ("\n\n" + "\n".join(vr_lines)) if vr_lines else "",
     }
@@ -2010,12 +2011,23 @@ def _kickoff_value(values: dict[str, Any], name: str) -> str:
     if name not in values:
         raise KickoffRenderError(f"开工提示模板占位 {{{name}}} 未知")
     value = values[name]
-    if not isinstance(value, str) or (not value and name not in ("value", "hint", "remote_material", "validation_root", "draft_dir_line")):
+    if not isinstance(value, str) or (not value and name not in ("value", "hint", "remote_material", "validation_root", "draft_dir_line", "work_lines")):
         raise KickoffRenderError(f"开工提示占位 {{{name}}} 缺值")
     return value
 
 
-def select_next_card(cards: list[dict[str, Any]], *, remote: dict[str, Any] | None = None) -> dict[str, Any]:
+def _station_lines_or_refuse(station_lines: Callable[[dict[str, Any]], list[str]], card: dict[str, Any]) -> list[str]:
+    """本卡验证 / 证据行渲染不出 = KickoffRenderError(该卡不入选并给原文, 不出半截开工提示)。"""
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        return station_lines(card)
+    except (SchemaLoadError, ValueError, OSError) as exc:
+        raise KickoffRenderError(f"本卡验证与证据说明渲染不出: {exc}") from exc
+
+
+def select_next_card(cards: list[dict[str, Any]], *, remote: dict[str, Any] | None = None,
+                     station_lines: Callable[[dict[str, Any]], list[str]] | None = None) -> dict[str, Any]:
     """按 NEXT_CARD_RULE 从 my-tasks 的卡视图中选出当前应开工的卡(纯函数)。
 
     每项卡视图字段: task_id / queue_state / card_path / worktree_path / worktree_exists / worktree_refusal /
@@ -2024,6 +2036,7 @@ def select_next_card(cards: list[dict[str, Any]], *, remote: dict[str, Any] | No
           next_card_excluded: [{task_id, code, reason}](每张未入选的 claimed 卡为何不入选), next_card_rule}。
     拒因文案只陈述事实与上报出口, 零门动词(工位原样转述)。
     AIPOS-F110: remote = 跨机工位门机材料上下文(remote_kickoff_context), 原样交 render_kickoff(本机 = None, 提示逐字节不变)。
+    AIPOS-F335: station_lines(选中的卡视图)= 开工提示附带的本卡验证 / 证据行(subagent_kickoff.station_lines); 未给 = 不附。
     """
     eligible: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
@@ -2125,6 +2138,8 @@ def select_next_card(cards: list[dict[str, Any]], *, remote: dict[str, Any] | No
             next_card["validation_root_lines"] = list(chosen["validation_root_lines"])
         # AIPOS-F95 件①: 完整开工提示由产品按声明渲染(工位 /go 与 loop 拉起同读本字段, 逐字节相同); 渲染不出 = 不开工(fail-closed)
         try:
+            if station_lines is not None:
+                next_card["work_lines"] = _station_lines_or_refuse(station_lines, chosen)
             next_card["kickoff"] = render_kickoff(next_card, remote=remote)
         except KickoffRenderError as exc:
             excluded.append({"task_id": next_card["task_id"], "code": "KICKOFF_UNRESOLVED",

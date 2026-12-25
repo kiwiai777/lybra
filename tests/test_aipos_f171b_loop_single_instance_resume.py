@@ -285,11 +285,10 @@ def test_item3_charters_render_new_clauses(rig):
         "instance": DRIVER if role == "advisor" else (AUDITOR if role == "auditor" else EXEC), "project": "lybra", "role": role,
         "harness_root": str(rig.gov)})) for role, text in masters.items()}
     adv = rendered["advisor"]
-    para = adv[adv.index("**收到 Lybra 更新通知**"):adv.index("**禁止**", adv.index("**收到 Lybra 更新通知**"))]
-    _show("---- 件③ 渲染后顾问章程「收到 Lybra 更新通知」原文 ----\n" + para)
-    assert f"lybra loop status --task-id <卡ID> --workspace-root {rig.gov}" in para
-    assert "**在跑的 loop 不动**" in para and "`already_running`" in para and "**只有已停的 loop** 才按其「下一条」重跑" in para
-    clause = "**单发运行中不要只发说明不调用工具就结束;要等长任务就用工具等待**"
+    [para] = [ln for ln in adv.splitlines() if "未读更新" in ln]
+    _show("---- 件③ 渲染后顾问章程「未读更新」原文 ----\n" + para)
+    assert "在跑的 loop 不动,停了的按 `loop status` 续跑" in para
+    clause = "只发文字不调工具就等于结束,等长任务要用工具等"  # 审计恒为单发; 执行体只在 pi 工位段渲染
     for role in ("auditor", "executor"):
         text = rendered[role]
         line = next(ln for ln in text.splitlines() if clause in ln)

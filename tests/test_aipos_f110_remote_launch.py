@@ -368,38 +368,18 @@ def test_item4_single_launch_layer_git_grep():
 # ===========================================================================
 
 def test_item5_skill_remote_steps_parse():
-    import shlex
-
-    import test_aipos_f84_advisor_skills_generic as f84
+    """AIPOS-F335: 跨机接入的参数写法归 --help; 手册只写什么情况用哪条命令。三步命令形仍须过 argparse, 且凭据没有命令行参数。"""
     from tools.aipos_cli.aipos_cli import build_parser
-    from tools.aipos_cli.enroll_deliver import build_parser as enroll_parser
 
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    section = skill.split("#### 跨机工位(AIPOS-F110", 1)[1].split("\n#### ", 1)[0]
-    blocks = [re.sub(r"\\\n\s*", " ", b).strip() for b in re.findall(r"```bash\n(.*?)```", section, re.S)]
-    assert len(blocks) == 3, blocks
-    parsed: list[str] = []
-    for block in blocks:
-        line = f84._substitute(block.replace("<ssh目标>", "kiwi@remote-host"))
-        argv = shlex.split(line)
-        if argv[0] == "python3":
-            assert argv[1:3] == ["-m", "tools.aipos_cli.enroll_deliver"], argv
-            args = enroll_parser().parse_args(argv[3:])
-            # AIPOS-F113 新形: Owner 凭据从 connection.json 读(不上命令行), 无 --owner-token / --code 参数
-            assert args.ssh == "kiwi@remote-host" and args.connection_json and not hasattr(args, "owner_token")
-            assert "--owner-token " not in line and "--code" not in line
-        elif argv[1:2] == ["roles"]:
-            # AIPOS-F157 件③: 接入示例以 CLI 为准 = `lybra roles … enroll-deliver --ssh`(码经 ssh stdin, 不进命令行); 签码凭据按 --actor 实例
-            args = build_parser().parse_args(argv[1:])
-            assert args.command == "roles" and args.roles_command == "enroll-deliver" and args.ssh == "kiwi@remote-host", argv
-            assert args.actor and "--owner-token " not in line and "--code" not in line
-        else:
-            args = build_parser().parse_args(argv[1:])
-            assert args.command == "project" and args.project_command in ("set-workstation", "check-workstation"), argv
-        parsed.append(line)
-    _show("[⑤] 技能跨机步骤(占位代换后)均过 argparse:\n" + "\n".join(f"  {p}" for p in parsed))
-    for must in ("BatchMode=yes", "SIGHUP", "stdin", "render_kickoff"):
-        assert must in section, must
+    for command in ("lybra roles enroll-deliver", "lybra project set-workstation", "lybra project check-workstation"):
+        assert f"`{command}`" in skill, command
+    parser = build_parser()
+    args = parser.parse_args(["roles", "--workspace-root", "g", "enroll-deliver", "--role", "executor", "--instance", "exec.p.h", "--governance-root", "g",
+                              "--workspace", "w", "--ssh", "kiwi@remote-host", "--gate-url", "http://h:1", "--actor", "advisor.p.h", "--owner-authorization-ref", "pol", "--dry-run"])
+    assert args.roles_command == "enroll-deliver" and args.ssh == "kiwi@remote-host" and args.actor
+    assert not hasattr(args, "owner_token") and not hasattr(args, "code")
+    assert "在治理根所在机运行" in skill
 
 
 def test_item5_check_workstation_bidirectional_and_set_workstation_cli(tmp_path, monkeypatch):

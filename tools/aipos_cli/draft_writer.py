@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
+from tools.aipos_cli.card_requirements import number_card
 from tools.aipos_cli.clock import file_slug, iso_z
 from pathlib import Path
 from typing import Any
@@ -150,27 +152,36 @@ def render_publish_record(
     ) + body
 
 
-def default_draft_body() -> str:
-    return "\n".join(
-        [
-            "## Goal",
-            "",
-            "- Describe the concrete task goal.",
-            "",
-            "## Context",
-            "",
-            "- Add relevant constraints, links, or prior decisions.",
-            "",
-            "## Acceptance Criteria",
-            "",
-            "- Define the minimum observable outcomes.",
-            "",
-            "## Completion Report Instructions",
-            "",
-            "- Summarize what changed, what was verified, and any remaining risks.",
-            "",
-        ]
-    )
+def _body_template() -> dict[str, Any]:
+    from tools.aipos_cli.i18n import check_block
+    from tools.schema_loader import SchemaLoadError, load_schema
+
+    decl = load_schema("card").get("body_template")
+    if not isinstance(decl, dict) or type(decl.get("suggested_max_chars")) is not int:
+        raise SchemaLoadError("card.schema.json body_template(suggested_max_chars / texts)未声明")
+    check_block(decl.get("texts"), where="card.schema.json body_template.texts")
+    return decl
+
+
+def default_draft_body(lang: str | None = None) -> str:
+    """任务卡正文模板(声明 card.schema body_template)。"""
+    from tools.aipos_cli.i18n import resolve_language, texts
+
+    return str(texts(_body_template()["texts"], lang or resolve_language(), where="card.schema.json body_template.texts")["template"])
+
+
+def card_length_notice(body: str) -> list[str]:
+    """顾问所写正文超过建议长度 = 一行提醒(不拦; 机器区节不计)。"""
+    from tools.aipos_cli.i18n import resolve_language, texts
+    from tools.aipos_cli.machine_zone import machine_zone_section_titles
+
+    decl = _body_template()
+    for title in machine_zone_section_titles():
+        body = re.sub(rf"(?ms)^## 【?{re.escape(title)}】?.*?(?=^## |\Z)", "", body)
+    chars, limit = len(body.strip()), int(decl["suggested_max_chars"])
+    if chars <= limit:
+        return []
+    return [str(texts(decl["texts"], resolve_language(), where="card.schema.json body_template.texts")["length_notice"]).format(chars=chars, limit=limit)]
 
 
 def load_create_payload_from_json(path: str | Path) -> tuple[dict[str, Any], str]:
@@ -836,10 +847,12 @@ def create_draft(
     project_reasons = [*project_reasons, *candidate_subject_refusals(repo_root, normalized)]
     # AIPOS-F233 件②: 运行证据声明命令别名按本卡交付主体改写为规范形(改写前后原文进 warnings; 词表外花括号按字面保留, 提示由 draft_validator 同一声明校验给)
     _intent_warnings.extend(_normalize_evidence_placeholders(normalized))
+    _intent_warnings.extend(number_card(normalized))
     
     # AIPOS-F76 件①: Inject machine-generated 工作纪律 section into body
     # Use the single-source derive function (F68 established, now wiring to create path)
     task_body = body or default_draft_body()
+    _intent_warnings.extend(card_length_notice(task_body))
     task_id = normalized.get("task_id")
     if task_id:
         try:
@@ -1299,11 +1312,11 @@ def publish_draft(
                     expected_discipline_normalized = expected_discipline.strip()
                     
                     if actual_discipline != expected_discipline_normalized:
-                        validation["blocking_reasons"].append(
-                            "工作纪律节被手改，与 schema 派生不一致。"
-                            "机器区由 schema 派生，禁止手动编辑。"
-                            "可执行出口: 删除手改内容，重新 draft create 或使用 regen 更新该节"
-                        )
+                        # AIPOS-F335: 该节由产品派生, 发卡时按当前声明重写(旧草稿 / 手改都不拦)
+                        body = body.replace(match.group(1), expected_discipline_normalized + "\n")
+                        rendered_markdown = rendered_markdown.replace(match.group(1), expected_discipline_normalized + "\n")
+                        validation["warnings"].append("工作纪律节与当前派生不一致, 已按当前声明重写")
+        validation["warnings"].extend(card_length_notice(body))
     except SchemaLoadError:
         # Legacy compatibility: schema declaration missing (存量卡)
         # AIPOS-F312: 治理根本就没有 schema/(产品 schema 在产品仓, 治理根无 schema/ = 所有项目的常态), 旧文案「新项目请确保
@@ -1388,7 +1401,7 @@ def publish_draft(
             validation["blocking_reasons"].append(f"AIPOS-F78 件①: harness/lane 声明缺失, 拒发布: {exc}")
 
         # AIPOS-F233 件②: 发卡规范化——运行证据声明命令别名按本卡交付主体改写为规范形, 改写前后原文进 warnings(= 发布记录 warnings)
-        _evidence_notes = _normalize_evidence_placeholders(publish_metadata)
+        _evidence_notes = [*_normalize_evidence_placeholders(publish_metadata), *number_card(publish_metadata)]
         if _evidence_notes:
             rendered_markdown = render_markdown_task_card(publish_metadata, body)
             try:
@@ -1639,9 +1652,7 @@ def regen_machine_zone_for_pending(
 
                     body_without_gate = re.sub(r"## 【认领与交回】.*?(?=\n## |\Z)", "", body, flags=re.DOTALL)
                     if task_mode_is_audit(metadata.get("task_mode")):  # AIPOS-F216 件④
-                        body_without_gate = zero_gate_audit_body(
-                            body_without_gate, governance_root, card_task_id,
-                            str(metadata.get("reviewed_task_id") or metadata.get("derived_from") or "").strip() or None)
+                        body_without_gate = zero_gate_audit_body(body_without_gate, governance_root, card_task_id)
                     if body_without_gate != body:
                         amendments["body"] = body_without_gate
                         body = body_without_gate

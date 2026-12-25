@@ -420,9 +420,10 @@ def test_item3_auditor_charter_renders_independent_rerun_clause(tmp_path, monkey
     text = render_charter(master, ctx)
     if shape == "chris":
         assert FOREIGN_TO_CHRIS.findall(text) == []
-    start = text.index("独立核验 = 在审计自己的分配工作树重跑")
-    _show(f"[件③·章程渲染·{project}]\n" + text[start - 40:start + 700])
+    [clause] = [ln for ln in text.splitlines() if ln.startswith("- 自己取证")]
+    _show(f"[件③·章程渲染·{project}]\n{clause}")
     assert "{{" not in text
-    assert "只核执行体产物 hash/退出码不构成独立核验" in text
-    assert "## 独立运行证据" in text and "`fail_basis: environment`" in text  # AIPOS-F333: 环境不可用 = BLOCK + 依据, 产品自动重试
+    assert "在开工材料给出的取证工作树里重跑" in clause and "执行体的日志、哈希和结论只是线索" in clause
+    skill = (REPO_ROOT / "agents" / "skills" / "audit-independent-evidence" / "SKILL.md").read_text(encoding="utf-8")
+    assert "「独立运行证据」一节" in skill and "`fail_basis: environment`" in skill  # AIPOS-F333: 环境不可用 = BLOCK + 依据, 产品自动重试
     assert f"`{project}` 项目" in text

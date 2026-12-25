@@ -278,14 +278,16 @@ def test_item3_relay_recorded_and_shown_on_advisor_side(home):
 def test_item4_rendered_advisor_charter_teaches_loop_note_and_relayed_decide(f167_rig):
     rc, out, err = _f167_cli(["charter", "--role", "advisor", "--instance", ADV_A, "--workspace-root", str(f167_rig.gov)])
     assert rc == 0, err
-    start = out.index("**报 owner_needed 前先写进运行记录**")
-    para = out[start:out.index("**只在 `owner_needed` 时停。**", start)]
-    _show(f"---- ④ 渲染后顾问章程(实例 {ADV_A})新引导原文 ----\n{para}")
-    assert f"--workspace-root {f167_rig.gov} --actor {ADV_A}` 先预演, 再加 `--confirm`" in para
-    assert "lybra loop note --task-id <卡ID> --ask <要 Owner 定什么>" in para
-    assert f"--relayed-by {ADV_A}\n     --owner-words <Owner 原话摘要>" in para and "Owner 本人直接敲时 `--relayed-by owner`" in para
+    [note] = [ln for ln in out.splitlines() if "`owner_needed`:" in ln]
+    [decide] = [ln for ln in out.splitlines() if "`lybra owner decide`" in ln]
+    _show(f"---- ④ 渲染后顾问章程(实例 {ADV_A})原文 ----\n{note}\n{decide}")
+    assert "先用 `lybra loop note` 写清要定什么、选项、推荐和事由" in note and "停下等" in note
+    assert "写明转达人和原话" in decide
+    # 参数写法归命令帮助(AIPOS-F335)
+    rc, helped, err = _f167_cli(["owner", "decide", "--help"])
+    assert rc == 0 and "--relayed-by" in helped and "--owner-words" in helped, err
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "#### Owner 待决: `lybra loop note` / `lybra owner inbox` / `lybra owner decide`(AIPOS-F168 / F170)" in skill
+    assert all(f"`lybra {cmd}`" in skill for cmd in ("loop note", "owner inbox", "owner decide"))
 
 
 def _f167_cli(argv: list[str]):

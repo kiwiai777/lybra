@@ -75,17 +75,19 @@ def test_item1_distributed_skills_zero_gate_grep():
 
 
 def test_item1_skills_teach_no_gate_actions_and_point_to_card_landing():
-    """正文零门的正向断言: 不教下一棒命令; write-return / task-closure-loop 写明「卡面声明的落点 + 写完即止 + 门动作由驱动方经产品完成」。"""
+    """正文零门的正向断言: 不教下一棒命令; 落点见开工材料, 写完就停写在章程。"""
     files = _distributed_skill_files((("executor", "executor"), ("auditor", "auditor")))
     for rel, path in files.items():
         text = path.read_text(encoding="utf-8")
         assert "下一棒" not in text and "粘贴行" not in text and "自产审计卡" not in text, rel
         assert not re.search(r"~/|/home/", text), rel  # 无机器/产品仓绝对路径
+    # AIPOS-F335: task-closure-loop 并入章程与开工材料; 「写完就停、认领与裁决由产品做」只在章程说, 技能只讲怎么写报告
+    assert not (REPO_ROOT / "agents/skills/task-closure-loop").exists()
     wr = (REPO_ROOT / "agents/skills/write-return/SKILL.md").read_text(encoding="utf-8")
-    tcl = (REPO_ROOT / "agents/skills/task-closure-loop/SKILL.md").read_text(encoding="utf-8")
-    for text in (wr, tcl):
-        assert "卡面声明的落点" in text and "驱动方经产品完成" in text
-    assert "写完即止" in wr
+    assert "必填字段和位置见开工材料" in wr
+    for role in ("executor", "auditor"):
+        charter = (REPO_ROOT / "agents/roles" / role / "AGENTS.md").read_text(encoding="utf-8")
+        assert "最后才写报告,写完就停" in charter, role
 
 
 def test_item1_finalize_slice_and_audit_card_template_retired():

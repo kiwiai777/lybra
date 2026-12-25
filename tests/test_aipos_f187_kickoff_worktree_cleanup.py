@@ -159,32 +159,31 @@ def test_item1_2_3_lybra_shape_kickoff_hint_and_close_cleanup(rig, tmp_path):
     assert re.fullmatch(r"[0-9a-f]{40}", base_sha) and base_sha == main_before
     scratch = scratch_root / TASK.lower()
     for needle in (
-        f"你是 lybra 项目的执行体(实例 {EXEC}), 负责完成卡 {TASK}",
-        f"1. 读章程: `cd {gov} && lybra charter --role executor --instance {EXEC}`",
-        f"2. 读卡面全文: `{gov / '5_tasks' / 'queue' / 'claimed' / (TASK.lower() + '.md')}`",
-        f"3. 工作树(认领时已建): `{worktree}`, 分支 card/{TASK}(基于 main {base_sha}; 当前 tip {base_sha})",
-        "车道(lane.paths): `tests/`, `tools/`",
-        f"- 禁写治理根 `{gov}`(唯一例外: 本卡报告落点 `{gov / 'task_cards' / TASK}` 及其下子目录)",
-        f"- 禁写其他项目治理根(只读取证允许): `{gov.parent / 'other-project'}`",
-        "禁启动 pi, 禁非预演的 sync / enroll / deploy",
-        "- no_retry_after_deny:", "- no_privilege_escalation:",
-        f"草稿 / 日志写到 `{scratch}`(自建; 来源 project.json paths.scratch_root)",
-        f"- 全量命令: `mkdir -p {scratch} && bash tests/run-all.sh 2>&1 | tee {scratch}/runall-<tip|main>.log`",
+        f"你是 lybra 项目的执行体(实例 {EXEC}), 完成卡 {TASK}",
+        f"1. 章程(职责与红线): `cd {gov} && lybra charter --role executor --instance {EXEC}`",
+        f"2. 卡面: `{gov / '5_tasks' / 'queue' / 'claimed' / (TASK.lower() + '.md')}`",
+        f"3. 工作树: `{worktree}`, 分支 card/{TASK}(基于 main {base_sha}; 当前 tip {base_sha})",
+        "车道: `tests/`, `tools/`",
+        # AIPOS-F335: 可写位置只说一次正面清单; 红线(禁写他处 / 不提权 / 被拒即停 / 不拉起 agent)只在章程
+        f"4. 可写: 工作树(车道以内)、`{gov / 'task_cards' / TASK}`、草稿与日志 `{scratch}`(自建)。其余只读。",
+        f"- 全量: `mkdir -p {scratch} && bash tests/run-all.sh 2>&1 | tee {scratch}/runall-<tip|main>.log`",
         f"--task-id {TASK} --name <运行名> --cwd {worktree} -- '<验证命令>'",
-        "- 两边基线: 本分支最终 tip 必须独立跑一次全量", "main 侧先查合并后回归记录基线 `lybra --workspace-root",
+        "- main 侧基线: `lybra --workspace-root", f"先合入 `card/{TASK}`, 再按新提交查基线并重跑全量",
         f"- 棘轮: {RATCHET}",
         f"- 交回前跑 `pgrep -af \"{RESIDUAL}\"`",
-        f"- 报告写到 `{gov / 'task_cards' / TASK / 'RETURN.md'}`",
+        f"- 报告: `{gov / 'task_cards' / TASK / 'RETURN.md'}`",
         f"  - branch: (卡分支名 card/{TASK})", "  - commit_sha: (", "  - tree_hash: (",
-        "- 写完即止, 不运行任何门动词",
-        "最后给顾问一段简短总结: tip sha、改动要点、测试计数、已知局限。",
+        "最后给顾问几句话: tip sha、改了什么、测试计数、已知局限。",
     ):
         assert needle in brief, f"开工稿缺 {needle!r}"
+    charter = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", str(gov))[1]
+    for needle in ("其他项目、他人的工作树一律只读", "不拉起别的 agent", "**被护栏拦下就停**", "**不提权**"):
+        assert needle in charter and needle not in brief, needle
     # AIPOS-F212 件②: 门交互硬规矩条文(与章程同读 gate_hard_rules)含「token」字样, 规则文字不是凭据, 去掉条文行后查
     rule_free = "\n".join(ln for ln in brief.splitlines() if not re.match(r"  \d+\. \*\*", ln)).lower()
     assert "fixture-not-a-secret" not in brief and "token" not in rule_free.replace("token 永不回显", "")
     assert "{" not in re.sub(r"\^\{tree\}", "", brief)  # 无未渲染占位
-    assert "会话所在机" not in brief  # 本机会话 = 无 remote_note
+    assert "你的会话在" not in brief  # 本机会话 = 无 remote_note
     assert seen["executor_json"][0] == 0 and data["role"] == "executor" and data["instance"] == EXEC
 
     # ---- 件① 审计体开工稿原文 + --role 不符拒 ----
@@ -193,9 +192,9 @@ def test_item1_2_3_lybra_shape_kickoff_hint_and_close_cleanup(rig, tmp_path):
     assert rc == 0, err
     tip = _git(product, "rev-parse", f"card/{TASK}")
     audit_tree = f90.nr.card_worktree_location(gov, AUDIT)[1]
-    for needle in (f"你是 lybra 项目的审计体(实例 {AUDITOR}), 负责审计卡 {AUDIT}(被审卡 {TASK})",
-                   f"取证工作树(认领时已建, 只读, detached 于被审分支 tip): `{audit_tree}`, 被审分支 card/{TASK}(tip {tip}",
-                   "- 产品仓只读", f"  - commit_sha: {tip}", "独立全量基线", f"- 禁写工位 `{rig.home / 'workstations' / 'probe-auditor'}`"):
+    for needle in (f"你是 lybra 项目的审计体(实例 {AUDITOR}), 完成审计卡 {AUDIT}(被审卡 {TASK})",
+                   f"取证工作树(只读): `{audit_tree}`, 被审分支 card/{TASK}(tip {tip}",
+                   "其余只读。", f"  - commit_sha: {tip}", "- main 侧基线: `"):
         assert needle in abrief, f"审计开工稿缺 {needle!r}"
     rc, _o, err = seen["auditor_role_mismatch"]
     _show(f"[件① --role 不符] exit {rc}: {err.strip()}")
@@ -303,24 +302,20 @@ def test_item1_chris_shape_multi_repo_codex_remote_kickoff(tmp_path, monkeypatch
     assert rc == 0, err
     base_sha = _git(app, "merge-base", "main", f"card/{CHRIS_CARD}")
     for needle in (
-        f"你是 {CHRIS} 项目的执行体(实例 {CHRIS_EXEC}), 负责完成卡 {CHRIS_CARD}",
-        f"1. 读章程: `ssh gate-dev 'cd {gov} && {entry} charter --role executor --instance {CHRIS_EXEC}'`",
-        f"3. 工作树(认领时已建): `{worktree}`, 分支 card/{CHRIS_CARD}(基于 main {base_sha}",
-        f"产品仓: android-app = `{app}`(project.json repos.items, 卡 lane.repo); 车道(lane.paths): `app/`, `Scripts/`",
-        f"注意: 你的会话所在机 advmac ≠ 治理根所在机 {socket.gethostname()}",
+        f"你是 {CHRIS} 项目的执行体(实例 {CHRIS_EXEC}), 完成卡 {CHRIS_CARD}",
+        f"1. 章程(职责与红线): `ssh gate-dev 'cd {gov} && {entry} charter --role executor --instance {CHRIS_EXEC}'`",
+        f"3. 工作树: `{worktree}`, 分支 card/{CHRIS_CARD}(基于 main {base_sha}",
+        f"产品仓: android-app = `{app}`; 车道: `app/`, `Scripts/`",
+        f"你的会话在 advmac, 以上路径与以下命令都在 {socket.gethostname()} 上",
         "经 ssh 访问(ssh 别名 gate-dev)",
-        f"- 报告写到 `{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD / 'RETURN.md'}`",
-        f"本卡报告落点 `{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD}`",
-        "- 全量命令: 本项目未声明全量测试清单(project.json test_contract.runall_path)",
-        "- 棘轮: 本项目未声明棘轮(project.json test_contract.ratchet)",
+        f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD / 'RETURN.md'}`",
+        f"、`{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD}`、",
+        "- 全量: 本项目未声明全量测试清单; 按卡面验收跑, 并写明",
         "- 交回前跑 `pgrep -af \"pytest|run-all|until grep\"`",
-        # AIPOS-F212 件②: 未声明 hard_rules_source = 与章程同一 fallback 条文(同序同数), 单源行 = UNDECLARED_REF
-        "门交互硬规矩(单源 本章程(项目未声明 project.json paths.hard_rules_source, 以本章程条文为准)):",
-        "  1. **你不接触门**",
     ):
         assert needle in brief, f"chris 开工稿缺 {needle!r}"
     default_scratch = Path(__import__("tempfile").gettempdir()) / "lybra-scratch" / CHRIS / CHRIS_CARD.lower()
-    assert f"草稿 / 日志写到 `{default_scratch}`(自建; 来源 未声明 paths.scratch_root, 取系统临时目录" in brief
+    assert f"草稿与日志 `{default_scratch}`(自建)" in brief and "- 棘轮" not in brief  # 未声明棘轮 = 该行省略
 
     # 草稿目录落治理根内 = 拒(fail-closed), 出口 = set-paths
     _update_project(gov, paths={**json.loads((gov / "project.json").read_text())["paths"], "scratch_root": "scratch"})
@@ -354,8 +349,8 @@ def test_item1_governance_only_card_kickoff_without_worktree(tmp_path, monkeypat
     rc, brief, err = _cli("kickoff", "--task-id", "HBX-G1", "--workspace-root", str(gov))
     _show(f"---- 件① 只写治理根的卡 kickoff exit {rc} ----\n{brief}")
     assert rc == 0, err
-    assert "3. 本卡不建卡工作树 / 卡分支: 本卡只写治理根" in brief and "工作树(认领时已建)" not in brief and "产品仓:" not in brief
-    assert f"- 报告写到 `{gov / '5_tasks' / 'records' / 'returns' / 'HBX-G1' / 'RETURN.md'}`" in brief
+    assert "3. 不建卡工作树: 本卡只写治理根" in brief and "3. 工作树: " not in brief and "产品仓:" not in brief
+    assert f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / 'HBX-G1' / 'RETURN.md'}`" in brief
 
 
 # ===========================================================================
@@ -511,16 +506,8 @@ def test_declarations_single_source_and_no_second_rule_text():
     assert "lybra kickoff" in verbs["lybra_loop_status"]["next_action"]["by_execution_mode"]["modes"]["subagent"]["kickoff_detail"]
     # 开工稿句子只在声明: 代码里不出现声明文案的特征句(第二份规则文本)
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")
-    for phrase in ("两边基线", "写完即止", "禁写治理根", "pgrep -af", "最终 tip", "禁启动 pi"):
-        assert phrase not in src, phrase
-        if phrase == "禁写治理根":
-            # AIPOS-F215 件③: 禁写行改由写权限边界派生(声明 roles.schema write_boundary.no_write, 唯一渲染 write_boundary.no_write_lines),
-            # 开工稿声明与两处代码都不再有该句
-            no_write = load_schema("roles")["write_boundary"]["no_write"]["surfaces"]
-            assert phrase in no_write["governance_root"] and not any(phrase in t for t in contract["texts"].values()), phrase
-            assert phrase not in (REPO_ROOT / "tools" / "aipos_cli" / "write_boundary.py").read_text(encoding="utf-8")
-            continue
-        assert any(phrase in t for t in contract["texts"].values()), phrase
+    for phrase in ("侧基线: ", "其余只读", "pgrep -af", "最后给顾问", "再按新提交查基线"):
+        assert phrase not in src and any(phrase in t for t in contract["texts"].values()), phrase
     clean_src = (REPO_ROOT / "tools" / "aipos_cli" / "worktree_cleanup.py").read_text(encoding="utf-8")
     for phrase in ("脏(不碰)", "承继引用(留)", "不认识(留)", "尚未清理"):
         assert phrase not in clean_src, phrase
@@ -553,10 +540,10 @@ def test_docs_use_kickoff_and_cleanup():
     advisor = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
     readme = (REPO_ROOT / "tools" / "aipos_cli" / "README.md").read_text(encoding="utf-8")
-    for doc in (advisor, skill, readme):
+    for doc in (skill, readme):
         assert "lybra kickoff --task-id" in doc and "cleanup-worktrees" in doc
     assert "顾问按开工材料派本卡子 agent" not in skill and "按开工材料补派" not in skill
-    assert "开工稿 = `lybra kickoff --task-id <卡ID> --workspace-root {{governance_root}}`" in advisor
+    assert "开工稿用 `lybra kickoff` 的输出原样交给它" in advisor
 
 
 def test_f187_fixture_discovered_by_runall():

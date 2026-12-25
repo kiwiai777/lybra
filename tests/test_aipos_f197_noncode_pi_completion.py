@@ -138,7 +138,7 @@ def test_item1_item2_governance_docs_card_pi_kickoff_outputs_return_advisor_clos
     kickoff = (vrig.log / f"{GOV}.kickoff").read_text(encoding="utf-8")
     _show("---- 件① 拉起 pi 的开工提示原文(只写治理根的 docs 卡; template_governance_root)----\n" + kickoff + "\n------------------------------")
     assert "产物落点: 只写治理根——产物写本卡报告落点目录" in kickoff and "- outputs: (本卡产出文件清单" in kickoff
-    assert "工作树" not in kickoff and "分支" not in kickoff and "commit_sha" not in kickoff
+    assert "工作树路径" not in kickoff and "本卡工作树" not in kickoff and "card/" not in kickoff and "commit_sha" not in kickoff
     # 交回: 门交回记录绑定产出清单(产品算 sha256), 无分支三键
     doc = gov / "task_cards" / GOV / "artifacts" / f"{GOV.lower()}-guide.md"
     ret = f90._records(gov, "returns", GOV)

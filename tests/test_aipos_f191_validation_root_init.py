@@ -157,7 +157,7 @@ def test_item2_refusals(rig):
     _show(f"[件② run 已结束] init-command exit {rc}: {err.strip()}")
     assert rc == 1 and "VR_STATE_CONFLICT" in err and "无活动 run" in err and not out
     rc, brief, _ = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    assert rc == 0 and "目录链初始化(AIPOS-F191)" not in brief and "当前无活动 run" in brief
+    assert rc == 0 and "① run-start 后第一步 = 目录链初始化" not in brief and "当前无活动 run" in brief
     assert _run_start(rig, EXEC_DECL)[0] == 0
     rc, out, err = _vr(gov, "revoke", "--id", EXEC_DECL, "--reason", "撤销测试", "--actor", ADVISOR, "--confirm")
     assert rc == 0, out + err
@@ -224,21 +224,20 @@ def test_item4_run_start_output_kickoff_and_charter(rig):
     assert rc == 0 and json.loads(js)["command"] == command and json.loads(js)["run_dir"] == f"{base}/{CARD}/run-1"
 
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    _show(f"---- 件② kickoff(chris 形, run-1 活动)验证根节 ----\n{brief[brief.index('## 跨机临时验证根'):brief.index('## 禁写与禁止动作')]}")
+    _show(f"---- 件② kickoff(chris 形, run-1 活动)验证根节 ----\n{brief[brief.index('## 跨机临时验证根'):brief.index('## 验证')]}")
     assert rc == 0, err
     lines = brief.splitlines()
     first = next(i for i, ln in enumerate(lines) if "当前活动 run: `run-1`" in ln)
-    assert "① run-start 后第一步 = 目录链初始化(AIPOS-F191)" in lines[first + 1] and f"`{command}`" in lines[first + 1], \
+    assert "① run-start 后第一步 = 目录链初始化" in lines[first + 1] and f"`{command}`" in lines[first + 1], \
         "开工稿把 init-run 列为 run-start 后第一步(紧随活动 run 行)"
     assert "只认末行 `INIT_OK` + 退出码 0" in brief and "禁自行 mkdir / sudo / 改参数重试" in brief
     assert "目录链(base / 卡层 / run 目录)由产品 helper init-run 在目标主机初始化(只建空目录), 角色不得自行 mkdir base / 卡层" in brief
     assert f"{base}/{AUDIT_CARD}" not in brief
 
     rc, charter, err = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", gov)
-    section = charter[charter.index("## 🔴 写权限边界"):]
-    # AIPOS-F206: 章程只留通用规则(目录链只经 helper init-run), 本 run 的 init-run 命令只在开工稿(上文已核)
-    assert rc == 0 and "目录链只经产品 helper init-run 在目标主机建空目录, 角色不得自行 mkdir base / 卡层" in section
-    assert f"`{command}`" not in section and "run-1" not in section, "章程不列本 run 命令明细"
+    # AIPOS-F335: 验证根规则与命令都只在开工稿(上文已核), 章程只留「只写开工材料给出的本卡位置」
+    assert rc == 0 and "只写开工材料给出的本卡位置" in charter
+    assert "init-run" not in charter and "run-1" not in charter, "章程不列本 run 命令明细"
 
 
 def test_single_source_seal_and_helper_stdlib():

@@ -76,7 +76,7 @@ class TestCharterRendered:
         assert result["ok"] is True and result["action"] == "render_charter" and result["written"] is True
         text = (harness / "AGENTS.md").read_text(encoding="utf-8")
         assert text.startswith("# Executor Charter v1\nRole: executor, repo " + str(tmp_path / "product"))
-        assert "## 项目声明(声明渲染, AIPOS-F66B 件①)" in text and "no_retry_after_deny" in text
+        assert f"治理根 `{gov}`" in text and "lybra:charter-render" in text  # AIPOS-F335: 尾节只留治理根与渲染标记
         assert set(result["fingerprints"]) == {"source_sha256", "render_context_sha256", "rendered_sha256"}
 
     def test_charter_overwrites_local_edit_with_declaration_gap(self, tmp_path):

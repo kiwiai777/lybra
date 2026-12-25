@@ -397,7 +397,7 @@
           "deliverable_action_type": "candidate_deliverable_fail",
           "deliverable_end_reason": "candidate_deliverable_fail",
           "texts": {
-            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
+            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope: candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
             "criterion": "审计发现全部指向交付物(报告 / 证据 / 声明产物)、无任何候选行为缺陷",
             "scope_declared": "审计声明 fail_scope={scope}({meaning})",
             "scope_undeclared": "审计未声明 fail_scope, 按 candidate 处理(兼容)",
@@ -2338,7 +2338,7 @@
         "note",
         "notes"
       ],
-      "quote_rule": "- 报告头 YAML: 值含冒号(`: `)须加引号, 自由文本键({keys})同此, 如 `model: \"glm-5.3 (provider: kiwiai)\"`(不加引号 = YAML 读不出, 报告被拒收)",
+      "quote_rule": "- 值含冒号(`: `)须加引号, 自由文本键同此, 如 `model: \"x (provider: y)\"`",
       "repair_note": "报告头第 {line_no} 行自由文本键 {key} 的值含冒号未加引号(`{line_text}`), 已按整行值加引号读出(AIPOS-F233 件⑥ 容错; 报告原文未改, 下次请加引号)"
     },
     "report_refusal_clause_note": "AIPOS-F215 件③(F208 P2-7: 「缺任一项或仍为占位, 拒收」原文在 my-tasks 开工提示三模板 / lybra kickoff 交回节 / 章程报告必填句 / write-return 技能 5+ 处复制): 报告必填字段拒收条款的唯一声明。读取口 next_resolver.report_refusal_clause; 渲染进 verbs lybra_my_tasks.kickoff 模板占位 {refusal_clause}、verbs lybra_kickoff.texts.return_report 占位 {refusal_clause}、章程报告必填句 render_report_frontmatter_clause; 技能只引用开工提示, 不另写原文。",
@@ -2372,8 +2372,8 @@
         "verdict": "写该审计报告的审计体"
       },
       "temp_suffix": ".tmp",
-      "write_last_rule": "全部证据(全量 / 两边基线 / 残留进程原文等)都完成后, 最后才写报告: 先写临时名 `{temp}`(不以 .md 结尾, 产品不认作报告), 写完再改名为 `{report}`(产品以报告文件出现为交回信号, loop 一见即续推); 报告正文仍有占位(认领骨架的待填写行、*_PLACEHOLDER 式填空词、整行 TODO / TBD 等)= 入门即拒并指出行号。",
-      "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report=报告路径); 开工稿 verbs lybra_kickoff.texts.return_write_last 与执行 / 审计章程占位 {{return_write_last_rule}} / {{verdict_write_last_rule}} 同读。"
+      "write_last_rule": "最后才写报告: 先写 `{temp}`, 全部完成后改名为 `{report}`(产品见到它就当作交回); 正文留有占位 = 拒收。",
+      "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report = 报告文件名); 两种开工材料同读(verbs lybra_kickoff.texts.return_write_last)。"
     },
     "refusal_classes": {
       "description": "AIPOS-F333: 交回与裁决入门的拒收码归类, 单一声明(读取与校验唯一 gate_policy.refusal_classes)。每个拒收码恰好属于一类; 未归类的码照旧拦下, 且测试失败。只在宽松档(gate_profile, 缺省)按类处理; strict 档 auto_fix / notice 照旧拒收。cannot_continue 按由谁补齐分组。",
@@ -2461,7 +2461,8 @@
             "AUDIT_SESSION_RECORD_MISSING",
             "RETURN_RECORD_UNREADABLE",
             "SELF_CHECK_WAIVED",
-            "FILE_MISPLACED"
+            "FILE_MISPLACED",
+            "REQUIREMENTS_UNANSWERED"
           ]
         },
         "cannot_continue": {
@@ -3013,18 +3014,18 @@
             "AIPOS-F200(gap #205): run 在远端主机时改读审计卡取回证据目录 <run_id>/(由 evidence-manifest → evidence-fetch 产出; 声明 roles.schema write_boundary.validation_root.run_evidence): 副本须经 validation_root.evidence_copy_check(清单形 / 封签 / run 目录 / 候选 / 主机指纹 = 声明, 取回记录与清单 sha256 互证, 无软链 / 清单外文件 / 代码文件, 清单内文件齐全且 sha256 一致)再走与本机 run 同一核对(src-verify 读副本 files/.lybra-vr/src-verify.jsonl; 日志 log_path 须在远端 run 目录内且在取回清单内, 读副本文件核 sha256); 无副本 / 副本不过 = 拒并给清单与取回命令"
           ],
           "remote_steps": [
-            "⑧ run 在目标主机 {host}(非治理根所在机)时, 运行记录的日志须写在本 run 的证据目录内(建议 {run_dir}/logs/; 证据目录 = {evidence_dirs}; log_path 填目标主机上的路径; run-long 日志在治理根所在机, 远端 run 不适用); 卡面命令全部跑完、run 仍活动时生成证据清单(AIPOS-F200; 末行 EVIDENCE_OK): {evidence_manifest}",
+            "⑧ run 在目标主机 {host}(非治理根所在机)时, 运行记录的日志须写在本 run 的证据目录内(建议 {run_dir}/logs/; 证据目录 = {evidence_dirs}; log_path 填目标主机上的路径; run-long 日志在治理根所在机, 远端 run 不适用); 卡面命令全部跑完、run 仍活动时生成证据清单(末行 EVIDENCE_OK): {evidence_manifest}",
             "⑨ 在治理根所在机取回证据到审计报告落点副本 {evidence_copy}(经声明 ssh 别名只读拉取清单内文件并逐个核 sha256; 裁决入口对副本做与本机 run 同一核对, 副本禁手改): {evidence_fetch}"
           ],
           "outlet": "出口: 审计体按开工稿 / 审计卡「验证卡运行证据步骤」在本审计卡自己的验证根 run 里(run-start → init-run → 源码送达 → src-verify SRC_OK)重跑卡面声明的命令, 按 transitions.schema artifact_ingest.verdict.runtime_evidence.candidate_subject 把每条 command / run_id / run_dir / exit_code / log_path / log_sha256 写进报告「{heading}」节; 环境暂时不可用 = 给 BLOCK 并写 fail_basis: environment(产品自动重试), 不得以执行实例的 run 或其产物代替。",
-          "steps_title": "### 验证卡运行证据步骤(AIPOS-F199: 被审卡交付主体为固定候选, 审计不建产品工作树, 证据绑定你自己的验证根 run)",
+          "steps_title": "### 验证卡运行证据步骤(被审卡交付主体为固定候选, 审计不建产品工作树, 证据绑定你自己的验证根 run)",
           "steps": [
             "① 验证根声明(审计实例 {audit_instance} 自己的, 卡号 = 审计卡 {audit_task_id}; 执行实例的声明 / run 一律不算): {declare_state}",
             "② 起 run(候选 = 卡面固定候选 {candidate}): {run_state}",
             "③ 目录链初始化(目标主机): {init_run}",
             "④ 候选源码送达: {src_deliver}",
             "⑤ 送达核对(末行 SRC_OK = 送达树即候选 tree {candidate_tree}; 证据落 {run_dir}/.lybra-vr/src-verify.jsonl, 裁决入口核对): {src_verify}",
-            "⑥ 在本 run 按卡面声明命令运行(占位 {{run_dir}} = {run_dir}, {{src_dir}} = {src_dir}, {{candidate}} = {candidate}, {{candidate_tree}} = {candidate_tree}; 卡面命令写错 = 用等效命令并加 equivalent_to / equivalent_reason; 执行方式与每条的执行行见下, AIPOS-F289):",
+            "⑥ 在本 run 按卡面声明命令运行(占位 {{run_dir}} = {run_dir}, {{src_dir}} = {src_dir}, {{candidate}} = {candidate}, {{candidate_tree}} = {candidate_tree}; 卡面命令写错 = 用等效命令并加 equivalent_to / equivalent_reason; 执行方式与每条的执行行见下):",
             "⑦ 「{heading}」节每条填 command / run_id / run_dir / exit_code / log_path / log_sha256(或 {{\"run_long\": \"<运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}}, 命令 / 退出码 / 日志由产品从运行记录取)"
           ],
           "reuse": {
@@ -3054,7 +3055,7 @@
               "host_undeclared": "(未声明 host, 按本审计卡本实例唯一未撤销声明)"
             },
             "outlet": "出口: 顾问为卡 {card} 的卡面 {card_field} 声明执行主机 {field}(可选主机: {hosts}; 只改 {field}, 命令与 required 不变)——`{amend}`(预演看清后去掉 --dry-run 确认); 补声明后开工稿 / 派审步骤即按该主机的声明渲染",
-            "note": "   ℹ 多主机验证(AIPOS-F223): 运行证据命令的执行主机 = {host}({basis}); 本步骤只按该主机的声明 {decl} 渲染; 本审计卡本实例其余声明({others})用于其它验证, 其 run 不作本卡运行证据"
+            "note": "   ℹ 多主机验证: 运行证据命令的执行主机 = {host}({basis}); 本步骤只按该主机的声明 {decl} 渲染; 本审计卡本实例其余声明({others})用于其它验证, 其 run 不作本卡运行证据"
           },
           "cross_host": {
             "description": "AIPOS-F289 件②③④(11-03 chris 理想 HBLX-160 实撞: 固定候选验证卡卡面 audit_runtime_evidence = {host: kiwiai-mac, commands: [`ssh kiwiai-mac '… /Users/…/scratch/HBLX-160/run-1/archive/…'`]}, 审计两轮 PASS——R2 改路径、R3 逐字照抄并以 run-long 在治理根执行——都被裁决入口以 RUNTIME_EVIDENCE_MISSING 拒, 最终 runtime_evidence_exhausted; 声明本身不可满足而出卡预演与派审都没拦): 跨机固定候选卡运行证据的唯一写法与出卡拦截。①写法(开工稿 / 派审步骤 ⑥ 与裁决入口同读): 卡面命令不带 ssh 前缀、路径只用 {run_dir} / {src_dir} 等占位, 执行主机写 host; 审计 run 在治理根所在机 = 每条用 run-long(--cwd = 本 run 目录)脱离运行, 报告条目填 {run_long, run_id, run_dir}; 审计 run 在目标主机 = 每条用产品铸的执行行(validation_root.evidence_exec_command 唯一铸造: helper run-cmd 经声明 ssh 别名在目标主机 cd 进本 run 目录原样执行, 日志落 <run>/logs/cmd-<n>.log, 退出码与日志 sha256 记 <run>/.lybra-vr/evidence-commands.jsonl, 末行 CMD_ENTRY = 报告条目 JSON), 全部跑完 evidence-manifest → evidence-fetch(F200 原步骤 ⑧⑨); 裁决入口对远端 run 的 run-long 引用直接拒(texts.remote_run_long, 出口 = 同一执行行)。②出卡拦截(判据唯一实现 artifact_ingest.cross_host_evidence_problems; 出卡 draft create / publish 与补审派发经 check_runtime_evidence_declaration, 推导核 / 裁决入口经 evidence_declaration_problem 同读): 被审卡交付主体为固定候选时, 命令首段以 ssh_commands 开头且目标(去 user@, 跳过 ssh_options_with_arg 的选项值)= 卡面 host 或任一验证根主机标签 / 其 ssh 别名 = RUNTIME_EVIDENCE_DECLARATION_INVALID(texts.ssh_prefix); 命令含验证根声明 path_template 渲染形的绝对 run 路径(任一声明的 base 下 <卡>/<run>, 不论卡与角色)而非占位 = 同码(texts.foreign_run); 两者都给改写建议(artifact_ingest.cross_host_rewrite 唯一实现: ssh 目标后的远端命令按 ssh 语义以空格拼回原样、run 路径 → {run_dir}、其下 src → {src_dir}; host 缺省补为 ssh 目标对应主机标签)+ 受限 amend 命令 + 撤换命令(texts.outlet)。拒因与出口双语(texts 按 i18n 读取器)。③在途卡出路: card.schema restricted_amend.cross_host_rewrite_subfields 所列子键(commands)改后 = 改前逐条按 cross_host_rewrite 改写的结果(再按占位词表渲染等价)= 已认领卡 --restricted 放行(只去 ssh 前缀 / run 路径换占位, 执行主机由 host 承载; 他人 run 路径本就不构成审计证据, F190); loop 因声明错结束(runtime_evidence_declaration_invalid)给同一出口; 存量以 runtime_evidence_exhausted 结束且声明命中本规则 = loop status 下一动作附 texts.exhausted_hint(owner_inbox.apply_owner_tier 第三档, 声明 verbs.schema tiers.loop_reasons.runtime_evidence_exhausted.declaration_outlet)。换项目 / 换机器: 主机、别名、run 路径全读 project.json validation_roots 声明, 不写死主机名 / 项目 / 卡号。",
@@ -3142,19 +3143,19 @@
                 "return_heading": "交付物哈希",
                 "form_list": "{card_field}.{field} 须为非空列表(每项 {artifact: <执行体 run 内相对路径>, commands: [核验命令, …]}), 实为 {value}",
                 "form_item": "{card_field}.{field} 第 {item} 项形不合({value}): 每项须恰为 {artifact, commands}; artifact = 执行体 run 内规范相对路径(不含 .. / 不以 / 起止; 也可写 {exec_run}/<相对路径>), 各项不重复; commands = 非空命令串列表, 每条须含 {placeholder}(取回到你 run 内的副本路径)",
-                "capability_required": "卡 {card} 的 {card_field}.{field} 只对带 {cap_field} 的卡开放(AIPOS-F291: 交付物验证 = 审计独立性只在主机能力一点放宽, 由哈希担保); 本卡未声明 {cap_field}: 去掉 {field}, 或确需主机能力(签名 / 钥匙串等)时补 {cap_field} 后重发",
+                "capability_required": "卡 {card} 的 {card_field}.{field} 只对带 {cap_field} 的卡开放(交付物验证 = 审计独立性只在主机能力一点放宽, 由哈希担保); 本卡未声明 {cap_field}: 去掉 {field}, 或确需主机能力(签名 / 钥匙串等)时补 {cap_field} 后重发",
                 "candidate_required": "卡 {card} 的 {card_field}.{field} 只对交付主体为固定候选的卡开放(交付物在执行实例的验证根 run 内, 审计在自己的验证根 run 内取回核验); 本卡 task_mode={mode} 不是",
                 "commands_required": "卡 {card} 的 {card_field}.{field} 不能替代审计自己的常规运行证据: commands 须非空(审计在自己 run 内无签名复现等), 交付物验证只是附加",
-                "return_title": "### 交付物哈希(AIPOS-F291: 本卡声明 {card_field}.{field}, 交回报告须对每个交付物写 sha256; 缺 = 交回入口拒)",
+                "return_title": "### 交付物哈希(本卡声明 {card_field}.{field}, 交回报告须对每个交付物写 sha256; 缺 = 交回入口拒)",
                 "return_item": "   - 交付物 #{item} `{artifact}`(在本卡执行 run 内, run 目录 {run_dir}); 交回前在本 run 内计算: {digest}",
                 "return_pending": "(本卡执行实例的验证根 run 活动后由产品给出计算命令)",
                 "return_format": "   交回报告加「{heading}」节, 节内第一个 ```{block} 块 = 数组, 每个交付物一条 {\"artifact\": \"<同卡面>\", \"run_id\": \"<本 run id>\", \"sha256\": \"<64 位十六进制>\"}(计算命令末行 DELIVERABLE_ENTRY 之后的 JSON 原样填入); 交回后不得再改交付物(审计按此 sha256 取回, 不一致 = 拒)",
-                "return_missing": "{path}: 卡面声明 {card_field}.{field}(交付物验证, AIPOS-F291), 交回报告须含「{heading}」节且每个交付物写 sha256: {problems}。出口: 按开工稿「交付物哈希」节在执行 run 内运行计算命令, 把末行 DELIVERABLE_ENTRY 的 JSON 填进该节后重交",
+                "return_missing": "{path}: 卡面声明 {card_field}.{field}(交付物验证), 交回报告须含「{heading}」节且每个交付物写 sha256: {problems}。出口: 按开工稿「交付物哈希」节在执行 run 内运行计算命令, 把末行 DELIVERABLE_ENTRY 的 JSON 填进该节后重交",
                 "section_missing": "缺「{heading}」节或节内首个 ```{block} 块不是合法 JSON 数组({detail})",
                 "entry_missing": "交付物 #{item} `{artifact}` 无条目",
                 "entry_invalid": "交付物 #{item} `{artifact}` 条目 {key}={value} 不合(须 {want})",
                 "run_unknown": "交付物 #{item} `{artifact}` 的 run_id={run_id} 不是卡 {card} 执行实例验证根声明里已开启的 run({problem})",
-                "steps_title": "   交付物验证(AIPOS-F291, 只对能力卡: 签名等须主机能力的产物只做「验证」; 上面的常规命令 = 你在本 run 内的复现(如无签名构建), 照旧必需, 交付物验证不能替代它):",
+                "steps_title": "   交付物验证(只对能力卡: 签名等须主机能力的产物只做「验证」; 上面的常规命令 = 你在本 run 内的复现(如无签名构建), 照旧必需, 交付物验证不能替代它):",
                 "steps_item": "   - 交付物 #{item} `{artifact}`: 执行体交回声明 run {exec_run_id}、sha256 {sha256}; 取回到本 run 固定子目录 {copy_path}(helper deliverable-pull 在本主机复制, 先核摘要 = 交回声明, 不一致 = 不取回并记录, 即 FAIL 线索)",
                 "steps_pull": "     取回: `{exec}`",
                 "steps_pull_pending": "     取回: ({reason})",
@@ -3167,7 +3168,7 @@
                 "verdict_record_missing": "交付物 #{item} `{artifact}`: 本审计 run {run_id} 无该交付物的取回记录({record}); 出口: 按开工稿「交付物验证」的取回命令在本 run 取回后重跑核验命令(远端 run 再做证据清单与取回)",
                 "verdict_sha_mismatch": "交付物 #{item} `{artifact}`: 取回记录摘要 {got} ≠ 执行体交回声明 {want}(哈希不一致 = 取回的不是交回声明的那份交付物, FAIL 线索; 不得以别的副本代替)",
                 "verdict_record_bad": "交付物 #{item} `{artifact}`: 取回记录 {key}={got} ≠ 应为 {want}",
-                "two_stage": "两段式改写建议(AIPOS-F291: 命令读执行体 run 内产物): ①常规命令 = 审计在自己 run 内复现后核(须在其前补一条在 {{run_dir}} 内产出同名产物的复现构建命令, 如无签名构建, 由顾问按卡写, 产品不代拟); ②须主机能力的产物只做验证 = {field}(审计按执行体交回声明的 sha256 取回到自己 run 后核): {card_field} = {value}",
+                "two_stage": "两段式改写建议(命令读执行体 run 内产物): ①常规命令 = 审计在自己 run 内复现后核(须在其前补一条在 {{run_dir}} 内产出同名产物的复现构建命令, 如无签名构建, 由顾问按卡写, 产品不代拟); ②须主机能力的产物只做验证 = {field}(审计按执行体交回声明的 sha256 取回到自己 run 后核): {card_field} = {value}",
                 "two_stage_manual": "(命令只读执行 run 根目录, 定不出交付物相对路径: 请手工写 {field} 的 artifact)",
                 "two_stage_outlet": "出口: 两段式改写改变验收含义(审计须在自己 run 内复现 + 交付物按哈希验证), 不走受限 amend, 只能撤换重发 `{supersede}`(新卡用两段式声明, 卡须带 {cap_field})",
                 "two_stage_nocap": "若该产物须主机能力(签名 / 钥匙串等)才能产出: 卡补 {cap_field} 后按两段式撤换重发 `{supersede}`"
@@ -3176,19 +3177,19 @@
                 "return_heading": "Deliverable hashes",
                 "form_list": "{card_field}.{field} must be a non-empty list (each item {artifact: <path relative to the executor's run>, commands: [check command, ...]}), got {value}",
                 "form_item": "{card_field}.{field} item {item} is malformed ({value}): each item must be exactly {artifact, commands}; artifact = a canonical path relative to the executor's run (no .., not starting or ending with /; {exec_run}/<relative path> also accepted), unique across items; commands = a non-empty list of command strings, each containing {placeholder} (the copy fetched into your run)",
-                "capability_required": "card {card}'s {card_field}.{field} is only open to cards declaring {cap_field} (AIPOS-F291: deliverable verification relaxes audit independence at the host capability only, backed by the hash); this card declares no {cap_field}: drop {field}, or if a host capability (signing, keychain, ...) is really needed, add {cap_field} and reissue",
+                "capability_required": "card {card}'s {card_field}.{field} is only open to cards declaring {cap_field} (deliverable verification relaxes audit independence at the host capability only, backed by the hash); this card declares no {cap_field}: drop {field}, or if a host capability (signing, keychain, ...) is really needed, add {cap_field} and reissue",
                 "candidate_required": "card {card}'s {card_field}.{field} is only open to cards whose delivery subject is a fixed candidate (the deliverable lives in the executor's validation-root run; the auditor fetches and checks it in its own validation-root run); this card's task_mode={mode} is not",
                 "commands_required": "card {card}'s {card_field}.{field} cannot replace the auditor's own regular runtime evidence: commands must be non-empty (the auditor's own reproduction in its run, e.g. an unsigned build); deliverable verification is only an addition",
-                "return_title": "### Deliverable hashes (AIPOS-F291: this card declares {card_field}.{field}; the return report must give each deliverable's sha256, or the return entry refuses it)",
+                "return_title": "### Deliverable hashes (this card declares {card_field}.{field}; the return report must give each deliverable's sha256, or the return entry refuses it)",
                 "return_item": "   - deliverable #{item} `{artifact}` (inside this card's executor run, run directory {run_dir}); compute it in this run before returning: {digest}",
                 "return_pending": "(the product gives the command once this card's executor validation-root run is active)",
                 "return_format": "   add a \"{heading}\" section to the return report; its first ```{block} block is an array with one entry per deliverable {\"artifact\": \"<as on the card>\", \"run_id\": \"<this run id>\", \"sha256\": \"<64 hex digits>\"} (paste the JSON after the command's last line DELIVERABLE_ENTRY as is); do not change the deliverable after returning (the auditor fetches by this sha256; a mismatch is refused)",
-                "return_missing": "{path}: the card declares {card_field}.{field} (deliverable verification, AIPOS-F291), so the return report needs a \"{heading}\" section giving each deliverable's sha256: {problems}. Way out: run the command from the kickoff \"Deliverable hashes\" section inside the executor run, paste the JSON after its last line DELIVERABLE_ENTRY into that section, and return again",
+                "return_missing": "{path}: the card declares {card_field}.{field} (deliverable verification), so the return report needs a \"{heading}\" section giving each deliverable's sha256: {problems}. Way out: run the command from the kickoff \"Deliverable hashes\" section inside the executor run, paste the JSON after its last line DELIVERABLE_ENTRY into that section, and return again",
                 "section_missing": "no \"{heading}\" section, or its first ```{block} block is not a valid JSON array ({detail})",
                 "entry_missing": "deliverable #{item} `{artifact}` has no entry",
                 "entry_invalid": "deliverable #{item} `{artifact}` entry {key}={value} is invalid (expected {want})",
                 "run_unknown": "deliverable #{item} `{artifact}` run_id={run_id} is not a started run of card {card}'s executor validation-root declaration ({problem})",
-                "steps_title": "   Deliverable verification (AIPOS-F291, capability cards only: products that need a host capability, such as signing, are only verified; the regular commands above are your own reproduction in this run, e.g. an unsigned build, still required, and deliverable verification cannot replace them):",
+                "steps_title": "   Deliverable verification (capability cards only: products that need a host capability, such as signing, are only verified; the regular commands above are your own reproduction in this run, e.g. an unsigned build, still required, and deliverable verification cannot replace them):",
                 "steps_item": "   - deliverable #{item} `{artifact}`: the executor's return declares run {exec_run_id}, sha256 {sha256}; fetch it into this run's fixed subdirectory {copy_path} (helper deliverable-pull copies it on this host after checking its digest equals the return declaration; a mismatch is not fetched and is recorded, which is a FAIL lead)",
                 "steps_pull": "     fetch: `{exec}`",
                 "steps_pull_pending": "     fetch: ({reason})",
@@ -3201,7 +3202,7 @@
                 "verdict_record_missing": "deliverable #{item} `{artifact}`: audit run {run_id} has no fetch record for it ({record}); way out: fetch it into this run with the command from the kickoff \"Deliverable verification\", then rerun the check commands (for a remote run, build the evidence manifest and fetch again)",
                 "verdict_sha_mismatch": "deliverable #{item} `{artifact}`: the fetch record digest {got} differs from the executor's return declaration {want} (a hash mismatch means the fetched deliverable is not the one returned, a FAIL lead; no other copy may stand in)",
                 "verdict_record_bad": "deliverable #{item} `{artifact}`: fetch record {key}={got}, expected {want}",
-                "two_stage": "two-stage rewrite (AIPOS-F291: the commands read products inside the executor run): 1) regular commands = the auditor's own reproduction in its run, then checks (add before them a reproduction build that produces the same-named product under {{run_dir}}, e.g. an unsigned build; the advisor writes it for the card, the product does not invent it); 2) products that need a host capability are only verified = {field} (the auditor fetches them into its own run by the sha256 in the executor's return, then checks): {card_field} = {value}",
+                "two_stage": "two-stage rewrite (the commands read products inside the executor run): 1) regular commands = the auditor's own reproduction in its run, then checks (add before them a reproduction build that produces the same-named product under {{run_dir}}, e.g. an unsigned build; the advisor writes it for the card, the product does not invent it); 2) products that need a host capability are only verified = {field} (the auditor fetches them into its own run by the sha256 in the executor's return, then checks): {card_field} = {value}",
                 "two_stage_manual": "(the commands only read the executor run's root, so no deliverable path can be derived: write {field}'s artifact by hand)",
                 "two_stage_outlet": "way out: the two-stage rewrite changes what is accepted (the auditor reproduces in its own run and verifies deliverables by hash), so it does not go through a restricted amend; supersede and reissue `{supersede}` (the new card uses the two-stage declaration and must declare {cap_field})",
                 "two_stage_nocap": "if this product needs a host capability (signing, keychain, ...) to be made: add {cap_field} to the card and supersede it with the two-stage declaration `{supersede}`"
@@ -3526,7 +3527,6 @@
         "refusal": "{what} 含明文凭据 {count} 处: {hits}(只列文件 / 行号 / 种类, 命中值不回显; 判据 transitions artifact_ingest.credential_guard)。报告一旦入门即随 N6 收账进治理仓提交历史、撤不回。出口: 把命中处的值换成占位(如 <口令> / [已打码] / ${{变量名}}), 并在报告写明凭据存放处(被 .gitignore 排除的私有运行目录, 如 runtime/private/ 下的文件名); 不删验证结论与其余证据; 改完重写报告(先写 .tmp 再改名)后重交。凭据确属运行所需 = 只放被 git 忽略的私有目录。豁免只经声明表 exempt, 无绕过开关。",
         "hit": "{path} 第 {line} 行({label})",
         "more": "等共 {count} 处",
-        "charter_rule": "报告与产物不写明文凭据(口令 / 令牌 / 私钥 / 带口令的连接串 / 命令行口令参数): 值一律写占位(如 <口令> / [已打码] / ${变量名}), 并注明凭据存放处(被 git 忽略的私有运行目录, 如 runtime/private/ 下的文件名); 交回 / 审计报告、报告落点与产出在入门处(artifact ingest 与门侧交回 / 裁决写入口同核)按判据 transitions artifact_ingest.credential_guard 检查, 命中即拒(拒因只给文件 / 行号 / 种类)——报告入门即随 N6 收账进治理仓提交历史、撤不回, 事前就别写。",
         "what_return": "交回产物",
         "what_verdict": "审计报告落点",
         "what_finalization": "FINALIZE 交回产物",
@@ -3606,6 +3606,49 @@
         "correctable": "报告头形式错误, 不是审错了产物: 审计体只把报告头 commit_sha 更正为被审分支 tip(git rev-parse 输出原样), 不改裁决与正文; loop 以同一审计会话自动续接一次(verbs.schema lybra_loop.launch.report_fix), 会话不可续接 = advisor_fix",
         "not_correctable": "审的不是当前产物"
       }
+    },
+    "requirement_coverage": {
+      "description": "AIPOS-F335: 卡面 requirements 的编号核对。交回报告与审计报告正文逐条以编号起行说明; 唯一判定 card_requirements.unanswered(缺哪条点哪条)。入门前 loop 先请写报告的原会话补一次(每份报告每次运行至多 resume_max_per_run 次, 指令 = texts.resume_prompt); 会话不可续接 / 补后仍缺 = 归 refusal_classes 的 notice 照常继续: 不拦入门、不计返工、不停项目, 审计卡与结案记录点名。卡面没有 requirements = 不核。",
+      "id_pattern": "[A-Za-z](?:[A-Za-z0-9_-]*[A-Za-z0-9])?",
+      "auto_id_prefix": "R",
+      "notice_code": "REQUIREMENTS_UNANSWERED",
+      "texts": {
+        "zh": {
+          "kickoff_executor": "卡面要求 {ids}: 报告正文每条以编号起行写明结果, 一条不漏。",
+          "kickoff_auditor": "被审卡要求 {ids}: 报告正文每条以编号起行写核验结论, 一条不漏。",
+          "skeleton_title": "## 逐条结果",
+          "notice": "报告没有说明要求 {ids}; 请补一行「编号: 结果」",
+          "audit_missing": "执行报告没有说明 {ids}, 请独立核验",
+          "invalid_shape": "requirements 须为列表, 每项含 text(要求原文)与可选 id / source",
+          "invalid_text": "requirements 第 {n} 项缺 text",
+          "invalid_id": "requirements 第 {n} 项编号 {id} 不合式样(字母开头, 只含字母数字 _ -)",
+          "duplicate_id": "requirements 编号 {id} 重复",
+          "source_missing": "要求 {ids} 没写 Owner 原话出处(source), 请补上",
+          "resume_prompt": "你的报告 {report} 没有说明要求 {ids}。只在正文补上这几条, 每条以编号起行写明结果(没做也如实写); 其余结论与产物不动。先写 .tmp 再改名, 写完即停。",
+          "resume_head": "报告没有说明要求 {ids}, 请原会话补齐(不计返工)",
+          "resume_continue": "要求 {ids} 未补齐({why}), 记为提醒并继续",
+          "closure_missing": "结案时仍未说明的要求: {ids}({report})",
+          "numbered": "卡面要求已编号: {ids}"
+        },
+        "en": {
+          "kickoff_executor": "Card requirements {ids}: in the report body, start one line per ID with the result. Leave none out.",
+          "kickoff_auditor": "Requirements of the audited card {ids}: in the report body, start one line per ID with your finding. Leave none out.",
+          "skeleton_title": "## Results by requirement",
+          "notice": "The report does not cover requirements {ids}; add one line per ID with the result",
+          "audit_missing": "The executor's report does not cover {ids}; verify them independently",
+          "invalid_shape": "requirements must be a list; each item needs text (the original wording) and may have id / source",
+          "invalid_text": "requirements item {n} has no text",
+          "invalid_id": "requirements item {n}: ID {id} is malformed (start with a letter; letters, digits, _ and - only)",
+          "duplicate_id": "requirements ID {id} is used twice",
+          "source_missing": "Requirements {ids} have no source (where the Owner said it); please add it",
+          "resume_prompt": "Your report {report} does not cover requirements {ids}. Add only these to the body, one line per ID with the result (say so if it was not done); leave every other finding and artifact as is. Write to .tmp, rename, then stop.",
+          "resume_head": "The report does not cover requirements {ids}; asking the same session to add them (not counted as rework)",
+          "resume_continue": "Requirements {ids} still not covered ({why}); recorded as a notice, continuing",
+          "closure_missing": "Requirements still not covered at closure: {ids} ({report})",
+          "numbered": "Card requirements numbered: {ids}"
+        }
+      },
+      "resume_max_per_run": 1
     }
   },
   "supplementary_audit": {

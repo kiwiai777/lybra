@@ -345,8 +345,9 @@ def test_item2_guide_steps_1_2_land_their_products(tmp_path: Path, monkeypatch: 
 
 def test_item2_advisor_skill_states_landing_rule():
     text = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "每张卡由 `lybra loop` 结案后自动落账" in text
-    assert "非卡改动" in text and "governance-commit --paths" in text
+    advisor = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "卡的账由 loop 自动落;你手改的治理文档用 `lybra governance-commit --paths` 提交" in advisor
+    assert "写完产品自动提交推送" in text and "`lybra governance-commit --paths <路径>`" in text
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("lybra governance-commit --task-id") or s.startswith("lybra state lint"):

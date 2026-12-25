@@ -283,13 +283,10 @@ def test_item2_advisor_charter_renders_advisor_fix_rule(rig):
 
     identity = {"instance": DRIVER, "project": "lybra", "role": "advisor", "harness_root": str(rig.gov)}
     rendered = cr.render_charter(ADVISOR_MASTER.read_text(encoding="utf-8"), cr.charter_render_context(rig.gov, identity=identity))
-    start = rendered.index("## 🟢 持续推进守则")
-    section = rendered[start:rendered.index("\n---", start)]
-    rule = section[section.index("   - `advisor_fix`"):section.index("   - `owner_needed`")]
-    _show("---- ② 渲染后章程「持续推进守则」advisor_fix 条原文 ----\n" + rule)
+    rule = rendered[rendered.index("   - `advisor_fix`"):rendered.index("   - `owner_needed`")]
+    _show("---- ② 渲染后章程 advisor_fix 条原文 ----\n" + rule)
     assert "{{" not in rendered
-    for needle in ("**例行门拒, 按 hint 自处理, 不问 Owner**", "lybra_loop_status.next_action.routine_rejections", "BRANCH_WRONG_BASE",
-                   "**派本卡执行体做**", "永不碰产品仓", "末行命令续跑 loop",
-                   "仍归你(第三档 investigate, AIPOS-F225)"):  # AIPOS-F225: 例行修法仍连败 = 第三档归顾问(原「升 owner_needed」)
+    # AIPOS-F225 / F335: 例行修法仍连败(investigate)同样归顾问; 具体修法由 loop status 的下一动作按情况给出, 章程不再列拒收码
+    for needle in ("`investigate`", "技术问题,由你按提示处理后续跑,不找 Owner", "派本卡执行体,你不代改"):
         assert needle in rule, needle
-    assert "**只在 `owner_needed` 时停。**" in section
+    assert "产品仓的代码、配置和部署对你只读" in rendered and "只有这些事找 Owner" in rendered

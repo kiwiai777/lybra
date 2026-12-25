@@ -1,8 +1,7 @@
 """AIPOS-F66B 件①: 章程 = 声明渲染物(母本 + 项目声明 → 工位副本)。**唯一渲染实现**, sync(pull)与 distribute_tools(push)同用。
 
 定案(卡面 2026-09-16 增补): seed_only 退役——
-  - 渲染物 = 母本正文(`{{key}}` 占位按渲染上下文替换)+「项目声明」尾节(project.json paths/repos、门地址、工位/实例)
-    +「写权限边界」节(roles.schema write_boundary 该角色行 + hard_rules「拒后禁换方式重试」, 件②);
+  - 渲染物 = 母本正文(`{{key}}` 占位按渲染上下文替换, 红线节 = roles.schema rule_registry)+ 一行治理根(AIPOS-F335);
   - 更新语义 = 母本变 / 声明变 则重渲染(manifest 记 source_sha256 / render_context_sha256 / rendered_sha256 三指纹);
   - 工位本地改动 = 声明缺口: 覆盖前报 unified diff(须回流母本或声明), 不保留第二份真相。
 
@@ -23,6 +22,8 @@ from pathlib import Path
 from typing import Any
 
 CHARTER_RENDER_MARKER = "<!-- lybra:charter-render"
+#: 母本以中文写成, 渲染进去的红线同语言(不随环境语言变, 否则声明指纹漂移)
+CHARTER_LANG = "zh"
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 # AIPOS-F146 件①: 母本按执行者接入模式分段(声明式最小分段; 母本仍只一份)。段标记独占一行:
 #   <!-- lybra:executor-mode <模式> -->  … 该模式的正文行 …  <!-- lybra:executor-mode <另一模式> -->  …  <!-- lybra:executor-mode end -->
@@ -234,7 +235,6 @@ def charter_render_context(
     **本字典 = 章程母本 `{{key}}` 占位的唯一键表**(AIPOS-F80 件②): 母本只准用这里的标量键, 不够在此处加, 禁第二份键表。
     """
     from tools.aipos_cli.custom_roles import resolve_role_to_class
-    from tools.aipos_cli.hard_rules_extractor import hard_rules_source_ref
     from tools.aipos_cli.workspace_config import project_paths, project_repos, read_project_json
     from tools.schema_loader import get_config_default_gate_url
 
@@ -283,8 +283,6 @@ def charter_render_context(
         "queue_root": str(paths["queue_root"]),
         "task_cards_root": str(paths["task_cards_root"]),
         **layout_values(gov),  # AIPOS-F334: 证据 / 日志 / 研究 / 交接 / 交付物 / 工作根的具体位置(唯一推导 file_layout)
-        # AIPOS-F89 件② M17: 硬规矩来源读项目声明(paths.hard_rules_source), 与提取器同一函数; 未声明 = 母本自带条文为准
-        "hard_rules_source": hard_rules_source_ref(gov),
         "gate_url": str(identity.get("gate_url") or get_config_default_gate_url()),
         "harness_root": str(identity["harness_root"]),
         "harness_parent": str(Path(identity["harness_root"]).parent),
@@ -299,111 +297,27 @@ def charter_render_context(
         # roles.schema executor_modes.default(工位, 行为不变)。
         "executor_mode": str(identity.get("executor_mode") or _default_executor_mode()),
     }
-    # AIPOS-F93 件①: 章程报告节的报告必填字段 = 声明 transitions artifact_ingest 单源渲染(与落点句 / my-tasks / 认领模板同一函数)
-    from tools.aipos_cli.next_resolver import render_report_frontmatter_clause, report_frontmatter_contract
+    # AIPOS-F335: 红线节只由规则登记渲染; 项目手册另有门交互规矩时附一行标题与出处。报告必填字段、全量命令、基线、验证根与时限
+    # 都是本卡实值, 只由开工材料给出, 不进章程。
+    from tools.aipos_cli.hard_rules_extractor import project_rules_line
+    from tools.aipos_cli.rule_registry import render_red_lines
 
-    for kind in ("return", "verdict"):
-        ctx[f"{kind}_required_frontmatter"] = render_report_frontmatter_clause(report_frontmatter_contract(kind))
-        # AIPOS-F197 件②: 只写治理根的卡(及其审计卡)的契约分形(transitions artifact_ingest.<kind>.governance_root), 同一渲染
-        ctx[f"{kind}_governance_required_frontmatter"] = render_report_frontmatter_clause(
-            report_frontmatter_contract(kind, governance=True, report_dir=f"{paths['return_root']}/<卡ID>/", evidence_dir=f"{ctx['evidence_dir']}/"))
-    # AIPOS-F195 件①: 报告落点不得放代码文件(与开工稿同一渲染 governance_guardrails.slot_code_rule_text; 判据只读 code_files_blacklist)
-    from tools.aipos_cli.governance_guardrails import load_guardrail_declarations, slot_code_rule_text
-
-    guard_decls = load_guardrail_declarations()
-    for kind, slot in (("return", f"`{paths['return_root']}/<卡ID>/`"), ("verdict", f"`{paths['verdict_root']}/<审计卡ID>/`")):
-        ctx[f"{kind}_slot_code_rule"] = slot_code_rule_text(slot, guard_decls) or "(本产品未声明报告落点代码文件规则)"
-    # AIPOS-F215 件②: 报告最后落盘(先写临时名再改名; 正文占位入门即拒)= validation_common.report_write_last_rule(与开工稿同一渲染)
-    from tools.aipos_cli.validation_common import report_write_last_rule
-
-    ctx["return_write_last_rule"] = report_write_last_rule(f"{paths['return_root']}/<卡ID>/RETURN.md")
-    ctx["verdict_write_last_rule"] = report_write_last_rule(f"{paths['verdict_root']}/<审计卡ID>/RETURN.md")
-    # AIPOS-F242 件④: 报告不写明文凭据(事前提示)= artifact_ingest.credential_charter_rule(文案与入门判据同节声明 credential_guard.texts)
-    from tools.aipos_cli.artifact_ingest import credential_charter_rule
-
-    ctx["credential_rule"] = credential_charter_rule()
-    # AIPOS-F333: 审计判定口径(与审计卡正文、裁决入口同一声明)
-    from tools.aipos_cli.gate_policy import audit_basis_rule
-
-    ctx["audit_basis_rule"] = audit_basis_rule()
-    # AIPOS-F99 件②: 审计「独立全量基线」的测试清单位置 = 项目声明 test_contract.runall_path(唯一读取口
-    # workspace_config.project_test_contract, 卡仓取缺省产品仓; 形坏 = ValueError 原样抛, fail-closed); 未声明 = 明确文字, 不留空占位。
-    # AIPOS-F99 / F137: 全量清单位置 / 命令式样 / 时限三键(渲染唯一 runall_context, AIPOS-F187 开工稿同读); 键表只取三标量(指纹不变)
-    runall_view = runall_context(gov, code_repo)
-    ctx["runall_path"] = runall_view["runall_path"]
-    ctx["runall_command"] = runall_view["runall_command"]
-    ctx["runall_timeout_seconds"] = runall_view["runall_timeout_seconds"]
-    # AIPOS-F212 件③④: 全量时限句 / run-long 门槛只由 subagent_kickoff.runall_timing / run_long_threshold 产出(章程不按卡 = charter 态,
-    # 指向开工稿时限句); 母本占位 {{runall_timing_charter}} / {{run_long_threshold}}, 不写死秒数与「显式传 timeout = 全量时限」
-    from tools.aipos_cli.subagent_kickoff import charter_timing_values
-
-    ctx.update(charter_timing_values(runall_view["runall_timeout_seconds"]))
-    # AIPOS-F149 件③(gap #89): main 侧基线复用——审计体按 sha 查已记录的合并后回归失败集合的只读命令(唯一渲染
-    # post_merge_regression.audit_baseline_command; 治理根与产品仓读声明, 与审计卡取证锚点同一函数)。
-    from tools.aipos_cli.post_merge_regression import audit_baseline_command
-
-    ctx["regression_baseline_command"] = f"`{audit_baseline_command(gov)}`"
-    # AIPOS-F212 件④: 「按输出三态处理」条 = post_merge_regression.baseline_state_rules(标签唯一声明 state_labels; 母本只留占位)
-    from tools.aipos_cli.post_merge_regression import baseline_state_rules
-
-    state_rules = baseline_state_rules(role_class)
-    if state_rules is not None:
-        ctx["regression_baseline_states"] = state_rules
-    # AIPOS-F179 item 1: long verification commands via `lybra run-long` (single rendering run_long.charter_commands)
-    from tools.aipos_cli.run_long import charter_commands
-
-    ctx.update(charter_commands(gov))
-    # AIPOS-F212 件②: 门交互硬规矩节 = hard_rules_extractor.render_hard_rules_for_charter(与 lybra kickoff 同读 gate_hard_rules, 同序同数);
-    # 母本只留占位 {{hard_rules_section}}。项目未声明来源且本角色类无 fallback 声明 = 不入键(母本若用该占位 = 未声明占位拒, fail-closed)
-    from tools.aipos_cli.hard_rules_extractor import _hard_rules_handbook_path, gate_hard_rules_declaration, render_hard_rules_for_charter
-
-    if _hard_rules_handbook_path(gov) is not None or role_class in gate_hard_rules_declaration()["fallback"]["rules_by_role_class"]:
-        ctx["hard_rules_section"] = render_hard_rules_for_charter(gov, role_class=role_class)
-    # AIPOS-F190 件④ → AIPOS-F206 件①: 章程验证根节只渲染与声明条数无关的通用段(validation_root.render_charter_section_lines;
-    # 本卡声明 / run / 命令只进开工提示 render_section_lines)。项目无声明 = 不入键(指纹不变, 章程不变); 有声明 = 通用段, 声明 / run 变不再改章程。
-    from tools.aipos_cli.validation_root import render_charter_section_lines
-
-    section = render_charter_section_lines(gov, instance=str(identity["instance"]), role_class=role_class)
-    if section:
-        ctx["validation_roots_section"] = "\n".join(section)
+    ctx["red_lines"] = render_red_lines(role_class, CHARTER_LANG) + project_rules_line(gov, CHARTER_LANG)
     return ctx
 
 
-#: AIPOS-F331 件②: 章程不按卡, 日志目录只能写占位; 占位须指明「开工材料给出的本卡草稿目录」(原「<本工位临时目录>」无落点说明,
-#: 审计体把日志写进取证工作树, 7 棵审计树因此清不掉)。
-CARD_DRAFT_DIR_PLACEHOLDER = "<开工材料给出的本卡草稿目录>"
+def runall_context(gov: Path, code_repo: Any, *, log_dir: str) -> dict[str, Any]:
+    """全量测试清单的命令与时限(两种开工材料同一渲染, subagent_kickoff._station_values)。
 
-
-def runall_context(gov: Path, code_repo: Any, *, log_dir: str = CARD_DRAFT_DIR_PLACEHOLDER) -> dict[str, Any]:
-    """全量测试清单的命令式样与时限(章程占位 runall_path / runall_command / runall_timeout_seconds 与 AIPOS-F187 开工稿同一渲染)。
-
-    AIPOS-F99 件②: 审计「独立全量基线」的测试清单位置 = 项目声明 test_contract.runall_path(唯一读取口
-    workspace_config.project_test_contract, code_repo = 卡仓 / 缺省产品仓; 形坏 = ValueError 原样抛, fail-closed); 未声明 = 明确文字。
-    AIPOS-F137 件③(gap #117/#101): 长测试写法——全量一次的命令式样与 bash 工具超时。超时 = 同一清单全量跑一次的既有时限声明
-    test_contract.post_merge_regression.timeout_seconds(finalize 合并后回归跑的正是同一清单全量; 同一读取口, 未声明取 config.schema
-    缺省), 不另设键、不写死数值; 命令式样只拼声明的清单位置。log_dir = 日志目录(章程 = 占位; 开工稿 = 本卡草稿目录), 命令先建目录再写日志(AIPOS-F331)。
-    另返回 runall(声明值或 None)与 test_contract(读取结果, 开工稿取 ratchet / residual_processes)。"""
+    清单位置 = 项目声明 test_contract.runall_path(唯一读取口 workspace_config.project_test_contract; 形坏 = ValueError 原样抛); 未声明 = runall None。
+    时限 = 同一清单全量跑一次的既有声明 test_contract.post_merge_regression.timeout_seconds。log_dir = 本卡日志目录, 命令先建目录再写日志。"""
     from tools.aipos_cli.workspace_config import project_test_contract
 
     test_contract = project_test_contract(gov, code_repo)
-    runall = test_contract.get("runall_path")
-    pmr = test_contract["post_merge_regression"]
-    quoted = log_dir if log_dir == CARD_DRAFT_DIR_PLACEHOLDER else shlex.quote(log_dir)
+    runall, quoted = test_contract.get("runall_path"), shlex.quote(log_dir)
     return {
-        "runall_path": (
-            f"`{runall}`(相对产品仓根; 来源 {test_contract['source']}.runall_path)"
-            if runall
-            else "本项目未声明测试清单(project.json 无 test_contract.runall_path)——独立全量基线跳过, 报告注明「项目未声明 test_contract.runall_path」"
-        ),
-        "runall_command": (
-            f"`mkdir -p {quoted} && bash {runall} 2>&1 | tee {quoted}/runall-<tip|main>.log`"
-            if runall
-            else "(本项目未声明测试清单, 无全量可跑——见第 6 条)"
-        ),
-        "runall_timeout_seconds": (
-            f"`{int(pmr['timeout_seconds'])}` 秒(来源 {pmr['source']} 的 timeout_seconds"
-            "——同一清单全量跑一次的时限声明)"
-        ),
+        "runall_command": f"`mkdir -p {quoted} && bash {runall} 2>&1 | tee {quoted}/runall-<tip|main>.log`" if runall else None,
+        "runall_timeout_seconds": f"{int(test_contract['post_merge_regression']['timeout_seconds'])} 秒",
         "runall": runall,
         "test_contract": test_contract,
     }
@@ -490,48 +404,15 @@ def _substitute(master_text: str, ctx: dict[str, Any]) -> str:
     return out
 
 
-def _harness_root_line(ctx: dict[str, Any]) -> str:
-    """尾节「工位根」行。AIPOS-F146: 无工位接入模式(子 agent, roles.schema executor_modes credential_landing=governance_root)无工位根 /
-    共享层, 如实写凭据所在(治理根 .lybra/, 门领地); 工位模式原文不变。"""
-    from tools.aipos_cli.enrollment import governance_root_executor_modes
-
-    mode = str(ctx.get("executor_mode") or "")
-    if mode and mode in governance_root_executor_modes():
-        return (f"- 无工位(接入模式 `{mode}`): 凭据与身份在治理根 `{ctx['governance_root']}/.lybra/`(门领地, 只读; 由驱动方使用, "
-                "执行体不读不用)")
-    return f"- 工位根: `{ctx['harness_root']}`(共享层 `{ctx['harness_parent']}/_shared` 与 `_distributed` 由分发器写, 角色只读)"
-
-
 def render_charter(master_text: str, ctx: dict[str, Any]) -> str:
-    """渲染物 = 母本(占位替换)+ 项目声明尾节 + 写权限边界节 + 渲染标记行(母本/声明指纹, 无时间戳: 同输入同输出)。"""
-    from tools.aipos_cli.write_boundary import build_write_boundary, render_write_boundary_markdown
-
+    """渲染物 = 母本(占位替换)+ 一行来源 + 渲染标记行(母本/声明指纹, 无时间戳: 同输入同输出)。AIPOS-F335: 边界表与落点清单不进章程——
+    本卡实值由开工材料给出, 逐路径判定见 `lybra roles write-boundary`。"""
     body = _substitute(master_text, ctx).rstrip("\n")
     master_sha = _sha256_text(master_text)
     ctx_sha = render_context_fingerprint(ctx)
-    repos_line = ", ".join(f"{k}=`{v}`" for k, v in sorted(ctx["repos"].items())) if ctx["repos"] else f"`{ctx['code_repo']}`"
-    trailer = [
-        "",
-        "---",
-        "",
-        "## 项目声明(声明渲染, AIPOS-F66B 件①)",
-        "",
-        "> 本文件 = 章程母本 + 项目声明的渲染物, 由分发器写入; **母本变/声明变即重渲染**, 本地改动 = 声明缺口(会被覆盖并报 diff), 须回流母本或声明。",
-        "",
-        f"- 项目: `{ctx['project']}`(实例 `{ctx['instance']}`, 角色 `{ctx['role']}` / 类 `{ctx['role_class']}`)",
-        f"- 治理根(只读真相): `{ctx['governance_root']}`",
-        f"- 产品仓(project.json repos/code_repo): {repos_line}",
-        f"- Return 落点: `{ctx['return_root']}/<卡ID>/`; 审计报告落点: `{ctx['verdict_root']}/<审计卡ID>/`; 队列(门领地): `{ctx['queue_root']}`",
-        f"- 门: `{ctx['gate_url']}`(凭据只在工位 `.lybra/connection.json`, 只按名引用, 永不上屏)",
-        _harness_root_line(ctx),
-        "",
-    ]
-    boundary = build_write_boundary(ctx["governance_root"], role=ctx["role"], harness_root=ctx["harness_root"])
-    wb_section = render_write_boundary_markdown(boundary, role=ctx["role"]).rstrip("\n")
-    if ctx.get("validation_roots_section"):
-        wb_section += "\n\n" + str(ctx["validation_roots_section"])  # AIPOS-F190 件④: 写权限节同源列出本实例验证根
+    trailer = f"---\n\n治理根 `{ctx['governance_root']}`。本文件由产品渲染, 手工改动会被覆盖。"
     marker = f"{CHARTER_RENDER_MARKER} master_sha256={master_sha} context_sha256={ctx_sha} product_commit={ctx['product_commit']} -->"
-    rendered = body + "\n" + "\n".join(trailer) + "\n" + wb_section + "\n\n" + marker + "\n"
+    rendered = f"{body}\n\n{trailer}\n\n{marker}\n"
     check_charter_size(rendered, instance=str(ctx.get("instance") or ""), role=str(ctx.get("role") or ""))
     return rendered
 
@@ -546,15 +427,15 @@ class CharterOversize(ValueError):
 
 
 def charter_size_guard() -> dict[str, Any]:
-    """AIPOS-F206 件③: roles.schema charter_size_guard(max_bytes / validation_root_section_max_bytes / refusal_code / oversize_reason)。
+    """AIPOS-F206 件③: roles.schema charter_size_guard(suggested_max_chars / max_bytes / refusal_code / oversize_reason)。
     缺 / 形不合 = SchemaLoadError(fail-closed)。"""
     from tools.schema_loader import SchemaLoadError, load_schema
 
     decl = load_schema("roles").get("charter_size_guard")
-    ints = ("max_bytes", "validation_root_section_max_bytes")
-    if not isinstance(decl, dict) or any(not isinstance(decl.get(k), int) or isinstance(decl.get(k), bool) or decl[k] <= 0 for k in ints) \
+    if not isinstance(decl, dict) or type(decl.get("max_bytes")) is not int or decl["max_bytes"] <= 0 \
+            or not isinstance(decl.get("suggested_max_chars"), dict) \
             or any(not isinstance(decl.get(k), str) or not decl[k] for k in ("refusal_code", "oversize_reason")):
-        raise SchemaLoadError("roles.schema.json charter_size_guard(max_bytes / validation_root_section_max_bytes 正整数, "
+        raise SchemaLoadError("roles.schema.json charter_size_guard(max_bytes 正整数, suggested_max_chars 表, "
                               "refusal_code / oversize_reason 串)未声明齐")
     return decl
 

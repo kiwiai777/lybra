@@ -54,17 +54,14 @@ class TestAuditInstructions(unittest.TestCase):
         body = result["body"]
         # criterion = original card full text (self-report only as lead)
         self.assertIn("准绳 = 原执行卡全文", body)
-        # independent evidence
-        self.assertIn("独立取证", body)
         # two bottom-line assertions (AIPOS-314)
         self.assertIn("起得来", body)
         self.assertIn("产物可用", body)
-        self.assertIn("AIPOS-314", body)
         # AIPOS-F66B 件③: report location = 审计卡 ID 目录(声明渲染), 不再是被审卡目录 / records 裁决目录
         self.assertIn("/AIPOS-200R/RETURN.md", body)
         self.assertNotIn("audit_verdicts/AIPOS-200/verdict_*.md", body)
         # honest reporting + AIPOS-F333 judgment rule (same rendering as the charter and the verdict gate)
-        self.assertIn("**如实报**", body)
+        self.assertNotIn("如实报", body)  # AIPOS-F335: 职责(独立取证 / 如实报)只在审计章程
         from tools.aipos_cli.gate_policy import audit_basis_rule
 
         self.assertIn(audit_basis_rule(), body)
@@ -82,11 +79,10 @@ class TestAuditInstructions(unittest.TestCase):
         self.assertNotIn("【认领与交回】", body)
         for verb in ("lybra_queue_claim", "lybra_audit_verdict", "lybra_task_progress", "records/audit_verdicts"):
             self.assertNotIn(verb, body)
-        # AIPOS-F93 件①: 落点句带报告必填字段(声明单源), 句子唯一出自 zero_gate_report_sentence
+        # 落点句唯一出自 zero_gate_report_sentence; 必填字段由开工材料给
         from tools.aipos_cli.audit_derivation import zero_gate_report_sentence
 
-        self.assertIn(zero_gate_report_sentence(f"{self.repo_root}/task_cards/AIPOS-200R/RETURN.md", "AIPOS-200"), body)
-        self.assertIn("`commit_sha`(被审分支 card/AIPOS-200 tip", body)
+        self.assertIn(zero_gate_report_sentence(f"{self.repo_root}/task_cards/AIPOS-200R/RETURN.md"), body)
 
     def test_r_card_carries_auditor_contract_section_when_manual_gate_mode(self):
         """AIPOS-F80 件①回归: manual_gate_mode 项目(chris 形)审计卡仍保留该节(同一判据)。"""

@@ -126,7 +126,7 @@ def test_item2_hard_rules_source_undeclared_skips_with_warning_declared_reads_it
         UNDECLARED_REF,
         extract_hard_rules_from_handbook,
         hard_rules_source_ref,
-        render_hard_rules_for_charter,
+        project_rules_line,
     )
 
     root = _new_project(tmp_path, monkeypatch)
@@ -137,9 +137,7 @@ def test_item2_hard_rules_source_undeclared_skips_with_warning_declared_reads_it
     assert result["ok"] is False and result["skipped"] is True and result["error"].startswith("HARD_RULES_SOURCE_UNDECLARED")
     assert "HARD_RULES_SOURCE_UNDECLARED" in err
     assert hard_rules_source_ref(root) == UNDECLARED_REF
-    # AIPOS-F212 件②: 未声明 = 「单一真相源」行 UNDECLARED_REF + roles.schema gate_hard_rules.fallback 条文(与 lybra kickoff 同读)
-    undeclared_section = render_hard_rules_for_charter()
-    assert f"> **单一真相源**: {UNDECLARED_REF}" in undeclared_section and "1. **" in undeclared_section
+    assert project_rules_line(root) == ""  # AIPOS-F335: 通用红线在规则登记, 未声明手册 = 不附这一行
 
     _write(root / "manuals" / "rules.md", "# m\n\n## 0.5. 硬规矩\n\n1. **规矩一** — 说明。\n2. **规矩二** — 说明。\n\n## 1. 其他\n")
     decl = json.loads((root / "project.json").read_text(encoding="utf-8"))
@@ -147,9 +145,9 @@ def test_item2_hard_rules_source_undeclared_skips_with_warning_declared_reads_it
     (root / "project.json").write_text(json.dumps(decl), encoding="utf-8")
     result = extract_hard_rules_from_handbook(root)
     assert result["ok"] and len(result["rules_list"]) == 2
-    rendered = render_hard_rules_for_charter()
-    _show("[②·硬规矩已声明] " + rendered.strip().splitlines()[2])
-    assert "> **单一真相源**: manuals/rules.md § 0.5。修改该来源 → 章程与派审注入同步跟随。" in rendered
+    rendered = project_rules_line(root, "zh")
+    _show("[②·硬规矩已声明] " + rendered.strip())
+    assert "manuals/rules.md § 0.5" in rendered and "规矩一 / 规矩二" in rendered
 
 
 def test_item2_new_project_charters_templates_skills_zero_lybra_doc_names(tmp_path, monkeypatch):

@@ -247,8 +247,44 @@ def test_item1_command_examples_parse():
             total += 1
             print(f"PARSE OK  {rel.split('/')[2]}: {line}")
     print("每技能示例数:", per_skill, "合计:", total)
-    assert per_skill["agents/skills/advisor-commands/SKILL.md"] >= 25
     assert per_skill["agents/skills/lybra-onboarding/SKILL.md"] >= 8
+
+
+def test_manual_commands_and_options_exist():
+    """AIPOS-F335: 手册改为「情况 → 命令」表, 没有代码块示例; 表里每个 `lybra …` 命令都存在, 同一行提到的每个选项都属于该行某个命令。"""
+    import argparse
+
+    from tools.aipos_cli.aipos_cli import build_parser
+
+    def resolve(words: list[str]):
+        node, path = build_parser(), []
+        for word in words:
+            sub = next((a for a in node._actions if isinstance(a, argparse._SubParsersAction)), None)
+            if sub is None or word not in sub.choices:
+                break
+            node, path = sub.choices[word], [*path, word]
+        return node, path
+
+    text = (REPO_ROOT / "agents/skills/advisor-commands/SKILL.md").read_text(encoding="utf-8")
+    checked = set()
+    for line in text.splitlines():
+        spans = re.findall(r"`([^`]+)`", line)
+        commands = [s.split()[1:] for s in spans if s.startswith("lybra ") and not s.startswith("lybra --workspace-root")]
+        known: set[str] = set()
+        for words in commands:
+            node, path = resolve(words)
+            names = [w for w in words if not w.startswith(("-", "<"))]
+            values = {w for prev, w in zip(words, words[1:]) if prev.startswith("--")}
+            assert path and [w for w in names if w not in values and w not in path] in ([], ["decision"], ["doc"]), line
+            sub = next((a for a in node._actions if isinstance(a, argparse._SubParsersAction)), None)
+            assert sub is None or not sub.required, f"命令没写全: {line}"
+            known |= set(node._option_string_actions)
+            checked.add(" ".join(path))
+        options = {w for s in spans for w in s.split() if w.startswith("--")}
+        if commands:
+            assert options <= known, (sorted(options - known), line)
+    print(f"手册命令 {len(checked)} 个: {sorted(checked)}")
+    assert len(checked) >= 60
 
 
 def test_item1_no_gate_self_claim_teaching_and_skills_not_rendered():
@@ -256,7 +292,7 @@ def test_item1_no_gate_self_claim_teaching_and_skills_not_rendered():
     from tools.schema_loader import load_schema
 
     card_author = (REPO_ROOT / "agents/skills/card-author/SKILL.md").read_text(encoding="utf-8")
-    assert "/claim" not in card_author and "驱动方经产品完成" in card_author
+    assert "/claim" not in card_author
     assert "自产审计卡" not in card_author
     decl = load_schema("distribution")
     for d in decl["distributions"]:

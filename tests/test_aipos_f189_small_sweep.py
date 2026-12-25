@@ -120,7 +120,7 @@ def _runall_line(gov: Path, card: str) -> tuple[str, dict]:
     assert rc == declared_exit_code(KICKOFF, "ok"), err
     rc, out, err = _cli("kickoff", "--task-id", card, "--workspace-root", str(gov), "--json")
     assert rc == 0, err
-    line = next(ln for ln in brief.splitlines() if ln.startswith("- 全量命令: "))
+    line = next(ln for ln in brief.splitlines() if ln.startswith("- 全量: "))
     return line, json.loads(out)
 
 
@@ -165,8 +165,7 @@ def test_item2_kickoff_runall_timing_by_card_harness(tmp_path: Path, monkeypatch
     line, data = _runall_line(gov, "HBX-81")
     _show(f"---- 件②·claude-code 卡(全量时限超工具时限)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "run_long" and data["values"]["harness"] == "claude-code"
-    assert "超过本卡 harness claude-code 的单次工具时限 600 秒(来源 enums.schema harness.claude-code.tool_timeout_seconds)" in line
-    assert "全量一律按下条 run-long 起跑并分段等完, 不同步跑" in line and "设足" not in line
+    assert "1500 秒, 超过单次工具时限 600 秒, 用 run-long 跑" in line and "设足" not in line
 
     # 同卡, 项目把全量时限声明到工具时限内 = 同步跑并写设足秒数
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
@@ -174,22 +173,21 @@ def test_item2_kickoff_runall_timing_by_card_harness(tmp_path: Path, monkeypatch
     line, data = _runall_line(gov, "HBX-81")
     _show(f"---- 件②·claude-code 卡(全量时限 300 秒, 在工具时限内)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "sync"
-    assert "在本卡 harness claude-code 的单次工具时限 600 秒内" in line and "同步跑, bash 工具超时设足: `300` 秒" in line
+    assert "300 秒, 在单次工具时限 600 秒内, 同步跑并把工具超时设足" in line
 
     # 未声明工具时限的 harness(codex)= 不写秒数只教 run-long
     gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-82", harness="codex")
     line, data = _runall_line(gov, "HBX-82")
     _show(f"---- 件②·codex 卡(harness 未声明工具时限)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "undeclared"
-    assert "本卡 harness codex 未声明单次工具时限(enums.schema harness.codex.tool_timeout_seconds 无值)" in line
-    assert "不按秒数同步跑" in line and not re.search(r"\d+` 秒|\d+ 秒", line)
+    assert "本会话单次工具时限未声明, 用 run-long 跑" in line and "设足" not in line
 
     # 卡面不写 harness = 缺省按 task_mode(card.schema intent_face.harness.default_by_task_mode: code → pi), pi 未声明 = 同上
     gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-83", harness=None)
     line, data = _runall_line(gov, "HBX-83")
     _show(f"---- 件②·卡面无 harness(缺省 pi)全量句原文 ----\n{line}")
     assert data["values"]["harness"] == "pi" and data["sources"]["runall_timing"] == "undeclared"
-    assert not re.search(r"\d+` 秒|\d+ 秒", line)
+    assert "用 run-long 跑" in line
 
 
 def test_item2_kickoff_texts_single_source():
@@ -197,7 +195,7 @@ def test_item2_kickoff_texts_single_source():
     from tools.aipos_cli.subagent_kickoff import kickoff_contract
 
     texts = kickoff_contract()["texts"]
-    assert texts["verify_runall"] == "- 全量命令: {runall_command}; {runall_timing}"
+    assert texts["verify_runall"] == "- 全量: {runall_command}; {runall_timing}"
     assert sum("设足" in v for v in texts.values()) == 1 and "设足" in texts["runall_timing_sync"]
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")
     assert not re.search(r"\b600\b", src) and '"设足' not in src  # 秒数零写死, 措辞只在 texts

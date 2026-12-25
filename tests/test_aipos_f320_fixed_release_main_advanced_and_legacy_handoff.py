@@ -362,11 +362,9 @@ class TestDocumentation:
     """Verify that advisor charter and SKILL.md contain the "已解决" auto-continuation pattern."""
 
     def test_advisor_charter_contains_yi_jie_jue(self):
-        """Advisor AGENTS.md should contain '已解决' auto-continuation pattern."""
-        agents_md = REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md"
-        content = agents_md.read_text(encoding="utf-8")
-        assert "已解决" in content, "Advisor AGENTS.md should contain '已解决'"
-        assert "handoff" in content.lower(), "Advisor AGENTS.md should mention handoff"
+        """AIPOS-F335: 交接怎么接只在命令手册说一次(先 list, 接完 ack), 章程不重复。"""
+        content = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
+        assert "`lybra handoff list`" in content and "接完 `lybra handoff ack`" in content
 
     def test_advisor_commands_skill_contains_yi_jie_jue(self):
         """Advisor-commands SKILL.md should contain '已解决' auto-continuation pattern."""

@@ -132,8 +132,8 @@ def test_a_role_class_projection_charter_and_issuance(tmp_path: Path) -> None:
     ctx = charter_render_context(gov, identity=identity, product_commit="deadbeef")
     rendered = render_charter(master.read_text(encoding="utf-8"), ctx)
     assert "lybra-advisor.demo.testbox" in rendered
-    assert "Tier3" in rendered
-    assert "svc-owner" in rendered
+    assert "高风险操作只由 Owner 确认" in rendered
+    assert "不持有 Owner 凭据" in rendered and "不申请或签发 Owner / `lybra-advisor` 注册码" in rendered
 
 
 # ---------------------------------------------------------------------------

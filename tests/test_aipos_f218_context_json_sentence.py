@@ -20,8 +20,6 @@ VR_TITLE = "## 跨机临时验证根"
 
 
 def test_item4_kickoff_and_charter_context_json_sentence(rig):  # noqa: F811
-    from tools.aipos_cli.charter_render import charter_size_guard
-
     _declare_both(rig)
     assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", rig["gov"])
@@ -30,18 +28,9 @@ def test_item4_kickoff_and_charter_context_json_sentence(rig):  # noqa: F811
     _show("---- ⑤ lybra kickoff 验证根节 context.json 责任句原文 ----\n" + "\n".join(lines))
     assert lines and all("由持 run 方" in ln and "不由顾问代生成" in ln and "validation-root list --json" in ln for ln in lines)
     assert any("--sha256" in ln for ln in lines)
-    guard = charter_size_guard()
-    for role, inst in (("executor", EXEC), ("auditor", AUD)):
+    for role, inst in (("executor", EXEC), ("auditor", AUD)):  # AIPOS-F335: 验证根规则只在开工稿, 章程不带
         rc, text, err = _cli("charter", "--role", role, "--instance", inst, "--workspace-root", rig["gov"])
-        assert rc == 0, err
-        start = text.index(VR_TITLE)
-        section = text[start:text.index("<!-- lybra:charter-render", start)].rstrip("\n")
-        hit = [ln for ln in section.splitlines() if "context.json" in ln]
-        size, total = len(section.encode("utf-8")), len(text.encode("utf-8"))
-        _show(f"---- ⑤ {role} 章程验证根节 context.json 句原文(节 {size} 字节 ≤ {guard['validation_root_section_max_bytes']}; "
-              f"章程总长 {total} 字节 < {guard['max_bytes']})----\n" + "\n".join(hit))
-        assert hit and "由持 run 方" in hit[0] and "不由顾问代生成" in hit[0]
-        assert size <= guard["validation_root_section_max_bytes"] and total < guard["max_bytes"]
+        assert rc == 0 and "context.json" not in text and VR_TITLE not in text, err
 
 
 def test_f218_item4_fixture_discovered_by_runall():

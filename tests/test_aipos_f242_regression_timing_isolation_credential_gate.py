@@ -331,24 +331,22 @@ def test_item3_single_criterion_both_gate_entries():
 # ===========================================================================
 
 def test_item4_charters_render_credential_rule_single_declaration(tmp_path, monkeypatch):
+    """AIPOS-F335: 凭据红线唯一来源 = roles.schema rule_registry(登记的执行代码 = 凭据门), 四份章程同一句。"""
     from test_aipos_f80_zero_gate_charter import _identity, _make_gov
-    from tools.aipos_cli.artifact_ingest import credential_charter_rule, credential_guard_declaration
-    from tools.aipos_cli.charter_render import charter_render_context, charter_size_guard, render_charter
+    from tools.aipos_cli.charter_render import charter_render_context, render_charter
+    from tools.aipos_cli.rule_registry import rule_registry
 
-    rule = credential_charter_rule()
-    assert rule == credential_guard_declaration()["texts"]["charter_rule"]
-    _show(f"---- 件④ 声明原文(transitions artifact_ingest.credential_guard.texts.charter_rule) ----\n{rule}")
-    assert "不写明文凭据" in rule and "占位" in rule and "被 git 忽略的私有运行目录" in rule
+    decl = rule_registry()
+    rule = decl["texts"]["zh"]["credentials"]
+    [entry] = [r for r in decl["rules"] if r["id"] == "credentials"]
+    _show(f"---- 件④ 登记原文 ----\n{rule}\nenforced_by={entry['enforced_by']}")
+    assert "也不写进报告、日志或提交" in rule and "只写名字和存放处" in rule
+    assert any("credential_guard" in ref or "artifact_ingest" in ref for ref in entry["enforced_by"])
     gov = _make_gov(tmp_path, monkeypatch, shape="lybra")
-    for role, prefix in (("executor", "exec"), ("auditor", "audit")):
+    for role, prefix in (("executor", "exec"), ("auditor", "audit"), ("advisor", "advisor")):
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert master.count("{{credential_rule}}") == 1 and "不写明文凭据(口令" not in master, "母本只留占位"
+        assert rule not in master, "母本只留占位"
         harness = tmp_path / "pi" / f"lybra-{role}"
         harness.mkdir(parents=True)
         ctx = charter_render_context(gov, identity=_identity(harness, role, f"{prefix}.lybra.hostl", "lybra"), product_commit="x")
-        rendered = render_charter(master, ctx)
-        line = next(ln for ln in rendered.splitlines() if "AIPOS-F242" in ln)
-        _show(f"---- 件④ {role} 渲染后章程行 ----\n{line}")
-        assert rule in line and "{{" not in rendered and len(rendered.encode("utf-8")) < charter_size_guard()["max_bytes"]
-    advisor = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
-    assert "{{credential_rule}}" not in advisor
+        assert render_charter(master, ctx).count(rule) == 1, role

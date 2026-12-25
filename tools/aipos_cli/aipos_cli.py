@@ -245,7 +245,9 @@ def _attach_workstation_view(output: dict[str, Any], actor_report: dict[str, Any
         except (ValueError, OSError) as exc:
             remote_error = str(exc)
     # AIPOS-F87 件③: 开工选卡由产品给出(判据唯一声明 next_resolver.NEXT_CARD_RULE), 工位 /go 只读 next_card
-    output.update(select_next_card(candidates, remote=remote_ctx))
+    from tools.aipos_cli.subagent_kickoff import station_lines
+
+    output.update(select_next_card(candidates, remote=remote_ctx, station_lines=lambda card: station_lines(root, card)))
     if remote_error and isinstance(output.get("next_card"), dict):
         output["next_card_excluded"] = [{"task_id": output["next_card"]["task_id"], "code": "KICKOFF_UNRESOLVED",
                                          "reason": f"跨机开工提示不可渲染: {remote_error}"}, *output.get("next_card_excluded", [])]
@@ -2456,6 +2458,39 @@ def _emit_board_deprecation_notice(args: argparse.Namespace, prog: str) -> bool:
         return False
     print(f"{prog}: {board_deprecation_notice(lang)}", file=sys.stderr)
     return True
+
+
+def _attach_help_notes(parser: argparse.ArgumentParser) -> None:
+    """AIPOS-F335: 把 verbs.schema cli_help_notes 的使用说明挂到对应子命令 --help 的末尾。键对不上任何子命令 = SchemaLoadError。
+    语言到打印帮助时才定(全局 --lang > 环境变量 > home 配置); 语言设置写错不影响命令本身, 帮助退回缺省语言。"""
+    from tools.aipos_cli.i18n import LanguageError, check_block, resolve_language, texts
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    where = "verbs.schema.json cli_help_notes.notes"
+    block = check_block((load_schema("verbs", code_repo_schema_root()).get("cli_help_notes") or {}).get("notes"), where=where)
+
+    def noted(target: argparse.ArgumentParser, path: str) -> Any:
+        plain = target.format_help
+
+        def format_help() -> str:
+            try:
+                lang = resolve_language()
+            except LanguageError:
+                lang = None
+            target.epilog = str(texts(block, lang, where=where)[path]).replace("%", "%%")
+            return plain()
+
+        return format_help
+
+    for path in next(iter(block.values())):
+        target: argparse.ArgumentParser | None = parser
+        for name in path.split():
+            subs = next((a for a in target._actions if isinstance(a, argparse._SubParsersAction)), None)  # noqa: SLF001
+            target = subs.choices.get(name) if subs is not None else None
+            if target is None:
+                raise SchemaLoadError(f"{where}: 没有子命令 {path!r}")
+        target.formatter_class = argparse.RawDescriptionHelpFormatter
+        target.format_help = noted(target, path)  # type: ignore[method-assign]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4957,6 +4992,7 @@ def build_parser() -> argparse.ArgumentParser:
     _mirror_subparser(brief_parser, _overview_brief_sub)
     _overview_brief_sub.set_defaults(command="brief")
 
+    _attach_help_notes(parser)
     return parser
 
 

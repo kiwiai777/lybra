@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -41,12 +42,6 @@ def _charter(gov: Path, role: str, instance: str) -> str:
     rc, text, err = _cli("charter", "--role", role, "--instance", instance, "--workspace-root", gov)
     assert rc == 0, err
     return text
-
-
-def _vr_section(charter: str) -> str:
-    start = charter.index(VR_TITLE)
-    end = charter.index("<!-- lybra:charter-render", start)
-    return charter[start:end].rstrip("\n")
 
 
 def _add_declarations(r: dict, n: int) -> list[str]:
@@ -78,46 +73,44 @@ def _add_declarations(r: dict, n: int) -> list[str]:
 # ===========================================================================
 
 def test_item1_charter_section_independent_of_declaration_count(rig):
+    """章程与验证根声明条数 / run 无关(AIPOS-F335: 验证根规则只在开工材料, 章程零字节), 总长在上限与建议长度内。"""
     from tools.aipos_cli.validation_root import project_validation_roots, render_section_lines
 
     gov = rig["gov"]
     guard = _guard()
     zero = {role: _charter(gov, role, inst) for role, inst in (("executor", EXEC), ("auditor", AUD))}
-    assert all(VR_TITLE not in text for text in zero.values()), "项目无声明 = 章程无验证根节(行为不变)"
     _declare_both(rig)
     assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
-    one = {role: _charter(gov, role, inst) for role, inst in (("executor", EXEC), ("auditor", AUD))}
     old_one = len("\n".join(render_section_lines(gov, instance=AUD)).encode("utf-8"))
     others = _add_declarations(rig, N_DECLARATIONS - 2)
     assert len(project_validation_roots(gov)) == N_DECLARATIONS
     fifty = {role: _charter(gov, role, inst) for role, inst in (("executor", EXEC), ("auditor", AUD))}
     old_fifty = len("\n".join(render_section_lines(gov, instance=AUD)).encode("utf-8"))
     for role in ("executor", "auditor"):
-        sec1, sec50 = _vr_section(one[role]), _vr_section(fifty[role])
-        size1, size50 = len(sec1.encode("utf-8")), len(sec50.encode("utf-8"))
-        total = len(fifty[role].encode("utf-8"))
-        _show(f"[① {role}] 声明 1 条 → 章程验证根节 {size1} 字节; 声明 {N_DECLARATIONS} 条 → {size50} 字节; "
-              f"章程总长 {total} 字节 < 上限 {guard['max_bytes']}(节上限 {guard['validation_root_section_max_bytes']})")
-        assert sec1 == sec50, "章程验证根节与声明条数 / run 无关(逐字节相同)"
-        assert size50 <= guard["validation_root_section_max_bytes"] and total < guard["max_bytes"]
-        assert "本卡的验证根声明、可写目录、run" in sec50 and "kickoff --task-id <本卡ID>" in sec50
-        for needle in ("vr-", "run-1", str(rig["mac"]), CARD, *others[:3]):
-            assert needle not in sec50, f"章程不列声明 / run / 目录明细: {needle!r}"
-    _show(f"---- ① 审计者章程验证根节原文({N_DECLARATIONS} 条声明)----\n{_vr_section(fifty['auditor'])}")
-    _show(f"[① 对照] 旧渲染(本实例全部声明明细, 审计实例): 1 条 {old_one} 字节 → {N_DECLARATIONS} 条 {old_fifty} 字节(随条数线性增长)")
+        assert _content(zero[role]) == _content(fifty[role]), "章程正文与声明条数 / run 无关"
+        chars, total = len(_content(fifty[role])), len(fifty[role].encode("utf-8"))
+        _show(f"[① {role}] 声明 {N_DECLARATIONS} 条 → 章程 {chars} 字符(建议 {guard['suggested_max_chars'][role]}), {total} 字节 < 上限 {guard['max_bytes']}")
+        assert chars <= guard["suggested_max_chars"][role] and total < guard["max_bytes"]
+        for needle in (VR_TITLE, "vr-", "run-1", str(rig["mac"]), CARD, *others[:3]):
+            assert needle not in fifty[role], f"章程不列声明 / run / 目录明细: {needle!r}"
+    _show(f"[① 对照] 逐声明明细渲染(审计实例): 1 条 {old_one} 字节 → {N_DECLARATIONS} 条 {old_fifty} 字节(随条数线性增长)")
     assert old_fifty > guard["max_bytes"] > old_one
 
 
+def _content(text: str) -> str:
+    """章程正文(去掉末尾渲染标记行: 标记含声明指纹)。"""
+    return re.sub(r"\n<!-- lybra:charter-render .*?-->\n?", "", text, flags=re.S)
+
+
 def test_item1_section_texts_and_guard_declared_single_source():
-    from tools.aipos_cli import charter_render, validation_root
+    from tools.aipos_cli import charter_render
 
     guard = _guard()
-    assert guard["max_bytes"] == 40960 and guard["validation_root_section_max_bytes"] == 6144 and guard["refusal_code"] == "CHARTER_OVERSIZE"
-    texts = validation_root.charter_section_texts()
-    assert texts["charter_scope"] and len(texts["charter_rules"]) >= 5
+    assert guard["max_bytes"] == 40960 and guard["refusal_code"] == "CHARTER_OVERSIZE"
+    assert guard["suggested_max_chars"] == {"executor": 2000, "auditor": 2000, "advisor": 5000, "lybra-advisor": 2000}  # AIPOS-F335
     src = (REPO_ROOT / "tools" / "aipos_cli" / "charter_render.py").read_text(encoding="utf-8")
-    assert "render_section_lines(" not in src.replace("render_charter_section_lines(", ""), "章程不再调逐声明明细渲染"
-    assert "render_charter_section_lines(" in src and "check_charter_size(rendered" in src
+    assert "render_section_lines(" not in src, "章程不渲染验证根节(只在开工材料)"
+    assert "check_charter_size(rendered" in src
     assert charter_render.CharterOversize.__mro__[1] is ValueError  # 消费方(sync / enroll 种子 / lybra charter)既有 ValueError 出口同拒
 
 

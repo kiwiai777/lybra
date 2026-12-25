@@ -515,20 +515,17 @@ def test_item4_charters_render_run_long_block_and_return_accuracy_clauses(rig):
         rendered[role] = cr.render_charter(master, cr.charter_render_context(rig.gov, identity={
             "instance": instance, "project": "lybra", "role": role, "harness_root": str(rig.gov)}))
         assert "{{" not in rendered[role] and "}}" not in rendered[role]
-    start = f"`lybra --workspace-root {rig.gov} run-long start --task-id <本卡卡号> --name <运行名> --cwd <本卡工作树> -- '<验证命令>'`"
-    wait = f"`lybra --workspace-root {rig.gov} run-long wait --task-id <本卡卡号> --name <运行名> --timeout 300`"
-    aud = rendered["auditor"]
-    block = aud[aud.index("- **长验证命令一律 run-long(AIPOS-F179)**"):aud.index("- 裁决:**PASS**")]
-    _show("---- item4 rendered auditor charter (new clauses) ----\n" + block)
-    for needle in (start, wait, "不得因工具时限放弃、不得以子集", "单次工具时限与全量时限句以开工稿为准", '{"run_long": "<运行目录>"}',
-                   "= BLOCK, 写清原因与 `fail_basis: environment`", "不计连败", "**不得写成「执行体声称通过」**", "NOT_RUN"):
-        assert needle in block, needle
-    exe = rendered["executor"]
-    eblock = exe[exe.index("- **长验证命令用 run-long(AIPOS-F179)**"):exe.index("- 你不是审计者")]
-    _show("---- item4 rendered executor charter (new clauses) ----\n" + eblock)
-    assert start in eblock and wait in eblock and "绝不写成通过" in eblock
-    adv = rendered["advisor"]
-    line = next(ln for ln in adv.splitlines() if "**独占资源(AIPOS-F179)**" in ln)
-    _show("---- item4 rendered advisor charter line ----\n" + line + "\n" + next(ln for ln in adv.splitlines() if "audit_blocked" in ln))
-    assert '"resources": ["ios-simulator"]' in line and "audit_blocked" in adv
+    aud, exe = rendered["auditor"], rendered["executor"]
+    for needle in ("超过单次工具时限的命令用 `lybra run-long`", "没跑完的写 NOT_RUN"):
+        assert needle in aud and needle in exe, needle
+    assert "引用执行体的说法要与其报告原文一致" in aud and "**BLOCK** 审计没能完成" in aud
+    # 起 / 等命令的实值只在开工材料(AIPOS-F335), 独占资源字段写法只在出卡命令帮助
+    from test_aipos_f99_audit_runall_baseline import _verify_lines
+
+    lines = _verify_lines(rig.gov, f90.TASK, role="executor")
+    assert f"`lybra --workspace-root {rig.gov} run-long start --task-id {f90.TASK} --name <运行名> --cwd " in lines
+    assert f"`lybra --workspace-root {rig.gov} run-long wait --task-id {f90.TASK} --name <运行名> --timeout 300`" in lines
+    from tools.schema_loader import load_schema
+
+    assert "resources         独占资源名列表" in load_schema("verbs")["cli_help_notes"]["notes"]["zh"]["draft create"]
 

@@ -322,10 +322,12 @@ def test_declarations_single_source() -> None:
 
 
 def test_item4_docs_advisor_charter_commands_readme() -> None:
-    texts = {rel: (REPO_ROOT / rel).read_text(encoding="utf-8") for rel in (
-        "agents/roles/advisor/AGENTS.md", "agents/skills/advisor-commands/SKILL.md", "tools/aipos_cli/README.md")}
-    for rel, text in texts.items():
-        _show(f"[件④] {rel}: --carry-branch × {text.count('--carry-branch')}")
-        assert "--carry-branch" in text and "契约需更正" in text, rel
-    skill = texts["agents/skills/advisor-commands/SKILL.md"]
-    assert "lybra queue supersede --task-id <原卡> --by <新卡> --actor <你的顾问实例> --owner-words \"<Owner原话摘要>\" --carry-branch" in skill
+    readme = (REPO_ROOT / "tools" / "aipos_cli" / "README.md").read_text(encoding="utf-8")
+    assert "--carry-branch" in readme and "契约需更正" in readme
+    skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
+    [row] = [ln for ln in skill.splitlines() if "`lybra queue supersede`" in ln]
+    _show(f"[件④] 手册行: {row}")
+    assert "在途卡的契约写错了" in row and "要接着原分支做加 `--carry-branch`" in row
+    # 承继分支的前提(原工作树提交干净 / 新车道覆盖)归命令帮助(AIPOS-F335)
+    note = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["cli_help_notes"]["notes"]["zh"]["queue supersede"]
+    assert "--carry-branch" in note and "提交干净" in note and "lane.paths" in note

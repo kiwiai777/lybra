@@ -365,17 +365,14 @@ def test_item2_truth_navigator_grep_zero_hits():
 def test_item2_truth_navigator_structure_keys_declared():
     gs = load_schema("config")["governance_structure"]["paths"]
     text = TN.read_text(encoding="utf-8")
-    keys = set(re.findall(r"governance_structure\.paths\.(\w+)", text))
-    keys |= set(re.findall(r"`<(\w+)>", text)) & {"stage_archive", "decision_log_dir", "governance_docs"}
-    print("引用的 governance_structure.paths 键:", sorted(keys))
-    assert {"stage_archive", "decision_log_dir", "governance_docs"} <= keys
-    assert keys <= set(gs), sorted(keys - set(gs))
+    keys = {"stage_archive", "decision_log_dir"}  # AIPOS-F335: 技能只留怎么判断, 目录名取声明键
+    assert all(f"`{key}`" in text for key in keys) and keys <= set(gs), sorted(keys - set(gs))
     # AIPOS-F89 件② M17: 卡编年史改为项目可选声明(project.json paths.foundation_backlog), 治理文档名不再是产品契约(无 files 表)
-    assert "project.json `paths.foundation_backlog`" in text
+    assert "`paths.foundation_backlog`" in text
     pj_paths = load_schema("config")["configuration_sources"]["project_json"]["schema"]["paths"]["schema"]
     assert pj_paths["foundation_backlog"]["optional"] is True and "files" not in gs["governance_docs"]
     # 方法论保留: 四步导航 + 两目录分工判据
-    for anchor in ("① 读 stage_archives 最新一篇", "② 读该篇之后的 decision_log", "③ 文档状态头裁", "④ 仍冲突以时间线后者为准", "两目录分工判据"):
+    for anchor in ("1. 读阶段归档", "2. 读它之后的全部决策记录", "3. 看文档状态头", "4. 仍然冲突, 以时间靠后的决策记录为准", "两个目录各放什么"):
         assert anchor in text, anchor
 
 
@@ -385,7 +382,4 @@ def test_item2_truth_navigator_structure_keys_declared():
 
 def test_item3_advisor_commands_transition_paragraph_single_and_current():
     text = (REPO_ROOT / "agents/skills/advisor-commands/SKILL.md").read_text(encoding="utf-8")
-    paras = [l for l in text.splitlines() if l.startswith("**过渡期")]
-    print("过渡期段:", paras)
-    assert len(paras) == 1
-    assert "过渡期豁免" not in text and "暂保留" not in text and "过渡期保留" not in text
+    assert "过渡期" not in text and "暂保留" not in text  # AIPOS-F335: 手册只写现行做法, 不写沿革

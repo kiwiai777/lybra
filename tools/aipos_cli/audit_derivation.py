@@ -89,51 +89,24 @@ def forensic_delivery_subject(repo_root: Path | None, source_task_id: str,
     return card_delivery_subject(repo_root, source_task_id, {**(fm or {}), "task_id": source_task_id})
 
 
-def render_forensic_anchor(subject: dict[str, Any], *, form: str = "line") -> str:
-    """AIPOS-F210 件②(F208 P0-2): 审计取证锚点的唯一渲染——按被审卡交付主体三态(forensic_delivery_subject)给取证动作:
-    卡分支 = `git diff <基线>...<被审分支>`(禁 checkout 卡分支); 固定候选 = 只读该提交 + 源码送达核 src-verify(无卡分支可 diff);
-    治理根产出清单 = 核交回绑定的 outputs_digest(无卡分支、不涉产品仓)。审计卡正文取证锚点段(form=line)、审计卡 governance_refs
-    锚点(form=ref, 自动派生与手动派审同读 forensic_anchor_ref)两种排版, 措辞一处; 禁在别处拼「基线...卡分支」。"""
+def render_forensic_anchor(subject: dict[str, Any]) -> str:
+    """审计取证的唯一渲染——按被审卡交付主体三态(forensic_delivery_subject)给取证动作: 卡分支 = 看三点差异; 固定候选 = 只读该提交;
+    治理根产出清单 = 核交回绑定的 outputs_digest。禁在别处拼「基线...卡分支」。"""
     from tools.aipos_cli.next_resolver import governance_outputs_kind  # AIPOS-F214 件⑤: kind 值读声明
 
-    if form not in ("line", "ref"):
-        raise ValueError(f"render_forensic_anchor: form={form!r} 不在 ('line', 'ref')")
     kind = subject.get("kind")
     if kind == "candidate":
         sha, source = subject.get("candidate"), subject.get("source")
         if not sha:
             problem = subject.get("problem") or "来源卡 / 候选未声明"
-            return (f"- **交付主体 = 固定候选(卡面不合)**: {problem}; 被审卡不建卡分支, 无分支可 diff; 裁决入口将按固定候选判据拒收, "
-                    "先请顾问修正卡面" if form == "line" else f"交付主体=固定候选(卡面不合: {problem}; 无卡分支, 先请顾问修正卡面)")
-        if form == "line":
-            return (f"- **交付主体 = 固定候选(只读)**: 来源卡 `{source}` 的固定候选 `{sha}`(被审卡不建卡分支, 禁 diff / checkout 卡分支); "
-                    f"只读取证该提交(`git show {sha}`), 源码送达以验证根 src-verify 末行 SRC_OK(送达树 = 候选 tree)为准")
-        return f"交付主体=固定候选 {sha}(来源卡 {source}; 只读取证 git show {sha}, 源码送达核 src-verify SRC_OK; 无卡分支)"
+            return f"- **交付主体 = 固定候选(卡面不合)**: {problem}; 裁决入口会按同一判据拒收, 先请顾问修正卡面"
+        return (f"- **交付主体 = 固定候选(只读)**: 来源卡 `{source}` 的提交 `{sha}`, 没有卡分支; 用 `git show {sha}` 看, "
+                "源码送达以验证根 src-verify 末行 SRC_OK 为准")
     if kind == governance_outputs_kind():
-        digest = subject.get("outputs_digest") or "(交回未绑定: 以开工稿 / 报告必填句给值为准)"
-        if form == "line":
-            return (f"- **交付主体 = 治理根产出清单**: 被审卡只写治理根(无卡分支、不改产品仓, 禁 diff 卡分支); 审计对象 = 交回绑定的产出清单 "
-                    f"outputs_digest `{digest}`; 逐项读 Return frontmatter outputs 所列文件核对内容与 sha256(产品入口按同一清单重算核对)")
-        return f"交付主体=治理根产出清单(outputs_digest={digest}; 逐项核 Return outputs 文件 sha256; 无卡分支)"
-    base, branch = subject["base"], subject["branch"]
-    if form == "line":
-        return f"- **禁 checkout 卡分支**: 用 `git diff {base}...{branch}` 取证(不切换工作区)"
-    return f"禁checkout卡分支(git diff {base}...{branch})"
-
-
-def forensic_anchor_ref(repo_root: Path | None, source_task_id: str, source_metadata: dict[str, Any] | None,
-                        audit_task_id: str) -> str:
-    """AIPOS-A1 大项C + AIPOS-F210 件②: 审计卡 governance_refs 的取证锚点一行(自动派生 build_derived_audit_task 与手动派审
-    board_adapter._build_audit_dispatch_preview 同读; 原两份字面合一)。产品仓 = 被审卡声明的仓(只写治理根 = 不涉及);
-    报告落点 = render_audit_report_location(审计卡 ID 目录)。"""
-    from tools.aipos_cli.next_resolver import governance_outputs_kind  # AIPOS-F214 件⑤: kind 值读声明
-
-    subject = forensic_delivery_subject(repo_root, source_task_id, source_metadata)
-    code_repo = ("不涉及(被审卡只写治理根)" if subject.get("kind") == governance_outputs_kind()
-                 else _resolve_code_repo(repo_root, source_metadata))
-    report_location = render_audit_report_location(repo_root, audit_task_id)
-    return (f"\u2605取证锚点(AIPOS-A1 大项C): 产品仓={code_repo} | {render_forensic_anchor(subject, form='ref')} | "
-            f"报告落点={report_location} | 不存在结论必附pwd+命令+输出")
+        digest = subject.get("outputs_digest") or "(交回未绑定: 以开工材料给值为准)"
+        return (f"- **交付主体 = 治理根产出清单**: 没有卡分支, 不涉及产品仓; 审计对象是交回绑定的 outputs_digest `{digest}`, "
+                "逐项核对交回报告 outputs 所列文件的内容与 sha256")
+    return f"- **看改动**: `git diff {subject['base']}...{subject['branch']}`(不 checkout 卡分支)"
 
 
 def build_forensic_anchor_section(
@@ -159,33 +132,13 @@ def build_forensic_anchor_section(
     subject = forensic_delivery_subject(repo_root, source_task_id, source_metadata)  # AIPOS-F210 件②: 交付主体三态
     code_repo = ("不涉及(被审卡只写治理根)" if subject.get("kind") == governance_outputs_kind()
                  else _resolve_code_repo(repo_root, source_metadata))
-    report_location = render_audit_report_location(
-        repo_root, audit_task_id or derive_audit_task_id(source_task_id, repo_root=None)
-    )
-
-    # AIPOS-F149 件③: main 侧基线查询命令(唯一渲染 post_merge_regression.audit_baseline_command, 章程占位同源); 何时复用 / 何时自跑
-    # 以章程「独立全量基线」为准, 此处只给本卡实值(治理根 + 被审卡产品仓)。治理根不可得(手动派审未给)= 不出此行, 不猜。
-    baseline_line = ""
-    if repo_root is not None:
-        from tools.aipos_cli.post_merge_regression import audit_baseline_command, baseline_state_labels
-
-        repo_arg = code_repo if not code_repo.startswith("<unresolved") else None
-        labels = baseline_state_labels()  # AIPOS-F212 件④: 三态标签唯一声明
-        from tools.aipos_cli.next_resolver import card_base_branch
-        from tools.aipos_cli.post_merge_regression import resolve_audit_sha
-        target_base = subject.get("base") or card_base_branch()
-        baseline_sha = (resolve_audit_sha(repo_root, target_base, repo_arg)[0]
-                        if target_base != card_base_branch() else None)
-        baseline_line = (f"- **{target_base} 侧基线先查记录**: `{audit_baseline_command(repo_root, repo_arg, sha=baseline_sha)}`"
-                         f" (只读; {labels['recorded']} = {target_base} 侧不再自跑, {labels['self_run_required']} = 自跑 {target_base} 侧; 被审分支一侧必须自跑;"
-                         " 细则以审计章程「独立全量基线」为准)\n")
     # AIPOS-F186 件③: 撤换承继卡——差异基线仍为 base_branch, 承继自原卡的提交在 base...卡分支 内一并审(卡面 carried_from 唯一读取口)
     from tools.aipos_cli.next_resolver import card_carried_from
 
     carried = card_carried_from(source_metadata) if subject.get("kind") == "branch" else None
     carried_line = (f"- **撤换承继**: 本卡分支承继自 `{carried['task_id']}` 分支 `{carried['branch']}`@`{carried['tip']}`; "
                     f"差异基线仍为 `{subject['base']}`(上一行三点 diff 含承继提交, 一并审)\n") if carried else ""
-    # AIPOS-F227 件①: 被审卡交付主体为固定候选 = 附「FAIL 时写 fail_scope」说明(唯一渲染 next_resolver.fail_scope_audit_rule, 开工稿同读)
+    # AIPOS-F227 件①: 被审卡交付主体为固定候选 = 附「FAIL 时写 fail_scope」说明(唯一渲染 next_resolver.fail_scope_audit_rule)
     from tools.aipos_cli.next_resolver import fail_scope_audit_rule
 
     fail_scope_line = f"- **FAIL 范围**: {fail_scope_audit_rule()}\n" if subject.get("kind") == "candidate" else ""
@@ -199,19 +152,31 @@ def build_forensic_anchor_section(
     from tools.aipos_cli.risk_tier import render_risk_tier_anchor_line
 
     risk_tier_line = render_risk_tier_anchor_line(repo_root, source_metadata)
+    gap_line = _missing_requirements_line(repo_root, source_task_id, source_metadata)
     return (
-        "\n## 取证锚点(AIPOS-A1 大项C: 默认注入, 路径来自注册表)\n\n"
-        f"- **产品仓绝对路径**: `{code_repo}` (被审卡 lane.repo → project.json repos/code_repo, 禁写死)\n"
-        f"{render_forensic_anchor(subject, form='line')}\n"
+        "\n## 取证锚点\n\n"
+        f"- **产品仓**: `{code_repo}`\n"
+        f"{render_forensic_anchor(subject)}\n"
         f"{risk_tier_line}"
         f"{fail_scope_line}"
         f"{reuse_line}"
         f"{carried_line}"
-        f"- **报告落点绝对路径**: `{report_location}` (治理根 verdict_root/<审计卡ID>/, 声明渲染; 禁落被审卡目录、禁落产品仓)\n"
-        f"{baseline_line}"
-        "- **不存在结论必须附**: `pwd` + 命令 + 输出(三条缺一即无效证据)\n"
+        f"{gap_line}"
+        "- 说某样东西不存在时, 附上所在目录、命令和输出\n"
     ) + _runtime_evidence_section(audit_metadata, source_metadata, repo_root=repo_root, source_task_id=source_task_id,
                                   audit_task_id=audit_task_id or derive_audit_task_id(source_task_id, repo_root=None))
+
+
+def _missing_requirements_line(repo_root: Path | None, source_task_id: str, source_metadata: dict[str, Any] | None) -> str:
+    """AIPOS-F335: 执行报告没有说明的编号要求, 在审计卡上点名(没有编号要求 / 已全部说明 / 报告还不在盘 = 空串)。"""
+    from tools.aipos_cli.card_requirements import report_gap, requirement_ids, text
+    from tools.aipos_cli.next_resolver import card_report_path
+
+    if repo_root is None or not requirement_ids(source_metadata):
+        return ""
+    report = Path(card_report_path(Path(repo_root), source_task_id, source_metadata or {}))
+    missing = report_gap(Path(repo_root), source_task_id, source_metadata or {}, report) if report.is_file() else []
+    return f"- **{text('audit_missing', 'zh', ids='、'.join(missing))}**\n" if missing else ""
 
 
 def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_metadata: dict[str, Any] | None, *,
@@ -227,7 +192,7 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
     try:
         requirement = runtime_evidence_requirement(audit_metadata, source_metadata)
     except RuntimeEvidenceDeclarationError as exc:
-        return f"\n## 独立运行证据要求(AIPOS-F162)\n\n- 卡面声明不合: {exc}; 由你自选等效命令独立核验并写进「独立运行证据」节\n"
+        return f"\n## 独立运行证据要求\n\n- 卡面声明不合: {exc}; 由你自选等效命令独立核验并写进「独立运行证据」节\n"
     if not requirement:
         return ""
     steps: list[str] = []
@@ -251,9 +216,9 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
             steps = render_candidate_evidence_steps(repo_root, audit_task_id=audit_task_id, audit_instance=instance,
                                                     reviewed_task_id=source_task_id, reviewed_fm=source_metadata, requirement=requirement)
         elif candidate is not None:
-            steps = ["### 验证卡运行证据步骤(AIPOS-F199): 治理根未给, 步骤以开工稿为准(lybra kickoff --task-id <审计卡>)"]
+            steps = ["### 验证卡运行证据步骤: 治理根未给, 步骤以开工稿为准(lybra kickoff --task-id <审计卡>)"]
     except (CandidateSubjectError, ValueError, OSError) as exc:
-        steps = [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
+        steps = [f"### 验证卡运行证据步骤: 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
     return render_runtime_evidence_requirement(requirement, candidate_steps=steps or None)
 
 
@@ -322,12 +287,9 @@ def build_gate_territory_discipline_section(
     )
 
 
-def zero_gate_report_sentence(report_location: str, reviewed_task_id: str | None = None,
-                              governance_root: Path | None = None, audit_task_id: str | None = None) -> str:
-    """AIPOS-F80 件①: 零门审计卡的落点句(唯一措辞)。落点值只接 render_audit_report_location 的输出。
-    AIPOS-F93 件①: 句内带报告必填 frontmatter(声明 artifact_ingest.verdict 单源渲染 report_frontmatter_clause), F92R 缺 commit_sha 被拒的病根。"""
-    return (f"报告写到 `{report_location}`; {report_frontmatter_clause(reviewed_task_id, governance_root, audit_task_id)}; "
-            "写完即止, 认领与裁决提交由驱动方完成。")
+def zero_gate_report_sentence(report_location: str) -> str:
+    """审计卡的报告落点句(唯一措辞; 值只接 render_audit_report_location 的输出)。必填字段与取值带被审 tip, 只由开工材料给出。"""
+    return f"写到 `{report_location}`, 必填字段与取值见开工材料"
 
 
 def report_frontmatter_clause(reviewed_task_id: str | None, governance_root: Path | None = None,
@@ -351,52 +313,35 @@ def report_frontmatter_clause(reviewed_task_id: str | None, governance_root: Pat
     return render_report_frontmatter_clause(contract)
 
 
-def build_zero_gate_delivery_section(
-    source_task_id: str,
-    repo_root: Path | None = None,
-    *,
-    audit_task_id: str | None = None,
-) -> str:
-    """AIPOS-F80 件①: 零门审计卡的交付纪律节(取代门领地纪律 + 提交配方节; 判据 = draft_writer.card_carries_gate_contract_section)。
-
-    审计体零门(Owner 09-06, 与执行卡 F73C 同口径): 只写报告, 不连门、不调门动词、不写队列/记录区;
-    落点句出自 render_audit_report_location(F66B 件③ 单源)。
-    """
-    report_location = render_audit_report_location(
-        repo_root, audit_task_id or derive_audit_task_id(source_task_id, repo_root=None)
-    )
-    return (
-        "\n## 交付纪律(AIPOS-F80 件①: 审计体零门)\n\n"
-        f"- {zero_gate_report_sentence(report_location, source_task_id, repo_root, audit_task_id)}\n"
-        "- 你不连门、不读凭据、不调任何门动词; 队列与记录区是门领地, 只读不写(裁决由驱动方经门落盘)。\n"
-    )
-
-
 _GATE_TERRITORY_SECTION_RE = r"\n?## 门领地纪律.*?(?=\n## |\Z)"
 _REPORT_LOCATION_LINE_RE = r"^- \*\*报告落位\*\*:.*$"
 
 
-def zero_gate_audit_body(body: str, governance_root: Path | None, audit_task_id: str,
-                         reviewed_task_id: str | None = None) -> str:
-    """AIPOS-F80 件①: 存量派生审计卡正文零门收口(regen 入口用; 与新派生同一组函数)。
-
-    删「门领地纪律」节(门动词提交配方)、把「报告落位」行换成零门落点句、缺则补交付纪律节;
-    「认领与交回」节由调用方按同一判据删除。幂等。
-    """
+def zero_gate_audit_body(body: str, governance_root: Path | None, audit_task_id: str) -> str:
+    """AIPOS-F80 件①: 存量派生审计卡正文零门收口(regen 入口用): 删「门领地纪律」节与旧「交付纪律」节, 「报告落位」行换成现行落点句。幂等。"""
     import re
 
-    report_location = render_audit_report_location(governance_root, audit_task_id)
     out = re.sub(_GATE_TERRITORY_SECTION_RE, "", body, flags=re.DOTALL)
-    out = re.sub(
+    out = re.sub(r"\n?## 交付纪律\(AIPOS-F80.*?(?=\n## |\Z)", "", out, flags=re.DOTALL)
+    return re.sub(
         _REPORT_LOCATION_LINE_RE,
-        lambda _m: f"- **报告落位**:{zero_gate_report_sentence(report_location, reviewed_task_id, governance_root, audit_task_id)}",
+        lambda _m: f"- **报告落位**:{zero_gate_report_sentence(render_audit_report_location(governance_root, audit_task_id))}",
         out,
         flags=re.MULTILINE,
     )
-    if "## 交付纪律(AIPOS-F80" not in out:
-        out = out.rstrip() + "\n" + build_zero_gate_delivery_section(reviewed_task_id or "", governance_root,
-                                                                      audit_task_id=audit_task_id)
-    return out
+
+
+def audit_instructions(reviewed_card: str, report_line: str) -> str:
+    """审计卡「怎么判」节(自动派生与手动派审同一份)。职责与红线在章程, 不在此重复。"""
+    from tools.aipos_cli.gate_policy import audit_basis_rule
+
+    return (
+        "## 怎么判\n"
+        f"- **准绳 = 原执行卡全文**(`{reviewed_card}`)和它的编号要求, 一条不漏。\n"
+        "- **两条底线**: 产物起得来(能运行、能打开); 产物可用(满足原卡验收)。任一不过 = FAIL。\n"
+        f"- **判定口径**:{audit_basis_rule()}。\n"
+        f"{report_line}\n"
+    )
 
 
 def _find_selector_pairs(optional_params: list[str]) -> list[tuple[str, str, str]]:
@@ -789,9 +734,9 @@ def build_derived_audit_task(
     
     # AIPOS-A1 大项C + F78C: 注入取证锚点到 governance_refs(产品仓 = 被审卡声明的仓)
     # AIPOS-F66B 件③: 报告落点 = 审计卡 ID 目录, 与正文两段同一渲染函数(禁写死被审卡目录)
-    # AIPOS-F210 件②: 锚点一行 = forensic_anchor_ref(与手动派审同一函数, 交付主体三态)
+    # AIPOS-F335: 取证锚点只在正文写一次; governance_refs 只追加复审说理
     report_location = render_audit_report_location(repo_root, audit_task_id)
-    forensic_anchors = [forensic_anchor_ref(repo_root, source_task_id, source_metadata, audit_task_id)]
+    forensic_anchors: list[str] = []
     # AIPOS-F219 件②(F218R F-1): 复审说理按交付主体措辞——非卡分支主体(固定候选 / 治理根产出, verdict_staleness 结果带 subject)读
     # transitions nodes.N4.non_branch_rework.by_subject.<kind>.reaudit_ref / reaudit_note(占位值唯一构建 next_resolver.non_branch_stale_texts);
     # 卡分支主体措辞不变
@@ -835,8 +780,8 @@ def build_derived_audit_task(
             f"{str(stale.get('verdict_commit_sha') or '')[:12]}, 卡分支 {stale.get('branch')} 已前进到 {str(stale.get('tip') or '')[:12]} "
             f"(产物已变化, finalize F70 拒); 本轮准绳不变(原卡全文), 审的是新 tip 的整卡产物; 上一轮已结案, 其裁决留作旧 commit 的历史事实"
         )
-    existing_governance_refs = list(audit_metadata.get("governance_refs") or [])
-    audit_metadata["governance_refs"] = existing_governance_refs + forensic_anchors
+    if forensic_anchors:
+        audit_metadata["governance_refs"] = [*(audit_metadata.get("governance_refs") or []), *forensic_anchors]
     
     # AIPOS-F80 件①: 「带不带认领与交回节 / 门动词配方」唯一判据(与执行卡同口径, manual_gate_mode 项目例外)
     from tools.aipos_cli.draft_writer import card_carries_gate_contract_section
@@ -846,7 +791,7 @@ def build_derived_audit_task(
         report_line = (f"- **报告落位**:`{report_location}`(审计报告归审计卡 ID 目录; 裁决记录由门落 records/, 不是你的落点);"
                        f" {report_frontmatter_clause(source_task_id, repo_root, audit_task_id)}。")
     else:
-        report_line = f"- **报告落位**:{zero_gate_report_sentence(report_location, source_task_id, repo_root, audit_task_id)}"
+        report_line = f"- **报告落位**:{zero_gate_report_sentence(report_location)}"
 
     # Build body (mechanical signpost) — AIPOS-338 S2: fixed audit instructions
     artifact_list = "\n".join(f"- `{ref}`" for ref in artifact_refs) if artifact_refs else "- (see return record)"
@@ -872,8 +817,6 @@ def build_derived_audit_task(
         )
     if rejection_reaudit is not None:
         reaudit_note = rejection_reaudit[1] + reaudit_note
-    from tools.aipos_cli.gate_policy import audit_basis_rule
-
     audit_body = f"""## Audit Subject
 Independent audit of task `{source_task_id}`.
 {reaudit_note}
@@ -884,26 +827,14 @@ Independent audit of task `{source_task_id}`.
 ## Delivery Artifacts
 {artifact_list}
 
-## Audit Instructions (准绳与取证)
-- **准绳 = 原执行卡全文**(`{source_path}`):验收断言与红线以原卡为准,执行体自述只作线索,不作准绳。
-- **独立取证**:不采纳执行体自报结论;逐条核验原卡验收断言,附可复核证据(命令 + 输出摘录)。
-- **两条底线断言(AIPOS-314,必判)**:
-  1. **起得来**:产物能拉起/运行(代码能 import 或起服务;命令能跑通)。
-  2. **产物可用**:产物满足原卡验收断言(不是"看起来对",是"断言过")。
-  两条任一不过 → FAIL。
-- **判定口径**:{audit_basis_rule()}。
-{report_line}
-- **如实报**:失败如实报,禁止“应该没问题”。
 """
+    audit_body += audit_instructions(source_path, report_line)
     # AIPOS-A1 大项C: 注入取证锚点段(路径来自注册表, 禁写死)
     audit_body += build_forensic_anchor_section(source_task_id, repo_root, source_metadata, audit_task_id=audit_task_id)
 
-    # AIPOS-F12 大项D: 注入门领地纪律 + 精确提交配方(值来自声明)——仅 manual_gate_mode 项目(F80 件①);
-    # 零门卡面 = 交付纪律节(报告写到落点即止, 认领与裁决提交由驱动方完成)。
+    # AIPOS-F12 大项D: 注入门领地纪律 + 精确提交配方(值来自声明)——仅 manual_gate_mode 项目(F80 件①)
     if gate_mode:
         audit_body += build_gate_territory_discipline_section(source_task_id, repo_root, audit_task_id=audit_task_id)
-    else:
-        audit_body += build_zero_gate_delivery_section(source_task_id, repo_root, audit_task_id=audit_task_id)
 
     if branch_id == "code_with_deploy":
         audit_body += (

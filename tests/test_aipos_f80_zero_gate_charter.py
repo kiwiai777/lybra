@@ -120,15 +120,15 @@ def test_item1_derived_audit_card_zero_gate_lybra_shape(tmp_path, monkeypatch):
     assert "【认领与交回】" not in body
     assert GATE_VERBS_RE.findall(body) == []
     assert "门领地纪律" not in body and "精确提交配方" not in body and "owner_confirmation_token" not in body
-    sentence = ad.zero_gate_report_sentence(expected, "F80-S1")  # AIPOS-F93 件①: 句内带报告必填字段(声明单源)
-    assert sentence.startswith(f"报告写到 `{expected}`; 报告 frontmatter 必填: ") and sentence.endswith("写完即止, 认领与裁决提交由驱动方完成。")
+    sentence = ad.zero_gate_report_sentence(expected)
+    assert sentence == f"写到 `{expected}`, 必填字段与取值见开工材料"  # AIPOS-F335: 必填字段只在开工材料说一次
     assert f"- **报告落位**:{sentence}" in body
-    assert f"## 交付纪律(AIPOS-F80 件①: 审计体零门)\n\n- {sentence}" in body
+    assert body.count(expected) == 1
     # frontmatter 取证锚点亦同一落点, 且整卡(含 frontmatter)零门动词
     from tools.aipos_cli.queue_mutation import render_task_markdown
 
     card = render_task_markdown(spec["metadata"], body)
-    assert GATE_VERBS_RE.findall(card) == [] and f"报告落点={expected}" in card
+    assert GATE_VERBS_RE.findall(card) == []
     print("\n----- F80 靶场派生审计卡(lybra 形, 全文) -----\n" + card)
 
 
@@ -198,7 +198,7 @@ def test_item1_no_second_criterion_and_no_silent_swallow():
     assert ad_calls["card_carries_gate_contract_section"] == ["build_derived_audit_task"]
     # 本卡触及的函数内无「except Exception(或裸 except): pass」(fail-closed; 存量他函数不在本卡车道判据内)
     touched = {
-        "tools/aipos_cli/audit_derivation.py": {"build_derived_audit_task", "build_zero_gate_delivery_section", "zero_gate_audit_body", "zero_gate_report_sentence"},
+        "tools/aipos_cli/audit_derivation.py": {"build_derived_audit_task", "audit_instructions", "zero_gate_audit_body", "zero_gate_report_sentence"},
         "tools/aipos_cli/draft_writer.py": {"card_carries_gate_contract_section", "_manual_gate_mode", "_append_gate_contract_section"},
         "tools/aipos_cli/charter_render.py": {"charter_render_context", "render_charter", "_substitute"},
     }
@@ -244,9 +244,9 @@ def test_item1_regen_strips_gate_sections_from_stored_audit_card(tmp_path, monke
     expected = str(gov / "task_cards" / "F80-R1R" / "RETURN.md")
     assert "【认领与交回】" not in new_body and "门领地纪律" not in new_body
     assert GATE_VERBS_RE.findall(new_body) == []
-    assert f"- **报告落位**:{ad.zero_gate_report_sentence(expected, 'F80-R1')}" in new_body  # AIPOS-F93 件①: 带必填字段
-    assert "交付纪律(AIPOS-F80 件①: 审计体零门)" in new_body
-    assert ad.zero_gate_audit_body(new_body, gov, "F80-R1R", "F80-R1") == new_body  # 幂等
+    assert f"- **报告落位**:{ad.zero_gate_report_sentence(expected)}" in new_body
+    assert "交付纪律" not in new_body
+    assert ad.zero_gate_audit_body(new_body, gov, "F80-R1R") == new_body  # 幂等
     assert card_path.read_bytes() == before  # dry_run 零写入
     _meta, _b, _w = parse_markdown_frontmatter(before.decode("utf-8"))
     assert _meta["task_id"] == "F80-R1R"
@@ -302,17 +302,14 @@ def test_item2_render_three_masters_two_contexts(tmp_path, monkeypatch, shape):
             assert "chris-huibojin" not in rendered and "kiwi-mac" not in rendered
         assert str(gov) in rendered and f"`{project}` 项目的" in rendered
         if role == "executor":
-            assert f"`{ctx['return_root']}/<卡号>/RETURN.md`" in rendered
+            assert f"`{ctx['return_root']}/<卡ID>/RETURN.md`" in rendered
             assert ctx["return_root"].startswith(str(gov))
         if role == "auditor":
-            assert f"`{ctx['verdict_root']}/<审计卡号>/RETURN.md`" in rendered
+            assert f"`{ctx['verdict_root']}/<审计卡ID>/" in rendered
             assert ctx["verdict_root"].startswith(str(gov))
             assert f"{ctx['code_repo']}/task_cards" not in rendered  # 根因: 报告落点不再指产品仓
         if role == "advisor":
-            # AIPOS-F136 件③: 章程里原 `audit dispatch --auditor-instance` / `roles enroll --project --machine` 是不可解析的旧写法(已改),
-            # 实例 / 机器占位改在「本项目角色实例」行与信封预演命令里渲染
-            assert f"审计体 `{ctx['auditor_instance']}`" in rendered and f"本机 `{machine}`" in rendered
-            assert f"--agent-or-role {ctx['executor_instance']}" in rendered
+            assert f"审计体 `{ctx['auditor_instance']}`" in rendered and f"执行体 `{ctx['executor_instance']}`" in rendered
         print(f"\n----- F80 {shape} 形渲染 {role}(母本段, 前 40 行) -----\n" + "\n".join(rendered.splitlines()[:40]))
 
 

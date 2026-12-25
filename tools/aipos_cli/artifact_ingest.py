@@ -860,16 +860,6 @@ def credential_guard_fingerprint(decl: dict[str, Any] | None = None) -> str:
     return hashlib.sha256(json.dumps(basis, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
-def credential_charter_rule() -> str:
-    """AIPOS-F242 件④: 执行 / 审计章程「报告不写明文凭据」事前提示(章程占位 {{credential_rule}}, charter_render 唯一调用)。文案唯一声明
-    transitions artifact_ingest.credential_guard.texts.charter_rule(与入门判据同节); 声明缺本节 = 明确文字(不查, 不留空占位)。
-    声明坏 = SchemaLoadError(fail-closed, 章程不渲染半截)。"""
-    decl = credential_guard_declaration()
-    if decl is None:
-        return "(本产品未声明产物凭据判据 transitions artifact_ingest.credential_guard; 报告与产物仍不得写明文凭据)"
-    return str(decl["texts"]["charter_rule"])
-
-
 def _credential_text(path: Path, scan: dict[str, Any]) -> str | None:
     """可扫的文本内容(普通文件, 不跟软链; 前 sniff_bytes 字节无 NUL; 只读前 max_scan_bytes 字节)。不是文本 / 读不出 = None。"""
     try:
@@ -3117,7 +3107,7 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
     heading = str(decl["section_heading"])
     if candidate_steps:
         cand = runtime_evidence_candidate_declaration()
-        lines = ["", "## 独立运行证据要求(AIPOS-F162: 裁决入口硬门; AIPOS-F199: 固定候选卡绑定审计自己的验证根 run)", "",
+        lines = ["", "## 独立运行证据要求(固定候选卡: 绑定审计自己的验证根 run)", "",
                  f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
                  f"({decl['rejection_category']}), loop 让你补做",
                  "- 独立核验 = 在**你自己的验证根 run**(审计卡声明的 run, 不是执行实例的 run)重跑下列命令; 只核执行体原件 hash/退出码不算; "
@@ -3131,7 +3121,7 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
                  f'"{keys["path"]}": "<日志绝对路径>", "{keys["sha256"]}": "<sha256>"' + "}]",
                  "```", ""]
         return "\n".join(lines)
-    lines = ["", "## 独立运行证据要求(AIPOS-F162: 裁决入口硬门)", "",
+    lines = ["", "## 独立运行证据要求", "",
              f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
              f"({decl['rejection_category']}), loop 让你补做",
              "- 独立核验 = 在**你自己的审计分配工作树**重跑下列命令; 只核执行体原件 hash/退出码不算; 环境暂时不可用给 BLOCK 并写 `fail_basis: environment`(产品自动重试)",
@@ -3515,6 +3505,10 @@ def ingest_task_artifact(
               for line in lines]
     check = validate_task_artifact(task_id, root, frontmatter_overrides=preview_overrides)
     check.setdefault("gate_warnings", []).extend(layout)
+    if check["ok"] and check["kind"] in ("return", "verdict"):
+        from tools.aipos_cli.card_requirements import gap_notice
+
+        check["gate_warnings"].extend(gap_notice(root, task_id, check["path"]))
     result: dict[str, Any] = {
         "task_id": task_id, "kind": check["kind"], "ok": False, "exit_code": check["exit_code"],
         "category": check["category"], "reasons": list(check["reasons"]), "command": "", "path": check["path"],

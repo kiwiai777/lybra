@@ -204,7 +204,7 @@ def test_item1_dry_run_then_confirm_relocates_and_lands(wrig):
     manifest = wrig.new.parent / "_distributed" / ".version-auditor"
     _show(f"[①] 新落点 sync 稳态预演: plan={steady['plan']} would_prune={steady['would_prune']} 清单={manifest} 在={manifest.is_file()}")
     assert steady["plan"] == [] and steady["would_prune"] == [] and manifest.is_file()
-    assert f"`{wrig.new}`" in (wrig.new / "AGENTS.md").read_text(encoding="utf-8")
+    assert "lybra:charter-render" in (wrig.new / "AGENTS.md").read_text(encoding="utf-8")  # AIPOS-F335: 章程不再写工位目录
     assert all((wrig.new / ".pi" / "skills" / name).resolve().is_dir() for name in os.listdir(wrig.new / ".pi" / "skills"))
     assert "sync 稳态预演: plan=[] would_prune=[]" in out
     # check-workstation / enroll-where 指向新落点
@@ -346,7 +346,7 @@ def test_item3_rollback_dry_run_then_confirm(wrig):
     _show(f"[③] 接入日志末行: {last}")
     assert "relocation=rollback" in last and f"relocated_from={wrig.new} workstation={wrig.ws}" in last
     assert f"项目配置落账 {RELOCATE} {PROJECT}" in _git(wrig.hroot, "log", "-1", "--format=%B")
-    assert f"`{wrig.ws}`" in (wrig.ws / "AGENTS.md").read_text(encoding="utf-8")  # 章程按旧落点重渲染
+    assert "lybra:charter-render" in (wrig.ws / "AGENTS.md").read_text(encoding="utf-8")  # 章程随回滚重新落盘
     # 再迁一次: 新落点只含本实例退役指针 = 可作落点
     rc, out, err = _relocate(wrig, "--to", wrig.new, "--confirm", "--actor", ADVISOR)
     _show(f"[③] 回滚后再迁 rc={rc}: {out.splitlines()[1] if out else err}")
@@ -418,5 +418,5 @@ def test_item5_single_source_and_docs():
     assert RELOCATE in verbs["verbs"]["lybra_governance_commit"]["post_write_landing"]["commands"]["project_writers"]["subcommands"]
     skill = (REPO_ROOT / "agents/skills/advisor-commands/SKILL.md").read_text(encoding="utf-8")
     docs = (REPO_ROOT / "docs/mcp-agent-setup.md").read_text(encoding="utf-8")
-    assert f"lybra project {RELOCATE}" in skill and "--rollback" in skill
+    assert f"lybra project {RELOCATE}" in skill and "--rollback" in _cli("project", RELOCATE, "--help")[1]  # 参数归命令帮助(AIPOS-F335)
     assert f"lybra project {RELOCATE}" in docs and "--rollback" in docs

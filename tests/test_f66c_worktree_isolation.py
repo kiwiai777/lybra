@@ -15,24 +15,16 @@ from pathlib import Path
 
 
 def test_charter_contains_git_isolation_rule():
-    """验证所有角色章程包含 git 隔离纪律条款。"""
-    repo = Path(__file__).resolve().parents[1]
-    roles = ["executor", "auditor", "advisor"]
-    
-    for role in roles:
-        charter = repo / "agents" / "roles" / role / "AGENTS.md"
-        assert charter.exists(), f"Charter not found: {charter}"
-        
-        content = charter.read_text(encoding="utf-8")
-        # 检查包含 git 隔离纪律
-        assert "工位仓 git 隔离纪律" in content or "工位仓 git 隔离" in content, \
-            f"{role} charter missing git isolation discipline"
-        assert "禁 `git stash`" in content or "禁 git stash" in content, \
-            f"{role} charter missing git stash prohibition"
-        assert "禁 `git pull --rebase`" in content or "禁 git pull --rebase" in content, \
-            f"{role} charter missing git pull --rebase prohibition"
-        assert "AIPOS-F66C" in content, \
-            f"{role} charter missing F66C reference"
+    """各角色章程的红线(roles.schema rule_registry 渲染)都含共用仓 git 纪律。"""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools.aipos_cli.rule_registry import render_red_lines
+
+    for role in ["executor", "auditor", "advisor"]:
+        lines = render_red_lines(role, "zh")
+        for word in ("`git stash`", "`git pull --rebase`", "`git add -A`"):
+            assert word in lines, f"{role} 红线缺 {word}"
 
 
 def test_worktree_isolation_fixture():

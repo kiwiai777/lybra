@@ -104,20 +104,18 @@ def test_item1_five_places_render_one_declaration_and_follow_a_change(tmp_path, 
     assert _claim_audit(gov)["wrote"] and _claim_exec(gov)["wrote"]
     tree = _git(repo, "rev-parse", f"{tip}^{{tree}}")
 
-    # (a) 派生审计卡报告落点句(派生入口 build_derived_audit_task, 落点句 zero_gate_report_sentence)
+    # (a) AIPOS-F335: 必填字段只由开工材料给一次, 审计卡正文只写落点并指向开工材料
     reviewed_fm = nr._read_frontmatter(queue_root_for(gov) / "claimed" / f"{REVIEWED.lower()}.md")
     derived = build_derived_audit_task(source_task_id=REVIEWED, source_metadata=reviewed_fm, source_path="x.md",
                                        return_record_ref="r", artifact_refs=[], repo_root=gov)
     line_a = next(ln for ln in derived["body"].splitlines() if ln.startswith("- **报告落位**"))
     _show("[①(a)·派生审计卡落点句] " + line_a)
-    assert _clause("verdict", REVIEWED) in line_a and f"`{PROBE['verdict']}`" in line_a
+    assert line_a.endswith("必填字段与取值见开工材料") and PROBE["verdict"] not in derived["body"]
 
     # (b) 执行卡报告落点句(机器区纪律段)
     exec_fm = nr._read_frontmatter(queue_root_for(gov) / "claimed" / f"{EXEC_TASK.lower()}.md")
     discipline = derive_machine_zone_纪律段(EXEC_TASK, exec_fm, governance_root=gov)
-    line_b = next(ln for ln in discipline.splitlines() if ln.startswith("- **报告必填**"))
-    _show("[①(b)·执行卡纪律段] " + line_b)
-    assert _clause("return", EXEC_TASK) in line_b and f"`{PROBE['return']}`" in line_b
+    assert PROBE["return"] not in discipline and "报告必填" not in discipline  # 同上: 卡面不再抄
 
     # (c) my-tasks next_card.report_required_frontmatter(执行卡 / 审计卡; 审计卡带被审 tip/tree 实值)
     outputs = {}
@@ -160,15 +158,13 @@ def test_item1_five_places_render_one_declaration_and_follow_a_change(tmp_path, 
         _show(f"[①(d)·认领模板 {task_id}] {skeleton.name} frontmatter 键 = {keys}")
         assert keys == declared[kind] and all(nr._is_placeholder_value(v) for v in meta.values())
 
-    # (e) 章程报告节(executor / auditor 母本渲染)
-    for role, prefix, kind in (("executor", "exec", "return"), ("auditor", "audit", "verdict")):
+    # (e) 章程不列字段清单(只指向开工材料)
+    for role, prefix in (("executor", "exec"), ("auditor", "audit")):
         harness = tmp_path / "pi" / f"lybra-{role}"
         harness.mkdir(parents=True)
         ctx = charter_render_context(charter_gov, identity=_identity(harness, role, f"{prefix}.lybra.hostl", "lybra"))
         rendered = render_charter((REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8"), ctx)
-        line_e = next(ln for ln in rendered.splitlines() if "报告 frontmatter 必填" in ln)
-        _show(f"[①(e)·{role} 章程] " + line_e.strip())
-        assert _clause(kind, None) in line_e and f"`{PROBE[kind]}`" in line_e
+        assert "报告必填字段" in rendered and not any(f"`{key}`" in rendered for key in PROBE.values()), role
 
     # card render(三 harness 同一模型)亦随声明
     assert f"`{PROBE['return']}`" in render_card(EXEC_TASK, gov, harness="pi")["files"]["stdout"]

@@ -380,9 +380,8 @@ def test_item3_docs_enroll_deliver_and_advisor_commands():
     _show(f"[件③·agents/ git grep -nE {pattern!r}] rc={hits.returncode} 命中={hits.stdout.strip() or 0}")
     assert hits.returncode == 1 and hits.stdout == ""
     skill = (REPO_ROOT / "agents/skills/advisor-commands/SKILL.md").read_text(encoding="utf-8")
-    for needle in ("advisor_fix", "wait_timeout", "lybra queue rework --task-id <卡ID> --actor <你的顾问实例>", "--confirm",
-                   "等返工交回", "draft publish --path 5_tasks/drafts/<卡ID小写>.md --actor <你的顾问实例>", "card_done_take_next",
-                   "lybra next --actor <你的顾问实例>", "enroll-deliver", "--actor <你的顾问实例> --owner-authorization-ref <信封ID>"):
+    # AIPOS-F335: 手册只写什么情况用哪条命令, 参数写法归 --help(下方逐条解析)
+    for needle in ("`advisor_fix`", "`card_done_take_next`", "lybra queue rework", "lybra draft publish", "lybra next", "lybra roles enroll-deliver", "--confirm"):
         assert needle in skill, needle
     assert "python3 -m tools.aipos_cli.enroll_deliver" not in skill  # 旧转发入口示例退役, 以 CLI 为准
     from tools.aipos_cli.aipos_cli import build_parser

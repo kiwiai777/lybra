@@ -173,7 +173,7 @@ def test_item1_item2_env_card_run_start_by_source_repo_delivery_and_kickoff(erig
     # 绑定后: 开工提示(尚无 run)= 绑定行, 候选仓 = 来源卡仓 web6, run-start 命令带卡面候选
     kick1 = _kickoff(gov, ENV)
     _show(f"---- 件① 绑定后开工提示(有声明, 未铸 run)----\n{kick1}\n------------------------------")
-    assert "本卡绑定固定候选(AIPOS-F205" in kick1 and f"来源卡 {SRC2}" in kick1 and f"`{erig.web6}`" in kick1
+    assert "本卡绑定固定候选(卡面 validation_source_task" in kick1 and f"来源卡 {SRC2}" in kick1 and f"`{erig.web6}`" in kick1
     assert "只写本卡验证根本活动 run 目录" in kick1 and "frontmatter outputs" in kick1 and "产物落点: 只写治理根" in kick1
     assert f"run-start --id {decl} --candidate {erig.web6_candidate}" in kick1
 

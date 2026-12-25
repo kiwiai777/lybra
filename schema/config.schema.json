@@ -2215,7 +2215,7 @@
         "excluded_manifest_name": "code-files-excluded.json",
         "manifest_kind": "code_files_excluded",
         "texts": {
-          "rule": "报告落点 {slot}(含子目录)内不得放代码文件(扩展名 {extensions}; 来源 config.schema code_files_blacklist, 治理仓零代码文件): 有则交回 / 审计报告入门即拒。脚本 / 驱动程序放卡工作树或草稿目录, 不进报告落点; 确需作证据 = 改存为 <名>.<扩展>.txt(如 run.py → run.py.txt), 并在报告写明来源与 sha256。",
+          "rule": "{slot}(含子目录)不放代码文件({extensions}): 脚本放草稿目录; 要作证据就改存 `<名>.<扩展>.txt` 并写来源与 sha256。",
           "ingest_reason": "{category}: 报告落点 {slot} 内有 {count} 个代码文件(扩展名 ∈ config.schema code_files_blacklist: {extensions}; 治理仓零代码文件, 结案后 N6 落账会被提交门 B① 拒): {files}。修法: ① 脚本 / 驱动程序移出报告落点, 放卡工作树或草稿目录; ② 确需作证据 = 改存为 <名>.<扩展>.txt(如 run.py → run.py.txt), 并在报告写明来源与 sha256。改好后用原命令续跑 loop(重新入门)",
           "n6_excluded_line": "已排除 {count} 个代码文件(产物槽内, 不入库、原文件留盘), 清单已入库: {manifests}",
           "n6_dry_run_line": "将排除 {count} 个代码文件(产物槽内, 不入库、原文件留盘), 清单将写入: {manifests} —— {files}",

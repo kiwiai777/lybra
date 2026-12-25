@@ -317,7 +317,7 @@ def test_item4_sync_renders_each_local_session(tmp_path, monkeypatch):
         skills = sorted(p.name for p in (d / ".claude" / "skills").iterdir())
         others = [o for o in dirs if o != inst]
         _show(f"[{inst}] 章程 {d / '.claude/rules/lybra-advisor.md'} 实例行: "
-              f"{next(ln for ln in charter.splitlines() if '- 项目:' in ln)}; 技能 {skills}")
+              f"{next(ln for ln in charter.splitlines() if '实例 `' in ln)[:80]}; 技能 {skills}")
         assert f"实例 `{inst}`" in charter and not any(f"实例 `{o}`" in charter for o in others), "章程按实例区分"
         assert skills, "技能件落该会话目录"
     assert {r for _n, r in _FakeGate.calls} == {"advisor", "advisor-lantu", "advisor-ota"}, "各实例以各自凭据(各自角色)取件"

@@ -186,7 +186,7 @@ def test_item2_query_by_run_and_refusals(rig):
     _show(f"[件② 快照被改] exit {rc}: {err.strip()}")
     assert rc == 1 and out == "" and "VR_HELPER_SNAPSHOT_INVALID" in err and "被改" in err and "重新 run-start" in err
     rc, brief, _ = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定(AIPOS-F203)" in ln)
+    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定" in ln)
     _show(f"[件② 快照被改时开工稿] {pin}")
     assert "快照不可用" in pin and "停线报告" in pin
     snapshot.unlink()
@@ -227,7 +227,7 @@ def test_item3_legacy_run_without_snapshot(rig):
     _show(f"---- 件③ 旧 run list ----\n{listing}")
     assert "helper 未固定(旧 run, run-start 早于 AIPOS-F203: 取用按当前部署版)" in listing
     rc, brief, _ = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定(AIPOS-F203)" in ln)
+    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定" in ln)
     _show(f"[件③ 旧 run 开工稿] {pin}")
     assert "旧 run 无固定 helper 快照" in pin and f"--id {EXEC_DECL} --run-id run-1 --sha256" in pin
     cmd = vr.init_run_command(gov, _entry(gov), _run(gov, "run-1"))
@@ -242,14 +242,14 @@ def test_item4_kickoff_and_charter_sentence(rig):
     gov = rig["gov"]
     _declare_both(rig)
     rc, brief, _ = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定(AIPOS-F203)" in ln)
+    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定" in ln)
     _show(f"[件② 开工稿(未起 run)] {pin}")
     assert "起 run(run-start --confirm)时固定当时部署版" in pin and f"--id {EXEC_DECL} --run-id <run-id> --sha256" in pin
     assert _run_start(rig, EXEC_DECL)[0] == 0
     sha = _run(gov, "run-1")["helper_sha256"]
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     assert rc == 0, err
-    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定(AIPOS-F203)" in ln)
+    pin = next(ln for ln in brief.splitlines() if "验证 helper 按 run 固定" in ln)
     query = f"lybra --workspace-root {gov} project validation-root helper --id {EXEC_DECL} --run-id run-1 --sha256"
     _show(f"[件② 开工稿(run-1 活动)] {pin}")
     for needle in (f"本 run `run-1` 固定 helper sha256 = {sha}", "产品升级部署不影响进行中 run", f"运行时取 `{query}` 的输出",
@@ -259,13 +259,11 @@ def test_item4_kickoff_and_charter_sentence(rig):
     _show(f"[件② 开工稿 helper 取用行] {helper_line}")
     assert f"`lybra --workspace-root {gov} project validation-root helper --id {EXEC_DECL} --run-id run-1`" in helper_line
     assert f"核 sha256 = {sha}" in helper_line
-    # AIPOS-F206: 章程验证根节只留通用规则——本 run 固定 helper 的规则(运行时取摘要 / 禁写死)以通用句留章程, 本 run 摘要与命令只在开工稿
-    generic = f"lybra --workspace-root {gov} project validation-root helper --id <声明> --run-id <run-id> --sha256"
+    # AIPOS-F335: 固定 helper 的规则与命令只在开工稿(上文已核), 章程不带
     for role, inst in (("executor", EXEC), ("auditor", AUD)):
         rc, charter, err = _cli("charter", "--role", role, "--instance", inst, "--workspace-root", gov)
-        section = charter[charter.index("## 🔴 写权限边界"):]
-        assert rc == 0 and "验证 helper 按 run 固定(AIPOS-F203)" in section and f"`{generic}` 的输出" in section, err
-        assert "禁在脚本 / 卡面写死摘要" in section and pin not in section and sha not in section and EXEC_DECL not in section
+        assert rc == 0 and "只写开工材料给出的本卡位置" in charter, err
+        assert pin not in charter and sha not in charter and EXEC_DECL not in charter
 
 
 # ===========================================================================

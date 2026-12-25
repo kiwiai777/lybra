@@ -448,7 +448,7 @@ def test_acceptance6_header_yaml_free_text_tolerated_other_keys_still_fixed(rig)
     assert frontmatter_repair_notes(other.read_text(encoding="utf-8")) == []
     rule = report_header_quote_rule()
     _show(f"[验收⑥ 开工提示 / lybra kickoff 报告必填行末尾(预防)] {rule}")
-    assert "值含冒号(`: `)须加引号" in rule and 'model: "glm-5.3 (provider: kiwiai)"' in rule
+    assert "值含冒号(`: `)须加引号" in rule and 'model: "x (provider: y)"' in rule
     lines = nr.render_report_field_lines([{"key": "commit_sha", "hint": "x", "value": None}])
     assert lines[-1] == rule
 

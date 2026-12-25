@@ -154,8 +154,7 @@ def test_item123_remote_codex_advisor_pull_exit_and_charter(probe_range: Range):
     _show(f"---- ① codex 开局取章程 `{argv[2]}` exit {rc}, stdout 前 8 行 ----\n" + "\n".join(charter.splitlines()[:8]))
     assert rc == 0 and err.strip() == ""
     _assert_guard(charter, "lybra-probe")
-    assert f"实例 `{inst}`" in charter and "他机会话开局先取本章程" in charter
-    assert f"ssh <治理根主机> 'cd {gov} && lybra charter --role advisor --instance {inst}'" in charter  # 母本一句, 占位已渲染
+    assert f"实例 `{inst}`" in charter and "用 `lybra charter` 重取本章程" in charter  # 取章程的完整命令由向导第 5 步与 sync 给出(上文已断言)
     _assert_no_credentials(charter, _secrets(gov))
     _show("[① codex 无凭据] OK")
 
@@ -285,6 +284,6 @@ def test_item5_verbs_schema_fingerprint_wording_matches_f137():
 
 
 def test_item2_master_has_single_pull_sentence():
+    """重取章程只说一次(AIPOS-F335): 完整命令由向导 / sync / updates 按实例给出, 母本不再抄。"""
     master = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
-    assert master.count("他机会话开局先取本章程") == 1 and master.count("lybra charter") == 1
-    assert re.search(r"lybra charter --role \{\{role_class\}\} --instance \{\{instance\}\}", master)
+    assert master.count("重取本章程") == 1 and master.count("lybra charter") == 1

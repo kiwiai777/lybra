@@ -531,6 +531,7 @@ def test_single_sources_and_no_spin():
     assert verbs["lybra_loop_stop"]["cli_command"] == "lybra loop stop" and verbs["lybra_queue_pause"]["cli_command"] == "lybra queue pause"
     assert verbs["lybra_queue_resume"]["cli_command"] == "lybra queue resume"
     assert socket.gethostname()  # 停线只在记录所在主机清理(unprobeable = 拒)
-    advisor = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
-    line = next(ln for ln in advisor.splitlines() if "**暂停 / 停线(AIPOS-F231)**" in ln)
-    assert "queue pause" in line and "loop stop" in line and "早退原因" in line and "禁手动 kill" in line
+    # AIPOS-F335: 什么时候暂停 / 停线归命令手册; 「只停自己启动的进程」是执行体与审计体章程红线
+    skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
+    assert "| Owner 说先停一下 / 继续 | `lybra queue pause` / `lybra queue resume` |" in skill
+    assert "| 要停掉在跑的 loop | `lybra loop stop` |" in skill
