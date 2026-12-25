@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402  — 卡面读取构件
 import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LANTU-DEMO1 形态 config 卡构件
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
@@ -136,6 +137,7 @@ def _unlock(path: Path) -> None:
 # ===========================================================================
 
 def test_item1_input_copy_passes_new_program_refused(rig, tmp_path, monkeypatch):  # noqa: F811
+    strict_gate(rig.gov)
     contracts, commit = _contracts_repo(tmp_path / "repos")
     _declare_repos(rig.gov, rig.code_repo, contracts)
     _config_card(rig)
@@ -208,6 +210,7 @@ def test_item1_repo_check_fail_closed(rig, tmp_path):  # noqa: F811
 # ===========================================================================
 
 def test_item2_item3_rejection_record_next_gives_exits_not_same_command(rig, monkeypatch):  # noqa: F811
+    strict_gate(rig.gov)
     _config_card(rig)
     init_governance_repo(rig.gov)
     f221._report(rig, "v1")
@@ -270,6 +273,7 @@ def test_item2_item3_rejection_record_next_gives_exits_not_same_command(rig, mon
 
 
 def test_item2_dry_run_and_not_at_node_do_not_record(rig):  # noqa: F811
+    strict_gate(rig.gov)
     _config_card(rig)
     init_governance_repo(rig.gov)
     f221._report(rig, "v1")
@@ -285,6 +289,7 @@ def test_item2_dry_run_and_not_at_node_do_not_record(rig):  # noqa: F811
 # ===========================================================================
 
 def test_item3_loop_subagent_card_ends_with_fix_instruction_and_exits(rig):  # noqa: F811
+    strict_gate(rig.gov)
     _config_card(rig, "pending")
     init_governance_repo(rig.gov)
 
@@ -333,6 +338,7 @@ def _fixes(gov: Path) -> list[dict]:
 
 
 def test_item3_pi_card_resumed_once_fixes_artifacts(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     res, text = _pi_docs(vrig, monkeypatch, "docs_program_once")
     lines = [ln for ln in text.splitlines() if any(k in ln for k in ("report_fix:", "交回被产物入口拒收", "run return", "] ok:", "exit "))]
     _show(f"---- 件③ pi 卡交回被拒 → 同会话续接修产物 → 重新入门: loop exit {res.exit_code} ----\n" + "\n".join(lines))
@@ -353,6 +359,7 @@ def f90_returns(gov: Path) -> list[Path]:
 
 
 def test_item3_pi_card_not_fixed_ends_return_rejected(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     res, text = _pi_docs(vrig, monkeypatch, "docs_program")
     _show(f"---- 件③ pi 卡续接后未改写: loop exit {res.exit_code} reason {res.reason} ----\n{res.message[:2000]}")
     assert res.reason == "return_rejected" and "续接后报告未改写" in res.message

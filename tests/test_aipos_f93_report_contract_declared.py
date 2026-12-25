@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import AUDITOR, EXEC, _fm, _write  # noqa: E402  — 靶场唯一来源
 from test_aipos_f78_engine_agnostic import _card, _git  # noqa: E402
 from test_aipos_f78c_card_repo import _single_gov  # noqa: E402
@@ -182,6 +183,7 @@ def test_item1_model_not_required_and_f92r_original_report_still_rejected(tmp_pa
     assert nr.missing_return_frontmatter({"commit_sha": "a" * 40, "tree_hash": "b" * 40, "branch": "card/X"}) == []
 
     gov, repo, tip = _audit_rig(tmp_path, monkeypatch)
+    strict_gate(gov)
     assert _claim_audit(gov)["wrote"]
     report = nr.audit_report_artifact_path(gov, AUDIT)
     # F92R 原样: frontmatter 只有 verdict / audit_task_id / reviewed_task_id / model(缺 commit_sha)

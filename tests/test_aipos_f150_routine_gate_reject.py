@@ -23,6 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — 靶场唯一来源
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import DRIVER, _fm, _git, _write  # noqa: E402
@@ -96,6 +97,7 @@ def _first_rejection(rig):
 # ===========================================================================
 
 def test_item1_branch_wrong_base_end_codes_advisor_fix_then_resume_to_completed(rig):
+    strict_gate(rig.gov)
     _first_rejection(rig)
     meta = _meta(rig.gov)
     record_text = _runs(rig.gov)[-1].read_text(encoding="utf-8")
@@ -193,6 +195,7 @@ def test_item1_mixed_empty_and_legacy_codes_owner_needed():
 # ===========================================================================
 
 def test_item1_same_routine_code_repeated_escalates_to_owner_needed(rig):
+    strict_gate(rig.gov)
     _first_rejection(rig)
     limit = _routine()["repeat_owner_needed"]
     seen = [lrr.loop_status(rig.gov, TASK)["next_action"]]

@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402  — 验证卡 / 治理根产出卡靶场唯一来源
 import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — 快车道卡构件
 import test_aipos_f222_rework_limit_arbitration as f222  # noqa: E402  — 裁决记录构件
@@ -158,6 +159,7 @@ def test_item1_code_card_fail_lists_all_exits_and_loop_status(rig):  # noqa: F81
 
 
 def test_item1_candidate_states_fail_scope_recommendation_and_block(vrig):
+    strict_gate(vrig.gov)
     rig = vrig
     _res, _text, d = f227._first_fail(rig, "deliverable")
     ex = d["legal_exits"]
@@ -233,6 +235,7 @@ def test_item1_fast_lane_review_fail_and_matrix_every_cell(rig):  # noqa: F811
 # ===========================================================================
 
 def test_item2_config_card_delivering_program_refused_at_return(rig, tmp_path, monkeypatch):  # noqa: F811
+    strict_gate(rig.gov)
     from tools.aipos_cli.artifact_ingest import program_scan, validate_task_artifact
 
     def program_files(*args):  # AIPOS-F236: 程序判据唯一实现 program_scan(programs = 本卡程序, 输入副本另列)

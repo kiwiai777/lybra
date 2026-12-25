@@ -562,7 +562,7 @@ def _candidate_evidence_lines(gov: Path, *, task_id: str, fm: dict[str, Any], in
         return render_candidate_evidence_steps(gov, audit_task_id=task_id, audit_instance=instance, reviewed_task_id=reviewed,
                                                reviewed_fm=reviewed_fm, requirement=requirement)
     except (CandidateSubjectError, RuntimeEvidenceDeclarationError) as exc:
-        return [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 裁决入口将同判据拒收, 停线报告顾问修正卡面"]
+        return [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
 
 
 def run_kickoff_cli(args: Any) -> int:

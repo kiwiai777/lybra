@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  - loop rig single source
 import test_aipos_f95_harness_launch as f95  # noqa: E402  - launch rig single source
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
@@ -142,6 +143,7 @@ def test_item1_declaration_fail_closed(monkeypatch):
 # ===========================================================================
 
 def test_item2_typo_resumed_same_session_then_ingest_passes(lrig, monkeypatch):
+    strict_gate(lrig.gov)
     _launch_rig(lrig, monkeypatch)
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)
@@ -206,6 +208,7 @@ def test_item2_other_commit_not_resumed_original_rule(lrig, monkeypatch):
 
 
 def test_item2_exhausted_then_next_run_resumes_recorded_session(lrig, monkeypatch):
+    strict_gate(lrig.gov)
     _launch_rig(lrig, monkeypatch)
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)
@@ -235,6 +238,7 @@ def test_item2_exhausted_then_next_run_resumes_recorded_session(lrig, monkeypatc
 
 def test_item2_no_session_ends_advisor_fix_not_owner(lrig, monkeypatch):
     # F95 rig template has no session declaration = the audit launch has no fixed session id = not resumable
+    strict_gate(lrig.gov)
     f95._land(lrig.gov, EXEC, "executor", lrig.ws_exec)
     f95._land(lrig.gov, AUDITOR, "auditor", lrig.ws_audit)
     f90._card(lrig.gov, TASK, "pending", harness="pi")

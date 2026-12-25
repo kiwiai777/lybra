@@ -391,14 +391,14 @@
           "report_key": "fail_scope",
           "values": {
             "candidate": "候选本身不合格(候选行为缺陷: 测试失败 / 功能不符 / 脚本缺陷等), 须来源卡修复出新候选另出验证卡",
-            "deliverable": "候选可用, 执行体交付物(报告 / 证据 / 声明产物)缺失或不实, 同候选返工补正"
+            "deliverable": "候选可用, 只是执行体交付物(报告 / 证据 / 声明产物)不齐"
           },
           "default": "candidate",
           "deliverable_action_type": "candidate_deliverable_fail",
           "deliverable_end_reason": "candidate_deliverable_fail",
           "texts": {
-            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理",
-            "criterion": "审计发现全部指向交付物(报告 / 证据 / 声明产物缺失或不实)、无任何候选行为缺陷",
+            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
+            "criterion": "审计发现全部指向交付物(报告 / 证据 / 声明产物)、无任何候选行为缺陷",
             "scope_declared": "审计声明 fail_scope={scope}({meaning})",
             "scope_undeclared": "审计未声明 fail_scope, 按 candidate 处理(兼容)",
             "scope_invalid": "审计报告 fail_scope={value} 不在声明值 {allowed} 内, 按 candidate 处理",
@@ -436,6 +436,23 @@
         "owner_needed_after": 2,
         "reason_excerpt_chars": 240,
         "dispatch_reason": "audit_blocked: 重审 {blocked_audit_task_id}(裁决 {verdict_id} = BLOCK, 已按 BLOCK 原因修环境 / 资源; 执行产物不变)",
+        "environment_retry": {
+          "description": "AIPOS-F333: BLOCK 的依据只有环境暂时不可用(fail_basis = environment)时产品自动重派下一轮审计, 只影响本卡; 连续 max_attempts 次以内不停线、不计入 owner_needed_after, 第 n 次重试距该裁决至少 delay_seconds×n。用尽后按既有 BLOCK 流程交顾问。",
+          "max_attempts": 3,
+          "delay_seconds": 300,
+          "wait_action_type": "audit_environment_retry_wait",
+          "dispatch_reason": "environment_retry: 第 {attempt} 次自动重审 {blocked_audit_task_id}(裁决 {verdict_id} = 环境暂时不可用; 执行产物不变; 原环境仍不可用时改在其他可用环境或用等效方式核验)",
+          "texts": {
+            "zh": {
+              "head": "审计因环境暂时不可用未完成(裁决 {verdict_id}), 产品自动重试第 {attempt}/{max} 次",
+              "wait": "{head}: {retry_at} 起重派, 只影响本卡"
+            },
+            "en": {
+              "head": "The audit could not finish because the environment was temporarily unavailable (verdict {verdict_id}); automatic retry {attempt}/{max}",
+              "wait": "{head}: re-dispatch from {retry_at}; only this card is affected"
+            }
+          }
+        },
         "owner_reaudit": {
           "description": "AIPOS-F202(10-21 chris 理想 HBLX-21B 实撞: 审计 HBLX-21BR / HBLX-21BR2 连续 BLOCK 升 Owner, Owner 定「等产品修复」, 修复上线后续跑 loop 仍 1 秒即 audit_blocked_repeated, 无正式恢复入口): 连续 BLOCK 的正式恢复入口。Owner 在收件箱对本卡选 choices 所列选项(lybra_owner_inbox.options, 人话「环境 / 产品已修好, 重新派审」), 顾问 lybra owner decide 落既有 owner_decision_record(同一写路径, 自动落账)。连续 BLOCK 计数(audit_block_state 唯一实现)以本卡最近一条选 choices 的收件箱裁决(owner_inbox.rulings_for_task 同一读取口, 按 decided_at)为界, 只数裁决之后的 BLOCK(裁决时刻 = decided_at; 裁决记录时刻 = 裁决记录 verdict_at, 读不出退回记录 mtime)。最新常规裁决仍是界前 BLOCK(界后 0 次)且下一轮未派 = 推导核可推导: 派下一轮审计(既有派审动词 lybra audit dispatch, 卡号演进 audit_derivation.derive_audit_task_id, 派审人 / 信封 = 驱动方, 派审理由 = dispatch_reason), loop 执行后照常等待 / 拉起新一轮审计; 新一轮再 BLOCK = 界后计数从 1 起, 达 owner_needed_after 再升 Owner(repeated_end_reason)。历史裁决 / 审计卡 / 运行记录不改不删, 不重置历史。无此类裁决 = 行为不变。",
           "choices": [
@@ -2349,6 +2366,212 @@
       "write_last_rule": "全部证据(全量 / 两边基线 / 残留进程原文等)都完成后, 最后才写报告: 先写临时名 `{temp}`(不以 .md 结尾, 产品不认作报告), 写完再改名为 `{report}`(产品以报告文件出现为交回信号, loop 一见即续推); 报告正文仍有占位(认领骨架的待填写行、*_PLACEHOLDER 式填空词、整行 TODO / TBD 等)= 入门即拒并指出行号。",
       "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report=报告路径); 开工稿 verbs lybra_kickoff.texts.return_write_last 与执行 / 审计章程占位 {{return_write_last_rule}} / {{verdict_write_last_rule}} 同读。"
     },
+    "refusal_classes": {
+      "description": "AIPOS-F333: 交回与裁决入门的拒收码归类, 单一声明(读取与校验唯一 gate_policy.refusal_classes)。每个拒收码恰好属于一类; 未归类的码照旧拦下, 且测试失败。只在宽松档(gate_profile, 缺省)按类处理; strict 档 auto_fix / notice 照旧拒收。cannot_continue 按由谁补齐分组。",
+      "classes": {
+        "redline": {
+          "label": {
+            "zh": "红线",
+            "en": "Red line"
+          },
+          "meaning": {
+            "zh": "硬拦, 任何档位都不放行",
+            "en": "Always blocked in every profile"
+          },
+          "codes": [
+            "INGEST_CREDENTIAL_IN_ARTIFACT",
+            "INGEST_OUTPUT_OUT_OF_BOUNDARY",
+            "CROSS_PROJECT_CHANGE",
+            "UNSAFE_RETURN_REF",
+            "CLAIMANT_MISMATCH",
+            "INSTANCE_MISMATCH",
+            "INDEPENDENCE_FAILED",
+            "INDEPENDENCE_UNVERIFIABLE_NO_REGISTRY"
+          ]
+        },
+        "auto_fix": {
+          "label": {
+            "zh": "产品自动补正",
+            "en": "Fixed by the product"
+          },
+          "meaning": {
+            "zh": "产品先补正再继续; 补不出的由产品发起同会话补齐, 不计返工轮",
+            "en": "The product fixes it and continues; what it cannot derive is completed in the same agent session without using a rework round"
+          },
+          "codes": [
+            "INGEST_FRONTMATTER_MISSING",
+            "INGEST_TREE_MISMATCH",
+            "INGEST_CODE_FILE_IN_SLOT",
+            "VERDICT_ID_COLLISION"
+          ]
+        },
+        "notice": {
+          "label": {
+            "zh": "提醒",
+            "en": "Notice"
+          },
+          "meaning": {
+            "zh": "写入记录后继续, 不作为 FAIL 或 BLOCK 理由",
+            "en": "Recorded, then the work continues; never a reason for FAIL or BLOCK"
+          },
+          "codes": [
+            "INGEST_SUMMARY_MISSING",
+            "INGEST_REPORT_UNFILLED",
+            "INGEST_PROGRAM_IN_NON_CODE_CARD",
+            "INGEST_REPO_MISMATCH",
+            "INGEST_CODE_CHANGE_EMPTY",
+            "INGEST_FAIL_SCOPE_INVALID",
+            "RUNTIME_EVIDENCE_DECLARATION_INVALID",
+            "EXECUTOR_DIVISION_REFUSED",
+            "EXECUTOR_CAPABILITY_UNDECLARED",
+            "EXECUTOR_CAPABILITY_REFUSED",
+            "EXECUTOR_TASK_MODE_UNKNOWN",
+            "EXECUTOR_PI_UNDECLARED",
+            "CARD_CAPABILITIES_INVALID",
+            "RETURN_ARTIFACT_COMMIT_NOT_FOUND",
+            "RETURN_ARTIFACT_COMMIT_CHECK_FAILED",
+            "RETURN_ARTIFACT_RECORD_NOT_FOUND",
+            "RETURN_ARTIFACT_WRONG_LOCATION",
+            "RETURN_ARTIFACT_NOT_FOUND",
+            "RETURN_ARTIFACT_IS_DIRECTORY",
+            "TEST_NOT_IN_RUNALL",
+            "NO_TESTS",
+            "TEST_CONTRACT_INVALID",
+            "TEST_FILES_UNRESOLVED",
+            "RUNALL_DIRECTIVE_INVALID",
+            "TEST_REGISTRY_UNDECLARED",
+            "TEST_REQUIREMENT_UNDECLARED",
+            "CHANGES_OUT_OF_SCOPE",
+            "BRANCH_WRONG_BASE",
+            "BRANCH_BASE_CHECK_TIMEOUT",
+            "BRANCH_BASE_CHECK_FAILED",
+            "PLACEHOLDER_DETECTED",
+            "SESSION_DRIFT",
+            "AUDIT_SESSION_DRIFT",
+            "AUDIT_SESSION_RECORD_ABSENT",
+            "AUDIT_SESSION_RECORD_MISSING",
+            "RETURN_RECORD_UNREADABLE",
+            "SELF_CHECK_WAIVED"
+          ]
+        },
+        "cannot_continue": {
+          "label": {
+            "zh": "技术上无法继续",
+            "en": "Cannot continue"
+          },
+          "meaning": {
+            "zh": "缺了它产品无法往下走: 说清缺什么; executor / auditor 所列由产品发起同会话补齐, 不计返工轮",
+            "en": "The product cannot proceed without it: say what is missing; codes under executor / auditor are completed in the same agent session without using a rework round"
+          },
+          "codes": {
+            "executor": [
+              "INGEST_RETURN_MISSING",
+              "INGEST_RETURN_UNREADABLE",
+              "INGEST_FRONTMATTER_UNREADABLE",
+              "INGEST_TIP_MISMATCH",
+              "INGEST_BRANCH_MISSING",
+              "INGEST_BRANCH_NO_COMMITS",
+              "INGEST_CANDIDATE_MISMATCH",
+              "INGEST_DELIVERABLE_HASH_MISSING",
+              "INGEST_RETURN_OUTCOME_INVALID",
+              "INGEST_DEPLOY_STATUS_INVALID",
+              "INGEST_OUTPUTS_INVALID",
+              "INGEST_OUTPUT_MISSING",
+              "INGEST_OUTPUTS_CHANGED",
+              "INGEST_PROGRAM_OUTSIDE_SLOT",
+              "CODE_NOT_COMMITTED",
+              "BRANCH_NOT_FOUND",
+              "BRANCH_NO_COMMITS",
+              "BRANCH_DIVERGED",
+              "BRANCH_NO_COMMON_ANCESTOR",
+              "REQUIRED_FIELD_MISSING",
+              "REQUIRED_FIELD_EMPTY",
+              "FILE_REF_MISSING",
+              "FILE_NOT_FOUND",
+              "FILE_READ_FAILED",
+              "MERGE_CONFLICT",
+              "RETURN_OUTCOME_UNREADABLE"
+            ],
+            "auditor": [
+              "INGEST_VERDICT_MISSING",
+              "INGEST_VERDICT_UNREADABLE",
+              "INGEST_REVIEWED_TASK_MISMATCH",
+              "RUNTIME_EVIDENCE_MISSING",
+              "INVALID_VERDICT",
+              "EMPTY_EVIDENCE",
+              "REPORT_SNAPSHOT_UNREADABLE"
+            ],
+            "advisor": [
+              "TASK_AMBIGUOUS",
+              "TASK_NOT_FOUND",
+              "INGEST_CANDIDATE_INVALID",
+              "VALIDATION_BINDING_MODE",
+              "VALIDATION_SUBJECT_MISSING",
+              "VALIDATION_SOURCE_UNKNOWN",
+              "VALIDATION_CANDIDATE_INVALID",
+              "INGEST_REPO_UNRESOLVED",
+              "LANE_REPO_UNDECLARED",
+              "REPO_PATH_MISSING",
+              "REPOS_CONFLICT",
+              "CODE_REPO_NOT_CONFIGURED",
+              "INGEST_CONFIG_INVALID",
+              "RETURN_ARTIFACT_PATH_RESOLUTION_FAILED",
+              "TARGET_BRANCH_INVALID",
+              "TARGET_BRANCH_CHANGED_AFTER_CLAIM",
+              "TARGET_BRANCH_SOURCE_INVALID",
+              "TARGET_BRANCH_SOURCE_CYCLE",
+              "TARGET_BRANCH_SOURCE_MISSING",
+              "TARGET_BRANCH_SOURCE_MISMATCH",
+              "TARGET_BRANCH_NOT_LOCAL",
+              "TARGET_BRANCH_AMBIGUOUS",
+              "TARGET_BRANCH_CLAIM_BINDING_MISMATCH",
+              "TASK_NOT_CLAIMED",
+              "CLAIM_ID_MISMATCH",
+              "INSTANCE_REQUIRED",
+              "AUDIT_TASK_NOT_CLAIMABLE",
+              "AUDIT_TASK_STATE_MISMATCH",
+              "REVIEWED_TASK_MISMATCH",
+              "AUDIT_CLAIM_MISMATCH",
+              "MISSING_EXECUTOR_INSTANCE",
+              "MISSING_RETURN_RECORD",
+              "MISSING_AUDIT_DISPATCH_RECORD",
+              "DUPLICATE_AUDIT_VERDICT"
+            ],
+            "product": [
+              "INGEST_DECLARATION_MISSING",
+              "INGEST_NOT_AT_RETURN_NODE",
+              "INGEST_KIND_MISMATCH",
+              "INGEST_NOT_SUPPORTED_FINALIZATION",
+              "INGEST_RECORD_MISSING",
+              "INGEST_TREE_MISSING",
+              "SHELL_REJECTED",
+              "RECORD_WRITE_FAILED",
+              "ARTIFACT_INGEST_BLOCKED",
+              "BRANCH_CHECK_TIMEOUT",
+              "BRANCH_CHECK_FAILED",
+              "BRANCH_COMMIT_CHECK_TIMEOUT",
+              "BRANCH_COMMIT_CHECK_FAILED",
+              "GOVERNANCE_ROOT_UNRESOLVED"
+            ]
+          }
+        }
+      },
+      "event_type": "gate_notice",
+      "texts": {
+        "zh": {
+          "notice": "提醒 {code}: {reason}",
+          "auto_fix": "已由产品处理 {code}: {reason}",
+          "record_title": "入门提醒",
+          "record_summary": "{kind} 已通过, 下列事项只作提醒, 不影响结论"
+        },
+        "en": {
+          "notice": "Notice {code}: {reason}",
+          "auto_fix": "Handled by the product {code}: {reason}",
+          "record_title": "Gate notices",
+          "record_summary": "The {kind} was accepted; the items below are notices and do not change the result"
+        }
+      }
+    },
     "return": {
       "root_key": "return_root",
       "location_pattern": "<return_root>/<task_id>/<candidate>",
@@ -2589,6 +2812,35 @@
         "skeleton": "审计卡认领时门在 card_report_path(与真实报告同名同位)生成空模板 record_writer.build_verdict_skeleton_markdown: 同一组必填键全为占位, 故「文件存在」≠「审计完成」, 空模板不被当产物",
         "not_ready_meaning": "空模板/占位 = 审计体尚未写完 → 推导核判 await_artifact, loop 继续经 agent watch 等待"
       },
+      "fail_basis": {
+        "description": "AIPOS-F333: 审计判 FAIL / BLOCK 的依据(报告头 report_key, 值域 enums.schema audit_fail_basis)。判定唯一 gate_policy.effective_audit_verdict: 全部为非项目依据 = 门改记 converts_to(environment 除外: 保持原裁决, 由产品自动重试), 裁决记录留审计原值与说明, 报告快照不改; 含任一项目依据 = 保持原裁决。未写依据 = 保持原裁决并记提醒(fail_scope=deliverable 也不代替依据: 它可能是验收没做或结论不实)。strict 档与历史裁决不变。",
+        "report_key": "fail_basis",
+        "applies_to": [
+          "FAIL",
+          "BLOCK"
+        ],
+        "converts_to": "PASS_WITH_NOTES",
+        "retry_value": "environment",
+        "texts": {
+          "zh": {
+            "rule": "判定只看项目: 结果能不能用、是否满足项目验收、有没有真实损害、关键结论是否属实。格式、证据编排、流程条款、登记缺漏只写提醒。结论写错但你独立核验证明结果成立 = 更正并写提醒; 造假且结果不成立 = FAIL。判 FAIL / BLOCK 时报告头写 `fail_basis`(可多值): 项目问题 {project}; 其他 {other}(只有其他 = 产品改记 PASS_WITH_NOTES, environment = 产品自动重试)。卡面命令写错而意图明确 = 用等效命令核验, 该条运行记录加 `equivalent_to`(声明命令原文)与 `equivalent_reason`, 不停线",
+            "value": "{value}({meaning})",
+            "converted_basis": "审计原裁决 {verdict}, 依据 {basis} 均不是项目问题, 改记 {to}",
+            "unknown": "报告头 {report_key} 含未声明的值 {values}, 按项目问题处理",
+            "environment": "审计原裁决 {verdict}, 依据只有环境暂时不可用, 改记 {to}, 由产品自动重试",
+            "missing": "裁决 {verdict} 未写 {report_key}, 按项目问题处理"
+          },
+          "en": {
+            "rule": "Judge the project only: is the result usable, does it meet the project's acceptance, is there real damage, are the key conclusions true. Report format, evidence layout, process clauses and missing registrations are notices. A wrong statement whose result you independently verified as correct = correct it and add a notice; a false or forged claim whose result does not hold = FAIL. For FAIL / BLOCK write `fail_basis` in the report header (list allowed): project problems {project}; other {other} (only other problems = the product records PASS_WITH_NOTES; environment = the product retries). If a card command is wrong but its intent is clear, verify with an equivalent command and add `equivalent_to` (the declared command) and `equivalent_reason` to that run entry; do not stop",
+            "value": "{value} ({meaning})",
+            "converted_basis": "Auditor verdict {verdict}; basis {basis} is not a project problem, recorded as {to}",
+            "unknown": "Report header {report_key} has undeclared values {values}; treated as a project problem",
+            "environment": "Auditor verdict {verdict}; the only basis is a temporarily unavailable environment, recorded as {to} and retried by the product",
+            "missing": "Verdict {verdict} has no {report_key}; treated as a project problem"
+          }
+        },
+        "retry_verdict": "BLOCK"
+      },
       "required_frontmatter": [
         "verdict",
         "commit_sha"
@@ -2754,7 +3006,7 @@
             "⑧ run 在目标主机 {host}(非治理根所在机)时, 运行记录的日志须写在本 run 的证据目录内(建议 {run_dir}/logs/; 证据目录 = {evidence_dirs}; log_path 填目标主机上的路径; run-long 日志在治理根所在机, 远端 run 不适用); 卡面命令全部跑完、run 仍活动时生成证据清单(AIPOS-F200; 末行 EVIDENCE_OK): {evidence_manifest}",
             "⑨ 在治理根所在机取回证据到审计报告落点副本 {evidence_copy}(经声明 ssh 别名只读拉取清单内文件并逐个核 sha256; 裁决入口对副本做与本机 run 同一核对, 副本禁手改): {evidence_fetch}"
           ],
-          "outlet": "出口: 审计体按开工稿 / 审计卡「验证卡运行证据步骤」在本审计卡自己的验证根 run 里(run-start → init-run → 源码送达 → src-verify SRC_OK)重跑卡面声明的命令, 按 transitions.schema artifact_ingest.verdict.runtime_evidence.candidate_subject 把每条 command / run_id / run_dir / exit_code / log_path / log_sha256 写进报告「{heading}」节; 跑不了(环境 / 时长)= 给 FAIL 或 BLOCK 并写原因, 不得以执行实例的 run 或其产物代替。",
+          "outlet": "出口: 审计体按开工稿 / 审计卡「验证卡运行证据步骤」在本审计卡自己的验证根 run 里(run-start → init-run → 源码送达 → src-verify SRC_OK)重跑卡面声明的命令, 按 transitions.schema artifact_ingest.verdict.runtime_evidence.candidate_subject 把每条 command / run_id / run_dir / exit_code / log_path / log_sha256 写进报告「{heading}」节; 环境暂时不可用 = 给 BLOCK 并写 fail_basis: environment(产品自动重试), 不得以执行实例的 run 或其产物代替。",
           "steps_title": "### 验证卡运行证据步骤(AIPOS-F199: 被审卡交付主体为固定候选, 审计不建产品工作树, 证据绑定你自己的验证根 run)",
           "steps": [
             "① 验证根声明(审计实例 {audit_instance} 自己的, 卡号 = 审计卡 {audit_task_id}; 执行实例的声明 / run 一律不算): {declare_state}",
@@ -2762,7 +3014,7 @@
             "③ 目录链初始化(目标主机): {init_run}",
             "④ 候选源码送达: {src_deliver}",
             "⑤ 送达核对(末行 SRC_OK = 送达树即候选 tree {candidate_tree}; 证据落 {run_dir}/.lybra-vr/src-verify.jsonl, 裁决入口核对): {src_verify}",
-            "⑥ 在本 run 按卡面声明命令运行(占位 {{run_dir}} = {run_dir}, {{src_dir}} = {src_dir}, {{candidate}} = {candidate}, {{candidate_tree}} = {candidate_tree}; 渲染后逐字一致; 执行方式与每条的执行行见下, AIPOS-F289):",
+            "⑥ 在本 run 按卡面声明命令运行(占位 {{run_dir}} = {run_dir}, {{src_dir}} = {src_dir}, {{candidate}} = {candidate}, {{candidate_tree}} = {candidate_tree}; 卡面命令写错 = 用等效命令并加 equivalent_to / equivalent_reason; 执行方式与每条的执行行见下, AIPOS-F289):",
             "⑦ 「{heading}」节每条填 command / run_id / run_dir / exit_code / log_path / log_sha256(或 {{\"run_long\": \"<运行目录>\", \"run_id\": \"{run_id}\", \"run_dir\": \"{run_dir}\"}}, 命令 / 退出码 / 日志由产品从运行记录取)"
           ],
           "reuse": {
@@ -2985,6 +3237,25 @@
           "declaration_invalid_action": "evidence_declaration_invalid",
           "declaration_invalid_end_reason": "runtime_evidence_declaration_invalid",
           "declaration_invalid_rule": "AIPOS-F233 件③: 卡面运行证据声明本身有问题(形不合, 或命令含本主体渲染不了的已知占位——词表加载守卫保证两主体都有规范名, 此条作 fail-closed 兜底; 字面花括号不算, 判据唯一 artifact_ingest.evidence_declaration_problem; runtime_evidence_check 同判 declaration_invalid_category)= 审计体补做也匹配不上: 推导核对 claimed 审计卡(有无报告都核)给不可推导 action.type = declaration_invalid_action(triggered_by=advisor, 带受限 amend 命令原文), loop 不拉起 / 不再拉起审计体, 立即以 declaration_invalid_end_reason 结束(verbs.schema lybra_loop_status.next_action.by_end_reason = advisor_fix, 修法 routine_rejections.end_reasons.<该原因>); 顾问 queue amend(已认领卡 --restricted, 渲染等价判据 placeholder_vocabulary.equivalence)修正后原命令续跑"
+        },
+        "equivalent": {
+          "description": "AIPOS-F333(宽松档): 声明命令的等效核验。运行记录与声明命令只差环境变量赋值, 或条目写 field(声明命令原文或序号)与 reason_field = 该条声明命令已核验, 记提醒。独立性判据(审计自己的工作树 / run、不引用执行 run)不变。",
+          "field": "equivalent_to",
+          "reason_field": "equivalent_reason",
+          "texts": {
+            "zh": {
+              "env": "声明命令 {declared} 以只差环境变量的命令核验: {ran}",
+              "declared": "声明命令 {declared} 以等效命令核验: {ran}; 理由: {reason}",
+              "entry": "运行记录编排问题不影响核验: {problem}",
+              "declaration": "卡面运行证据声明有误, 已按审计自选的等效命令核验: {problem}"
+            },
+            "en": {
+              "env": "Declared command {declared} was verified with a command that differs only in environment variables: {ran}",
+              "declared": "Declared command {declared} was verified with an equivalent command: {ran}; reason: {reason}",
+              "entry": "Run entry layout problem, verification stands: {problem}",
+              "declaration": "The card's runtime evidence declaration is wrong; verified with equivalent commands chosen by the auditor: {problem}"
+            }
+          }
         }
       },
       "report_snapshot": {

@@ -2865,7 +2865,7 @@ GATE_PROFILE_VALID_MODES = _gate_profile_valid_modes()
 
 def project_gate_profile(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-F325: project-level gate profile (single-source reader). Returns {mode, owner_ref, updated_at, updated_by, source}.
-    Missing section = default {mode: 'strict', source: 'default'}; unknown mode = GateProfileError(GATE_PROFILE_INVALID, fail-closed).
+    Missing section = declared default (lean, AIPOS-F333), source 'default'; unknown mode = GateProfileError(GATE_PROFILE_INVALID, fail-closed).
     project = pre-write verification content (set_gate_profile passes the proposed dict)."""
     from tools.schema_loader import SchemaLoadError, load_schema
 
@@ -2939,9 +2939,8 @@ def project_auto_bind_report_headers(
 ) -> bool:
     """AIPOS-F299 (P2-1): Single-source reader for project.json auto_bind_report_headers.
 
-    Reads schema declaration and default (False) from config.schema.json
-    configuration_sources.project_json.schema.auto_bind_report_headers.
-    Non-boolean values in project.json fail closed with ValueError.
+    Unset = config.schema.json configuration_sources.project_json.schema.auto_bind_report_headers.default_by_gate_profile
+    for the project's gate profile (AIPOS-F333). Non-boolean values in project.json fail closed with ValueError.
     """
     from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
 
@@ -2949,20 +2948,17 @@ def project_auto_bind_report_headers(
         (((load_schema("config", code_repo_schema_root()).get("configuration_sources") or {}).get("project_json") or {}).get("schema") or {})
         .get("auto_bind_report_headers")
     )
-    if not isinstance(decl, dict) or not isinstance(decl.get("default"), bool):
+    by_profile = decl.get("default_by_gate_profile") if isinstance(decl, dict) else None
+    if not isinstance(by_profile, dict) or any(not isinstance(by_profile.get(m), bool) for m in GATE_PROFILE_VALID_MODES):
         raise SchemaLoadError(
-            "config.schema.json configuration_sources.project_json.schema.auto_bind_report_headers (default bool) not declared"
+            "config.schema.json configuration_sources.project_json.schema.auto_bind_report_headers.default_by_gate_profile not declared"
         )
-    default_val = bool(decl["default"])
     if project is not None:
         data = project
     else:
-        pj = project_json_path(governance_root)
-        if not pj.is_file():
-            return default_val
         data = read_project_json(governance_root)
-    if not isinstance(data, dict) or "auto_bind_report_headers" not in data or data["auto_bind_report_headers"] is None:
-        return default_val
+    if not isinstance(data, dict) or data.get("auto_bind_report_headers") is None:
+        return bool(by_profile[project_gate_profile(governance_root, project=data if isinstance(data, dict) else {})["mode"]])
     raw = data["auto_bind_report_headers"]
     if not isinstance(raw, bool):
         raise ValueError(f"project.json auto_bind_report_headers must be a boolean, got {type(raw).__name__}")

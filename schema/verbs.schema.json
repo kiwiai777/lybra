@@ -3560,10 +3560,17 @@
                 "INGEST_OUTPUT_MISSING",
                 "INGEST_OUTPUT_OUT_OF_BOUNDARY",
                 "INGEST_CREDENTIAL_IN_ARTIFACT",
-                "INGEST_RETURN_OUTCOME_INVALID"
+                "INGEST_RETURN_OUTCOME_INVALID",
+                "INGEST_DELIVERABLE_HASH_MISSING",
+                "INGEST_BRANCH_MISSING",
+                "INGEST_BRANCH_NO_COMMITS",
+                "INGEST_PROGRAM_OUTSIDE_SLOT",
+                "INGEST_RETURN_MISSING"
               ],
               "category_notes": {
-                "INGEST_CREDENTIAL_IN_ARTIFACT": "AIPOS-F239: 拒因是明文凭据(只给文件 / 行号 / 种类)——逐处把值换成占位(如 <口令> / [已打码] / ${变量名}), 并在报告写明凭据存放处(被 .gitignore 排除的私有运行目录内的文件名); 不删验证结论与其余证据, 不把凭据挪到另一个会入门的文件; 运行确需的凭据只放被 git 忽略的私有目录。"
+                "INGEST_CREDENTIAL_IN_ARTIFACT": "AIPOS-F239: 拒因是明文凭据(只给文件 / 行号 / 种类)——逐处把值换成占位(如 <口令> / [已打码] / ${变量名}), 并在报告写明凭据存放处(被 .gitignore 排除的私有运行目录内的文件名); 不删验证结论与其余证据, 不把凭据挪到另一个会入门的文件; 运行确需的凭据只放被 git 忽略的私有目录。",
+                "INGEST_BRANCH_MISSING": "AIPOS-F333: 在本卡工作树把改动提交到卡分支(允许, 不推送), 再把报告头 commit_sha / tree_hash / branch 更新为实值。",
+                "INGEST_BRANCH_NO_COMMITS": "AIPOS-F333: 在本卡工作树把改动提交到卡分支(允许, 不推送), 再把报告头 commit_sha / tree_hash / branch 更新为实值。"
               },
               "prompt": "你的交回 {artifact} 被产物入口拒收 {category}: {reasons}。按拒因修产物 / 报告(只动本卡报告落点与本卡 run 目录; 拒因点名的文件不是本卡交付物 = 移出或删除; 不改门 / 产品 / 卡面, 不提交产品仓), 修完重写交回报告(先写 .tmp 再改名)。若拒因指的内容确属本卡必须交付而入门判据不允许 = 不删改工作, 把交回报告改写为 BLOCK 并写明原因(由顾问改走代码卡 / 撤换等出口)。改完即停。",
               "prompt_note": "修产物指令唯一声明; 占位 {artifact} = 交回报告绝对路径, {category} = 产物入口拒因码, {reasons} = 拒因原文(含命中文件与合法出口命令)。AIPOS-F239: category_notes.<拒因码>(可选)= 该拒因码的补充指令, 渲染时接在 prompt 之后(唯一渲染 loop_driver.executor_artifact_fix_prompt)"
@@ -3583,7 +3590,10 @@
             "max_per_run": 1,
             "end_reason": "audit_report_rejected",
             "categories": [
-              "INGEST_CREDENTIAL_IN_ARTIFACT"
+              "INGEST_CREDENTIAL_IN_ARTIFACT",
+              "INGEST_FRONTMATTER_MISSING",
+              "INGEST_CANDIDATE_MISMATCH",
+              "INGEST_REVIEWED_TASK_MISMATCH"
             ],
             "category_notes": {
               "INGEST_CREDENTIAL_IN_ARTIFACT": "AIPOS-F239: 拒因是明文凭据(只给文件 / 行号 / 种类)——逐处把值换成占位(如 <口令> / [已打码] / ${变量名}), 写明凭据存放处(被 .gitignore 排除的私有目录内的文件名); 不改裁决结论与取证结论, 不把凭据挪到另一个会入门的文件。"
@@ -3604,7 +3614,7 @@
             "description": "AIPOS-F241 件②(10-26 chris 岚图 LANTU-CLTOOL4R 实撞: 审计 pi 第一会话写出 PASS 报告, 推导核按运行证据判据判不合(evidence_rework), loop 不写原因、另开全新审计会话从头再审约 14 分钟, 顾问看到的是「PASS 后又审一轮」): 推导核对审计卡报告判运行证据不合(transitions artifact_ingest.verdict.runtime_evidence.loop.derivation_action, 判据唯一 board_adapter.runtime_evidence_check, 不另判)= 先以该审计卡最近一次拉起的固定会话(运行记录 launches[].session_id: 本运行优先, 其次本卡更早的运行)同会话续接审计体只补证据: 拉起判定 / 拉起与等待 / 记录同 report_fix(plan_launch resume_session / _launch_once 唯一拉起口), 指令 = prompt(只补跑缺 / 不等的那几条卡面声明命令(渲染后原文, 推荐经 lybra run-long), 只改写报告「独立运行证据」节, 裁决与其余正文不动); 等到报告改写后重推导、重新入门。每张审计卡每次运行至多 max_per_run 次, 与修报告头 / 修产物计数分开; 运行记录 report_fixes 条目 role = auditor, kind = runtime_evidence, kinds = [拒因码]。会话不可续接(子 agent 审计 / 手工工位 / 无会话记录 / 拉起判定拒 / 工位已变)= 记 report_fixes outcome not_resumable 后照原规则新拉起(runtime_evidence.loop: 同一运行至多 relaunch_cap 次), 但开工稿附 fresh_note(上一轮拒因原文 + 同一只补证据指令), 手工 / 子 agent 等待提示附同一指令(顾问派给审计实例)。续接已用尽(本运行续接后仍不合)/ 续接后报告未改写或等待超时 = 以 end_reason 结束(exit_codes.not_derivable; loop status by_end_reason = advisor_fix, AIPOS-F233 件⑤ 第三档, 不升 Owner; 结束原文附同一指令供顾问派发)。唯一实现 loop_driver._report_fix(evidence=…), 指令渲染唯一 loop_driver.runtime_evidence_fix_prompt。",
             "max_per_run": 1,
             "end_reason": "runtime_evidence_exhausted",
-            "prompt": "你的审计报告 {artifact} 的「{heading}」节被裁决入口判运行证据不合({category}): {problems}。只补跑下列缺 / 不等的卡面声明命令(渲染后原文, 逐字照抄; 推荐经 lybra run-long 在审计分配工作树跑, 报告条目引用其 run 目录):\n{commands}然后只改写报告「{heading}」节的运行记录(命令 / 工作树 / 退出码 / 日志), 裁决与其余正文不动、不重审其他验收项、不提交产品仓; 补跑失败或跑不了 = 把裁决改写为 FAIL 或 BLOCK 并写明原因。改完即停。",
+            "prompt": "你的审计报告 {artifact} 的「{heading}」节被裁决入口判运行证据不合({category}): {problems}。只补跑下列缺 / 不等的卡面声明命令(渲染后原文, 逐字照抄; 推荐经 lybra run-long 在审计分配工作树跑, 报告条目引用其 run 目录):\n{commands}然后只改写报告「{heading}」节的运行记录(命令 / 工作树 / 退出码 / 日志), 裁决与其余正文不动、不重审其他验收项、不提交产品仓; 命令写错 = 用等效命令并加 equivalent_to / equivalent_reason; 结果确实不成立 = 改判 FAIL; 环境暂时不可用 = 改判 BLOCK 并写 fail_basis: environment。改完即停。",
             "command_line": "- `{command}`\n",
             "fresh_note": "返工(审计报告被拒收, 只补证据; 上一轮审计会话不可续接, 本会话按此指令只补证据, 不从头重审): {prompt}",
             "prompt_note": "只补运行证据指令唯一声明; 占位 {artifact} = 审计报告(推导核点名、裁决入口所读同一份)绝对路径, {heading} = runtime_evidence.section_heading, {category} = 拒因码, {problems} = 拒因原文(next_resolver.runtime_evidence_line 同一渲染, 含卡面命令与报告命令两侧原文), {commands} = 缺 / 不等的声明命令逐条按 command_line 拼接(runtime_evidence_check missing_commands); fresh_note 的 {prompt} = 本 prompt 渲染结果"

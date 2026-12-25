@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — loop 靶场唯一来源
 import test_aipos_f95_harness_launch as f95  # noqa: E402  — 拉起靶场唯一来源
 import test_aipos_f150_routine_gate_reject as f150  # noqa: E402  — BRANCH_WRONG_BASE 靶场构件
@@ -133,6 +134,7 @@ def test_item1_fixer_declared_per_code_and_fail_closed():
 # ===========================================================================
 
 def test_item2_pi_branch_wrong_base_relaunched_once_then_completed(lrig, monkeypatch):
+    strict_gate(lrig.gov)
     _launch_rig(lrig, monkeypatch, "wrong_base")
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)
@@ -186,6 +188,7 @@ def test_item2_pi_branch_wrong_base_relaunched_once_then_completed(lrig, monkeyp
 # ===========================================================================
 
 def test_item2_pi_not_fixed_third_rejection_owner_needed(lrig, monkeypatch):
+    strict_gate(lrig.gov)
     _launch_rig(lrig, monkeypatch, "wrong_base_nofix")
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)
@@ -220,6 +223,7 @@ def test_item2_pi_not_fixed_third_rejection_owner_needed(lrig, monkeypatch):
 # ===========================================================================
 
 def test_item3_subagent_executor_still_advisor_fix(rig):
+    strict_gate(rig.gov)
     _declare_subagent(rig.gov)
     f150._first_rejection(rig)  # 子 agent 执行体(手工等待, watch 注入干活)→ 真门 BRANCH_WRONG_BASE
     meta = f150._latest(rig.gov)
@@ -240,6 +244,7 @@ def test_item3_subagent_executor_still_advisor_fix(rig):
 def test_item3_pi_legacy_rejection_status_says_relaunch_then_resume_relaunches(lrig, monkeypatch):
     """F273 形态回放: pi 卡先在不重拉的运行里被拒 BRANCH_WRONG_BASE(--no-launch: 手工等待, watch 注入干活)→ loop status 首条 =
     「loop 可拉起的 pi 工位, 用原命令续跑 loop 将自动重拉」+ 执行体口吻修法; 原命令续跑(可拉起)→ 交回再拒 → 第 2/3 次自动重拉 → 结案。"""
+    strict_gate(lrig.gov)
     _launch_rig(lrig, monkeypatch, "wrong_base")
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)

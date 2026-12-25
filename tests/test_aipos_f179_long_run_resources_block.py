@@ -521,7 +521,7 @@ def test_item4_charters_render_run_long_block_and_return_accuracy_clauses(rig):
     block = aud[aud.index("- **长验证命令一律 run-long(AIPOS-F179)**"):aud.index("- 裁决:**PASS**")]
     _show("---- item4 rendered auditor charter (new clauses) ----\n" + block)
     for needle in (start, wait, "不得因工具时限放弃、不得以子集", "单次工具时限与全量时限句以开工稿为准", '{"run_long": "<运行目录>"}',
-                   "= BLOCK 并写清原因", "不计连败", "**不得写成「执行体声称通过」**", "NOT_RUN"):
+                   "= BLOCK, 写清原因与 `fail_basis: environment`", "不计连败", "**不得写成「执行体声称通过」**", "NOT_RUN"):
         assert needle in block, needle
     exe = rendered["executor"]
     eblock = exe[exe.index("- **长验证命令用 run-long(AIPOS-F179)**"):exe.index("- 你不是审计者")]

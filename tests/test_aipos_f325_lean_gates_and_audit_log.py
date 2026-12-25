@@ -76,12 +76,12 @@ def separated_roots(tmp_path: Path) -> dict[str, Path]:
 class TestSetGateProfile:
     """AIPOS-F325 item 1: project_gate_profile reader and set_gate_profile writer."""
 
-    def test_default_is_strict(self, separated_roots: dict) -> None:
-        """Missing gate_profile section defaults to strict."""
+    def test_default_is_lean(self, separated_roots: dict) -> None:
+        """AIPOS-F333: missing gate_profile section defaults to lean."""
         from tools.aipos_cli.workspace_config import project_gate_profile
 
         profile = project_gate_profile(separated_roots["gov_root"])
-        assert profile["mode"] == "strict"
+        assert profile["mode"] == "lean"
         assert profile["source"] == "default"
 
     def test_dry_run_zero_writes(self, separated_roots: dict) -> None:
@@ -157,118 +157,44 @@ class TestSetGateProfile:
 # (b) strict blocks soft format vs lean downgrades to warnings
 # ---------------------------------------------------------------------------
 
+def _gate(gov: Path, category: str, mode: str) -> tuple[bool, dict[str, Any]]:
+    """(blocked, out) of the single disposition entry (AIPOS-F333: gate_policy.note_or_refuse replaces the post-hoc downgrade)."""
+    from tools.aipos_cli.gate_policy import note_or_refuse
+    from tools.aipos_cli.workspace_config import set_gate_profile
+
+    set_gate_profile(gov, profile=mode, owner_ref="test", dry_run=False)
+    out: dict[str, Any] = {}
+    return note_or_refuse(out, gov, category, [f"fixture {category}"]), out
+
+
 class TestLeanGateRelaxation:
-    """AIPOS-F325 item 2: lean mode downgrades soft format checks to warnings."""
+    """AIPOS-F325 item 2 / AIPOS-F333: lean records notices, strict blocks."""
 
     def test_strict_blocks_summary_missing(self, separated_roots: dict) -> None:
-        """In strict mode, missing summary section is a BLOCK."""
-        from tools.aipos_cli.artifact_ingest import _apply_lean_gate
+        blocked, out = _gate(separated_roots["gov_root"], "INGEST_SUMMARY_MISSING", "strict")
+        assert blocked and out["category"] == "INGEST_SUMMARY_MISSING" and "gate_warnings" not in out
 
-        # Simulate a validation result with INGEST_SUMMARY_MISSING
-        result = {
-            "ok": False,
-            "category": "INGEST_SUMMARY_MISSING",
-            "reasons": ["RETURN.md: missing summary section"],
-            "exit_code": 2,
-        }
-        # In strict mode (default), no downgrade
-        modified = _apply_lean_gate(result, separated_roots["gov_root"])
-        assert modified["ok"] is False
-        assert modified["category"] == "INGEST_SUMMARY_MISSING"
-
-    def test_lean_downgrades_summary_missing_to_warning(self, separated_roots: dict) -> None:
-        """In lean mode, missing summary section becomes a warning."""
-        from tools.aipos_cli.workspace_config import set_gate_profile
-        from tools.aipos_cli.artifact_ingest import _apply_lean_gate
-
-        # Set lean mode
-        set_gate_profile(separated_roots["gov_root"], profile="lean", owner_ref="test", dry_run=False)
-
-        result = {
-            "ok": False,
-            "category": "INGEST_SUMMARY_MISSING",
-            "reasons": ["RETURN.md: missing summary section"],
-            "exit_code": 2,
-        }
-        modified = _apply_lean_gate(result, separated_roots["gov_root"])
-        assert modified["ok"] is True
-        assert modified["category"] == "OK"
-        assert "gate_warnings" in modified
-        assert len(modified["gate_warnings"]) > 0
-        assert "missing summary section" in modified["gate_warnings"][0]
-
-    def test_lean_does_not_downgrade_hard_red_lines(self, separated_roots: dict) -> None:
-        """Lean mode does NOT downgrade credential guard or other hard checks."""
-        from tools.aipos_cli.workspace_config import set_gate_profile
-        from tools.aipos_cli.artifact_ingest import _apply_lean_gate
-
-        set_gate_profile(separated_roots["gov_root"], profile="lean", owner_ref="test", dry_run=False)
-
-        # Credential guard category should NOT be downgraded
-        result = {
-            "ok": False,
-            "category": "INGEST_CREDENTIAL_HIT",
-            "reasons": ["credential detected in report"],
-            "exit_code": 2,
-        }
-        modified = _apply_lean_gate(result, separated_roots["gov_root"])
-        assert modified["ok"] is False
-        assert modified["category"] == "INGEST_CREDENTIAL_HIT"
-
-    def test_lean_does_not_downgrade_code_verification(self, separated_roots: dict) -> None:
-        """Lean mode does NOT downgrade code verification failures."""
-        from tools.aipos_cli.workspace_config import set_gate_profile
-        from tools.aipos_cli.artifact_ingest import _apply_lean_gate
-
-        set_gate_profile(separated_roots["gov_root"], profile="lean", owner_ref="test", dry_run=False)
-
-        result = {
-            "ok": False,
-            "category": "INGEST_TIP_MISMATCH",
-            "reasons": ["branch tip mismatch"],
-            "exit_code": 2,
-        }
-        modified = _apply_lean_gate(result, separated_roots["gov_root"])
-        assert modified["ok"] is False
-        assert modified["category"] == "INGEST_TIP_MISMATCH"
+    def test_lean_notes_summary_missing(self, separated_roots: dict) -> None:
+        blocked, out = _gate(separated_roots["gov_root"], "INGEST_SUMMARY_MISSING", "lean")
+        assert not blocked and "category" not in out
+        assert len(out["gate_warnings"]) == 1 and "fixture INGEST_SUMMARY_MISSING" in out["gate_warnings"][0]
 
 
 # ---------------------------------------------------------------------------
-# (c) Reverse safety: lean still BLOCKs credential hits
+# (c) Reverse safety: lean still BLOCKs red lines and what the product cannot proceed without
 # ---------------------------------------------------------------------------
 
 class TestLeanSafetyReverse:
     """AIPOS-F325: lean mode still BLOCKs hard red lines."""
 
-    def test_credential_guard_not_affected_by_lean(self, separated_roots: dict) -> None:
-        """Credential guard categories are never downgraded by lean mode."""
-        from tools.aipos_cli.artifact_ingest import _LEAN_SOFT_CATEGORIES
-
-        # Verify credential-related categories are NOT in soft categories
-        hard_categories = {
-            "INGEST_CREDENTIAL_HIT",
-            "INGEST_CODE_CHANGE_EMPTY",
-            "INGEST_TIP_MISMATCH",
-            "INGEST_TREE_MISMATCH",
-            "INGEST_BRANCH_MISSING",
-            "INGEST_FRONTMATTER_UNREADABLE",
-            "INGEST_RETURN_MISSING",
-            "INGEST_VERDICT_MISSING",
-        }
-        for cat in hard_categories:
-            assert cat not in _LEAN_SOFT_CATEGORIES, f"{cat} should NOT be in lean soft categories"
-
-    def test_authorization_checks_not_affected(self, separated_roots: dict) -> None:
-        """Authorization/cross-project checks are never downgraded."""
-        from tools.aipos_cli.artifact_ingest import _LEAN_SOFT_CATEGORIES
-
-        auth_categories = {
-            "EXECUTOR_DIVISION_REFUSED",
-            "INGEST_REPO_MISMATCH",
-            "TASK_AMBIGUOUS",
-        }
-        for cat in auth_categories:
-            assert cat not in _LEAN_SOFT_CATEGORIES
+    @pytest.mark.parametrize("category", [
+        "INGEST_CREDENTIAL_IN_ARTIFACT", "INGEST_TIP_MISMATCH", "INGEST_TREE_MISMATCH", "INGEST_BRANCH_MISSING",
+        "INGEST_FRONTMATTER_UNREADABLE", "INGEST_RETURN_MISSING", "INGEST_VERDICT_MISSING", "INGEST_OUTPUT_OUT_OF_BOUNDARY",
+        "INDEPENDENCE_FAILED", "TASK_AMBIGUOUS", "A_CODE_NOBODY_CLASSIFIED",
+    ])
+    def test_still_blocked_in_lean(self, separated_roots: dict, category: str) -> None:
+        blocked, out = _gate(separated_roots["gov_root"], category, "lean")
+        assert blocked and out["category"] == category
 
 
 # ---------------------------------------------------------------------------

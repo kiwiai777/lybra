@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f323_separated_repo_e2e_matrix as f323  # noqa: E402
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import _fm, _write  # noqa: E402
@@ -154,7 +155,7 @@ class TestBlockedLegacyReportThroughRealEntry:
         assert validate_task_artifact(TASK, gov)["ok"] is True
         # F327 两处重复回退已删: artifact ingest 不再自判占位(只读 return_summary_status); 推导核交回步不再自读 frontmatter summary
         ai_src = Path(nr.__file__).with_name("artifact_ingest.py").read_text(encoding="utf-8")
-        assert 'return_summary_status(workspace_root, task_id)["summary"] is None' in ai_src and "_is_placeholder_value as _is_ph" not in ai_src
+        assert 'summary_view = return_summary_status(workspace_root, task_id)' in ai_src and "_is_placeholder_value as _is_ph" not in ai_src
         assert "_ret_fm_summary" not in Path(nr.__file__).read_text(encoding="utf-8")
 
 
@@ -219,12 +220,14 @@ def _assert_rejected(gov: Path, *, ingest_category: str, next_hint: str, summary
 def test_reverse_frontmatter_variants_keep_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                      report_fm: dict[str, Any], ingest_category: str, next_hint: str) -> None:
     gov = _rig(tmp_path, monkeypatch, report_fm).gov
+    strict_gate(gov)
     _assert_rejected(gov, ingest_category=ingest_category, next_hint=next_hint)
 
 
 def test_reverse_required_frontmatter_missing_keeps_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """blocked + 摘要可用, 但必填三键缺 commit_sha → 仍 artifact_invalid / INGEST_FRONTMATTER_MISSING(回退只放行摘要, 不放行必填)。"""
     gov = _rig(tmp_path, monkeypatch, {"outcome": "blocked", "summary": BLOCKED_SUMMARY}).gov
+    strict_gate(gov)
     path = gov / "task_cards" / TASK / "RETURN.md"
     lines = [ln for ln in path.read_text(encoding="utf-8").splitlines(keepends=True) if not ln.startswith("commit_sha:")]
     path.write_text("".join(lines), encoding="utf-8")
@@ -235,6 +238,7 @@ def test_reverse_required_frontmatter_missing_keeps_rejection(tmp_path: Path, mo
 def test_reverse_summary_source_declaration_unavailable_keeps_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """声明来源不可用(fail-closed)时 blocked 回退也不生效: 摘要 None, 事由 = 声明不可用原文(带出口), 不回落 frontmatter summary。"""
     gov = _rig(tmp_path, monkeypatch, {"outcome": "blocked", "summary": BLOCKED_SUMMARY}).gov
+    strict_gate(gov)
     pj = gov / "project.json"
     data = json.loads(pj.read_text(encoding="utf-8"))
     data["return_summary_source"] = {"frontmatter_keys": "summary"}  # 须为字符串列表 → RETURN_SUMMARY_SOURCE_INVALID

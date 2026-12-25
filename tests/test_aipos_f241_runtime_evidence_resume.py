@@ -31,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  - loop rig single source
 import test_aipos_f95_harness_launch as f95  # noqa: E402  - launch rig single source
 import test_aipos_f152_deploy_consistency as f152  # noqa: E402  - deploy dir fixtures single source
@@ -157,6 +158,7 @@ def test_item3_cd_card_command_matches_run_long_in_audit_worktree(rig, shape):
 
 def test_item3_cd_card_command_other_cwd_still_rejected(rig):
     """run-long 记录 --cwd 不是审计分配工作树(别的目录)= 仍判不合; 拒因写明报告与记录两侧原文。"""
+    strict_gate(rig.gov)
     f90._card(rig.gov, TASK, "pending", audit_runtime_evidence=EVIDENCE)
     init_governance_repo(rig.gov)
     other = rig.gov.parent / "elsewhere"

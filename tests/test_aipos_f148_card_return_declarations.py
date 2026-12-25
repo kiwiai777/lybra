@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import DRIVER, EXEC, GateDouble, _claim_record, _policy, _write, init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import _card  # noqa: E402
 from test_aipos_f78c_card_repo import _dual_gov, _executor_commits_in_worktree, _single_gov  # noqa: E402
@@ -207,6 +208,7 @@ def test_item2_declared_result_summary_frontmatter_is_ready(tmp_path, monkeypatc
     from tools.aipos_cli.next_resolver import _check_return_artifact, derive_next_step
 
     gov_root, sha, tree = _claimed_with_commit(tmp_path, monkeypatch)
+    strict_gate(gov_root)
     _write(gov_root / "task_cards" / TASK / "RETURN.md", _return_doc(sha, tree, summary_fm="人肉期格式交回, 三件完成"))
     # 未声明: frontmatter result_summary 不算(缺省行为不变), 且已交 → artifact_invalid 明示缺什么(不空等)
     assert _check_return_artifact(gov_root, TASK) is False
@@ -243,6 +245,7 @@ def test_item2_both_missing_loop_states_what_is_missing(tmp_path, monkeypatch):
     from tools.aipos_cli.workspace_config import set_return_summary_source
 
     gov_root, sha, tree = _claimed_with_commit(tmp_path, monkeypatch)
+    strict_gate(gov_root)
     _policy(gov_root)
     init_governance_repo(gov_root)
     set_return_summary_source(gov_root, frontmatter_keys=["result_summary"], dry_run=False)
@@ -266,6 +269,7 @@ def test_item2_invalid_declaration_fail_closed(tmp_path, monkeypatch):
     from tools.aipos_cli.workspace_config import ReturnSummarySourceError, return_summary_source
 
     gov_root, sha, tree = _claimed_with_commit(tmp_path, monkeypatch)
+    strict_gate(gov_root)
     rc, _out, err = _cli("project", "set-return-summary", "--workspace-root", str(gov_root))
     assert rc == 1 and "RETURN_SUMMARY_SOURCE_INVALID" in err
     data = json.loads((gov_root / "project.json").read_text(encoding="utf-8"))

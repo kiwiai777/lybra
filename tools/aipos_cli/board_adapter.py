@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -1580,6 +1581,7 @@ def _mcp_return_record_plan(
     confirmer: dict[str, Any] | None = None,
     self_check_waived: bool = False,
     self_check_waiver_reason: str | None = None,
+    gate_warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     claim_id = str(source_metadata.get("claim_id") or "")
     session_id = str(source_metadata.get("active_session_id") or "")
@@ -1617,7 +1619,14 @@ def _mcp_return_record_plan(
     from tools.aipos_cli.next_resolver import return_binding_subject
     # AIPOS-F252 件②: 交回报告声明的交回结果随记录落(同一判定 next_resolver.report_return_outcome; 值不合 = 拒写, fail-closed)
     return_outcome = _return_outcome_fields(repo_root, task_id, source_metadata, blocking)
-    capability = _capability_trace_or_block(repo_root, {**source_metadata, "task_id": task_id}, canonical_agent_instance, blocking)
+    trace_problems: list[str] = []
+    capability = _capability_trace_or_block(repo_root, {**source_metadata, "task_id": task_id}, canonical_agent_instance, trace_problems)
+    from tools.aipos_cli.gate_policy import gate_is_lean
+
+    if gate_is_lean(repo_root):  # AIPOS-F333: 交回时留痕不可得 = 提醒(认领时照旧拦)
+        gate_warnings = [*(gate_warnings or []), *trace_problems]
+    else:
+        blocking.extend(trace_problems)
 
     return_markdown = build_mcp_return_record_markdown(
         artifact_subject=return_binding_subject(repo_root, task_id, source_metadata),
@@ -1644,6 +1653,7 @@ def _mcp_return_record_plan(
         self_check_waiver_reason=self_check_waiver_reason,
         return_outcome=return_outcome,
         capability_exception=capability,
+        gate_warnings=gate_warnings,
     )
     session_markdown = ""
     if not blocking:
@@ -2393,6 +2403,9 @@ def _check_changes_in_scope(
         if not matched:
             out_of_scope.append(changed_file)
     
+    foreign = _foreign_project_files(repo_root, product_repo_root, out_of_scope)
+    if foreign:
+        blocking_reasons.append(f"CROSS_PROJECT_CHANGE: 改动落在其他项目的治理根内: {', '.join(foreign)}。出口: 回退这些文件; 确需改动的由那个项目另出卡。")
     if out_of_scope:
         blocking_reasons.append(
             f"CHANGES_OUT_OF_SCOPE: 以下文件超出卡面声明的车道范围({scope_source})。"
@@ -2404,6 +2417,18 @@ def _check_changes_in_scope(
         )
     
     return blocking_reasons
+
+
+def _foreign_project_files(repo_root: Path, product_repo_root: Path, files: list[str]) -> list[str]:
+    """AIPOS-F333: files(产品仓相对)中落在另一个项目治理根(最近一层带任务队列的目录 ≠ 本治理根)内的。"""
+    own, top = Path(repo_root).resolve(), Path(product_repo_root).resolve()
+    foreign = []
+    for name in files:
+        parents = [p for p in (top / name).parents if p == top or top in p.parents]
+        home = next((p for p in parents if has_workspace_queue(p)), None)
+        if home is not None and home != own:
+            foreign.append(name)
+    return foreign
 
 
 def _check_has_tests(
@@ -2700,8 +2725,15 @@ def _check_branch_compliance(
                             if merge_base == _branch_tip:
                                 _f320_bypass = True
                     if not _f320_bypass:
+                        # AIPOS-F333: 与基线试合有冲突 = 合入必停, 现在就由执行体解(MERGE_CONFLICT, 与 finalize 同码); 无冲突 = 合入时产品自己合
+                        from tools.aipos_cli.gate_policy import gate_is_lean
+
+                        conflicted = gate_is_lean(repo_root) and subprocess.run(
+                            ["git", "merge-tree", "--write-tree", expected_base, branch_name], cwd=product_repo_root,
+                            capture_output=True, text=True, timeout=30).returncode == 1
                         blocking_reasons.append(
-                            f"BRANCH_WRONG_BASE: 分支 '{branch_name}' 的基座不是当前 {expected_base}。"
+                            f"{'MERGE_CONFLICT' if conflicted else 'BRANCH_WRONG_BASE'}: 分支 '{branch_name}' 的基座不是当前 {expected_base}"
+                            f"{'且与其有合并冲突' if conflicted else ''}。"
                             f"merge-base: {merge_base[:8]}, 当前 {expected_base}: {base_commit[:8]}。"
                             f"出口: 在产品仓执行 '{base_sync_command(branch_name, expected_base)}' "
                             f"把最新 {expected_base} 合入本分支(禁 rebase/stash, 声明 transitions N5.branch_integration.base_sync)。"
@@ -2802,6 +2834,9 @@ def _build_return_preview(
     if active_session_id and str(source_metadata.get("active_session_id") or "").strip() != active_session_id:
         warnings.append(f"SESSION_DRIFT: active_session_id changed (claimed={source_metadata.get('active_session_id')}, returned={active_session_id}); recorded but not blocking (AIPOS-F34)")
     
+    from tools.aipos_cli.gate_policy import REDLINE, refusal_classes, split_gate_reasons
+
+    gate_warnings: list[str] = []
     # AIPOS-R6F靶③: return材料位置校验——拒绝/tmp与仓外路径
     unsafe_refs = [ref for ref in [*artifact_refs, completion_report_ref or ""] if _unsafe_return_ref(ref)]
     if unsafe_refs:
@@ -2826,7 +2861,9 @@ def _build_return_preview(
             task_id=task_id_text,
             repo_root=repo_root,
         )
-        blocking_reasons.extend(artifact_validation_errors)
+        still, noticed = split_gate_reasons(repo_root, artifact_validation_errors)  # AIPOS-F333: 按归类分拦 / 提醒
+        blocking_reasons.extend(still)
+        gate_warnings.extend(noticed)
         # AIPOS-F242 件③: 凭据判据下沉门侧交回写入口(同 F162/F163 运行证据下沉)——artifact ingest 派生 / 手敲 / 门 MCP 直调一切交回同核
         # 唯一判据 artifact_ingest.credential_scan(经 gate_credential_blocking), 拒因同码同文、不回显值; 随请求提交的 result_summary /
         # return_body(门将写成交回报告)与报告 / 落点同扫
@@ -2984,6 +3021,12 @@ def _build_return_preview(
         warnings=warnings,
     )
     
+    # AIPOS-F333: 先分出提醒与红线(确认令牌豁免不了红线), 其余才走下面的豁免
+    self_check_reasons, noticed = split_gate_reasons(repo_root, self_check_reasons)
+    gate_warnings.extend(noticed)
+    redlines = [r for r in self_check_reasons if refusal_classes().get(r.split(":", 1)[0]) == REDLINE]
+    self_check_reasons = [r for r in self_check_reasons if r not in redlines]
+
     # AIPOS-F49-fix1: owner_confirmation_token 强制放行机制
     # 若自检失败但调用带 owner_confirmation_token, 则放行并标记 waived
     self_check_waived = False
@@ -3001,7 +3044,8 @@ def _build_return_preview(
             # 清空 blocking_reasons 中的自检失败（放行）
             self_check_reasons = []
     
-    blocking_reasons.extend(self_check_reasons)
+    warnings.extend(gate_warnings)
+    blocking_reasons.extend(self_check_reasons + redlines)
 
     record_plan: dict[str, Any] = {
         "record_writes": [],
@@ -3029,6 +3073,7 @@ def _build_return_preview(
             confirmer=mcp_return_metadata.get("confirmer") if isinstance(mcp_return_metadata.get("confirmer"), dict) else None,
             self_check_waived=self_check_waived,
             self_check_waiver_reason=waiver_reason,
+            gate_warnings=gate_warnings,
         )
         if record_plan.get("record_blocking_reasons"):
             blocking_reasons.extend(str(item) for item in record_plan.get("record_blocking_reasons", []))
@@ -4240,7 +4285,8 @@ def _evidence_reuse_problem(workspace_root: Path, audit_task_id: str, decl_entry
 def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: dict[str, Any], *,
                            report_path: Path | str | None = None, report_fm: dict[str, Any] | None = None,
                            verdict: str | None = None, reviewed_task_id: str | None = None,
-                           reviewed_fm: dict[str, Any] | None = None, commit_sha: str | None = None) -> dict[str, Any] | None:
+                           reviewed_fm: dict[str, Any] | None = None, commit_sha: str | None = None,
+                           notices: list[str] | None = None) -> dict[str, Any] | None:
     """运行证据判据(唯一实现; AIPOS-F163 自 artifact_ingest 下沉到门侧裁决写入唯一口)。None = 不适用或通过; 否则
     {category, reasons}(拒因原文逐条列缺什么 + 出口)。
 
@@ -4255,7 +4301,9 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
     不推导审计工作树, 每条记录绑定审计实例自己的验证根 run(_candidate_run_problem; 声明 runtime_evidence.candidate_subject), 声明命令按该条
     run 的占位值渲染后逐字匹配。其余卡行为不变。AIPOS-F233 件①③: 渲染经占位统一词表(artifact_ingest.render_evidence_command: 别名按被审卡主体
     改写为规范形再代值, 原 F199 旧占位拒收退役); 声明本身错(形不合 / 本主体渲染不了的已知占位; 字面花括号不算, 按字面比对)= declaration_invalid_category + 受限 amend 出口
-    (artifact_ingest.evidence_declaration_problem 唯一判据, 推导核同读; loop 立即判声明错归顾问, 不拉起审计体补做)。"""
+    (artifact_ingest.evidence_declaration_problem 唯一判据, 推导核同读; loop 立即判声明错归顾问, 不拉起审计体补做)。
+    AIPOS-F333(宽松档): 独立性判据不变; 只差环境变量 / 注明 equivalent_to 的等效命令算已核验, 声明命令都有独立记录时其余条目的编排问题、
+    声明本身错 = 提醒(追加进 notices, 声明 runtime_evidence.equivalent)。"""
     import hashlib
 
     from tools.aipos_cli.artifact_ingest import (
@@ -4266,19 +4314,28 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
     from tools.aipos_cli.next_resolver import _check_verdict_artifact, _find_task_in_queue, _read_frontmatter, card_worktree_location
     from tools.aipos_cli.workspace_config import CardRepoUnresolved
 
+    from tools.aipos_cli.gate_policy import effective_audit_verdict, gate_is_lean
+
     decl = runtime_evidence_declaration()
-    verdict_value = str(verdict or (report_fm or {}).get("verdict") or "").strip().upper()
+    workspace_root = Path(workspace_root)
+    verdict_value = str(verdict or effective_audit_verdict(workspace_root, str((report_fm or {}).get("verdict") or ""),
+                                                           report_fm)["verdict"]).strip().upper()
     if verdict_value not in {str(v).upper() for v in decl["applies_to_verdicts"]}:
         return None
-    workspace_root = Path(workspace_root)
+    lean = gate_is_lean(workspace_root)
+    noted = notices if notices is not None else []
     reviewed = (str(reviewed_task_id or "").strip() or str((report_fm or {}).get("reviewed_task_id") or "").strip()
                 or audit_card_reviewed_id(audit_task_id, audit_fm))
     if reviewed_fm is None:
         reviewed_path, _q = _find_task_in_queue(workspace_root, reviewed) if reviewed else (None, None)
         reviewed_fm = _read_frontmatter(reviewed_path) if reviewed_path else {}
+    declaration_error = ""
     try:
         requirement = runtime_evidence_requirement(audit_fm, reviewed_fm)
     except RuntimeEvidenceDeclarationError as exc:
+        requirement, declaration_error = {"commands": [], "source": "invalid"}, str(exc)
+    if declaration_error and not lean:
+        exc = declaration_error
         return {"category": str(decl["declaration_invalid_category"]),
                 "reasons": [f"卡面 {decl['card_field']} 声明不合({exc}); 出口: 顾问 lybra queue amend 修正卡面声明后重推导(fail-closed, 不当未声明放行)"]}
     if requirement is None:
@@ -4287,7 +4344,10 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
 
     declaration_problem = evidence_declaration_problem(workspace_root, audit_task_id, audit_fm, reviewed_fm=reviewed_fm,
                                                        reviewed_task_id=reviewed)
-    if declaration_problem is not None:  # AIPOS-F233 件③: 声明命令渲染不了 = 声明错(审计体补做也匹配不上), 给受限 amend 出口
+    if declaration_problem is not None and lean:  # AIPOS-F333: 声明错不停线——须有审计自己的有效运行记录, 命令由审计自选等效
+        noted.append(str(_evidence_equivalent_text("declaration", problem="; ".join(str(x) for x in declaration_problem["reasons"]))))
+        requirement = {**requirement, "commands": [], "deliverable_checks": []}
+    elif declaration_problem is not None:  # AIPOS-F233 件③: 声明命令渲染不了 = 声明错(审计体补做也匹配不上), 给受限 amend 出口
         return {"category": declaration_problem["category"], "reasons": [*declaration_problem["reasons"], declaration_problem["outlet"]],
                 "declaration_problem": declaration_problem}
     category = str(decl["rejection_category"])
@@ -4308,7 +4368,7 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
         code_repo = audit_wt = exec_wt = None
     else:
         outlet = (f"出口: 审计体在自己的审计分配工作树重跑卡面声明的验证命令, 按 transitions.schema artifact_ingest.verdict.runtime_evidence.format "
-                  f"把每条命令/工作树/退出码/日志写进报告「{heading}」节; 跑不了(环境/时长)= 给 FAIL 或 BLOCK 并写原因, 不得以核执行体原件 hash/退出码代替。"
+                  f"把每条命令/工作树/退出码/日志写进报告「{heading}」节; 环境暂时不可用给 BLOCK 并写 `fail_basis: environment`(产品自动重试), 不得以核执行体原件 hash/退出码代替。"
                   + runtime_evidence_guidance())  # AIPOS-F165 件②: 固定指引(声明命令不可执行 → BLOCK; 严禁提权/改系统凑命令)
         try:
             code_repo, audit_wt = card_worktree_location(workspace_root, audit_task_id, audit_fm)
@@ -4359,6 +4419,7 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
         return rejected([where + problem + f"; 卡面要求独立运行证据(来源 {requirement['source']})。"], all_rendered())
     reasons: list[str] = []
     valid_commands: list[str] = []
+    valid_entries: list[tuple[dict[str, Any], dict[str, str]]] = []  # AIPOS-F333: 有效记录原条目(等效核验比对用)
     valid_runs: list[tuple[str, dict[str, str]]] = []  # AIPOS-F199: 固定候选卡 (实跑命令, 该条 run 的占位值)
     log_keys = decl["log_fields"]
     audit_resolved = Path(audit_wt).resolve() if audit_wt is not None else None
@@ -4384,7 +4445,7 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
                     reasons.append(f"{label} {remote_problem}")
                     continue
             # AIPOS-F241 件③: command 比对同一比对键(`cd <记录 --cwd> && X` 与记录命令 X 视为同一条, evidence_command_key)
-            clash = [k for k in ("command", "worktree", "exit_code") if entry.get(k) not in (None, "")
+            clash = [] if lean else [k for k in ("command", "worktree", "exit_code") if entry.get(k) not in (None, "")
                      and (evidence_command_key(entry[k], fields["worktree"]) != evidence_command_key(fields[k], fields["worktree"])
                           if k == "command" else str(entry[k]) != str(fields[k]))]
             if clash:
@@ -4420,6 +4481,8 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
                            "运行证据; 审计须在本审计卡自己的验证 run 目录重跑)")
             continue
         exit_code = entry.get("exit_code")
+        if lean and isinstance(exit_code, str) and exit_code.strip().lstrip("-").isdigit():
+            exit_code = int(exit_code)
         if isinstance(exit_code, bool) or not isinstance(exit_code, int):
             reasons.append(f"{label} exit_code 须为整数, 实为 {exit_code!r}")
             continue
@@ -4429,6 +4492,7 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
                 reasons.append(f"{label} {problem}")
                 continue
             valid_runs.append((evidence_command_key(command, entry.get("worktree")), run_values, entry.get("worktree")))
+            valid_entries.append((entry, run_values))
             continue
         worktree = Path(str(entry.get("worktree"))).expanduser()
         resolved = worktree.resolve() if worktree.is_absolute() else None
@@ -4446,6 +4510,11 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
         log_path = str(entry.get(log_keys["path"]) or "").strip()
         log_sha = str(entry.get(log_keys["sha256"]) or "").strip().lower()
         if not excerpt:
+            if lean and not log_path:
+                noted.append(str(_evidence_equivalent_text("entry", problem=f"{label} 缺日志")))
+                valid_commands.append(evidence_command_key(command, resolved))
+                valid_entries.append((entry, {}))
+                continue
             if not log_path or not log_sha:
                 reasons.append(f"{label} 缺日志: {log_keys['excerpt']}(摘要)或 {log_keys['path']} + {log_keys['sha256']} 二选一")
                 continue
@@ -4462,12 +4531,14 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
                 reasons.append(f"{label} 日志 {log_path} sha256={actual[:12]} ≠ 报告自述 {log_sha[:12]}")
                 continue
         valid_commands.append(evidence_command_key(command, resolved))  # AIPOS-F241 件③: 比对键(本条 worktree = 审计分配工作树)
+        valid_entries.append((entry, {}))
     if not entries:
         reasons.append("「独立运行证据」节运行记录为空")
     ran = [_collapse_ws(str(e.get("command"))) for e in entries if isinstance(e, dict) and e.get("command") not in (None, "")]
     ran_keys = {evidence_command_key(e.get("command"), e.get("worktree")) for e in entries
                 if isinstance(e, dict) and e.get("command") not in (None, "")}
     missing_commands: list[str] = []
+    entry_problems = len(reasons)  # AIPOS-F333: 到此为逐条编排问题; 之后追加的是声明命令未核验
     if subject is not None:  # 差异说明用: 有效 run 的占位值, 都无效时按各条自述 run_dir 试渲染(只作拒因说明, 判据不变)
         from tools.aipos_cli.validation_root_helper import SRC_DIR_NAME
 
@@ -4480,6 +4551,10 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
         if subject is not None:  # AIPOS-F199: 每条有效记录按其自身 run 的占位值渲染声明命令, 逐字一致即算该条已运行
             hit = next((run_values for got, run_values, wt in valid_runs
                         if evidence_command_key(render_candidate_evidence_command(declared, run_values), wt) == got), None)
+            if hit is None and lean:
+                hit = next((run_values for entry, run_values in valid_entries
+                            if _evidence_equivalent(decl, declared, declared_index, render_candidate_evidence_command(declared, run_values),
+                                                    entry, noted)), None)
             if hit is not None:
                 matched_runs[declared_index] = hit
                 continue
@@ -4493,7 +4568,8 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
             continue
         rendered = render(declared)
         key = evidence_command_key(rendered, audit_resolved)  # AIPOS-F241 件③: `cd <审计分配工作树> && X` 与在该树跑的 X 同一条
-        if key not in valid_commands:
+        if key not in valid_commands and not (lean and any(
+                _evidence_equivalent(decl, declared, declared_index, rendered, entry, noted) for entry, _values in valid_entries)):
             missing_commands.append(rendered)
             if rendered in ran or key in ran_keys:  # 命令跑了, 但该条记录不合格(拒因已在上方逐条列出)
                 reasons.append(f"卡面声明的命令 {rendered!r}(声明原文 {declared!r})只有不合格的运行记录(见上列该条拒因), 不算已运行")
@@ -4503,9 +4579,40 @@ def runtime_evidence_check(workspace_root: Path, audit_task_id: str, audit_fm: d
                            + runtime_evidence_command_diff(rendered, ran))  # AIPOS-F165 件②: 逐条差异(声明 vs 实跑)
     if subject is not None and requirement.get("deliverable_checks"):
         reasons.extend(_deliverable_verdict_problems(workspace_root, reviewed, reviewed_fm, requirement, matched_runs))
+    if lean and len(reasons) == entry_problems and valid_entries:  # 声明命令都有独立记录: 其余条目的问题只作提醒
+        noted.extend(str(_evidence_equivalent_text("entry", problem=p)) for p in reasons)
+        return None
     if not reasons:
         return None
     return rejected([where + r for r in reasons], missing_commands)
+
+
+def _evidence_equivalent_text(key: str, **values: Any) -> str:
+    from tools.aipos_cli.artifact_ingest import runtime_evidence_declaration
+    from tools.aipos_cli.i18n import block_localize
+
+    return block_localize(runtime_evidence_declaration()["equivalent"]["texts"], key, values,
+                          where="transitions.schema.json artifact_ingest.verdict.runtime_evidence.equivalent.texts")
+
+
+_ENV_ASSIGNMENT = re.compile(r"^(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|[^\s'\"]*)\s+)+")
+
+
+def _evidence_equivalent(decl: dict[str, Any], declared: str, index: int, rendered: str, entry: dict[str, Any], noted: list[str]) -> bool:
+    """AIPOS-F333: 一条有效运行记录是否等效核验了声明命令 = 只差前置环境变量赋值, 或条目写明 equivalent_to(声明原文 / 渲染后 / 序号)与理由。
+    是 = 记提醒。记录的独立性已由调用方核过。"""
+    rule = decl["equivalent"]
+    ran = _collapse_ws(str(entry.get("command") or ""))
+    keys = [evidence_command_key(command, entry.get("worktree")) for command in (rendered, ran)]
+    bare = [_ENV_ASSIGNMENT.sub("", key) for key in keys]
+    if bare[0] and bare[0] == bare[1]:
+        noted.append(str(_evidence_equivalent_text("env", declared=repr(_collapse_ws(rendered)), ran=repr(ran))))
+        return True
+    target, reason = _collapse_ws(str(entry.get(rule["field"]) or "")), str(entry.get(rule["reason_field"]) or "").strip()
+    if reason and target in {_collapse_ws(declared), _collapse_ws(rendered), str(index + 1)}:
+        noted.append(str(_evidence_equivalent_text("declared", declared=repr(_collapse_ws(rendered)), ran=repr(ran), reason=reason)))
+        return True
+    return False
 
 
 def _deliverable_verdict_problems(workspace_root: Path, reviewed: str, reviewed_fm: dict[str, Any] | None, requirement: dict[str, Any],
@@ -4542,6 +4649,18 @@ def _deliverable_verdict_problems(workspace_root: Path, reviewed: str, reviewed_
             else:
                 problems.append(deliverable_text("verdict_record_bad", **values, key=problem["key"], got=problem["got"], want=problem["want"]))
     return problems
+
+
+def _submitted_report_frontmatter(repo_root: Path, audit_task_id: str) -> dict[str, Any] | None:
+    """本审计卡已交报告的报告头(就绪判据 next_resolver._check_verdict_artifact); 无报告 / 读不出 = None(裁决值按提交原值)。"""
+    from tools.aipos_cli.frontmatter import FrontmatterReadError
+    from tools.aipos_cli.next_resolver import _check_verdict_artifact, _read_frontmatter
+
+    try:
+        path = _check_verdict_artifact(repo_root, audit_task_id)
+        return _read_frontmatter(path, allow_missing_block=True) if path is not None else None
+    except (FrontmatterReadError, OSError, ValueError):
+        return None
 
 
 def _build_audit_verdict_preview(
@@ -4611,7 +4730,11 @@ def _build_audit_verdict_preview(
     if actor != canonical_agent_instance:
         blocking_reasons.append("INSTANCE_MISMATCH: actor must equal canonical agent_instance for Supervised MCP audit_verdict")
 
-    normalized_verdict = verdict_value.upper().strip()
+    # AIPOS-F333: 审计判定只看项目——只有材料 / 格式 / 流程问题的 FAIL / BLOCK 由门改记(唯一判定 gate_policy.effective_audit_verdict)
+    from tools.aipos_cli.gate_policy import effective_audit_verdict
+
+    effective = effective_audit_verdict(repo_root, verdict_value, _submitted_report_frontmatter(repo_root, str(audit_task.get("task_id") or "")))
+    normalized_verdict, gate_warnings = effective["verdict"], list(effective["notices"])
     # AIPOS-R6J: verdict值域单一源——从schema_constants.Verdict读取,禁手写集合
     valid_verdicts = {Verdict.PASS, Verdict.PASS_WITH_NOTES, Verdict.FAIL, Verdict.BLOCK, Verdict.WARN, Verdict.NEEDS_OWNER}
     if normalized_verdict not in valid_verdicts:
@@ -4809,8 +4932,9 @@ def _build_audit_verdict_preview(
     runtime_evidence = runtime_evidence_check(
         repo_root, str(audit_task.get("task_id") or ""), audit_metadata, verdict=normalized_verdict,
         reviewed_task_id=str(reviewed_task.get("task_id") or ""), reviewed_fm=reviewed_metadata,
-        commit_sha=str((artifact_subject or {}).get("commit_sha") or "").strip() or None,
+        commit_sha=str((artifact_subject or {}).get("commit_sha") or "").strip() or None, notices=gate_warnings,
     )
+    warnings.extend(gate_warnings)
     if runtime_evidence is not None:
         blocking_reasons.extend(f"{runtime_evidence['category']}: {reason}" for reason in runtime_evidence["reasons"])
     # AIPOS-F242 件③: 凭据判据同在门侧裁决写入唯一口核(审计报告 / 审计落点 + 随请求提交的 findings_summary; 唯一判据 credential_scan,
@@ -4953,6 +5077,7 @@ def _build_audit_verdict_preview(
         artifact_subject=artifact_subject,  # AIPOS-F70: 产物指纹
         submitted_by=submitted_by,  # AIPOS-F73E 件②
         report_snapshot=report_snapshot,  # AIPOS-F90 件②
+        auditor_verdict=effective["auditor_verdict"] if effective["converted"] else None, gate_warnings=gate_warnings,  # AIPOS-F333
         supplementary_of=supplementary_of if is_supplementary else None,  # AIPOS-F162 件②
     )
     session_markdown = ""

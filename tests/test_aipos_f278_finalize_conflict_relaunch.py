@@ -32,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — loop 靶场唯一来源
 import test_aipos_f95_harness_launch as f95  # noqa: E402  — 拉起靶场唯一来源
 import test_aipos_f150_routine_gate_reject as f150  # noqa: E402  — 子 agent 执行体靶场构件
@@ -222,6 +223,7 @@ def test_item2_finalize_merge_conflict_relaunched_then_verdict_stale_reaudit_com
 # ===========================================================================
 
 def test_item3_pi_not_fixed_third_rejection_owner_needed(lrig, monkeypatch):
+    strict_gate(lrig.gov)
     f275._launch_rig(lrig, monkeypatch, "merge_conflict_nofix")
     calls = _finalize_with_conflicts(monkeypatch, conflicts=1)
     f90._card(lrig.gov, TASK, "pending", harness="pi")

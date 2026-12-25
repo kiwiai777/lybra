@@ -23,11 +23,12 @@ import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
 from tools.schema_loader import code_repo_schema_root, resolve_governance_path
+from tools.aipos_cli.clock import iso_z, utc_now
 from tools.aipos_cli.record_writer import record_dir
 
 # 产品仓根(schema 所在地)。AIPOS-F91(L5): 不再自算, 读唯一实现 schema_loader.code_repo_schema_root
@@ -2770,7 +2771,7 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
 
     path = _return_artifact_path(workspace_root, task_id)
     out: dict[str, Any] = {"path": path, "exists": path.is_file(), "summary": None, "source": None, "submitted": False,
-                           "missing": "", "error": ""}
+                           "missing": "", "error": "", "fallback": False}
     if not out["exists"]:
         return out
     try:
@@ -2778,14 +2779,18 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
     except (ReturnSummarySourceError, OSError, ValueError) as exc:
         out["error"] = (f"本项目 Return 摘要来源声明不可用(fail-closed): {exc}。出口: lybra project set-return-summary "
                         "--frontmatter-key <键> / --section-marker <标记> 重新声明(config.schema project_json.return_summary_source)")
-        return out
+        from tools.aipos_cli.gate_policy import gate_is_lean
+
+        if not gate_is_lean(workspace_root):
+            return out
+        source = None  # AIPOS-F333: 宽松档 = 摘要改由产品取(提醒), 不停
     out["source"] = source
     try:
         content = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         out["error"] = f"{path} 读不出: {exc}"
         return out
-    out["summary"] = extract_return_summary_text(content, source)
+    out["summary"] = extract_return_summary_text(content, source) if source is not None else None
     from tools.aipos_cli.frontmatter import FrontmatterReadError
 
     try:
@@ -2799,8 +2804,29 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
     if report_fm is not None:
         out["submitted"] = not missing_return_frontmatter(report_fm, governance=card_report_is_governance(workspace_root, task_id))
     if out["summary"] is None:
-        out["missing"] = return_summary_missing_text(path, source)
+        if source is not None:
+            out["missing"] = return_summary_missing_text(path, source)
+        if out["submitted"]:
+            out["summary"] = _fallback_return_summary(workspace_root, content, report_fm)
+            out["fallback"] = out["summary"] is not None
     return out
+
+
+def _fallback_return_summary(workspace_root: Path, content: str, report_fm: dict[str, Any] | None) -> str | None:
+    """AIPOS-F333: 已交的报告没按声明写摘要 = 产品自己取(frontmatter summary → 正文首句, 占位行不算), 记提醒不拦。
+    正文没有实际内容(没写完)/ strict 档 = None。"""
+    from tools.aipos_cli.frontmatter import parse_markdown_frontmatter
+    from tools.aipos_cli.gate_policy import passes_with_notice
+    from tools.aipos_cli.validation_common import report_body_placeholders
+
+    if not passes_with_notice(workspace_root, "INGEST_SUMMARY_MISSING"):
+        return None
+    own = str((report_fm or {}).get("summary") or "").strip()
+    if own and not _is_placeholder_value(own):
+        return own
+    _meta, body, _warnings = parse_markdown_frontmatter(content)
+    lines = (line.strip().lstrip("-*> ").strip() for line in body.splitlines() if not line.lstrip().startswith(("#", "```", "|")))
+    return next((line[:300] for line in lines if line and not report_body_placeholders(line) and not _is_placeholder_value(line)), None)
 
 
 def return_summary_missing_text(path: Path, source: dict[str, Any]) -> str:
@@ -4514,7 +4540,7 @@ def _audit_round_guard(workspace_root: Path, audit_task_id: str, fm: dict[str, A
 # ---------------------------------------------------------------------------
 
 _AUDIT_BLOCKED_KEYS = ("verdicts", "action_type", "end_reason", "repeated_end_reason", "owner_needed_after", "reason_excerpt_chars",
-                       "dispatch_reason", "owner_reaudit")
+                       "dispatch_reason", "owner_reaudit", "environment_retry")
 
 
 def audit_blocked_declaration() -> dict[str, Any]:
@@ -4786,13 +4812,17 @@ def audit_block_state(workspace_root: Path, task_id: str) -> dict[str, Any] | No
     # (history is not rewritten; with no such ruling the count is unchanged)
     ruling = owner_reaudit_ruling(Path(workspace_root), task_id)
     consecutive = total = 0
+    trailing: list[tuple[Path, dict[str, Any]]] = []
     for path, fm in regular:
         if str(fm.get("verdict") or "").strip().upper() not in blocked:
             break
         total += 1
         if ruling is None or _verdict_moment(path, fm) > ruling["decided"]:
             consecutive += 1
+            trailing.append((path, fm))
     latest_path, latest = regular[0]
+    environment_retry, retried = _environment_retry(Path(workspace_root), trailing)
+    consecutive -= retried  # AIPOS-F333: 环境暂时不可用的 BLOCK 由产品自动重试, 额度内不计入 owner_needed_after
     reason = _verdict_reason_excerpt(latest_path, latest, workspace_root=Path(workspace_root))
     blocked_audit = str(latest.get("audit_task_id") or "")
     redispatched, next_round = _next_audit_round(workspace_root, task_id, blocked_audit)
@@ -4807,8 +4837,27 @@ def audit_block_state(workspace_root: Path, task_id: str) -> dict[str, Any] | No
         "reason": reason,
         "redispatched_to": redispatched,
         "next_round": next_round,
+        "environment_retry": None if redispatched else environment_retry,
         "owner_reaudit": None if ruling is None else {k: ruling[k] for k in ("decision_id", "choice", "decided_at", "record", "auto")},
     }
+
+
+def _environment_retry(workspace_root: Path, blocks: list[tuple[Path, dict[str, Any]]]) -> tuple[dict[str, Any] | None, int]:
+    """AIPOS-F333(声明 nodes.N4.audit_blocked.environment_retry): blocks = 本卡末尾连续 BLOCK 裁决(新 → 旧)。依据只有环境暂时不可用
+    (gate_policy.environment_only, 读裁决所依据的报告)的前 max_attempts 次由产品自动重派。返回 (本次重试 {attempt, max, retry_at} 或 None,
+    不计入连续 BLOCK 的次数)。strict 档 = (None, 0)。"""
+    from tools.aipos_cli.gate_policy import environment_only, gate_is_lean
+
+    if not blocks or not gate_is_lean(workspace_root):
+        return None, 0
+    decl = audit_blocked_declaration()["environment_retry"]
+    limit = int(decl["max_attempts"])
+    hits = [environment_only((verdict_report(workspace_root, fm) or {}).get("meta")) for _path, fm in blocks]
+    count = sum(hits)
+    if not hits[0] or count > limit:
+        return None, min(count, limit)
+    retry_at = _verdict_moment(*blocks[0]) + timedelta(seconds=float(decl["delay_seconds"]) * count)
+    return {"attempt": count, "max": limit, "retry_at": retry_at}, count
 
 
 def _next_audit_round(workspace_root: Path, task_id: str, judged_audit: str) -> tuple[str | None, str | None]:
@@ -4855,6 +4904,8 @@ def _reaudit_dispatch_reason(state: dict[str, Any]) -> str:
         template = str(auto_reaudit_declaration()["dispatch_reason"])
     if state.get("dispatch_reason_template"):  # AIPOS-F218 件②: FAIL 仅重审 = nodes.N4.non_pass_recovery.fail_dispatch_reason
         template = str(state["dispatch_reason_template"])
+    if state.get("environment_retry"):  # AIPOS-F333
+        template = str(decl["environment_retry"]["dispatch_reason"]).replace("{attempt}", str(state["environment_retry"]["attempt"]))
     values = {"blocked_audit_task_id": str(state.get("audit_task_id") or "?"), "verdict_id": str(state.get("verdict_id") or "?"),
               "decision_id": str((pending or {}).get("decision_id") or "?")}
     for key, value in values.items():
@@ -5892,6 +5943,13 @@ def _return_blocked_stop(workspace_root: Path, task_id: str, records: dict[str, 
             "action": {"type": str(decl["stop_action_type"]), "card": task_id, "end_reason": str(decl["end_reason"])}}
 
 
+def _environment_retry_text(key: str, **values: Any) -> str:
+    from tools.aipos_cli.i18n import block_localize
+
+    return block_localize(audit_blocked_declaration()["environment_retry"]["texts"], key, values,
+                          where="transitions.schema.json nodes.N4.audit_blocked.environment_retry.texts")
+
+
 def _derive_audit_blocked(workspace_root: Path, task_id: str, fm: dict[str, Any], state: dict[str, Any], *,
                           conn_arg: str | None) -> dict[str, Any]:
     """N4 BLOCK -> not derivable, action audit_blocked (advisor fixes environment then re-dispatches R(n+1));
@@ -5899,6 +5957,16 @@ def _derive_audit_blocked(workspace_root: Path, task_id: str, fm: dict[str, Any]
     decl = audit_blocked_declaration()
     actor = _driver_actor(workspace_root, connection_json=conn_arg)
     policy_ref = _driver_envelope_ref(workspace_root, task_id, fm, conn_arg) or ""
+    if state.get("environment_retry"):  # AIPOS-F333: 环境暂时不可用 = 到点自动重派, 未到点 = 等待(loop 等到 retry_at 再续)
+        retry = state["environment_retry"]
+        head = _environment_retry_text("head", verdict_id=state["verdict_id"], attempt=retry["attempt"], max=retry["max"])
+        if utc_now() >= retry["retry_at"]:
+            return _derive_owner_reaudit(workspace_root, task_id, fm, state, actor=actor, policy_ref=policy_ref, conn_arg=conn_arg, head=head)
+        line = _environment_retry_text("wait", head=head, retry_at=iso_z(retry["retry_at"]))
+        return {"task_id": task_id, "derivable": False, "current_node": "audit_verdict", "current_state": "claimed", "triggered_by": "advisor",
+                "command": "", "verb": "", "missing_records": [], "suggested_action": line, "notes": line, "audit_blocked": state,
+                "action": {"type": str(decl["environment_retry"]["wait_action_type"]), "card": task_id, "retry_at": iso_z(retry["retry_at"]),
+                           "verdict_id": state["verdict_id"]}}
     if state.get("owner_reaudit") and not state["consecutive"] and not state.get("redispatched_to"):
         return _derive_owner_reaudit(workspace_root, task_id, fm, state, actor=actor, policy_ref=policy_ref, conn_arg=conn_arg)
     # AIPOS-F218 件②: 两条可选路(登记返工轮重新执行 / 仅重审)与推荐 = non_pass_recovery(loop status 例行修法同读)
@@ -5941,16 +6009,18 @@ def _derive_audit_blocked(workspace_root: Path, task_id: str, fm: dict[str, Any]
 
 
 def _derive_owner_reaudit(workspace_root: Path, task_id: str, fm: dict[str, Any], state: dict[str, Any], *, actor: str,
-                          policy_ref: str, conn_arg: str | None) -> dict[str, Any]:
-    """AIPOS-F202: the Owner ruled "re-audit" after the latest BLOCK (no BLOCK since the ruling) -> derivable: dispatch the next
+                          policy_ref: str, conn_arg: str | None, head: str = "") -> dict[str, Any]:
+    """AIPOS-F333: head given = automatic environment retry, same dispatch rendering without a ruling.
+    AIPOS-F202: the Owner ruled "re-audit" after the latest BLOCK (no BLOCK since the ruling) -> derivable: dispatch the next
     audit round with the existing verb (same command shape as the N2->N3 dispatch the loop executes; round = derive_audit_task_id;
     dispatcher / envelope = the driver). The loop then waits for / launches the new round as usual (AIPOS-F112 in-flight round)."""
     from tools.aipos_cli.audit_derivation import resolve_audit_instance
 
-    ruling = state["owner_reaudit"]
-    head = (f"Owner 裁决 {ruling['decision_id']}(选 {ruling['choice']} @ {ruling['decided_at']})= 重新派审: 连续 BLOCK 自该裁决起重新计数"
+    ruling = state["owner_reaudit"] or {}
+    why = head
+    head = head or (f"Owner 裁决 {ruling['decision_id']}(选 {ruling['choice']} @ {ruling['decided_at']})= 重新派审: 连续 BLOCK 自该裁决起重新计数"
             f"(此前 {state['consecutive_total']} 次, 历史裁决与审计卡不改)")
-    if ruling.get("auto"):  # AIPOS-F225 item 2: tier-2 auto re-audit record as the boundary
+    if ruling.get("auto") and not why:  # AIPOS-F225 item 2: tier-2 auto re-audit record as the boundary
         head = str(auto_reaudit_declaration()["texts"]["head"]).format(decision_id=ruling["decision_id"], decided_at=ruling["decided_at"],
                                                                         total=state["consecutive_total"])
     missing: list[str] = []
@@ -5979,7 +6049,7 @@ def _derive_owner_reaudit(workspace_root: Path, task_id: str, fm: dict[str, Any]
         "verb": "lybra_audit_dispatch_dry_run",
         "missing_records": [],
         "suggested_action": f"{head}; 派下一轮审计 {state['next_round']}(执行产物不变)",
-        "notes": (f"N4: 最新裁决 {state['verdict']} {state['verdict_id']}(审计卡 {state['audit_task_id']})在 Owner 重新派审裁决之前, "
+        "notes": why or (f"N4: 最新裁决 {state['verdict']} {state['verdict_id']}(审计卡 {state['audit_task_id']})在 Owner 重新派审裁决之前, "
                   f"界后 BLOCK 0/{state['owner_needed_after']}(AIPOS-F202, 声明 transitions nodes.N4.audit_blocked.owner_reaudit)"),
         "audit_blocked": state,
     }
@@ -6303,7 +6373,9 @@ def _derive_next_step(
         from tools.aipos_cli.artifact_ingest import evidence_declaration_problem
 
         declaration_problem = evidence_declaration_problem(workspace_root, task_id, fm)  # 形不合等声明本身错归入问题(不上抛; 字面花括号不算)
-        if declaration_problem is not None:
+        from tools.aipos_cli.gate_policy import passes_with_notice  # AIPOS-F333: 宽松档 = 审计用等效命令核验, 不停线等改卡面
+
+        if declaration_problem is not None and not passes_with_notice(workspace_root, str(declaration_problem["category"])):
             return _evidence_declaration_invalid(task_id, {"category": declaration_problem["category"],
                                                            "reasons": [*declaration_problem["reasons"], declaration_problem["outlet"]]},
                                                  node="audit_dispatch", path="")

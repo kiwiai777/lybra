@@ -33,6 +33,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — loop 靶场唯一来源
 import test_aipos_f162_runtime_evidence_supplementary_audit as f162  # noqa: E402  — 运行证据靶场构件
@@ -262,6 +263,7 @@ BAD_DECL = {"required": True, "commands": "python3 -B {worktree}/tools/check.py 
 
 
 def test_acceptance3_declaration_invalid_ends_advisor_fix_zero_auditor_launch(rig):
+    strict_gate(rig.gov)
     f90._card(rig.gov, TASK, "pending", audit_runtime_evidence=BAD_DECL)  # 存量卡(F233 前已发布)
     init_governance_repo(rig.gov)
     seen: list[str] = []

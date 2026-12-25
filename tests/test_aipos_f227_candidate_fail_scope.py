@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402  — 验证卡靶场唯一来源(禁第二份)
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402
 from test_aipos_f218_candidate_rework_recovery import VAL, _loop, _pick, _quiet, _show, _status, vrig  # noqa: E402,F401
@@ -217,6 +218,7 @@ def test_undeclared_scope_compat_candidate_fail_with_both_exits(vrig):
 
 def test_ingest_refuses_undeclared_fail_scope_value(vrig):
     """fail_scope 值不在声明内 = 裁决入口拒收(fail-closed), 拒因点名声明值; loop 不提交裁决。"""
+    strict_gate(vrig.gov)
     rig = vrig
     seen: list[str] = []
     res, text = _loop(rig, _watch(rig, seen, executor=lambda r: _return_with_artifacts(r, PASS_RETURN, artifacts=False),

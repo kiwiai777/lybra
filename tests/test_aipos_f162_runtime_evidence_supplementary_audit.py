@@ -29,6 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — loop 靶场唯一来源
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR, DRIVER, _fm, _git, _write  # noqa: E402
@@ -186,6 +187,7 @@ def test_item1_full_evidence_passes_and_loop_completes_after_one_rework(rig):
 
 def test_item1_fail_unrestricted_undeclared_unchanged_and_declaration_invalid(rig):
     """FAIL 不受限; 未声明卡 PASS 无证据节照旧入门(行为不变); 声明形不对 = fail-closed 拒(不当未声明放行)。"""
+    strict_gate(rig.gov)
     outcomes: dict[str, dict] = {}
     results: dict[str, object] = {}
 
@@ -422,5 +424,5 @@ def test_item3_auditor_charter_renders_independent_rerun_clause(tmp_path, monkey
     _show(f"[件③·章程渲染·{project}]\n" + text[start - 40:start + 700])
     assert "{{" not in text
     assert "只核执行体产物 hash/退出码不构成独立核验" in text
-    assert "## 独立运行证据" in text and "FAIL 或 BLOCK" in text
+    assert "## 独立运行证据" in text and "`fail_basis: environment`" in text  # AIPOS-F333: 环境不可用 = BLOCK + 依据, 产品自动重试
     assert f"`{project}` 项目" in text

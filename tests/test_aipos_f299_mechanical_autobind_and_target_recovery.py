@@ -22,6 +22,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+if str(REPO_ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "tests"))
+
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from tools.aipos_cli import aipos_cli
 from tools.aipos_cli import finalize as finalize_mod
 from tools.aipos_cli.artifact_ingest import (
@@ -348,6 +352,7 @@ def test_a_branch_return_and_verdict_autobind_preserves_body_verbatim_and_pure_v
     isolated_env: dict[str, Path],
 ) -> None:
     gov, repo = isolated_env["gov"], isolated_env["repo"]
+    strict_gate(gov)
     task_id = "ACME-101"
     audit_id = "ACME-101R"
 
@@ -494,6 +499,7 @@ def test_a_ingest_auto_bind_and_project_json_flag_and_other_commit_redline(
     isolated_env: dict[str, Path],
 ) -> None:
     gov, repo = isolated_env["gov"], isolated_env["repo"]
+    strict_gate(gov)
     task_id = "ACME-102"
     other_sha = _git(repo, "rev-parse", "main")  # Distinct real commit in repo!
     base_sha = _git(repo, "rev-parse", "release-line")

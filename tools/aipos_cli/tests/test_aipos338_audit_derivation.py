@@ -63,8 +63,11 @@ class TestAuditInstructions(unittest.TestCase):
         # AIPOS-F66B 件③: report location = 审计卡 ID 目录(声明渲染), 不再是被审卡目录 / records 裁决目录
         self.assertIn("/AIPOS-200R/RETURN.md", body)
         self.assertNotIn("audit_verdicts/AIPOS-200/verdict_*.md", body)
-        # honest reporting red line
-        self.assertIn("如实报红线", body)
+        # honest reporting + AIPOS-F333 judgment rule (same rendering as the charter and the verdict gate)
+        self.assertIn("**如实报**", body)
+        from tools.aipos_cli.gate_policy import audit_basis_rule
+
+        self.assertIn(audit_basis_rule(), body)
 
     def test_r_card_zero_gate_no_contract_section_when_repo_root(self):
         """AIPOS-F80 件①: 审计体零门——派生审计卡不带「认领与交回」节、无门动词, 落点句出自单源渲染函数。"""

@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402  — 进程内门 + loop 全链靶场
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
@@ -107,6 +108,7 @@ def _product_fix(r) -> str:
 # ===========================================================================
 
 def test_item1_item2_validation_outputs_contract_resumed_same_session_to_completed(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     _prepare_validation(vrig, monkeypatch)
     monkeypatch.setenv("FAKE_EXEC_MODE", "validate_outputs_once")
     res, text = _loop(vrig)
@@ -155,6 +157,7 @@ def test_item1_item2_validation_outputs_contract_resumed_same_session_to_complet
 
 
 def test_item2_still_wrong_after_resume_ends_advisor_fix(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     _prepare_validation(vrig, monkeypatch)
     monkeypatch.setenv("FAKE_EXEC_MODE", "validate_outputs")  # 续接后改写了报告头但仍不合契约
     res, text = _loop(vrig)
@@ -174,6 +177,7 @@ def test_item2_still_wrong_after_resume_ends_advisor_fix(vrig, monkeypatch):
 
 def test_item2_no_session_ends_advisor_fix_with_fix_instruction(vrig, monkeypatch):
     # F95 靶场模板无 session 声明 = 拉起无固定会话 id = 不可续接(子 agent / 手工工位同此出口)
+    strict_gate(vrig.gov)
     _prepare_validation(vrig, monkeypatch, session=False)
     monkeypatch.setenv("FAKE_EXEC_MODE", "validate_outputs_once")
     res, text = _loop(vrig)
@@ -193,6 +197,7 @@ def test_item2_no_session_ends_advisor_fix_with_fix_instruction(vrig, monkeypatc
 # ===========================================================================
 
 def test_item3_stuck_artifact_invalid_status_advisor_fix_then_rerun_recovers(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     _prepare_validation(vrig, monkeypatch)
     monkeypatch.setenv("FAKE_EXEC_MODE", "validate_outputs_once")
     with pytest.MonkeyPatch.context() as legacy:
@@ -241,6 +246,7 @@ def test_item1_governance_card_branch_keys_symmetric_hint(rig):
 def test_item1_code_card_missing_hint_unchanged_and_form_error_correctable(tmp_path, monkeypatch):
     task_id = "F204-CODE"
     gov, code_repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "chris", task_id)  # 人肉期 chris 形临时根(自造样本)
+    strict_gate(gov)
     _write(ret, f78._fm({"model": "m"}, f"# RETURN — {task_id}\n\n## 一句话结论\n完成。\n"))
     d = nr.derive_next_step(task_id, gov)
     how = {e["key"]: e["hint"] for e in nr.report_frontmatter_contract("return", branch_task_id=task_id)}  # F204 前的补法渲染

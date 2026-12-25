@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import POLICY  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR as F78_AUDITOR  # noqa: E402
 from test_aipos_f78_engine_agnostic import _card as _f78_card  # noqa: E402
@@ -82,6 +83,7 @@ def test_item1_return_with_body_placeholder_rejected_with_line_numbers_then_pass
 
     task_id = f"F215-RET-{shape.upper()}"
     gov, _repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, shape, task_id)
+    strict_gate(gov)
     _write(ret, _gap219_return(task_id, sha, tree))
     rc, data = _ingest(monkeypatch, task_id, gov)
     _show(f"[件①·{shape}] 带占位交回 → artifact ingest rc={rc} category={data['category']}\n  拒因原文: {data['reasons'][0]}")
@@ -109,6 +111,7 @@ def test_item1_verdict_skeleton_body_rejected_same_judgment(tmp_path, monkeypatc
     task_id = "F215-VER"
     audit = f"{task_id}R"
     gov, _repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     _f78_card(gov, audit, "claimed", assigned=F78_AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
     report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "RETURN.md"
     skeleton = build_verdict_skeleton_markdown(audit, task_id)
@@ -191,6 +194,7 @@ def test_item1_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
 
     task_id = "F215-LOOP"
     gov, _repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     _write(ret, _gap219_return(task_id, sha, tree))
     command = f"lybra artifact ingest --task-id {task_id} --kind return --workspace-root {gov}"
     out = nr.execute_derived_action({"derivable": True, "task_id": task_id, "current_node": "claim", "command": command}, gov, None)

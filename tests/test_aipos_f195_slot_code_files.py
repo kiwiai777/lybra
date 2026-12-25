@@ -29,6 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import POLICY, GateDouble, _policy, _write  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR as F78_AUDITOR  # noqa: E402
 from test_aipos_f78_engine_agnostic import _card as _f78_card  # noqa: E402
@@ -94,6 +95,7 @@ def test_item1_return_ingest_rejects_code_file_then_txt_passes(tmp_path, monkeyp
 
     task_id = f"F195-ING-{shape.upper()}"
     gov, _code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, shape, task_id)
+    strict_gate(gov)
     _write(ret, _return_text(task_id, sha, tree))
     script = ret.parent / "artifacts" / "main-baseline" / "run.py"
     _write(script, RUN_PY)
@@ -129,6 +131,7 @@ def test_item1_verdict_ingest_rejects_code_file_in_audit_slot(tmp_path, monkeypa
     task_id = "F195-ING-V"
     audit = f"{task_id}R"
     gov, _code_repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     _f78_card(gov, audit, "claimed", assigned=F78_AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
     report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "RETURN.md"
     _write(report, _f78_fm({"verdict": "PASS", "reviewed_task_id": task_id, "commit_sha": sha}, "# audit\n\n## 一句话结论\nPASS\n"))
@@ -171,6 +174,7 @@ def test_item1_ingest_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
 
     task_id = "F195-ING-LOOP"
     gov, _code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     _write(ret, _return_text(task_id, sha, tree))
     _write(ret.parent / "artifacts" / "run.py", RUN_PY)
     command = f"lybra artifact ingest --task-id {task_id} --kind return --workspace-root {gov}"

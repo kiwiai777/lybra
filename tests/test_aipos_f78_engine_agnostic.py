@@ -84,6 +84,14 @@ def _init_product_repo(path: Path) -> Path:
     return path
 
 
+def strict_gate(gov: Path) -> Path:
+    """AIPOS-F333: 项目显式选 strict 档(缺省已是宽松档)——本用例锁的是「格式 / 流程类检查照旧拦」的旧行为, 只在 strict 档成立。"""
+    path = gov / "project.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    path.write_text(json.dumps({**data, "gate_profile": {"mode": "strict"}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return gov
+
+
 def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str, project: str = "lybra") -> Path:
     """shape=lybra: 无 paths 段(缺省); shape=chris: chris 现行 resource-locations 落点声明(目录一字不改)。"""
     monkeypatch.delenv("LYBRA_CONNECTION_JSON", raising=False)
@@ -305,6 +313,7 @@ def test_f78_item3_ingest_rejects_missing_commit_sha_and_tip_mismatch(tmp_path, 
 
     task_id = "F78-ING-REJ"
     gov, code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     # 缺 commit_sha → 拒, 出口点名
     _write(ret, _return_text(task_id, sha, tree, drop={"commit_sha"}))
     check = validate_task_artifact(task_id, gov)
@@ -333,6 +342,7 @@ def test_f78_item3_ingest_verdict_requires_reviewed_tip_match(tmp_path, monkeypa
     task_id = "F78-ING-V"
     audit = f"{task_id}R"
     gov, code_repo, sha, tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    strict_gate(gov)
     _card(gov, audit, "claimed", assigned=AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
     report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "audit-hbj-auditor-20260921T020000Z.md"
     _write(report, _fm({"verdict": "PASS", "reviewed_task_id": task_id, "commit_sha": SHA_A}, "# audit\n\n## 一句话结论\nPASS\n"))
