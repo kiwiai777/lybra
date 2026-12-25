@@ -213,6 +213,7 @@ def _code_return(tmp_path, monkeypatch, task_id: str, rel: str | None, *, outcom
     from tools.aipos_cli.artifact_ingest import validate_task_artifact
 
     gov = f78._make_gov(tmp_path, monkeypatch, shape="lybra")
+    f78.strict_gate(gov)  # AIPOS-F333: 空改动在宽松档只作提醒(零提交仍拦), 拒收只在 strict 档成立
     f78._card(gov, task_id, "claimed", extra={"lane": {"repo": "lybra", "paths": ["tools/aipos_cli/", "tests/"]}, "claimed_by": f78.EXEC})
     f78._claim_record(gov, task_id, f78.EXEC)
     data = json.loads((gov / "project.json").read_text())

@@ -522,8 +522,11 @@
         "auto_bind_report_headers": {
           "type": "boolean",
           "required": false,
-          "default": false,
-          "description": "AIPOS-F299 (P2-1, P0-A): 产物入口(lybra artifact ingest)是否自动前置执行 artifact_ingest.auto_bind_report_header 从权威 Git / 固定候选 / 治理根产出补齐漏填或纯形式/截断/同提交 tree 抄错的机械报告头(真审错指向另一真实提交 other_commit 仍 fail-closed 拒收)。缺省 false 保持既有纯校验语义与旧夹具不变; 设为 true 时 artifact ingest 自动前置补齐机械头。唯一读取口 workspace_config.project_auto_bind_report_headers。"
+          "description": "AIPOS-F299 / AIPOS-F333: 产物入口是否先由产品从 Git / 固定候选 / 治理根产出补齐机械报告头(指向另一真实提交的仍拒收)。未设 = 随 gate_profile(default_by_gate_profile: lean 开, strict 关)。唯一读取口 workspace_config.project_auto_bind_report_headers。",
+          "default_by_gate_profile": {
+            "lean": true,
+            "strict": false
+          }
         },
         "name": {
           "type": "string",
@@ -1107,14 +1110,14 @@
         "gate_profile": {
           "type": "object",
           "required": false,
-          "description": "AIPOS-F325: Project-level gate profile (lean|strict). lean = soft format checks downgraded to warnings with gate_warnings recorded; hard red lines (credentials, authorization, code verification) stay BLOCK. strict = all checks remain BLOCK (default, zero regression for existing projects). Missing = strict. Unknown mode = fail-closed error. Single source reader: workspace_config.project_gate_profile; writer: `lybra project set-gate-profile` (workspace_config.set_gate_profile).",
+          "description": "AIPOS-F325 / AIPOS-F333: Project-level gate profile (lean|strict). Missing = lean: red lines block, everything else is fixed by the product or recorded as a notice (transitions.schema artifact_ingest.refusal_classes). strict = opt-in, every check blocks. Unknown mode = error. Reader: workspace_config.project_gate_profile; writer: `lybra project set-gate-profile`.",
           "schema": {
             "mode": {
               "type": "string",
               "required": true,
               "$enum": "gate_profile_mode",
-              "default": "strict",
-              "description": "Gate mode. strict = all checks BLOCK on failure (default); lean = soft format/template checks downgraded to Record-only warnings with gate_warnings."
+              "default": "lean",
+              "description": "Gate mode. lean (default) or strict (opt-in)."
             },
             "owner_ref": {
               "type": "string",

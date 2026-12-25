@@ -364,7 +364,11 @@ def test_f73d_item1_full_lifecycle_claimed_to_completed(gov: Path):
 # ② 门拒 exit 2
 # ---------------------------------------------------------------------------
 
-def test_f73d_item2_gate_rejection_exit2_passes_reason_through(gov: Path):
+def test_f73d_item2_gate_rejection_exit2_passes_reason_through(gov: Path, monkeypatch):
+    from tools.aipos_cli import artifact_ingest
+
+    # AIPOS-F333: 本例的拒因是信封(门侧), 与产物无关 = 产物入口须判合格(夹具无真分支, 原样会判 INGEST_BRANCH_MISSING 而走同会话补齐)
+    monkeypatch.setattr(artifact_ingest, "validate_task_artifact", lambda *a, **k: {"ok": True, "kind": "return", "category": "OK"})
     _card(gov, TASK, "claimed", assigned=EXEC)
     _claim_record(gov, TASK, EXEC)
     _policy(gov)

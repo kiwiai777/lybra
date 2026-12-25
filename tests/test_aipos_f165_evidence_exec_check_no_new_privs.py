@@ -44,7 +44,7 @@ MISSING_EXE = "/usr/bin/lybra-f165-no-such-node"
 CMD_MISSING = f"cd {{worktree}} && {MISSING_EXE} tools/lantu/test-pages.js"
 CMD_PRESENT = f"cd {{worktree}} && env -i PATH=/usr/bin:/bin {sys.executable} tools/lantu/test-pages.py"
 CMD_PRIVILEGED = "cd {worktree} && sudo -n ln -s /opt/node /usr/bin/node"
-GUIDANCE = "声明命令在本机不可执行时给 BLOCK 并写原因, 由顾问改卡/重派;严禁 sudo、严禁修改系统路径或工作树外文件来凑命令"
+GUIDANCE = "声明命令在本机不可执行时用等效命令核验并注明, 没有等效方式才给 BLOCK 并写原因;严禁 sudo、严禁修改系统路径或工作树外文件来凑命令"
 
 
 def _show(text: str) -> None:

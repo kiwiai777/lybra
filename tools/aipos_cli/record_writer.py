@@ -1040,6 +1040,7 @@ def build_mcp_return_record_markdown(
     artifact_subject: dict[str, Any] | None = None,
     return_outcome: dict[str, str] | None = None,
     capability_exception: str | None = None,
+    gate_warnings: list[str] | None = None,  # AIPOS-F333: 提醒(不影响结论)
 ) -> str:
     metadata = {
         "record_type": RecordType.RETURN_RECORD,
@@ -1103,6 +1104,8 @@ def build_mcp_return_record_markdown(
     # 报告未声明 = 不写(存量记录同形, 读侧缺 = 缺省 done)
     if isinstance(return_outcome, dict) and return_outcome:
         metadata.update({str(k): str(v) for k, v in return_outcome.items()})
+    if gate_warnings:
+        metadata["gate_warnings"] = list(gate_warnings)
     # AIPOS-F49-fix1: self_check_waived 标记（Owner 强制放行）
     if self_check_waived:
         metadata["self_check_waived"] = True
@@ -1246,6 +1249,8 @@ def build_mcp_audit_verdict_record_markdown(
     submitted_by: str | None = None,  # AIPOS-F73E 件②: 提交身份(驱动方 token 实例), 只记不判
     report_snapshot: dict[str, Any] | None = None,  # AIPOS-F90 件②: 审计报告快照指针(transitions artifact_ingest.verdict.report_snapshot)
     supplementary_of: str | None = None,  # AIPOS-F162 件②: 补审裁决(关联已结案原卡; 推导核读原卡最新裁决不计)
+    auditor_verdict: str | None = None,  # AIPOS-F333: 门改记时的审计原裁决
+    gate_warnings: list[str] | None = None,  # AIPOS-F333: 提醒(不影响结论)
 ) -> str:
     metadata = {
         "record_type": RecordType.AUDIT_VERDICT_RECORD,
@@ -1300,6 +1305,10 @@ def build_mcp_audit_verdict_record_markdown(
     # AIPOS-F90 件②: 裁决入门时门快照的审计报告(只在有报告时写, 存量/无报告裁决无此三字段)
     if supplementary_of:
         metadata["supplementary_of"] = supplementary_of
+    if auditor_verdict:
+        metadata["auditor_verdict"] = auditor_verdict
+    if gate_warnings:
+        metadata["gate_warnings"] = list(gate_warnings)
     if isinstance(report_snapshot, dict) and report_snapshot:
         metadata["report_snapshot_ref"] = str(report_snapshot.get("path") or "")
         metadata["report_snapshot_sha256"] = str(report_snapshot.get("sha256") or "")

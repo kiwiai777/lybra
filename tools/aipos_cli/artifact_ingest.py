@@ -806,6 +806,28 @@ def _record_ingest_event(workspace_root: Path, task_id: str, result: dict[str, A
     result["rejection_record"] = written
 
 
+def _record_gate_notices(workspace_root: Path, task_id: str, result: dict[str, Any], check: dict[str, Any]) -> None:
+    """AIPOS-F333: 入门通过而有提醒 = 落一条事件记录(`lybra audit-log --with-warnings` 可查)。写不进 = notes 出声, 不影响已落的交回 / 裁决。"""
+    from tools.aipos_cli.clock import iso_z
+    from tools.aipos_cli.gate_policy import gate_text, refusal_declaration
+    from tools.aipos_cli.record_writer import record_dir, render_markdown, write_records_atomic
+    from tools.schema_constants import RecordType
+
+    kind = str(refusal_declaration()["event_type"])
+    seq = 1 + len(list((record_dir(workspace_root, "events") / task_id).glob(f"{kind}_*.md")))
+    rid = f"{kind}_{task_id}_{seq}"
+    meta = {"record_type": RecordType.TASK_PROGRESS_EVENT, "event_type": kind, "notice_id": rid, "task_id": task_id,
+            "artifact_kind": check["kind"], "report_path": str(check.get("path") or ""), "gate_warnings": list(check["gate_warnings"]),
+            "recorded_at": iso_z(), "recorded_by": "lybra artifact ingest"}
+    body = f"# {gate_text('record_title')}: {task_id}\n\n{gate_text('record_summary', kind=check['kind'])}\n"
+    try:
+        written = write_records_atomic(workspace_root, [("event", rid, render_markdown(meta, body, list(meta)), task_id)])
+    except (OSError, ValueError, KeyError) as exc:
+        result.setdefault("notes", []).append(f"gate_notice: {type(exc).__name__}: {exc}")
+        return
+    result["notice_record"] = next(iter(written.get("paths") or []), None)
+
+
 def return_rejection_state(workspace_root: Path, task_id: str) -> dict[str, Any] | None:
     """AIPOS-F236 件②(唯一判定; 推导核交回步 next_resolver._return_submission_step 同调): 本卡最新交回拒收记录 + 指纹复核 + 产物入口同一
     校验复核。无记录 / 指纹已变(报告或产物自拒后改过)= None(照常交回, 产物入口再判)。指纹未变 = {record, still_rejected, gate_side,
@@ -1153,12 +1175,14 @@ def validate_task_artifact(
 ) -> dict[str, Any]:
     """校验一张卡的产物(见 _validate_task_artifact)。AIPOS-F100 件②: 卡/记录/产物 frontmatter 读不出 = 拒
     INGEST_FRONTMATTER_UNREADABLE(原文点名文件与行号), 不取缺省继续校验。
-    AIPOS-F325: lean gate profile downgrades soft format checks to warnings."""
+    AIPOS-F333: 自动补头开着 = 先以补头预览值校验(零写入), 与产物入口同判。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError
 
     from tools.aipos_cli.audit_derivation import is_audit_card
 
     try:
+        if frontmatter_overrides is None:
+            frontmatter_overrides = _header_preview(task_id, Path(workspace_root))
         result = _with_header_repair_note(
             _validate_task_artifact(task_id, workspace_root, frontmatter_overrides=frontmatter_overrides)
         )
@@ -1171,42 +1195,20 @@ def validate_task_artifact(
         if problem is not None:  # AIPOS-F232 件②: 读不出的是本卡报告 = 报告格式错(可纠正, loop 续接会话只修报告头)
             result["header_problem"] = problem
             result["reasons"] = [f"{exc}。出口(报告格式错, 例行修法): {problem['problem']}; {problem['fix']}"]
-    # AIPOS-F325: lean gate profile - downgrade soft format checks to warnings
-    return _apply_lean_gate(result, workspace_root)
-
-
-# AIPOS-F325: Categories that are soft format/template checks (downgraded to warnings in lean mode).
-# Hard red lines (credentials, authorization, code verification, B4 record_type) are NEVER downgraded.
-_LEAN_SOFT_CATEGORIES = frozenset({
-    "INGEST_SUMMARY_MISSING",  # Missing summary section header (format issue)
-})
-
-
-def _apply_lean_gate(result: dict[str, Any], workspace_root: Path) -> dict[str, Any]:
-    """AIPOS-F325: Apply lean gate profile - downgrade soft format checks to warnings.
-    Hard red lines stay BLOCK. Returns modified result dict."""
-    if result.get("ok"):
-        return result  # Already passed, nothing to downgrade
-    # Read gate profile (fail-closed: if we can't read it, don't downgrade)
-    try:
-        from tools.aipos_cli.workspace_config import project_gate_profile
-        profile = project_gate_profile(workspace_root)
-    except Exception:
-        return result  # Can't read profile = stay strict (fail-closed)
-    if profile.get("mode") != "lean":
-        return result  # Not lean mode = no downgrade
-    category = result.get("category", "")
-    if category not in _LEAN_SOFT_CATEGORIES:
-        return result  # Not a soft category = stay BLOCK
-    # Downgrade to warning: mark as ok but record the warning
-    result = dict(result)  # shallow copy
-    original_reasons = list(result.get("reasons") or [])
-    result["ok"] = True
-    result["category"] = "OK"
-    result["exit_code"] = INGEST_EXIT_RECORDED
-    result.setdefault("gate_warnings", []).extend(original_reasons)
-    result["_lean_downgraded"] = True
     return result
+
+
+def _header_preview(task_id: str, workspace_root: Path) -> dict[str, Any] | None:
+    """AIPOS-F333: 自动补头(workspace_config.project_auto_bind_report_headers)会补的键值预览; 关 / 配置不合 / 补不了 = None(按报告原值校验)。"""
+    from tools.aipos_cli.workspace_config import project_auto_bind_report_headers
+
+    try:
+        if not project_auto_bind_report_headers(workspace_root):
+            return None
+    except ValueError:
+        return None
+    preview = auto_bind_report_header(workspace_root, task_id, dry_run=True)
+    return dict(preview.get("auto_bound_fields") or {}) or None if preview.get("ok") else None
 
 
 def report_unreadable_problem(workspace_root: Path, task_id: str, exc: Any, *, is_audit: bool) -> dict[str, Any] | None:
@@ -1291,6 +1293,7 @@ def _validate_task_artifact(
         verdict_artifact_dir,
     )
     from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
+    from tools.aipos_cli.gate_policy import gate_is_lean, note_or_refuse  # AIPOS-F333: 拒收码按归类处置(提醒 / 补正 = 继续往下核)
     from tools.aipos_cli.task_loader import AmbiguousTaskCard
     from tools.aipos_cli.validation_common import report_placeholder_refusal
 
@@ -1339,8 +1342,9 @@ def _validate_task_artifact(
         out["path"] = str(path)
         refusal = slot_code_refusal(return_artifact_dir(workspace_root, fin_id))  # AIPOS-F195 件①
         if refusal is not None:
-            out["category"], out["reasons"], out["code_files"] = refusal["category"], refusal["reasons"], refusal["code_files"]
-            return out
+            out["code_files"] = refusal["code_files"]
+            if note_or_refuse(out, workspace_root, refusal["category"], refusal["reasons"], fixed=True):  # 落账自动排除并记清单(AIPOS-F195)
+                return out
         fm = _read_frontmatter(path, allow_missing_block=True)
         if frontmatter_overrides:
             fm = {**fm, **frontmatter_overrides}
@@ -1392,8 +1396,9 @@ def _validate_task_artifact(
         # AIPOS-F195 件①: 报告落点里的代码文件入门即拦(与产物形校验同处, 早于结案后 N6 提交门 B①)
         refusal = slot_code_refusal(return_artifact_dir(workspace_root, task_id))
         if refusal is not None:
-            out["category"], out["reasons"], out["code_files"] = refusal["category"], refusal["reasons"], refusal["code_files"]
-            return out
+            out["code_files"] = refusal["code_files"]
+            if note_or_refuse(out, workspace_root, refusal["category"], refusal["reasons"], fixed=True):  # 落账自动排除并记清单(AIPOS-F195)
+                return out
         fm = _read_frontmatter(path, allow_missing_block=True)
         if frontmatter_overrides:
             fm = {**fm, **frontmatter_overrides}
@@ -1423,8 +1428,7 @@ def _validate_task_artifact(
             division = division_refusal(workspace_root, {**card_fm, "task_id": str(card_fm.get("task_id") or task_id)}, stage="return", actor=returner)
         except (ExecutionDeclarationError, ValueError, OSError) as exc:
             division = {"code": "EXECUTOR_DIVISION_REFUSED", "message": f"AIPOS-F256: 执行方类别不可判(fail-closed): {exc}"}
-        if division is not None:
-            out["category"], out["reasons"] = division["code"], [division["message"]]
+        if division is not None and note_or_refuse(out, workspace_root, division["code"], [division["message"]]):
             return out
         # AIPOS-F252 件②: 交回结果 outcome(可选, 缺 = done)值须在 enums.schema return_outcome(判定唯一 next_resolver.report_return_outcome)
         from tools.aipos_cli.next_resolver import report_return_outcome, return_outcome_declaration
@@ -1449,20 +1453,25 @@ def _validate_task_artifact(
         try:
             summary_source = return_summary_source(workspace_root)
         except (ReturnSummarySourceError, OSError, ValueError) as exc:
-            out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [
-                f"{path}: 本项目 Return 摘要来源声明不可用(fail-closed): {exc}。出口: lybra project set-return-summary 重新声明"]
-            return out
+            summary_source = None
+            if note_or_refuse(out, workspace_root, "INGEST_SUMMARY_MISSING", [
+                    f"{path}: 本项目 Return 摘要来源声明不可用(fail-closed): {exc}。出口: lybra project set-return-summary 重新声明"]):
+                return out
         # AIPOS-F329 件⑤: 摘要是否可取 = next_resolver.return_summary_status 唯一判定(声明来源 → 取不到时 outcome=blocked 且 frontmatter
         # summary 非空非占位亦可), 与推导核就绪判定 / session_control 就绪视图同读; 原 F327 在此另写的一份回退已删。
         # blocked 只是放行摘要, 绝不将 blocked 误判为成功交付(交回记录 outcome=blocked → 推导核派生 block 转移, 不派审 / 不合入 / 不结案)
-        if return_summary_status(workspace_root, task_id)["summary"] is None:
-            out["category"], out["reasons"] = "INGEST_SUMMARY_MISSING", [return_summary_missing_text(path, summary_source)]
-            return out
+        summary_view = return_summary_status(workspace_root, task_id)
+        if summary_source is not None and (summary_view["summary"] is None or summary_view["fallback"]):
+            reasons = [return_summary_missing_text(path, summary_source)]
+            if note_or_refuse(out, workspace_root, "INGEST_SUMMARY_MISSING" if summary_view["fallback"] or not gate_is_lean(workspace_root)
+                              else "INGEST_RETURN_MISSING", reasons):  # 正文没有任何可取内容 = 报告还没写
+                return out
         # AIPOS-F215 件①(gap #219): 正文仍有占位 = 拒(判定唯一实现 validation_common.report_body_placeholders, 审计报告同判)
         unfilled = report_placeholder_refusal(content, path, "return")
         if unfilled is not None:
-            out["category"], out["reasons"], out["placeholders"] = unfilled["category"], unfilled["reasons"], unfilled["placeholders"]
-            return out
+            out["placeholders"] = unfilled["placeholders"]
+            if note_or_refuse(out, workspace_root, unfilled["category"], unfilled["reasons"]):
+                return out
         # AIPOS-F239 件②: 交回报告 / 报告落点 / outputs / output_target 含明文凭据 = 拒(判据唯一实现 credential_scan, 拒因不回显值)
         if _apply_credential_refusal(out, workspace_root, return_artifact_dir(workspace_root, task_id), kind="return", report=path,
                                      card_fm=card_fm, report_fm=fm):
@@ -1472,9 +1481,13 @@ def _validate_task_artifact(
         scan = program_scan(workspace_root, task_id, card_fm, fm)
         program = program_guard_refusal(workspace_root, task_id, card_fm, scan)
         if program is not None:
-            out["category"], out["reasons"], out["program_files"] = program["category"], program["reasons"], program["program_files"]
-            out["input_copies"], out["legal_exits"] = program["input_copies"], program["legal_exits"]
-            return out
+            out["program_files"], out["input_copies"] = program["program_files"], program["input_copies"]
+            if note_or_refuse(out, workspace_root, program["category"], program["reasons"]):
+                out["legal_exits"] = program["legal_exits"]
+                return out
+            stranded = _programs_outside_slot(workspace_root, task_id, program["program_files"])
+            if stranded and note_or_refuse(out, workspace_root, "INGEST_PROGRAM_OUTSIDE_SLOT", [stranded]):
+                return out
         if scan["input_copies"]:
             out["input_copies"] = scan["input_copies"]
             out.setdefault("notes", []).append(input_copy_note(scan["input_copies"]) or "")
@@ -1504,12 +1517,11 @@ def _validate_task_artifact(
                 self_repo_path = None
                 self_repo_reason = exc.reason
             if self_repo_path is None or self_repo_path.resolve() != code_repo.resolve():
-                out["category"] = "INGEST_REPO_MISMATCH"
-                out["reasons"] = [
+                if note_or_refuse(out, workspace_root, "INGEST_REPO_MISMATCH", [
                     f"{path}: Return 自述 repo={self_repo!r} → {self_repo_path or '不可解析: ' + self_repo_reason} ≠ 卡 {task_id} lane.repo 解析仓 {code_repo}。"
                     "出口: 一卡一仓——执行体把产物提交到卡声明的仓, 或修正 Return frontmatter repo; 跨仓改动拆卡"
-                ]
-                return out
+                ]):
+                    return out
         # AIPOS-F196 件①: 交付主体为固定候选的卡(validation)= 核候选三键(candidate_subject_values 唯一实值), 不核卡分支 tip
         candidate_check = _candidate_subject_check(workspace_root, task_id, card_fm, fm, path, kind="return")
         if candidate_check is not None:
@@ -1552,8 +1564,7 @@ def _validate_task_artifact(
 
         empty = (code_change_problem(workspace_root, task_id, card_fm, code_repo=code_repo, commit_sha=commit_sha)
                  if outcome_value == str(return_outcome_declaration()["default"]) else None)
-        if empty is not None:
-            out["category"], out["reasons"] = "INGEST_CODE_CHANGE_EMPTY", [empty]
+        if empty is not None and note_or_refuse(out, workspace_root, "INGEST_CODE_CHANGE_EMPTY", [empty]):
             return out
         # AIPOS-F317 件②: 建卡分支的卡零提交 = 只有固定发布零提交卡放行(单一真相 next_resolver.fixed_release_zero_commit_eligible: 门侧 release_plan 事件 +
         # 部署记录严格绑定同一候选 commit / tree, 候选 = 分支 tip, 无后续回退); 其余零提交(非代码卡无发布记录 / 记录不绑定 / 已回退)预演即拒
@@ -1591,10 +1602,18 @@ def _validate_task_artifact(
     out["path"] = str(path)
     refusal = slot_code_refusal(verdict_artifact_dir(workspace_root, task_id))  # AIPOS-F195 件①: 审计落点同理
     if refusal is not None:
-        out["category"], out["reasons"], out["code_files"] = refusal["category"], refusal["reasons"], refusal["code_files"]
-        return out
+        out["code_files"] = refusal["code_files"]
+        if note_or_refuse(out, workspace_root, refusal["category"], refusal["reasons"], fixed=True):  # 落账自动排除并记清单(AIPOS-F195)
+            return out
     fm = _read_frontmatter(path, allow_missing_block=True)
+    if frontmatter_overrides:
+        fm = {**fm, **frontmatter_overrides}
     out["frontmatter"] = fm
+    # AIPOS-F333: 审计判定只看项目——只有材料 / 格式 / 流程问题的 FAIL / BLOCK 改记(唯一判定, 门侧裁决写入同读)
+    from tools.aipos_cli.gate_policy import effective_audit_verdict
+
+    effective = effective_audit_verdict(workspace_root, str(fm.get("verdict") or ""), fm, repo_fm)
+    out.setdefault("gate_warnings", []).extend(effective["notices"])
     # AIPOS-F89 件③c: 报告完成判据唯一实现 next_resolver.missing_verdict_frontmatter(占位 = 未填, 空模板不算产物)
     from tools.aipos_cli.next_resolver import card_branch_name, missing_verdict_frontmatter
 
@@ -1612,8 +1631,9 @@ def _validate_task_artifact(
         return out
     unfilled = report_placeholder_refusal(content, path, "verdict")
     if unfilled is not None:
-        out["category"], out["reasons"], out["placeholders"] = unfilled["category"], unfilled["reasons"], unfilled["placeholders"]
-        return out
+        out["placeholders"] = unfilled["placeholders"]
+        if note_or_refuse(out, workspace_root, unfilled["category"], unfilled["reasons"]):
+            return out
     # AIPOS-F239 件②: 审计报告 / 审计落点含明文凭据 = 拒(与交回同一判据; loop 续接审计会话脱敏一次, verbs lybra_loop.launch.report_fix.artifact)
     if _apply_credential_refusal(out, workspace_root, verdict_artifact_dir(workspace_root, task_id), kind="verdict", report=path,
                                  card_fm=card_fm, report_fm=fm):
@@ -1622,10 +1642,9 @@ def _validate_task_artifact(
     from tools.aipos_cli.next_resolver import fail_scope_problem
 
     scope_problem = fail_scope_problem(fm, path=path)
-    if scope_problem is not None:
-        out["category"], out["reasons"] = "INGEST_FAIL_SCOPE_INVALID", [scope_problem]
+    if scope_problem is not None and note_or_refuse(out, workspace_root, "INGEST_FAIL_SCOPE_INVALID", [scope_problem]):
         return out
-    reviewed =str(fm.get("reviewed_task_id") or "").strip() or audit_card_reviewed_id(task_id, card_fm)
+    reviewed = str(fm.get("reviewed_task_id") or "").strip() or audit_card_reviewed_id(task_id, card_fm)
     if governance:
         # AIPOS-F197 件②: 被审卡只写治理根 = 报告 outputs_digest 须 = 交回绑定指纹 = 此刻指纹(governance_outputs_recheck 唯一实现)
         from tools.aipos_cli.next_resolver import governance_outputs_recheck
@@ -1640,7 +1659,8 @@ def _validate_task_artifact(
             return out
         from tools.aipos_cli.board_adapter import runtime_evidence_check
 
-        evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm)
+        evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm, verdict=effective["verdict"],
+                                          notices=out["gate_warnings"])
         if evidence is not None:
             out["category"], out["reasons"] = evidence["category"], evidence["reasons"]
             return out
@@ -1653,7 +1673,8 @@ def _validate_task_artifact(
         if candidate_check["ok"]:
             from tools.aipos_cli.board_adapter import runtime_evidence_check
 
-            evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm)
+            evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm, verdict=effective["verdict"],
+                                          notices=out["gate_warnings"])
             if evidence is not None:
                 out["category"], out["reasons"] = evidence["category"], evidence["reasons"]
                 return out
@@ -1678,12 +1699,34 @@ def _validate_task_artifact(
     # _build_audit_verdict_preview 对一切裁决提交路径同核); 此处调用同一判据预检, 拒收即不提交(拒因码同门侧)
     from tools.aipos_cli.board_adapter import runtime_evidence_check
 
-    evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm)
+    evidence = runtime_evidence_check(workspace_root, task_id, card_fm, report_path=path, report_fm=fm, verdict=effective["verdict"],
+                                          notices=out["gate_warnings"])
     if evidence is not None:
         out["category"], out["reasons"] = evidence["category"], evidence["reasons"]
         return out
     out["ok"], out["category"], out["exit_code"] = True, "OK", INGEST_EXIT_RECORDED
     return out
+
+
+def _programs_outside_slot(workspace_root: Path, task_id: str, hits: list[dict[str, Any]]) -> str | None:
+    """AIPOS-F333: 交付程序里落在治理根、又不在本卡报告落点的代码文件 = 治理仓提交护栏不收(落账必停), 先让执行体移进落点。无 = None。"""
+    from tools.aipos_cli.governance_guardrails import GuardrailDeclarationError, is_code_file, load_guardrail_declarations
+    from tools.aipos_cli.next_resolver import return_artifact_dir
+
+    try:
+        decls = load_guardrail_declarations()
+    except GuardrailDeclarationError:
+        return None
+    root, slot = Path(workspace_root).resolve(), Path(return_artifact_dir(Path(workspace_root), task_id)).resolve()
+    stranded = []
+    for hit in hits:
+        raw = Path(str(hit["path"]))
+        path = (raw if raw.is_absolute() else root / raw).resolve()
+        if path.is_relative_to(root) and not path.is_relative_to(slot) and is_code_file(path.name, decls):
+            stranded.append(str(path))
+    if not stranded:
+        return None
+    return f"治理仓不收代码文件, 请移到 {slot}/artifacts/ 或产品仓: {'; '.join(stranded)}"
 
 
 def _candidate_subject_check(workspace_root: Path, subject_task_id: str, subject_fm: dict[str, Any] | None, report_fm: dict[str, Any],
@@ -3075,9 +3118,9 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
                  f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
                  f"({decl['rejection_category']}), loop 让你补做",
                  "- 独立核验 = 在**你自己的验证根 run**(审计卡声明的 run, 不是执行实例的 run)重跑下列命令; 只核执行体原件 hash/退出码不算; "
-                 "跑不了(环境/时长)给 FAIL 或 BLOCK 并写原因",
+                 "环境暂时不可用给 BLOCK 并写 `fail_basis: environment`(产品自动重试)",
                  f"- 命令占位: {', '.join('{' + str(k) + '}' for k in cand['placeholders'])}(本 run 目录 / 本 run 送达的候选源码 / 固定候选 / 候选 tree), "
-                 "记录里写渲染后的实际命令, 逐字一致",
+                 "记录里写实际运行的命令; 卡面命令写错 = 用等效命令并加 `equivalent_to` / `equivalent_reason`",
                  f"- {runtime_evidence_guidance()}", "", *candidate_steps, "",
                  f"证据节格式(节内第一个 ```{decl['block_language']} 块; 每条必填 {', '.join(cand['entry_required_fields'])}):", "",
                  f"```{decl['block_language']}",
@@ -3088,8 +3131,8 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
     lines = ["", "## 独立运行证据要求(AIPOS-F162: 裁决入口硬门)", "",
              f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
              f"({decl['rejection_category']}), loop 让你补做",
-             "- 独立核验 = 在**你自己的审计分配工作树**重跑下列命令; 只核执行体原件 hash/退出码不算; 跑不了(环境/时长)给 FAIL 或 BLOCK 并写原因",
-             f"- 命令占位: {', '.join('{' + str(k) + '}' for k in decl['placeholders'])}(审计分配工作树 / 被审 tip / tree), 记录里写渲染后的实际命令, 逐字一致",
+             "- 独立核验 = 在**你自己的审计分配工作树**重跑下列命令; 只核执行体原件 hash/退出码不算; 环境暂时不可用给 BLOCK 并写 `fail_basis: environment`(产品自动重试)",
+             f"- 命令占位: {', '.join('{' + str(k) + '}' for k in decl['placeholders'])}(审计分配工作树 / 被审 tip / tree), 记录里写实际运行的命令; 卡面命令写错 = 用等效命令并加 `equivalent_to` / `equivalent_reason`",
              f"- {runtime_evidence_guidance()}"]  # AIPOS-F165 件②: 与拒因同一固定指引
     if requirement.get("commands"):
         lines.append("- 必须逐条运行并记录:")
@@ -3468,6 +3511,8 @@ def ingest_task_artifact(
     }
     if effective_auto_bind:
         result["auto_bound_fields"] = auto_bound_fields
+    if check.get("gate_warnings"):  # AIPOS-F333: 提醒与已补正事项(不拦; 真入门后另落事件记录)
+        result["gate_warnings"] = list(check["gate_warnings"])
     if check.get("notes"):  # AIPOS-F233 件⑥: 报告头容错 note(报告原文不改)
         result["notes"] = list(check["notes"])
     if kind and kind != check["kind"]:
@@ -3550,6 +3595,8 @@ def ingest_task_artifact(
     result["category"] = "OK" if result["ok"] else "SHELL_REJECTED"
     if not result["ok"] and result["output"]:
         result["reasons"] = [result["output"]]
+    if result["ok"] and check.get("gate_warnings"):
+        _record_gate_notices(root, task_id, result, check)
     if check["kind"] == "return":  # AIPOS-F236: 门侧拒同落拒收记录(category = shell_rejected_category); 通过且有输入副本 = 输入副本记录
         _record_ingest_event(Path(workspace_root), task_id, result, check, rejected=not result["ok"])
     return result

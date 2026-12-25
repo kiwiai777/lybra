@@ -227,7 +227,7 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
     try:
         requirement = runtime_evidence_requirement(audit_metadata, source_metadata)
     except RuntimeEvidenceDeclarationError as exc:
-        return f"\n## 独立运行证据要求(AIPOS-F162)\n\n- 卡面声明不合: {exc}; 裁决入口将拒收, 先请顾问修正卡面声明\n"
+        return f"\n## 独立运行证据要求(AIPOS-F162)\n\n- 卡面声明不合: {exc}; 由你自选等效命令独立核验并写进「独立运行证据」节\n"
     if not requirement:
         return ""
     steps: list[str] = []
@@ -253,7 +253,7 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
         elif candidate is not None:
             steps = ["### 验证卡运行证据步骤(AIPOS-F199): 治理根未给, 步骤以开工稿为准(lybra kickoff --task-id <审计卡>)"]
     except (CandidateSubjectError, ValueError, OSError) as exc:
-        steps = [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 裁决入口将按固定候选判据核对, 先请顾问修正卡面"]
+        steps = [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
     return render_runtime_evidence_requirement(requirement, candidate_steps=steps or None)
 
 
@@ -871,6 +871,8 @@ def build_derived_audit_task(
         )
     if rejection_reaudit is not None:
         reaudit_note = rejection_reaudit[1] + reaudit_note
+    from tools.aipos_cli.gate_policy import audit_basis_rule
+
     audit_body = f"""## Audit Subject
 Independent audit of task `{source_task_id}`.
 {reaudit_note}
@@ -888,8 +890,9 @@ Independent audit of task `{source_task_id}`.
   1. **起得来**:产物能拉起/运行(代码能 import 或起服务;命令能跑通)。
   2. **产物可用**:产物满足原卡验收断言(不是"看起来对",是"断言过")。
   两条任一不过 → FAIL。
+- **判定口径**:{audit_basis_rule()}。
 {report_line}
-- **如实报红线**:结论三值 PASS / PASS_WITH_NOTES / FAIL(附 F-* 清单);失败如实报,禁止“应该没问题”。
+- **如实报**:失败如实报,禁止“应该没问题”。
 """
     # AIPOS-A1 大项C: 注入取证锚点段(路径来自注册表, 禁写死)
     audit_body += build_forensic_anchor_section(source_task_id, repo_root, source_metadata, audit_task_id=audit_task_id)

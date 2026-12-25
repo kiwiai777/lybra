@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import (  # noqa: E402  — 靶场/替身唯一来源
     AUDITOR,
     DRIVER,
@@ -422,6 +423,7 @@ def test_f78c_item3_dual_repo_two_cards_full_chain_each_to_its_repo(tmp_path, mo
 def test_f78c_item3_ingest_rejects_return_repo_mismatch_and_verdict_uses_reviewed_card_repo(tmp_path, monkeypatch):
     """验收②: Return 自述 repo ≠ 卡 lane.repo 解析仓 → INGEST_REPO_MISMATCH; R 卡核被审卡声明仓的 tip。"""
     gov, repos = _dual_gov(tmp_path, monkeypatch)
+    strict_gate(gov)
     _card(gov, TASK_A, "claimed", extra={"lane": {"repo": "a", "paths": ["tools/"], "roles": ["executor"]}})
     _claim_record(gov, TASK_A, EXEC)
     wt = _ensure_worktree(gov, TASK_A)

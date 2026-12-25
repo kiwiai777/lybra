@@ -1004,16 +1004,33 @@
       ]
     },
     "gate_profile_mode": {
-      "description": "AIPOS-F325: Project-level gate profile mode. strict = all checks BLOCK on failure (default, zero regression for existing projects); lean = soft format/template checks downgraded to Record-only warnings with gate_warnings recorded, while hard red lines (credentials, authorization, code verification) stay BLOCK. Single source reader: workspace_config.project_gate_profile; writer: lybra project set-gate-profile.",
+      "description": "AIPOS-F325 / AIPOS-F333: Project-level gate profile mode, default lean. How each refusal code behaves is declared in transitions.schema artifact_ingest.refusal_classes. Single source reader: workspace_config.project_gate_profile; writer: lybra project set-gate-profile.",
       "values": [
         {
           "value": "strict",
-          "description": "All checks BLOCK on failure (default); zero regression for existing projects"
+          "description": "Opt-in: every check blocks on failure"
         },
         {
           "value": "lean",
-          "description": "Soft format/template checks downgraded to Record-only warnings with gate_warnings; hard red lines stay BLOCK"
+          "description": "Default: red lines block; fixable items are fixed by the product; the rest are recorded as notices"
         }
+      ]
+    },
+    "audit_fail_basis": {
+      "description": "AIPOS-F333: 审计判 FAIL / BLOCK 的依据(报告头 fail_basis)。project=true = 项目自己的问题; 用法与改记规则见 transitions.schema artifact_ingest.verdict.fail_basis。",
+      "values": [
+        {"value": "project_defect", "project": true, "description": "产物缺陷", "description_en": "the deliverable is defective"},
+        {"value": "acceptance_unmet", "project": true, "description": "未满足验收", "description_en": "project acceptance not met"},
+        {"value": "real_damage", "project": true, "description": "真实损害", "description_en": "real damage"},
+        {"value": "redline", "project": true, "description": "越权、凭据泄露、跨项目越界", "description_en": "unauthorized action, credential leak or cross-project change"},
+        {"value": "regression", "project": true, "description": "核心测试真实回归", "description_en": "real regression in core tests"},
+        {"value": "false_claim", "project": true, "description": "造假且结果不成立", "description_en": "false or forged claim and the result does not hold"},
+        {"value": "evidence_unusable", "project": true, "description": "产物本身是证据且已失去用途", "description_en": "the deliverable is the evidence itself and is no longer usable"},
+        {"value": "material", "project": false, "description": "材料不齐", "description_en": "report or evidence material incomplete"},
+        {"value": "format", "project": false, "description": "格式编排", "description_en": "format or layout"},
+        {"value": "process", "project": false, "description": "流程或登记", "description_en": "process clause or missing registration"},
+        {"value": "card_command", "project": false, "description": "卡面命令写错", "description_en": "wrong card command, verified with an equivalent one"},
+        {"value": "environment", "project": false, "description": "环境暂时不可用", "description_en": "environment temporarily unavailable"}
       ]
     }
   },

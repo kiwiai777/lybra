@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402
 import test_aipos_f95_harness_launch as f95  # noqa: E402
@@ -120,6 +121,7 @@ def test_item1_family_declaration_fail_closed(mutate, needle):
 
 def test_acceptance1_pi_alternating_same_family_third_owner_needed(lrig, monkeypatch):
     """验收①: pi 执行体 finalize 步 MERGE_CONFLICT → 交回步 BRANCH_WRONG_BASE 交替不修, 第 3 次同族即不再重拉 → owner_needed。"""
+    strict_gate(lrig.gov)
     f275._launch_rig(lrig, monkeypatch, "merge_conflict_nofix")
     calls = f278._finalize_with_conflicts(monkeypatch, conflicts=1)
     f90._card(lrig.gov, f95.TASK, "pending", harness="pi")

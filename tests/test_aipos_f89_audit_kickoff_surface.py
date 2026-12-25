@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f73d_loop_driver import AUDITOR, EXEC, _fm, _write  # noqa: E402  — 靶场唯一来源
 from test_aipos_f78_engine_agnostic import _branch_with_commit, _card, _git  # noqa: E402
 from test_aipos_f78c_card_repo import _single_gov  # noqa: E402
@@ -215,6 +216,7 @@ def test_item3_c_claim_template_same_place_not_counted_filled_report_recognized(
     from tools.aipos_cli.artifact_ingest import validate_task_artifact
 
     gov, _repo, tip = _audit_rig(tmp_path, monkeypatch)
+    strict_gate(gov)
     result = _claim_audit(gov)
     template = gov / result["skeleton_path"]
     _show(f"[③c·空模板] {template}\n" + template.read_text(encoding="utf-8")[:240])

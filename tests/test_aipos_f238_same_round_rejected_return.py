@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LANTU-DEMO1 形态 config 卡构件
 import test_aipos_f236_return_rejection_exits as f236  # noqa: E402  — 交回拒收构件
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
@@ -78,6 +79,7 @@ def _ingest(gov: Path, card: str) -> tuple[int, str]:
 # ===========================================================================
 
 def test_item1_item4_item2_item5_item3_subagent_config_card(rig):  # noqa: F811
+    strict_gate(rig.gov)
     f236._config_card(rig)
     init_governance_repo(rig.gov)
     from tools.aipos_cli.board_adapter import mark_concluded_task
@@ -203,6 +205,7 @@ def _pi_fixes(gov: Path) -> list[list[dict]]:
 
 
 def test_item2_item3_pi_card_same_session_resume_then_admitted_and_audited(vrig, monkeypatch):
+    strict_gate(vrig.gov)
     gov = vrig.gov
     _real_pi_template(monkeypatch)
     install_fake_pi(vrig.home / "fakepi", monkeypatch)

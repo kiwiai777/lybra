@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402  — 验证卡靶场唯一来源(禁第二份)
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402
 from test_aipos_f218_candidate_rework_recovery import VAL, _loop, _pick, _quiet, _show, _status, vrig  # noqa: E402,F401
@@ -46,6 +47,8 @@ def _audit_45v(rig, audit_id: str, verdict: str, basis: str, scope: str | None) 
     head = {"task_id": audit_id, "reviewed_task_id": VAL, "verdict": verdict, "commit_sha": rig.candidate, "model": f90.SELF_AUDIT_MODEL}
     if scope is not None:
         head["fail_scope"] = scope
+        if scope == "deliverable":  # AIPOS-F333: 只有材料不齐 = 门改记 PASS_WITH_NOTES; 同候选返工只剩「产物已失去用途」这类项目问题
+            head["fail_basis"] = "evidence_unusable"
     _write(report, _fm(head, f"# 审计报告 {audit_id}\n\n## 审计概要\n\n- 被审卡 {VAL}\n\n## 发现清单\n\n"
                              "| 编号 | 级别 | 描述 |\n|---|---|---|\n| F-1-1 | P1 | artifacts 缺失: software-readiness.json 未落盘 |\n\n"
                              f"## 裁决依据\n\n**通过项**:\n- 58 项测试全部通过\n\n{basis}\n\n## 模型与资源\n\n- 夹具\n"))
@@ -217,6 +220,7 @@ def test_undeclared_scope_compat_candidate_fail_with_both_exits(vrig):
 
 def test_ingest_refuses_undeclared_fail_scope_value(vrig):
     """fail_scope 值不在声明内 = 裁决入口拒收(fail-closed), 拒因点名声明值; loop 不提交裁决。"""
+    strict_gate(vrig.gov)
     rig = vrig
     seen: list[str] = []
     res, text = _loop(rig, _watch(rig, seen, executor=lambda r: _return_with_artifacts(r, PASS_RETURN, artifacts=False),

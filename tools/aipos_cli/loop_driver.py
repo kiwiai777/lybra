@@ -2489,6 +2489,14 @@ def _drive(
                 rework_note = str(derivation.get("suggested_action") or "") if action.get("type") == "await_rework" else ""
             else:
                 missing = list(derivation.get("missing_records") or [])
+                if action.get("type") == audit_blocked_declaration()["environment_retry"]["wait_action_type"]:
+                    # AIPOS-F333: 审计因环境暂时不可用 BLOCK = 等到 retry_at 由推导核重派下一轮(停线请求随时生效, 下一步间收口)
+                    line = str(derivation.get("suggested_action") or "")
+                    say(f"[{index}] wait: {line}")
+                    steps.append(LoopStep(index, "wait", node, state, task_id, message=line))
+                    seconds = (datetime.fromisoformat(str(action["retry_at"]).replace("Z", "+00:00")) - utc_now()).total_seconds()
+                    _backoff_wait(governance_root, recorder, seconds)
+                    continue
                 msg = f"不可推导 @ {node}/{state}: missing={missing}; suggested={derivation.get('suggested_action', '')}"
                 if action.get("type") == audit_blocked_declaration()["action_type"]:
                     # AIPOS-F179 item 3: audit BLOCK = fix environment then re-audit (advisor_fix, not a consecutive failure);

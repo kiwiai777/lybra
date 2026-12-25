@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 from test_aipos_f78_engine_agnostic import DRIVER, EXEC, _fm, _git, _write  # noqa: E402
 from test_aipos_f90_loop_one_stage import POLICY, InProcessGate, _card, _records, rig  # noqa: E402,F401  — 靶场唯一来源
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
@@ -192,6 +193,7 @@ def _watch_nothing(seen: list[str]):
 def test_item1_handwritten_return_missing_fields_hint_names_how_to_fill(rig):
     """人肉期手写 Return(缺 commit_sha/tree_hash/branch): 收编后推导 = artifact_invalid, 拒因原文逐项给补法(报告必填契约单源);
     照补法补齐后推导 = 交回步。"""
+    strict_gate(rig.gov)
     _legacy_card(rig)
     tip = _legacy_branch(rig.code_repo)
     ret_path = rig.gov / "task_cards" / TASK / "RETURN.md"
