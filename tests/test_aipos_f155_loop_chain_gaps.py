@@ -446,19 +446,15 @@ def test_item4_charter_renders_continue_after_update_and_rework(rig):
 
     identity = {"instance": DRIVER, "project": "lybra", "role": "advisor", "harness_root": str(rig.gov)}
     rendered = cr.render_charter(ADVISOR_MASTER.read_text(encoding="utf-8"), cr.charter_render_context(rig.gov, identity=identity))
-    start = rendered.index("## 🟢 持续推进守则")
-    section = rendered[start:rendered.index("\n---", start)]
-    update = section[section.index("**收到 Lybra 更新通知**"):]
-    rework = section[section.index("**审计 FAIL 后**"):section.index("**收到 Lybra 更新通知**")]
-    _show("---- ④ 渲染后章程「持续推进守则」新增两条原文 ----\n" + rework + update)
+    [update] = [ln for ln in rendered.splitlines() if "未读更新" in ln]
+    [rework] = [ln for ln in rendered.splitlines() if ln.startswith("- 审计 FAIL 时")]
+    _show("---- ④ 渲染后章程两条原文 ----\n" + rework + "\n" + update)
     assert "{{" not in rendered
-    assert "**直接继续推进**, 不等 Owner 再说「推进」" in update and "重取本章程" in update
-    assert "**在跑的 loop 不动**" in update and "**只有已停的 loop** 才按其「下一条」重跑" in update  # AIPOS-F171B 件③: 只重跑已停的 loop
-    assert "lybra queue rework" in rework and "--confirm" in rework and "continue_wait" in rework
-    assert "MERGE_CONFLICT" in section and "REPO_MERGE_IN_PROGRESS" in section
+    assert "重取本章程" in update and "在跑的 loop 不动,停了的按 `loop status` 续跑" in update  # AIPOS-F171B 件③: 只续跑已停的 loop
+    assert "lybra queue rework" in rework and "再续跑" in rework and "Owner 说一次「推进」,就一直推进" in rendered
+    # 合并冲突等例行情况的修法随 loop status 的下一动作给出(声明 loop_status.next_actions), 章程与手册不再逐码复述
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "`advisor_fix`(例行情况, 附修法与续跑命令)" in skill and "**`advisor_fix` 用法**" in skill
-    assert "必须带 `--confirm`" not in skill and "缺省预演, `--confirm` 才写" in skill
+    assert "`advisor_fix` 按提示自己修, 再用原命令续跑" in skill and "带 `--confirm` 的命令缺省只预演" in skill
 
 
 def test_item4_rework_flags_from_two_phase_declaration_and_codes_declared_once():

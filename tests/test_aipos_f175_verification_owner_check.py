@@ -619,26 +619,23 @@ def _criterion_block(page: str, cid: str) -> str:
 
 def test_item4_charters_render_new_clauses(rig):
     from tools.aipos_cli import charter_render as cr
-    from tools.aipos_cli.workspace_config import project_paths
 
-    return_root = str(project_paths(rig["gov"])["return_root"])
-    for role, instance, marker in (("advisor", ADVISOR, "**验收产物与 Owner 抽查(AIPOS-F175)**"),
-                                   ("auditor", AUDIT, "**卡面声明了验收产物(artifacts)**"),
-                                   ("executor", EXEC, "**卡面声明了验收产物(artifacts)**")):
+    for role, instance, clause in (("advisor", ADVISOR, "需要看的产物写进 `artifacts`"),
+                                   ("auditor", AUDIT, "声明了验收产物的,确认文件存在而且内容相符"),
+                                   ("executor", EXEC, "证据文件放 `")):
         text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
         rendered = cr.render_charter(text, cr.charter_render_context(rig["gov"], identity={
             "instance": instance, "project": PROJECT, "role": role, "harness_root": str(rig["gov"])}))
-        lines = rendered.splitlines()
-        start = next(i for i, ln in enumerate(lines) if marker in ln)
-        end = next((j for j in range(start + 1, len(lines)) if re.match(r"\s*(- |\*\*|\d+\. )", lines[j]) or not lines[j].strip()), len(lines))
-        clause = "\n".join(lines[start:end])
-        _show(f"---- ④ 渲染后 {role} 章程新条款原文 ----\n{clause}")
-        assert "{{" not in clause and f"{return_root}/<" in clause
-        if role == "advisor":
-            assert f"roadmap verify --criterion <标准id> --result confirm|mismatch --relayed-by {instance}" in clause
-            assert f"lybra --workspace-root {rig['gov']} roadmap verify" in clause and '"artifacts": [' in clause
+        [line] = [ln for ln in rendered.splitlines() if clause in ln]
+        _show(f"---- ④ 渲染后 {role} 章程条款原文 ----\n{line}")
+        assert "{{" not in rendered
+    # 字段与命令写法归命令帮助(AIPOS-F335), 手册只说什么时候用
+    rc, helped, err = _cli("draft", "create", "--help")
+    assert rc == 0 and '"path_glob"' in helped and '"criterion"' in helped, err
+    rc, helped, err = _cli("roadmap", "verify", "--help")
+    assert rc == 0 and "mismatch" in helped and "--relayed-by" in helped, err
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "#### `lybra roadmap verify`" in skill and "CARD_ARTIFACTS_INVALID" in skill
+    assert "| Owner 抽查了验收产物 | `lybra roadmap verify` |" in skill
 
 
 # ===========================================================================

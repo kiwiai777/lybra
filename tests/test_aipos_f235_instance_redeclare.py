@@ -295,7 +295,7 @@ def _claimed_card(gov: Path, task_id: str, created_by: str, harness: str) -> Non
 
 def _runall_line(gov: Path, card: str) -> tuple[int, str, str]:
     rc, out, err = _cli("kickoff", "--task-id", card, "--workspace-root", str(gov))
-    line = next((ln for ln in out.splitlines() if ln.startswith("- 全量命令: ")), "")
+    line = next((ln for ln in out.splitlines() if ln.startswith("- 全量: ")), "")
     return rc, line, err
 
 
@@ -324,8 +324,8 @@ def test_item3_two_advisors_drafts_and_kickoff_follow_registration(tmp_path, mon
         _show(f"---- 件③·{adv} 派发卡 {card} 开工稿全量句原文 rc={rc} ----\n{line}{err}")
         assert rc == 0, err
         lines[adv] = line
-    assert "本卡 harness codex 未声明单次工具时限" in lines[ADV_OTA]
-    assert "超过本卡 harness claude-code 的单次工具时限 600 秒" in lines[ADV_LANTU]
+    assert "单次工具时限未声明" in lines[ADV_OTA]
+    assert "超过单次工具时限 600 秒" in lines[ADV_LANTU]
 
 
 def test_item3_mismatch_next_and_kickoff_give_amend_exit(tmp_path, monkeypatch):
@@ -359,7 +359,7 @@ def test_item3_mismatch_next_and_kickoff_give_amend_exit(tmp_path, monkeypatch):
     assert rc == 0, err2
     rc, line, err = _runall_line(gov, "HBX-222")
     _show(f"[件③·受限 amend 后开工稿全量句] rc={rc} {line}")
-    assert rc == 0 and "claude-code 的单次工具时限 600 秒" in line
+    assert rc == 0 and "单次工具时限 600 秒" in line
 
 
 # ===========================================================================

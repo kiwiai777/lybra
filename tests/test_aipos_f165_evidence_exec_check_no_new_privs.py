@@ -183,9 +183,9 @@ def test_item2_executor_and_auditor_charters_render_same_hard_clause(tmp_path, m
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
         ctx = charter_render_context(gov, identity=_identity(harness, role, f"{prefix}.{project}.hostx", project), product_commit="fixture")
         text = render_charter(master, ctx)
-        line = next(l for l in text.splitlines() if l.startswith("- **no_privilege_escalation**"))
+        line = next(l for l in text.splitlines() if "**不提权**" in l)
         _show(f"[件②·章程渲染·{project}·{role}] {line}")
-        assert GUIDANCE in line and "{{" not in text and "AIPOS-F165 硬条款" in text
+        assert "不用 sudo / su,不改系统路径" in line and "用等效命令,并写明" in line and "{{" not in text  # AIPOS-F335 短版(登记 no_privilege_escalation)
         if shape == "chris":
             assert FOREIGN_TO_CHRIS.findall(text) == []
 

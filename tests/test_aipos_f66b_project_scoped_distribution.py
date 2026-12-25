@@ -155,11 +155,11 @@ def test_item3_derived_audit_card_all_location_sentences_from_one_renderer(tmp_p
     assert str(nr.audit_report_artifact_path(gov, audit_id)) == expected  # 读取口 = 渲染值同源
     body = spec["body"]
     lines = _location_lines(body)
-    assert len(lines) == 3, lines  # 正文三句落点(取证锚点/门领地纪律或交付纪律(F80 零门)/审计指令)
+    assert len(lines) == 1, lines  # AIPOS-F335: 正文只说一次落点(「怎么判」节), 取证锚点节不再重复
     for line in lines:
         assert expected in line, line
-    anchors = [r for r in spec["metadata"]["governance_refs"] if "取证锚点" in str(r)]
-    assert len(anchors) == 1 and f"报告落点={expected}" in anchors[0], anchors
+    anchors = [r for r in (spec["metadata"].get("governance_refs") or []) if "取证锚点" in str(r)]
+    assert anchors == []  # 同上: governance_refs 不再复述
     # 被审卡目录 / records 裁决目录不再作为报告落点
     whole = body + "\n".join(anchors)
     assert f"{rel}/{src}/" not in whole and f"task_cards/{src}/" not in whole and f"audit_verdicts/{src}/" not in whole
@@ -170,11 +170,11 @@ def test_item3_manual_dispatch_uses_same_renderer_with_explicit_audit_id(tmp_pat
     """手动派审(board_adapter)传显式审计卡 ID 给同一渲染函数: 锚点与自动派生逐字同形。"""
     gov = _make_gov(tmp_path, monkeypatch, shape="lybra")
     section = ad.build_forensic_anchor_section("F66B-S2", gov, _src_meta("F66B-S2"), audit_task_id="F66B-S2R3")
-    assert str(gov / "task_cards" / "F66B-S2R3" / "RETURN.md") in section
-    assert "F66B-S2/" not in section
+    assert "F66B-S2/" not in section and "RETURN.md" not in section  # 落点只在「怎么判」节
+    assert ad.render_audit_report_location(gov, "F66B-S2R3") == str(gov / "task_cards" / "F66B-S2R3" / "RETURN.md")
     # 未给 audit_task_id 时缺省 = derive_audit_task_id 首号(与 build_derived_audit_task 同一派生)
-    default_section = ad.build_forensic_anchor_section("F66B-S2", gov, _src_meta("F66B-S2"))
-    assert str(gov / "task_cards" / "F66B-S2R" / "RETURN.md") in default_section
+    assert ad.build_forensic_anchor_section("F66B-S2", gov, _src_meta("F66B-S2")) == ad.build_forensic_anchor_section(
+        "F66B-S2", gov, _src_meta("F66B-S2"), audit_task_id="F66B-S2R")
     with pytest.raises(ValueError):
         ad.render_audit_report_location(gov, "")
 
@@ -196,9 +196,7 @@ def test_item3_source_has_no_hardcoded_report_location_templates():
     assert "{task_cards_path}" not in src
     assert src.count("render_audit_report_location(") >= 4  # 定义 + 三处调用
     ba = (REPO_ROOT / "tools/aipos_cli/board_adapter.py").read_text(encoding="utf-8")
-    # AIPOS-F210 件②: 手动派审锚点一行改经 audit_derivation.forensic_anchor_ref(内部 render_audit_report_location(repo_root, 审计卡 ID))
-    assert "_resolve_governance_task_cards_path" not in ba and "forensic_anchor_ref(repo_root, str(source_task.get(\"task_id\") or \"\"), source_metadata, task_id_text)" in ba
-    assert "report_location = render_audit_report_location(repo_root, audit_task_id)" in src.split("def forensic_anchor_ref(")[1].split("\ndef ")[0]
+    assert "_resolve_governance_task_cards_path" not in ba and "audit_instructions(" in ba and "render_audit_report_location(repo_root, task_id_text)" in ba
     assert not re.search(r"except Exception:\s*\n\s*pass", (REPO_ROOT / "tools/aipos_cli/card_render.py").read_text(encoding="utf-8"))
 
 
@@ -358,7 +356,7 @@ def test_item2_cli_write_boundary_json_and_check_exit_codes(tmp_path, monkeypatc
 # 件① 分发按工位项目归属过滤 + 章程 = 声明渲染物
 # ===========================================================================
 
-MASTER_V1 = "# 角色: executor 章程 v1\n\n- 治理根只读: {{governance_root}}\n- 产品仓: {{code_repo}}\n- 门: {{gate_url}}\n"
+MASTER_V1 = "# 角色: executor 章程 v1\n\n- 治理根只读: {{governance_root}}\n- 产品仓: {{code_repo}}\n- 门: {{gate_url}}\n- 报告: `{{return_root}}/<卡ID>/`\n"
 MASTER_V2 = MASTER_V1 + "\n## 新增: 你不接触门\n"
 SKILL_MD = "# block-and-report\n"
 
@@ -427,7 +425,7 @@ def rig(tmp_path, monkeypatch):
     ws_l = _workstation(parent, "lybra-executor", role="executor", instance=EXEC, gov=gov_l, project="lybra", charter_text="# lybra 旧副本(seed_only 时代)\n")
     ws_c = _workstation(parent, "hbj-coder", role="hbj-coder", instance=CHRIS_EXEC, gov=gov_c, project="chris-huibojin", charter_text="# chris 自家 coder 章程(禁被 lybra 覆盖)\n")
     (parent / "_shared").mkdir()
-    FakeGate.masters = {"executor": MASTER_V1, "hbj-coder": "# hbj-coder 章程 {{project}}\n"}
+    FakeGate.masters = {"executor": MASTER_V1, "hbj-coder": "# hbj-coder 章程 {{project}}\n\n- 报告: `{{return_root}}/<卡ID>/`\n"}
     FakeGate.skills = {"block-and-report/SKILL.md": SKILL_MD}
     FakeGate.calls = []
     monkeypatch.setattr(confirm_client, "GateClient", FakeGate)
@@ -460,8 +458,7 @@ def test_item1_multi_sync_skips_foreign_workstation_bytes_unchanged(rig):
     text = (rig["ws_l"] / "AGENTS.md").read_text()
     assert text.startswith("# 角色: executor 章程 v1")
     assert f"- 治理根只读: {rig['gov_l']}" in text and "{{" not in text
-    assert "## 项目声明(声明渲染, AIPOS-F66B 件①)" in text and "no_retry_after_deny" in text
-    assert f"`{rig['gov_l'] / 'task_cards'}/<卡ID>/`" in text
+    assert f"治理根 `{rig['gov_l']}`" in text
     assert "<!-- lybra:charter-render master_sha256=" in text
     assert "fixture-not-a-secret" not in text
     manifest = json.loads((rig["parent"] / "_distributed" / ".version-executor").read_text())
@@ -498,7 +495,7 @@ def test_item1_single_workstation_defaults_to_own_project_and_chris_declaration(
     text = (rig["ws_c"] / "AGENTS.md").read_text()
     assert text.startswith("# hbj-coder 章程 chris-huibojin\n")
     assert f"`{rig['gov_c'] / '5_tasks' / 'records' / 'returns'}/<卡ID>/`" in text  # chris 形落点声明进章程
-    assert "角色 `hbj-coder`(类 `executor`)" in text
+    assert f"治理根 `{rig['gov_c']}`" in text
     before = _md5(rig["ws_c"] / "AGENTS.md")
     run2 = ds.sync_many(rig["ws_c"], project="lybra")
     assert run2["workstations"][0]["status"] == "skipped" and _md5(rig["ws_c"] / "AGENTS.md") == before
@@ -577,7 +574,7 @@ def test_item1_push_engine_same_ownership_rule_and_rendered_charter(rig, monkeyp
     from tools.aipos_cli.charter_render import _substitute, charter_render_context, workstation_identity
 
     ctx = charter_render_context(rig["gov_l"], identity=workstation_identity(rig["ws_l"]))
-    assert text.startswith(_substitute(master, ctx).rstrip("\n")) and "## 项目声明(声明渲染, AIPOS-F66B 件①)" in text
+    assert text.startswith(_substitute(master, ctx).rstrip("\n")) and f"治理根 `{rig['gov_l']}`" in text
     assert "{{" not in text
     assert result["declaration_gaps"] and result["declaration_gaps"][0]["distribution_id"] == "executor-charter"
     manifest = json.loads((rig["parent"] / "_distributed" / ".version-executor").read_text())

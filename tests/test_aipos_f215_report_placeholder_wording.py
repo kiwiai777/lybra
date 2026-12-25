@@ -217,26 +217,21 @@ def test_item1_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
 def test_item2_kickoff_and_charters_render_write_last_rule(rig):
     from tools.aipos_cli.next_resolver import card_report_path
     from tools.aipos_cli.validation_common import report_placeholder_declaration, report_write_last_rule
-    from tools.aipos_cli.workspace_config import project_paths
-
+    
     gov = rig["gov"]
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     assert rc == 0, err
     report = card_report_path(gov, CARD)
-    rule = report_write_last_rule(str(report))
+    rule = report_write_last_rule(report.name)
     line = next(ln for ln in brief.splitlines() if "最后才写报告" in ln)
     _show(f"---- 件② 开工稿「最后落盘」句原文 ----\n{line}")
-    assert line == f"- {rule}" and f"`{report}{report_placeholder_declaration()['temp_suffix']}`" in line
-    paths = project_paths(gov)
-    for role, instance, root, slot in (("executor", EXEC, paths["return_root"], "<卡ID>"), ("auditor", AUD, paths["verdict_root"], "<审计卡ID>")):
+    assert line == f"- {rule}" and f"`{report.name}{report_placeholder_declaration()['temp_suffix']}`" in line
+    # AIPOS-F335: 写法(临时名 / 改名 / 占位即拒)只在开工材料说一次, 章程只留「最后才写报告」
+    for role, instance in (("executor", EXEC), ("auditor", AUD)):
         rc, charter, err = _cli("charter", "--role", role, "--instance", instance, "--workspace-root", gov)
-        assert rc == 0, err
-        cline = next(ln for ln in charter.splitlines() if ln.startswith("- **报告最后落盘**(AIPOS-F215):"))
-        _show(f"---- 件② {role} 章程「最后落盘」句原文 ----\n{cline}")
-        assert cline.endswith(report_write_last_rule(f"{root}/{slot}/RETURN.md"))
-    for role, key in (("executor", "return_write_last_rule"), ("auditor", "verdict_write_last_rule")):
-        master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert "{{" + key + "}}" in master and "先写临时名" not in master, role
+        assert rc == 0 and "最后才写报告" in charter and ".tmp" not in charter, err
+    kickoff = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]["lybra_kickoff"]
+    assert all(kickoff["layout"][name].count("return_write_last") == 1 for name in ("executor", "auditor", "station"))
 
 
 def test_item2_temp_name_is_not_a_report_candidate(tmp_path, monkeypatch):
@@ -273,7 +268,7 @@ def test_item3_refusal_clause_single_declaration_rendered_everywhere(rig):
     assert render_report_frontmatter_clause(report_frontmatter_contract("return")).endswith("。" + clause)
     gov = rig["gov"]
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    assert rc == 0 and f"frontmatter 必填({clause}; sha 一律" in brief, err
+    assert rc == 0 and f"frontmatter 必填({clause}):" in brief, err
     verbs = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]
     for key in ("template", "template_no_worktree", "template_governance_root"):
         assert "{refusal_clause}" in verbs["lybra_my_tasks"]["kickoff"][key], key
@@ -314,26 +309,16 @@ def test_item3_regression_baseline_help_reads_state_labels():
 
 
 def test_item3_kickoff_no_write_lines_derive_from_role_rows(rig):
-    from tools.aipos_cli.write_boundary import build_write_boundary, no_write_lines, role_rows
+    """AIPOS-F335: 开工稿只给一条正面可写清单(可写位置 = 写权限边界派生的报告落点 / 工作树 / 草稿), 「其余只读」一句收口, 不再逐面列禁写行。"""
+    from tools.aipos_cli.write_boundary import build_write_boundary, role_rows
 
     gov = rig["gov"]
-    kickoff = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]["lybra_kickoff"]
-    assert not {"no_write_governance", "no_write_harness", "no_write_product_auditor"} & set(kickoff["texts"])
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     assert rc == 0, err
-    section = brief[brief.index("## 禁写与禁止动作"):brief.index("## 硬规矩")]
-    _show(f"---- 件③ 开工稿禁写节(执行体 {EXEC}, 子 agent 无工位)----\n{section}")
-    boundary = build_write_boundary(gov, role="executor", harness_root=gov)
-    rows = {r["surface"]: r["path"] for r in role_rows(boundary, "executor", task_id=CARD)}
-    assert f"- 禁写治理根 `{rows['governance_root']}`(唯一例外: 本卡报告落点 `{rows['return_slot']}` 及其下" in section
-    # AIPOS-F256 件③: 本靶场(F190 chris 形)执行实例改为 pi 执行工位(验证根只认 pi 执行身份)= 有工位, 出工位行;
-    # 「子 agent 无工位 = 不出工位行」的分支仍在开工稿(subagent_kickoff: omit_surfaces=harness_root), 本靶场不再有子 agent 写验证根
-    ws_exec = Path(rig["home"]) / "workstations" / "chris-executor"
-    assert f"- 禁写工位 `{ws_exec}`" in section
-    ws = Path(rig["home"]) / "workstations" / "chris-auditor"
-    aud = no_write_lines(build_write_boundary(gov, role="auditor", harness_root=ws), "auditor", task_id=f"{CARD}R")
-    _show("---- 件③ 审计体禁写行(write_boundary.no_write_lines)----\n" + "\n".join(aud))
-    assert [ln.split("`")[0].split("(")[0] for ln in aud] == ["禁写治理根 ", "产品仓只读", "禁写工位 "]
-    assert f"`{ws}`" in aud[2] and f"/{CARD}R`" in aud[0]
+    [line] = [ln for ln in brief.splitlines() if ln.startswith("4. 可写: ")]
+    _show(f"---- 件③ 开工稿可写行(执行体 {EXEC})----\n{line}")
+    rows = {r["surface"]: r["path"] for r in role_rows(build_write_boundary(gov, role="executor", harness_root=gov), "executor", task_id=CARD)}
+    assert f"`{rows['return_slot']}`" in line and line.endswith("其余只读。") and "工作树(车道以内)" in line
+    assert "禁写" not in brief.split("## 跨机临时验证根")[0]
     src = (AIPOS / "subagent_kickoff.py").read_text(encoding="utf-8")
-    assert "no_write_lines(" in src and "禁写工位" not in src
+    assert "禁写工位" not in src and "其余只读" not in src

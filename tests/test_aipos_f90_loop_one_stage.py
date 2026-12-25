@@ -617,14 +617,14 @@ def test_item3_advisor_skill_and_charters_zero_manual_gate_and_go_only():
     hits = re.findall(r"GateClient|call_tool|OWNER_CONFIRMED", skill)
     _show(f"[件③·技能] advisor-commands grep GateClient|call_tool|OWNER_CONFIRMED = {len(hits)}")
     assert hits == []
-    assert "lybra loop --task-id" in skill and "`/go`" in skill
+    assert "lybra loop --task-id" in skill
     for role in ("executor", "auditor", "advisor"):
         text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
         assert "/claim" not in text and "GateClient" not in text and "call_tool" not in text, role
         assert "/go" in text, role
-    for role in ("executor", "auditor"):
-        text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert "不接受贴卡号/卡路径冷启动" in text, role
+    # AIPOS-F335: 「不贴卡号」是对派工方的约束, 只写在顾问章程
+    text = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "工位开工只用 `/go`,不给工位贴卡号、卡路径" in text
 
 
 def test_f90_fixture_registered_in_runall_and_no_swallowed_exceptions():

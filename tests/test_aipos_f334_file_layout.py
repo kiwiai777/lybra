@@ -127,9 +127,13 @@ def _agent_follows_kickoff(rig, seen: dict, *, report_at: dict | None = None, ex
         assert rc == 0, err
         values = json.loads(out)["values"]
         seen[task_id] = values
-        for key, name in (("evidence_dir", "shot.txt"), ("card_logs_dir", "verify.log"), ("scratch_dir", "note.md"), ("work_logs_dir", "run.log"),
-                          ("build_dir", "app.bin")):
+        for key, name in (("evidence_dir", "shot.txt"), ("card_logs_dir", "verify.log"), ("scratch_dir", "note.md")):
             _write(Path(values[key]) / name, f"{task_id} {key}\n")
+        # AIPOS-F335: 日志 / 构建目录与草稿目录同在开工稿一句里(work_dirs), 标准布局才给
+        for key, name in (("work_logs", "run.log"), ("build", "app.bin")):
+            where = fl.work_dir(gov, task_id, key)
+            assert str(where) in json.loads(out)["text"]
+            _write(where / name, f"{task_id} {key}\n")
         for path in (values["scratch_dir"], values["evidence_dir"]):
             assert path in json.loads(out)["text"]
         return values

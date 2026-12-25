@@ -166,11 +166,12 @@ def test_item2_advisor_docs_teach_supersede():
     readme = (REPO_ROOT / "tools" / "aipos_cli" / "README.md").read_text(encoding="utf-8")
     agents = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    for text in (readme, agents, skill):
-        assert "lybra queue supersede --task-id <原卡> --by <新卡> --actor <你的顾问实例>" in text
-    assert "不要以执行体身份 block 原卡" in agents
-    assert "**不要**再以执行体身份 `queue block` 原卡" in skill and "#### `lybra queue supersede`(AIPOS-F184)" in skill
-    assert "撤卡:`lybra queue withdraw`(写入后自动落账)" in agents
+    assert "lybra queue supersede --task-id <原卡> --by <新卡> --actor <你的顾问实例>" in readme
+    # AIPOS-F335: 手册只写什么时候用, 参数归 --help; 章程不再抄
+    [row] = [ln for ln in skill.splitlines() if "`lybra queue supersede`" in ln]
+    assert "先出新卡" in row and "在途卡的契约写错了" in row
+    assert "| 卡不要了 | `lybra queue withdraw` |" in skill
+    assert "执行体" in agents and "queue block" not in agents + skill
 
 
 # ===========================================================================

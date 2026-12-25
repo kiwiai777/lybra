@@ -117,7 +117,7 @@ def _audit_card(gov: Path, task_id: str) -> tuple[str, dict]:
 # ===========================================================================
 
 def test_item1_2_3_three_subject_forms_render_consistently(rig):
-    from tools.aipos_cli.audit_derivation import forensic_anchor_ref, report_frontmatter_clause
+    from tools.aipos_cli.audit_derivation import report_frontmatter_clause
     from tools.aipos_cli.machine_zone import derive_machine_zone_纪律段
     from tools.aipos_cli.next_resolver import card_report_contract, card_workstation_view, render_report_frontmatter_clause
 
@@ -129,52 +129,50 @@ def test_item1_2_3_three_subject_forms_render_consistently(rig):
         assert view["delivery_subject"]["kind"] == kind, view
         discipline = derive_machine_zone_纪律段(task_id, fm, governance_root=gov)
         spec = _derive(gov, task_id)
-        body_anchor = [ln for ln in spec["body"].splitlines() if ln.startswith("- **禁 checkout") or ln.startswith("- **交付主体")]
-        ref_anchor = [r for r in spec["metadata"]["governance_refs"] if "取证锚点" in str(r)]
+        body_anchor = [ln for ln in spec["body"].splitlines() if ln.startswith("- **看改动") or ln.startswith("- **交付主体")]
         manual = _manual_dispatch(gov, task_id)
-        manual_ref = [r for r in manual["audit_task_metadata"]["governance_refs"] if "取证锚点" in str(r)]
         manual_body_anchor = [ln for ln in manual["audit_task_markdown"].splitlines()
-                              if ln.startswith("- **禁 checkout") or ln.startswith("- **交付主体")]
+                              if ln.startswith("- **看改动") or ln.startswith("- **交付主体")]
         clause_line = next(ln for ln in spec["body"].splitlines() if ln.startswith("- **报告落位**"))
         _show(f"==== [{rig['shape']}] {task_id} task_mode={fm['task_mode']} 交付主体={kind} ====\n"
               f"[件① 卡正文工作纪律]\n{discipline}\n"
               f"[开工面 worktree_required={view['worktree_required']} branch={view['branch']}] "
               f"worktree_refusal={(view.get('worktree_refusal') or {}).get('reason')}\n"
-              f"[件② 派生审计卡正文锚点] {body_anchor}\n[件② 派生审计卡 governance_refs 锚点] {ref_anchor}\n"
-              f"[件② 手动派审 governance_refs 锚点] {manual_ref}\n[件② 手动派审正文锚点] {manual_body_anchor}\n"
+              f"[件② 派生审计卡正文锚点] {body_anchor}\n"
+              f"[件② 手动派审正文锚点] {manual_body_anchor}\n"
               f"[件③ 派生审计卡报告落位句] {clause_line}")
         lines = _discipline_lines(discipline)
-        # 件②: 三处同一渲染(只差审计卡 ID 决定的报告落点)
+        # 件②: 派生与手动派审同一渲染; 锚点只在正文说一次, governance_refs 不再复述(AIPOS-F335)
         assert len(body_anchor) == 1 and body_anchor == manual_body_anchor, (body_anchor, manual_body_anchor)
-        assert len(ref_anchor) == 1 and ref_anchor[0] == forensic_anchor_ref(gov, task_id, fm, spec["audit_task_id"])
-        assert manual_ref == [forensic_anchor_ref(gov, task_id, fm, f"{task_id}M")]
-        assert ref_anchor[0].split(" | 报告落点=")[0] == manual_ref[0].split(" | 报告落点=")[0]
+        for refs in (spec["metadata"].get("governance_refs"), manual["audit_task_metadata"].get("governance_refs")):
+            assert "取证锚点" not in json.dumps(refs, ensure_ascii=False)
         # 件③: 审计报告必填句 = card_report_contract(审计卡跟随被审卡)
         audit_fm = {"task_id": spec["audit_task_id"], "task_mode": "audit", "reviewed_task_id": task_id}
         clause = report_frontmatter_clause(task_id, gov, spec["audit_task_id"])
-        assert clause == render_report_frontmatter_clause(card_report_contract(gov, spec["audit_task_id"], audit_fm)) and clause in clause_line
+        assert clause == render_report_frontmatter_clause(card_report_contract(gov, spec["audit_task_id"], audit_fm)) and "必填字段与取值见开工材料" in clause_line
         own_branch = f"card/{task_id}"
         if kind == "branch":
             assert lines["分支"].startswith(f"`{own_branch}`") and lines["工作起点"] == "从当前 main 拉取"
             assert view["branch"] == own_branch and view["worktree_required"] is True
-            assert body_anchor == [f"- **禁 checkout 卡分支**: 用 `git diff main...{own_branch}` 取证(不切换工作区)"]
-            assert f"禁checkout卡分支(git diff main...{own_branch})" in ref_anchor[0]
+            assert body_anchor == [f"- **看改动**: `git diff main...{own_branch}`(不 checkout 卡分支)"]
             assert f"被审分支 {own_branch} tip" in clause
             continue
         # 非卡分支态: 任何面都不再出现本卡 card/<ID>、三点 diff
         reason = view["worktree_refusal"]["reason"]
-        for label, text in (("卡正文", discipline), ("审计卡正文", spec["body"]), ("governance_refs", json.dumps(spec["metadata"]["governance_refs"],
+        for label, text in (("卡正文", discipline), ("审计卡正文", spec["body"]), ("governance_refs", json.dumps(spec["metadata"].get("governance_refs"),
                             ensure_ascii=False)), ("手动派审", manual["audit_task_markdown"]), ("必填句", clause)):
             assert own_branch not in text and "git diff" not in text, (label, text)
         assert lines["分支"] == reason and view["branch"] is None and view["worktree_required"] is False  # 与开工稿 no_worktree_reason 同句
         if kind == "candidate":
             assert sha in lines["工作起点"] and f"来源卡 {SRC}" in lines["工作起点"]
-            assert sha in body_anchor[0] and "src-verify" in body_anchor[0] and sha in ref_anchor[0]
+            assert sha in body_anchor[0] and "src-verify" in body_anchor[0]
             assert f"= {sha}" in clause and "固定候选" in clause  # 审计报告 commit_sha 实值 = 候选
-            assert f"= {sha}" in lines["报告必填"] and f"= card/{SRC}" in lines["报告必填"]  # 交回三键实值(branch = 来源卡分支名, 说明出处)
+            required = render_report_frontmatter_clause(card_report_contract(gov, task_id, fm))  # 开工材料必填行同一契约(AIPOS-F335: 卡正文只写落点)
+            assert f"= {sha}" in required and f"= card/{SRC}" in required  # 交回三键实值(branch = 来源卡分支名, 说明出处)
         else:
-            assert "outputs" in lines["工作起点"] and "outputs" in lines["报告必填"] and "commit_sha" not in lines["报告必填"]
-            assert "outputs_digest" in body_anchor[0] and "产品仓=不涉及(被审卡只写治理根)" in ref_anchor[0]
+            required = render_report_frontmatter_clause(card_report_contract(gov, task_id, fm))
+            assert "outputs" in lines["工作起点"] and "outputs" in required and "commit_sha" not in required
+            assert "outputs_digest" in body_anchor[0]
             assert "`outputs_digest`" in clause and "commit_sha" not in clause
 
 
@@ -226,7 +224,9 @@ def test_item2_governance_anchor_and_clause_share_bound_digest(rig, monkeypatch)
                         lambda root, tid: {"kind": "governance_outputs", "outputs_digest": digest} if tid == DOC else None)
     spec = _derive(rig["gov"], DOC)
     anchor = next(ln for ln in spec["body"].splitlines() if ln.startswith("- **交付主体"))
-    clause = next(ln for ln in spec["body"].splitlines() if ln.startswith("- **报告落位**"))
+    from tools.aipos_cli.audit_derivation import report_frontmatter_clause
+
+    clause = report_frontmatter_clause(DOC, rig["gov"], spec["audit_task_id"])  # 开工材料必填句同一契约(审计卡正文只写落点)
     _show(f"[件② 治理根态绑定指纹] {anchor}\n{clause}")
     assert f"outputs_digest `{digest}`" in anchor and f"`outputs_digest`(= {digest};" in clause
 
@@ -264,7 +264,7 @@ def test_declaration_single_implementation_and_renderers_exist():
     ad = (REPO_ROOT / "tools/aipos_cli/audit_derivation.py").read_text(encoding="utf-8")
     ba = (REPO_ROOT / "tools/aipos_cli/board_adapter.py").read_text(encoding="utf-8")
     assert "card_branch_name" not in ad and "取证锚点(AIPOS-A1 大项C): 产品仓=" not in ba
-    assert ad.count("\\u2605取证锚点(AIPOS-A1 大项C)") == 1  # 锚点一行字面全产品只此一处(forensic_anchor_ref)
+    assert "取证锚点(AIPOS-A1" not in ad and "def forensic_anchor_ref(" not in ad  # 锚点只有正文一处(build_forensic_anchor_section)
 
 
 # ===========================================================================

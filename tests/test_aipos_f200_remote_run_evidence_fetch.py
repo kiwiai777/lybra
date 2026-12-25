@@ -382,14 +382,14 @@ def test_item4_remote_steps_rendered_same_source(remote):
     card = build_forensic_anchor_section(VAL, gov, nr._read_frontmatter(val_path), audit_task_id=VALR)
     text = render_kickoff_brief(gov, VALR)["text"]
     steps = text[text.index("### 验证卡运行证据步骤"):]
-    steps = steps[:steps.index("## 禁写与禁止动作")]
+    steps = steps[:steps.index("\n## 验证\n")]
     _show(f"---- 件④ 审计开工稿「验证卡运行证据步骤」(run 在远端 {HOST})----\n{steps}")
     for needle in ("⑧ run 在目标主机", manifest_cmd, "⑨ 在治理根所在机取回证据", fetch_cmd, str(remote.copy)):
         assert needle in steps, needle
         assert needle in card, needle  # 派审注入同一渲染
     section = "\n".join(vr.render_section_lines(gov, instance=AUDITOR, task_id=VALR))
-    _show("---- 件④ 章程 / 开工稿验证根节(审计实例)证据取回行 ----\n" + next(ln for ln in section.splitlines() if "AIPOS-F200" in ln))
-    assert "③ 远端 run 证据取回(AIPOS-F200" in section and manifest_cmd in section and fetch_cmd in section
+    _show("---- 件④ 章程 / 开工稿验证根节(审计实例)证据取回行 ----\n" + next(ln for ln in section.splitlines() if "③ 远端 run 证据取回" in ln))
+    assert "③ 远端 run 证据取回(" in section and manifest_cmd in section and fetch_cmd in section
     # 审计实例在目标主机本机(Codex 子 agent 形, 无 ssh 形): 清单命令为本机管道形, 取回仍由治理根所在机经声明别名拉取(对等)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(vr, "ssh_alias_for", lambda *_a, **_k: None)
@@ -405,7 +405,7 @@ def test_item4_remote_steps_rendered_same_source(remote):
     lines = render_candidate_evidence_steps(gov, audit_task_id=VAL2R, audit_instance=AUDITOR, reviewed_task_id=VAL2, reviewed_fm=src_fm,
                                             requirement={"required": True, "commands": list(CMDS)})
     assert not any(ln.startswith(("⑧", "⑨")) for ln in lines)
-    assert "AIPOS-F200" not in "\n".join(vr.render_section_lines(gov, instance=AUDITOR, task_id=VAL2R))
+    assert "③ 远端 run 证据取回" not in "\n".join(vr.render_section_lines(gov, instance=AUDITOR, task_id=VAL2R))
 
 
 def test_acceptance4_chris_shape_preview(vrig):  # noqa: F811

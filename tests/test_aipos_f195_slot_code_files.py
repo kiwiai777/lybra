@@ -152,18 +152,20 @@ def test_item1_kickoff_and_charters_render_the_same_rule():
     decls = load_guardrail_declarations()
     rule = slot_code_rule_text("`X/`", decls)
     _show(f"[件①·规则句] {rule}")
-    assert rule and ".py" in rule and ".sh" in rule and "run.py → run.py.txt" in rule and "草稿目录" in rule
+    assert rule and ".py" in rule and ".sh" in rule and "`<名>.<扩展>.txt`" in rule and "草稿目录" in rule
     assert all(f".{ext}" in rule for ext in decls.code_extensions)
     for role, key in (("executor", "return_slot_code_rule"), ("auditor", "verdict_slot_code_rule")):
+        # AIPOS-F335: 只在开工材料说一次(两种开工面同一句), 章程不再抄
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert "{{" + key + "}}" in master, role
+        assert "{{" + key + "}}" not in master, role
     kickoff = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]["lybra_kickoff"]
     assert kickoff["texts"]["return_code_files"] == "- {report_code_rule}"
     for role in ("executor", "auditor"):
         layout = kickoff["layout"][role]
-        assert layout.index("return_code_files") == layout.index("report_field_lines") + 1
+        assert layout.count("return_code_files") == 1 and layout.index("return_code_files") > layout.index("report_field_lines")
+    assert kickoff["layout"]["station"].count("return_code_files") == 1
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")
-    assert "slot_code_rule_text" in src and "slot_code_rule_text" in (REPO_ROOT / "tools" / "aipos_cli" / "charter_render.py").read_text(encoding="utf-8")
+    assert "slot_code_rule_text" in src
 
 
 def test_item1_ingest_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):

@@ -30,7 +30,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ratchet_baseline import read_entries  # noqa: E402
-from test_aipos_f99_audit_runall_baseline import AUDIT_SKILL, AUDITOR_MASTER, _auditor_ctx, _baseline_section, _make_gov  # noqa: E402
+from test_aipos_f99_audit_runall_baseline import AUDIT_SKILL, AUDITOR_MASTER, _auditor_ctx, _make_gov, _verify_lines  # noqa: E402
 from test_aipos_f118_post_merge_regression import (  # noqa: E402  — 靶场唯一来源(禁第二份)
     CARD_A,
     _finalize,
@@ -242,37 +242,32 @@ def test_item3_unresolvable_sha_fails_closed_with_exit(tmp_path):
 
 
 def test_item3_charter_renders_reuse_rule_with_declared_paths(tmp_path, monkeypatch):
-    """章程渲染(lybra 形与他项目形): 含复用写法 + 按声明渲染的命令(治理根实值), 被审 tip 必须自跑; 无残留占位。"""
+    """章程只留原则(被审提交自己跑 / 目标分支一侧先用已记录基线); 按声明渲染的查询命令(治理根实值)在开工材料, 只出现一次。"""
     for project, contract in (("lybra", {"runall_path": "tests/run-all.sh"}), ("otherproj", {"runall_path": "ci/all.sh"})):
         gov = _make_gov(tmp_path, monkeypatch, project=project, test_contract=contract)
         rendered = render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov, project))
-        section = _baseline_section(rendered)
+        assert "{{" not in rendered and "被审提交的全量由你自己完整跑一次" in rendered and "先用已记录的基线" in rendered
+        lines = _verify_lines(gov)
         if project == "lybra":
-            _show("[③] 章程渲染(lybra 形)·独立全量基线节第 1 条:\n" + section.split("  2. ")[0])
-        assert "{{" not in rendered
-        assert f"`{pmr.audit_baseline_command(gov)}`" in section
-        for needle in ("被审 tip 一侧**永远独立完整跑一次**", "**被审 tip 一侧必须自跑**", "main 一侧先复用已记录基线",
-                       "**不手翻记录文件**", "**main 侧不再自跑**", "须自跑", "超时/未完成/读不出", "只跑被审 tip 一侧"):
-            assert needle in section, needle
+            _show("[③] 开工材料验证行(lybra 形):\n" + lines)
+        code_repo = json.loads((gov / "project.json").read_text(encoding="utf-8"))["code_repo"]
+        assert lines.count(f"`{pmr.audit_baseline_command(gov, code_repo)}`") == 1
+        assert "regression baseline" not in rendered
     skill = AUDIT_SKILL.read_text(encoding="utf-8")
-    assert "已记录的合并后回归基线" in skill and "以章程为准" in skill and "regression baseline" not in skill, "技能只引用章程"
+    assert "自己重跑" in skill and "regression baseline" not in skill, "技能不复述命令"
 
 
 def test_item3_anchor_section_and_single_renderer(tmp_path, monkeypatch):
-    """审计卡取证锚点给出本卡实值命令(治理根 + 被审卡产品仓), 与章程同一渲染函数; 命令字面量全产品只此一处。"""
+    """基线查询命令只在开工材料给一次(审计卡取证锚点不再重复, AIPOS-F335); 命令字面量全产品只此一处。"""
     from tools.aipos_cli import audit_derivation as ad
 
     gov = _make_gov(tmp_path, monkeypatch, project="otherproj", test_contract={"runall_path": "ci/all.sh"})
-    code_repo = json.loads((gov / "project.json").read_text(encoding="utf-8"))["code_repo"]
     section = ad.build_forensic_anchor_section("OTH-1", gov, {"task_id": "OTH-1", "project": "otherproj"}, audit_task_id="OTH-1R")
     _show("[③] 审计卡取证锚点:\n" + section)
-    assert f"`{pmr.audit_baseline_command(gov, code_repo)}`" in section and "被审分支一侧必须自跑" in section
-    assert "regression baseline" not in ad.build_forensic_anchor_section("OTH-1", None, None, audit_task_id="OTH-1R"), "治理根不可得不猜"
+    assert "regression baseline" not in section and "regression baseline" in _verify_lines(gov, "OTH-1R")
     hits = [str(p.relative_to(REPO_ROOT)) for p in (REPO_ROOT / "tools").rglob("*.py")
             if '"regression", "baseline"' in p.read_text(encoding="utf-8", errors="ignore")]
     assert hits == ["tools/aipos_cli/post_merge_regression.py"], hits
-    for rel in ("tools/aipos_cli/charter_render.py", "tools/aipos_cli/audit_derivation.py"):
-        assert "audit_baseline_command(" in (REPO_ROOT / rel).read_text(encoding="utf-8"), rel
     src = (REPO_ROOT / "tools" / "aipos_cli" / "post_merge_regression.py").read_text(encoding="utf-8")
     assert src.count("def lookup_recorded_baseline(") == 1 and "lookup_recorded_baseline(governance_root, commit)" in src
     assert src.count("_recorded_regressions(governance_root)") == 1, "审计基线查询不另扫记录(复用 lookup_recorded_baseline)"

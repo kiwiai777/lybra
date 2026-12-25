@@ -3107,7 +3107,7 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
     heading = str(decl["section_heading"])
     if candidate_steps:
         cand = runtime_evidence_candidate_declaration()
-        lines = ["", "## 独立运行证据要求(AIPOS-F162: 裁决入口硬门; AIPOS-F199: 固定候选卡绑定审计自己的验证根 run)", "",
+        lines = ["", "## 独立运行证据要求(固定候选卡: 绑定审计自己的验证根 run)", "",
                  f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
                  f"({decl['rejection_category']}), loop 让你补做",
                  "- 独立核验 = 在**你自己的验证根 run**(审计卡声明的 run, 不是执行实例的 run)重跑下列命令; 只核执行体原件 hash/退出码不算; "
@@ -3121,7 +3121,7 @@ def render_runtime_evidence_requirement(requirement: dict[str, Any], *, candidat
                  f'"{keys["path"]}": "<日志绝对路径>", "{keys["sha256"]}": "<sha256>"' + "}]",
                  "```", ""]
         return "\n".join(lines)
-    lines = ["", "## 独立运行证据要求(AIPOS-F162: 裁决入口硬门)", "",
+    lines = ["", "## 独立运行证据要求", "",
              f"- 本卡声明 {decl['card_field']}.required=true: PASS / PASS_WITH_NOTES 报告必须含 `## {heading}` 节, 否则裁决入口拒收"
              f"({decl['rejection_category']}), loop 让你补做",
              "- 独立核验 = 在**你自己的审计分配工作树**重跑下列命令; 只核执行体原件 hash/退出码不算; 环境暂时不可用给 BLOCK 并写 `fail_basis: environment`(产品自动重试)",

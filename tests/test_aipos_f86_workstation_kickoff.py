@@ -223,29 +223,19 @@ def test_item1_go_ts_reads_only_product_fields():
 # 件② 章程指向更正
 # ===========================================================================
 
-HARD_RULES_LINE_SUFFIX = "。修改该来源 → 章程与派审注入同步跟随。"
 
 
 def test_item2_charters_point_at_declared_commands_manual():
-    """三份母本 grep ADVISOR-COMMANDS 零命中; 「单一真相源」行 = 占位 {{hard_rules_source}}(AIPOS-F89 件② M17: 硬规矩来源读项目
-    声明 project.json paths.hard_rules_source, 不再写死治理文档名) = 硬规矩提取器(hard_rules_extractor)生成的同一行形。"""
-    # AIPOS-F212 件②: 硬规矩节(标题 + 「单一真相源」行 + 条文)整节由 render_hard_rules_for_charter 渲染, 母本只留占位 {{hard_rules_section}};
-    # 行式唯一声明 roles.schema gate_hard_rules.source_line(提取器读声明, 不再在源码写行式)
-    roles_decl = json.loads((REPO_ROOT / "schema" / "roles.schema.json").read_text(encoding="utf-8"))
-    assert roles_decl["gate_hard_rules"]["source_line"] == "> **单一真相源**: {source}" + HARD_RULES_LINE_SUFFIX
+    """三份母本 grep ADVISOR-COMMANDS 零命中; 项目手册不在母本写名字, 出处由 {{red_lines}} 按项目声明渲染(AIPOS-F335)。"""
     for role in ROLES:
         text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
         assert "ADVISOR-COMMANDS" not in text and "COMMANDS.md" not in text, role
-        assert text.count("{{hard_rules_section}}") == 1 and "单一真相源**:" not in text, role
-    advisor = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
-    assert "项目命令手册(如有, 治理文档名由项目自定)中残留的手搓片段标注为**已退役**" in advisor
+        assert text.count("{{red_lines}}") == 1, role
 
 
 def test_item2_rendered_charters_have_no_residue(tmp_path, monkeypatch):
-    """charter_render 渲染三份(lybra 形上下文)后: 无 ADVISOR-COMMANDS、无未替换占位; 「单一真相源」= 项目声明
-    paths.hard_rules_source § 0.5(声明了)/ 母本自带(未声明, AIPOS-F89 件② M17)。"""
-    from tools.aipos_cli.hard_rules_extractor import UNDECLARED_REF
-
+    """charter_render 渲染三份(lybra 形上下文)后: 无 ADVISOR-COMMANDS、无未替换占位; 项目声明了
+    paths.hard_rules_source = 红线节末一行列其标题与出处, 未声明 = 没有这一行。"""
     gov = _charter_gov(tmp_path, monkeypatch, shape="lybra")
     prefixes = {"executor": "exec", "auditor": "audit", "advisor": "advisor"}
     decl = json.loads((gov / "project.json").read_text(encoding="utf-8"))
@@ -263,12 +253,13 @@ def test_item2_rendered_charters_have_no_residue(tmp_path, monkeypatch):
             ctx = charter_render_context(gov, identity=_identity(harness, role, f"{prefixes[role]}.lybra.hostl", "lybra"),
                                          product_commit="deadbeef")
             rendered = render_charter((REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8"), ctx)
-            hits = [ln for ln in rendered.splitlines() if "单一真相源" in ln]
-            _show(f"[{role} 渲染后 单一真相源 行 declared={declared}] " + " | ".join(hits))
+            hits = [ln for ln in rendered.splitlines() if "靶场规矩一" in ln]
+            _show(f"[{role} 渲染后 项目规矩行 declared={declared}] " + " | ".join(hits))
             assert "ADVISOR-COMMANDS" not in rendered and "{{" not in rendered
-            expected = "governance/COMMANDS.md § 0.5" if declared else UNDECLARED_REF
-            assert f"> **单一真相源**: {expected}{HARD_RULES_LINE_SUFFIX}" in rendered
-            if not declared:
+            assert len(hits) == (1 if declared else 0)
+            if declared:
+                assert "governance/COMMANDS.md § 0.5" in hits[0] and "靶场规矩二" in hits[0]
+            else:
                 assert "COMMANDS.md" not in rendered
 
 

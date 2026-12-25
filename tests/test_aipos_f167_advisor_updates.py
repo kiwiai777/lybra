@@ -482,12 +482,7 @@ def test_post_merge_closure_and_single_hook():
 
 
 def test_advisor_charter_says_read_ack_continue():
-    from tools.aipos_cli import charter_render as cr
-
     master = (REPO_ROOT / "agents" / "roles" / "advisor" / "AGENTS.md").read_text(encoding="utf-8")
-    start = master.index("**收到 Lybra 更新通知**")
-    para = master[start:master.index("**禁止**", start)]
-    _show("---- 顾问章程母本「收到 Lybra 更新通知」原文 ----\n" + para)
-    assert "看到未读更新 → 读 → ack → 继续" in para
-    assert "lybra updates --ack --workspace-root {{governance_root}} --actor {{instance}} --confirm" in para
-    assert cr.render_charter.__name__ == "render_charter"
+    [para] = [ln for ln in master.splitlines() if "未读更新" in ln]
+    _show("---- 顾问章程母本「未读更新」原文 ----\n" + para)
+    assert para.index("`lybra updates` 读完") < para.index("`--ack` 记已读") < para.index("重取本章程") < para.index("续跑")

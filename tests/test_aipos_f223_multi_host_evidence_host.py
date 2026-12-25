@@ -77,7 +77,7 @@ def _kickoff_steps(gov: Path) -> str:
 
     text = render_kickoff_brief(gov, VALR)["text"]
     steps = text[text.index("### 验证卡运行证据步骤"):]
-    return steps[:steps.index("## 禁写与禁止动作")]
+    return steps[:steps.index("\n## 验证\n")]
 
 
 def _dispatch_steps(gov: Path) -> str:
@@ -124,7 +124,7 @@ def test_acceptance1_kickoff_selects_run_by_declared_host(twohost):
     _show(f"---- 验收① host={_local()}(本机)· 审计开工稿 ----\n{steps}")
     assert f"{local_decl}(主机 {_local()}" in steps and f"`cat {twohost.local_run}/src/app/feature.txt`" in steps
     assert twohost.remote_run not in steps and "evidence-fetch" not in steps and "evidence-manifest" not in steps
-    assert "多主机验证(AIPOS-F223)" in steps and f"{remote_decl} 主机 {HOST}" in steps
+    assert "多主机验证: " in steps and f"{remote_decl} 主机 {HOST}" in steps
 
     # host = 远端 → 远端 run 目录 + 证据清单 / 取回两步
     rc, out, err = _amend(gov, _evidence(HOST))

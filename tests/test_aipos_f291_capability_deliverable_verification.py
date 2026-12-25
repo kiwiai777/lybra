@@ -178,7 +178,7 @@ def test_acceptance1_2_capability_card_deliverable_verification_end_to_end(drig)
     run_dir = _prepare_remote_run(gov, x.decl)
     steps = _kickoff_steps(gov)
     _show(f"---- 验收① 审计开工稿「验证卡运行证据步骤」(交付物验证段)----\n{steps}")
-    assert "交付物验证(AIPOS-F291" in steps and entry["sha256"] in steps and f"{run_dir}/deliverables/1/W.app" in steps
+    assert "交付物验证(只对能力卡" in steps and entry["sha256"] in steps and f"{run_dir}/deliverables/1/W.app" in steps
     dispatch = _dispatch_steps(gov)
     assert "deliverable-pull" in dispatch and all(ln in dispatch for ln in _exec_lines(steps))
     entries, pulled = _audit_entries(x, steps)

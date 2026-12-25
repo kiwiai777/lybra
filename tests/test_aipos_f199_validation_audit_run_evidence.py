@@ -344,7 +344,7 @@ def test_item2_audit_steps_rendered_in_card_and_kickoff(vrig):
     before = build_forensic_anchor_section(VAL, gov, val_fm, audit_task_id=VALR)
     section = before[before.index("## 独立运行证据要求"):]
     _show(f"---- 件② 派审注入(审计卡正文; 审计实例尚未声明验证根)----\n{section}")
-    assert "验证卡运行证据步骤(AIPOS-F199" in section and "审计分配工作树" not in section
+    assert "验证卡运行证据步骤(" in section and "审计分配工作树" not in section
     assert f"project validation-root declare --host <目标主机> --base <base> --task-id {VALR} --instance {AUDITOR}" in section
     assert "   - `cat {src_dir}/app/feature.txt`" in section and '"run_id": "<run-id>"' in section
 
@@ -362,7 +362,7 @@ def test_item2_audit_steps_rendered_in_card_and_kickoff(vrig):
     brief = render_kickoff_brief(gov, VALR)
     text = brief["text"]
     steps = text[text.index("### 验证卡运行证据步骤"):]
-    steps = steps[:steps.index("## 禁写与禁止动作")]
+    steps = steps[:steps.index("\n## 验证\n")]
     _show(f"---- 件② 审计开工稿「验证卡运行证据步骤」(已声明 + run-start 后)----\n{steps}")
     for needle in (f"{decl}(主机 {_local()}", f"活动 run {run['run_id']}", vr.init_run_command(gov, entry, run), delivery["deliver"],
                    delivery["verify"], f"`cat {run_dir}/src/app/feature.txt`", f"`echo verify {candidate} {tree} {run_dir}`",

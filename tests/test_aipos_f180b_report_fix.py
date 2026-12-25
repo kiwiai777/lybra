@@ -267,11 +267,13 @@ def test_item3_auditor_charter_renders_rev_parse_rule(rig):
     master = (REPO_ROOT / "agents" / "roles" / "auditor" / "AGENTS.md").read_text(encoding="utf-8")
     text = cr.render_charter(master, cr.charter_render_context(rig.gov, identity={
         "instance": AUDITOR, "project": "lybra", "role": "auditor", "harness_root": str(rig.gov)}))
-    hint = next(ln for ln in text.splitlines() if "`commit_sha`(" in ln)
-    bullet = next(ln for ln in text.splitlines() if "**报告头 `commit_sha` 用 `git rev-parse" in ln)
-    _show(f"---- item3 rendered auditor charter lines ----\n{hint}\n{bullet}")
-    assert "用 `git rev-parse card/<被审卡ID>` 的输出原样粘贴, 禁手抄" in hint and "{{" not in hint
-    assert "禁手抄**(AIPOS-F180B" in bullet
+    line = next(ln for ln in text.splitlines() if "必填字段照审计卡和开工材料" in ln)
+    # 逐字段说明(含「git rev-parse 原样粘贴, 禁手抄」)只在审计卡 / 开工材料给实值(AIPOS-F335), 章程不再抄
+    from tools.aipos_cli.next_resolver import render_report_field_lines, report_frontmatter_contract
+
+    fields = render_report_field_lines(report_frontmatter_contract("verdict", branch_task_id=f90.TASK))
+    _show(f"---- item3 rendered auditor charter line ----\n{line}\n" + "\n".join(fields))
+    assert any("commit_sha" in ln and "git rev-parse" in ln and "禁手抄" in ln for ln in fields)
 
 
 def test_item3_declarations_single_source():
@@ -291,7 +293,8 @@ def test_item3_declarations_single_source():
     driver = (REPO_ROOT / "tools" / "aipos_cli" / "loop_driver.py").read_text(encoding="utf-8")
     assert ingest.count("tip_mismatch_diagnosis(") == 3 and "tip_mismatch_diagnosis(" not in driver  # def + 2 decision sites
     # AIPOS-F275: 例行拒重拉的就绪判据同读同一入口校验(tip 核对)= 第 2 处调用; 判定仍只在 artifact_ingest, loop 不另判
-    assert driver.count("validate_task_artifact(") == 2 and driver.count("_launch_once(") == 3  # def + 2 call sites
+    # AIPOS-F335: 编号缺漏同读这一入口校验 = 第 3 处调用
+    assert driver.count("validate_task_artifact(") == 3 and driver.count("_launch_once(") == 3  # def + 2 call sites
     assert driver.count("_should_resume(") == 2 and "sleep(" not in driver and "except Exception" not in driver
     assert "tip[:12]" not in ingest and "commit_sha[:12]}: 审的不是当前产物" not in ingest
     assert validate_task_artifact.__module__ == "tools.aipos_cli.artifact_ingest"

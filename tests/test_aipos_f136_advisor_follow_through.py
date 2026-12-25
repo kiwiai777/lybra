@@ -298,7 +298,7 @@ def test_item1_next_action_table_covers_declarations_and_reasons():
 # ② 章程渲染与分发: claude-code 与 codex 顾问落点收到含守则的章程(隔离靶场, 向导原样走到第 5 步)
 # ===========================================================================
 
-GUARD_TEXT = ("持续推进守则", "lybra loop status --task-id <卡ID>", "只在 `owner_needed` 时停", "禁 `until` / `sleep`")
+GUARD_TEXT = ("一直推进,不逐步请示", "lybra loop status --task-id <卡ID>", "只有这些事找 Owner", "不自写轮询")  # AIPOS-F335 短版原文
 
 
 def _run_guide_to_step5(r: Range, guide_args: str, *, ok_step5: tuple[int, ...] = (0,)) -> tuple[dict, str]:
@@ -401,7 +401,7 @@ def test_item2_charter_single_source_and_declared_per_advisor_harness():
     # skills 只引用不复述: 守则全文只在章程母本
     for skill in sorted((REPO_ROOT / "agents" / "skills").glob("*/SKILL.md")):
         text = skill.read_text(encoding="utf-8")
-        assert "只在 `owner_needed` 时停" not in text, skill
+        assert "只有这些事找 Owner" not in text, skill
 
 
 # ===========================================================================

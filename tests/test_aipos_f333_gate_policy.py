@@ -525,7 +525,8 @@ def test_judgment_rule_is_one_rendering_in_charter_card_and_gate(rig):  # noqa: 
     master = (REPO_ROOT / "agents" / "roles" / "auditor" / "AGENTS.md").read_text(encoding="utf-8")
     charter = cr.render_charter(master, cr.charter_render_context(rig.gov, identity={
         "instance": AUDITOR, "project": "lybra", "role": "auditor", "harness_root": str(rig.gov)}))
-    assert rule in charter and "FAIL 或 BLOCK" not in charter
+    # AIPOS-F335: 判定口径全文只在审计卡说一次, 章程只写原则, 两处不冲突
+    assert "判定口径以审计卡为准" in charter and rule not in charter and "FAIL 或 BLOCK" not in charter
     for value in gp._basis_values():
         assert value in rule and value in rule.by_lang["en"]
     f90._card(rig.gov, TASK, "claimed")

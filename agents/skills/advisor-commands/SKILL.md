@@ -114,4 +114,5 @@ role: advisor
 | 项目落后于产品 | `lybra project upgrade`, 新能力看 `--guidance` |
 | 看板首页你的简报 | `lybra project headline`: 有进展或卡住就更新, 活跃期每天一次; 写人话, 不写卡号 |
 | Owner 说某项目先停 | `lybra project set-meta --status paused` |
-| 遇到产品问题要升级, 或交接给别的顾问 | `lybra handoff write`; 开工先 `lybra handoff list`, 接完 `lybra handoff ack` |
+| 遇到产品问题要升级, 或交接给别的顾问 | `lybra handoff write` |
+| 开工, 或 Owner 说「已解决 / 继续」 | 先 `lybra handoff list` 看未签收的交接, 再 `lybra next` 续跑, 接完 `lybra handoff ack` |

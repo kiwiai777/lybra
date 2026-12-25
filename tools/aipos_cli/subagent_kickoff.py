@@ -253,7 +253,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
     from tools.aipos_cli.validation_common import report_write_last_rule
 
     texts = contract["texts"]
-    long_cmds = charter_commands(gov, task_id=task_id, cwd=str(worktree) if worktree is not None else None)
+    long_cmds = charter_commands(gov, task_id=task_id, cwd=str(worktree if worktree is not None else gov))
     values: dict[str, Any] = {
         "base": base, "runall_command": None, "runall_timing": None, "baseline_command": None, "baseline_state": None, "ratchet": None,
         "residual_pattern": None, "run_long_start": long_cmds["run_long_start"], "run_long_wait": long_cmds["run_long_wait"],
@@ -490,7 +490,7 @@ def _candidate_evidence_lines(gov: Path, *, task_id: str, fm: dict[str, Any], in
         return render_candidate_evidence_steps(gov, audit_task_id=task_id, audit_instance=instance, reviewed_task_id=reviewed,
                                                reviewed_fm=reviewed_fm, requirement=requirement)
     except (CandidateSubjectError, RuntimeEvidenceDeclarationError) as exc:
-        return [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
+        return [f"### 验证卡运行证据步骤: 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
 
 
 def run_kickoff_cli(args: Any) -> int:

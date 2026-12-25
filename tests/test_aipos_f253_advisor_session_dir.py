@@ -101,7 +101,7 @@ def test_item2_redeclare_default_root_then_secondary_subpath(tmp_path, monkeypat
     assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{sub}" in out and f"claude-code@{LOCAL}:{gov}" in out
     rc, out, err = _cli("charter", "--role", "advisor", "--instance", ADV_OTA, "--body-only")
     _show(f"---- 在子目录跑 lybra charter(章程摘头)rc={rc} ----\n{out[:400]}{err}")
-    assert rc == 0 and f"治理根(只读真相): `{gov}`" in out and f"实例 `{ADV_OTA}`" in out
+    assert rc == 0 and "`chris-demo` 项目的顾问" in out and f"实例 `{ADV_OTA}`" in out
 
 
 def MAC_DIR_OF(gov: Path) -> str:  # noqa: N802 — 人肉期样本的他机目录(F235 靶场常量)

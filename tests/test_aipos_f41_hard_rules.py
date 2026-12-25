@@ -126,31 +126,16 @@ def test_diagnostic_checklist_extraction():
 
 
 def test_charters_contain_hard_rules():
-    """测试章程含硬规矩节。AIPOS-F212 件②: 母本只留占位 {{hard_rules_section}}, 节由 render_hard_rules_for_charter 渲染
-    (声明了手册 = 手册 § 0.5 条文; 未声明 = roles.schema gate_hard_rules.fallback 按角色类)。"""
-    from tools.aipos_cli.hard_rules_extractor import UNDECLARED_REF, render_hard_rules_for_charter
+    """AIPOS-F335: 章程红线节 = 规则登记渲染 + 项目手册声明的规矩一行(标题与出处); 未声明手册 = 只有登记红线, 不留空行。"""
+    from tools.aipos_cli.hard_rules_extractor import project_rules_line
 
-    print("\n" + "=" * 80)
-    print("测试3: 章程包含硬规矩节")
-    print("=" * 80)
-
-    roles = ["executor", "auditor", "advisor"]
-    for role in roles:
+    for role in ["executor", "auditor", "advisor"]:
         charter = _PRODUCT_REPO / "agents" / "roles" / role / "AGENTS.md"
-        assert charter.is_file(), f"章程文件不存在: {charter}"
-        assert charter.read_text(encoding="utf-8").count("{{hard_rules_section}}") == 1, f"{role}章程母本缺硬规矩节占位"
-        for declared in (True, False):
-            section = render_hard_rules_for_charter(_project(declared=declared), role_class=role)
-            print(f"\n{role}(declared={declared}):\n{section}")
-            assert section.startswith("## 🟡 硬规矩"), f"{role}章程缺少硬规矩节"
-            assert "单一真相源" in section, f"{role}章程缺少单一真相源注释"
-            if declared:
-                assert "docs/handbook.md § 0.5" in section and "6. **拒后禁换方式重试**" in section
-            else:
-                assert UNDECLARED_REF in section and "1. **" in section
-
-    print("\n✓ 章程硬规矩节测试通过")
-    return True
+        assert charter.read_text(encoding="utf-8").count("{{red_lines}}") == 1, f"{role}章程母本缺红线占位"
+    line = project_rules_line(_project(declared=True), "zh")
+    print(line)
+    assert "docs/handbook.md § 0.5" in line and "拒后禁换方式重试" in line
+    assert project_rules_line(_project(declared=False), "zh") == ""
 
 
 def test_roles_schema_planner_scopes():

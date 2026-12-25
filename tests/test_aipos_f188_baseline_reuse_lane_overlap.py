@@ -245,46 +245,40 @@ def test_item2_kickoff_verify_three_states_executor_and_auditor(rig, tmp_path):
     assert res.exit_code == 0 and res.outcome == "completed", res.message
     head = seen["head"]
     cmd = f"`lybra --workspace-root {gov} regression baseline --repo-root {product}`"
-    rule = (f"- 两边基线: 本分支最终 tip 必须独立跑一次全量, 附计数 grep(✓ / ✗ 行数); main 侧先查合并后回归记录基线 {cmd}(三态, 只读): "
-            "已记录, 可复用 = 直接引用该记录(报告写记录路径与失败集合), 不自跑; 合并后回归在跑 = 先做卡, 交回前再查一次")  # AIPOS-F212: 标签 = state_labels
+    rule = f"- main 侧基线: {cmd}; "  # AIPOS-F335: 命令与现状一行, 只写当前这一态该怎么做
     expect = {
-        "self_run": f"  main 侧基线现状(开工稿生成时查, sha {head}): 须自跑(无 merge_commit = {head} 的合并后回归记录",
-        "pending": (f"  main 侧基线现状(开工稿生成时查, sha {head}): 合并后回归在跑(卡 BASE-1 起于 2026-10-18T08:28:36Z, 时限 1500s, "
-                    "预计最迟 2026-10-18T08:53:36Z 完成)——先做卡, 交回前再查(或加 --wait <秒>)"),
-        "recorded": (f"  main 侧基线现状(开工稿生成时查, sha {head}): 已记录, 可复用(记录 5_tasks/records/events/BASE-1/"
-                     "post_merge_regression_BASE-1_1.md; 失败集合 0 条)——main 侧直接引用该记录, 不自跑"),
+        "self_run": f"{rule}须自跑: 无 merge_commit = {head} 的合并后回归记录",
+        "pending": (f"{rule}合并后回归在跑: 卡 BASE-1 起于 2026-10-18T08:28:36Z, 预计最迟 2026-10-18T08:53:36Z; "
+                    "先做别的, 交回前再查或加 `--wait <秒>`"),
+        "recorded": (f"{rule}已记录, 可复用: 5_tasks/records/events/BASE-1/post_merge_regression_BASE-1_1.md, 失败 0 条, 直接引用"),
     }
     for state, needle in expect.items():
         rc, brief, err = seen[state]
         section = _verify_section(brief)
         _show(f"---- 件② kickoff 验证节({state})原文 ----\n{section.strip()}")
         assert rc == 0, err
-        assert rule in section and needle in section, (state, section)
+        assert section.count(rule) == 1 and needle in section, (state, section)
     data = json.loads(seen["json"][1])
-    assert data["sources"]["baseline_status"] == "recorded" and data["values"]["baseline_sha"] == head
+    assert data["sources"]["baseline_status"] == "recorded" and "regression baseline" in data["values"]["baseline_command"]
     rc, abrief, err = seen["auditor"]
     section = _verify_section(abrief)
     _show(f"---- 件② 审计体 kickoff 验证节(已记录)原文 ----\n{section.strip()}")
     assert rc == 0, err
-    assert "- 独立全量基线: 被审分支 tip(取证工作树)必须独立跑一次全量" in section and cmd in section
-    assert "已记录, 可复用(记录 5_tasks/records/events/BASE-1/post_merge_regression_BASE-1_1.md; 失败集合 1 条)" in section
+    assert "- 全量: `" in section and cmd in section
+    assert "已记录, 可复用: 5_tasks/records/events/BASE-1/post_merge_regression_BASE-1_1.md, 失败 1 条" in section
 
 
 def test_item2_charters_and_texts_single_source(tmp_path, monkeypatch):
-    from test_aipos_f99_audit_runall_baseline import AUDITOR_MASTER, _auditor_ctx, _baseline_section, _make_gov
-    from tools.aipos_cli.charter_render import render_charter
+    from test_aipos_f99_audit_runall_baseline import _make_gov, _verify_lines
     from tools.aipos_cli.subagent_kickoff import kickoff_contract
 
+    # 查询命令与三态只在开工材料(按当前态给一句), 章程只留原则(AIPOS-F335)
     gov = _make_gov(tmp_path, monkeypatch, project="otherproj", test_contract={"runall_path": "ci/all.sh"})
-    ctx = _auditor_ctx(tmp_path, gov, "otherproj")
-    section = _baseline_section(render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), ctx))
-    assert "输出「合并后回归在跑」" in section and "`--wait <秒>`" in section and f"`{pmr.audit_baseline_command(gov)}`" in section
-    exec_rendered = render_charter((REPO_ROOT / "agents" / "roles" / "executor" / "AGENTS.md").read_text(encoding="utf-8"), ctx)
-    bullet = exec_rendered.split("- **两边基线(AIPOS-F188)**", 1)[1].split("\n- **", 1)[0]
-    _show(f"---- 件② 执行体章程渲染(他项目形)·两边基线条 ----\n- **两边基线(AIPOS-F188)**{bullet}")
-    for needle in (f"`{pmr.audit_baseline_command(gov)}`", "「已记录, 可复用」", "「合并后回归在跑」", "「须自跑」", "**不手翻记录文件**",
-                   "**必须自己完整跑一次全量**", "git merge main"):
-        assert needle in bullet, needle
+    code_repo = json.loads((gov / "project.json").read_text(encoding="utf-8"))["code_repo"]
+    for role in ("executor", "auditor"):
+        assert f"`{pmr.audit_baseline_command(gov, code_repo)}`" in _verify_lines(gov, role=role)
+        master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
+        assert "自己完整跑一次" in master and "regression baseline" not in master
     texts = kickoff_contract()["texts"]
     assert {"baseline_state_recorded", "baseline_state_pending", "baseline_state_self_run_required", "baseline_state_unavailable"} <= set(texts)
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")

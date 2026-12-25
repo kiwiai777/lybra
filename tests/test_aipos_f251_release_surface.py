@@ -544,10 +544,11 @@ def test_item5_kickoff_section_and_charters(rig):
     assert any("release plan" in ln for ln in view["validation_root_lines"]) and not view.get("validation_root_refusal")
     nozone = dict(fm, authorization_zones=[])
     assert render_kickoff_lines(gov, task_id=CARD, fm=nozone) == []
-    ex = (REPO_ROOT / "agents/roles/executor/AGENTS.md").read_text(encoding="utf-8")
-    au = (REPO_ROOT / "agents/roles/auditor/AGENTS.md").read_text(encoding="utf-8")
-    assert "**生产发布只经产品动词**(AIPOS-F251)" in ex and "禁裸 ssh / scp / rsync 写生产主机" in ex
-    assert "**发布卡只核不写**(AIPOS-F251)" in au and "永不 apply / rollback" in au
+    # AIPOS-F335: 章程红线(登记 production)两角色同一句; 审计「永不 apply / rollback」在本卡发布节(上文已核)
+    from tools.aipos_cli.rule_registry import render_red_lines
+
+    for role in ("executor", "auditor", "advisor"):
+        assert "没有 Owner 授权不碰生产环境" in render_red_lines(role, "zh") and "发布只经 `lybra release`" in render_red_lines(role, "zh")
 
 
 FORBIDDEN_WORDS = ("sudo", "doas", "systemctl", "service ", "reload", "restart", "rsync", "--delete", "rm -rf", "nginx", "chown", "chmod")

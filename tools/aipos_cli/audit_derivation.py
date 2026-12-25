@@ -192,7 +192,7 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
     try:
         requirement = runtime_evidence_requirement(audit_metadata, source_metadata)
     except RuntimeEvidenceDeclarationError as exc:
-        return f"\n## 独立运行证据要求(AIPOS-F162)\n\n- 卡面声明不合: {exc}; 由你自选等效命令独立核验并写进「独立运行证据」节\n"
+        return f"\n## 独立运行证据要求\n\n- 卡面声明不合: {exc}; 由你自选等效命令独立核验并写进「独立运行证据」节\n"
     if not requirement:
         return ""
     steps: list[str] = []
@@ -216,9 +216,9 @@ def _runtime_evidence_section(audit_metadata: dict[str, Any] | None, source_meta
             steps = render_candidate_evidence_steps(repo_root, audit_task_id=audit_task_id, audit_instance=instance,
                                                     reviewed_task_id=source_task_id, reviewed_fm=source_metadata, requirement=requirement)
         elif candidate is not None:
-            steps = ["### 验证卡运行证据步骤(AIPOS-F199): 治理根未给, 步骤以开工稿为准(lybra kickoff --task-id <审计卡>)"]
+            steps = ["### 验证卡运行证据步骤: 治理根未给, 步骤以开工稿为准(lybra kickoff --task-id <审计卡>)"]
     except (CandidateSubjectError, ValueError, OSError) as exc:
-        steps = [f"### 验证卡运行证据步骤(AIPOS-F199): 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
+        steps = [f"### 验证卡运行证据步骤: 渲染不出({exc}); 由你自选等效命令在自己的验证根 run 核验"]
     return render_runtime_evidence_requirement(requirement, candidate_steps=steps or None)
 
 

@@ -434,24 +434,19 @@ def test_item5_6_kickoff_and_charter_render(rig):
         f"[gradle] GRADLE_USER_HOME={run_dir}/gradle-home", "[gradle] GRADLE_RO_DEP_CACHE=<目标主机既有依赖缓存",
         "系统服务副作用 `~/Library/Logs/CoreSimulator`: CoreSimulator 系统服务自身日志(系统服务副作用, 非 agent 写入)",
         "BLOCK / 禁止: 真实设备", "收口: 本次验证结束由顾问 / 驱动方",
-        f"- validation_root: mutate `<声明 base>/{CARD}/<run_id>(按主机声明: lybra project validation-root list)`(本卡本活动 run 目录(按主机))",
     ):
         assert needle in brief, f"开工稿缺 {needle!r}"
     assert f"{base}/{AUDIT_CARD}" not in brief, "执行开工稿不列审计声明(执行与审计隔离)"
 
     rc, charter, err = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", gov)
-    section = charter[charter.index("## 🔴 写权限边界"):]
-    _show(f"---- 件⑤ 执行者章程写权限节(chris 形 Codex 子 agent)exit {rc} ----\n{section}")
+    _show(f"---- 件⑤ 执行者章程(chris 形 Codex 子 agent)exit {rc} ----\n{charter}")
     assert rc == 0, err
-    assert "| validation_root | **mutate** |" in section and "## 跨机临时验证根" in section
-    # AIPOS-F206 件①: 章程验证根节只留通用规则(指向开工提示), 本卡声明 / run / 命令只在开工稿(上文 brief 已核)
-    assert "本卡的验证根声明、可写目录、run" in section and f"kickoff --task-id <本卡ID>" in section
-    assert run_dir not in section and str(base) not in section and "vr-hbx-60" not in section
+    # AIPOS-F335: 验证根规则、本卡声明 / run / 命令只在开工稿(上文 brief 已核), 章程只留「只写开工材料给出的本卡位置」
+    assert "只写开工材料给出的本卡位置" in charter
+    assert run_dir not in charter and str(base) not in charter and "vr-hbx-60" not in charter
     rc, charter, err = _cli("charter", "--role", "auditor", "--instance", AUD, "--workspace-root", gov)
-    section = charter[charter.index("## 🔴 写权限边界"):] if rc == 0 else ""
-    _show(f"---- 件⑤ 审计者章程写权限节 exit {rc} ----\n{section or err}")
-    assert rc == 0 and "## 跨机临时验证根" in section and "本卡的验证根声明、可写目录、run" in section
-    assert "vr-hbx-60r-auditor-1" not in section and "vr-hbx-60-executor-1" not in section and str(base) not in section
+    assert rc == 0 and "固定候选卡用你自己的验证根" in charter and "只写开工材料给出的本卡位置" in charter, err
+    assert "vr-hbx-60r-auditor-1" not in charter and "vr-hbx-60-executor-1" not in charter and str(base) not in charter
 
 
 # ===========================================================================

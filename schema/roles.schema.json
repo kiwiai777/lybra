@@ -413,7 +413,7 @@
       "helper_pinning": {
         "description": "AIPOS-F203(chris 理想 HBLX-20CV 实撞, gap #208: 项目脚本写死 helper 摘要, 产品升级 helper 即被打断; run 进行中升级部署使同一 run 前后两段 helper 不同): 验证 helper 按 run 固定版本。run-start --confirm 把当时部署的 helper 原文存入快照库(project.json paths.validation_helper_root, 内容寻址 = snapshot_filename, 非代码扩展名, AIPOS-F195), run 记录 runs[].helper_sha256 记其摘要; 此后该 run 的全部 helper 取用(init-run / src-verify / sim-* / sys-snapshot / check / evidence-manifest / evidence-fetch 送入目标主机的 helper, 开工稿与章程的取用命令与 sha256)一律 = 这份快照, 与部署升级无关; run-finish 后快照保留供审计复核。查询口 `lybra project validation-root helper --id <声明> --run-id <run> [--sha256]`(项目脚本运行时取值, 禁写死摘要)。快照读出摘要 ≠ 记录 / 缺失 = VR_HELPER_SNAPSHOT_INVALID(fail-closed, 不下发)。旧 run(缺 helper_sha256)= 按当前部署版并标注 legacy_note。读写唯一实现 validation_root.pin_helper_snapshot / run_helper。",
         "snapshot_filename": "{sha256}.py.txt",
-        "legacy_note": "旧 run 无固定 helper 快照(run-start 早于 AIPOS-F203 按 run 固定): 按当前部署版 {sha256} 下发, 产品升级会改变本 run 的 helper; 需固定 = 收口后重新 run-start"
+        "legacy_note": "旧 run 无固定 helper 快照(run-start 时还没有按 run 固定): 按当前部署版 {sha256} 下发, 产品升级会改变本 run 的 helper; 需固定 = 收口后重新 run-start"
       },
       "default_ttl_hours": 72,
       "max_ttl_hours": 336,
@@ -519,15 +519,15 @@
           "toolchain": "source",
           "kind": "command",
           "applies": "候选源码",
-          "render": "固定候选 {candidate} 的源码只经产品铸的送达命令放 {src_dir}(AIPOS-F197: 命令见上文「② 候选源码送达」, 只送已提交的候选树; 禁从工作区 / 其他提交拷源码, 正式代码仍只在治理根所在机卡工作树改)",
+          "render": "固定候选 {candidate} 的源码只经产品铸的送达命令放 {src_dir}(命令见上文「② 候选源码送达」, 只送已提交的候选树; 禁从工作区 / 其他提交拷源码, 正式代码仍只在治理根所在机卡工作树改)",
           "verify": "上文送达核对 src-verify 末行 SRC_OK + 退出码 0(目标主机按 git 规则算 {src_dir} 的 tree 指纹 = 候选 tree {src_tree})",
-          "source": "chris 缺口报告 2026-10-19 修复要求 2: 固定 dev SHA 同步验证, 正式代码仍在 dev 修改; AIPOS-F197(gap #202): 送达改为产品标准命令(git archive <候选> | tar -x)+ 目标主机树指纹核对"
+          "source": "chris 缺口报告 2026-10-19 修复要求 2: 固定 dev SHA 同步验证, 正式代码仍在 dev 修改; 送达改为产品标准命令(git archive <候选> | tar -x)+ 目标主机树指纹核对"
         },
         {
           "toolchain": "ios",
           "kind": "command",
-          "applies": "xcrun simctl create / delete(AIPOS-F194 本 run 专用模拟器; 只经 helper sim-create / sim-delete 调用, 角色不直接调 simctl)",
-          "render": "{sim_create}(AIPOS-F197: 按形态渲染——本机 = python3 <run 内 helper> …, 经 ssh = helper 管道 ssh 形; helper 内 = `xcrun simctl create {sim_name} <设备型号> <运行时>`, 在 Xcode 缺省设备集新建本 run 这一台); 结束 = {sim_delete}(内 = `xcrun simctl delete <本 run UDID>`)",
+          "applies": "xcrun simctl create / delete(本 run 专用模拟器; 只经 helper sim-create / sim-delete 调用, 角色不直接调 simctl)",
+          "render": "{sim_create}(按形态渲染——本机 = python3 <run 内 helper> …, 经 ssh = helper 管道 ssh 形; helper 内 = `xcrun simctl create {sim_name} <设备型号> <运行时>`, 在 Xcode 缺省设备集新建本 run 这一台); 结束 = {sim_delete}(内 = `xcrun simctl delete <本 run UDID>`)",
           "verify": "xcrun simctl help create 与 xcrun simctl help delete(只读): 用法须为 `create <name> <device type id> [<runtime id>]` 与 `delete <device> …`, 否则 BLOCK",
           "source": "Apple 未公开发布 simctl 文档(无 man 页 / 网页); 用法以目标主机 `xcrun simctl help create|delete` 为准——本卡 NOT_VERIFIED(治理根所在机非 macOS), 公开实践佐证: WebKit Tools/Scripts/webkitpy/xcode/simulated_device.py 与 Chromium ios/build/bots/scripts/iossim_util.py 均以 `xcrun simctl create <名> <设备型号 id> <运行时 id>` 建台、stdout 取 UDID"
         },
@@ -590,7 +590,7 @@
         {
           "toolchain": "maven",
           "kind": "argument",
-          "applies": "mvn(每次调用; AIPOS-F205 环境卡依赖准备 / 离线构建)",
+          "applies": "mvn(每次调用; 环境卡依赖准备 / 离线构建)",
           "render": "mvn -Dmaven.repo.local={run_dir}/m2/repository -s {run_dir}/m2/settings.xml …(本地仓库与用户 settings 都在本 run 目录; 只读复用既有缓存 = 拷入或作只读源, 不写原缓存; 禁用默认 ~/.m2 与全局 settings)",
           "verify": "mvn -v(只读)可执行; 本 run 目录内 m2/settings.xml 存在且 localRepository 指本 run 目录",
           "source": "maven.apache.org settings reference: localRepository 缺省 ${user.home}/.m2/repository, 可经 maven.repo.local 属性改; mvn 命令行 -s <文件> = Alternate path for the user settings file"
@@ -605,7 +605,7 @@
         },
         {
           "path": "~/Library/Developer/CoreSimulator/Devices",
-          "by": "Xcode 缺省设备集(AIPOS-F194: 本 run 在其中新建一台专用模拟器)",
+          "by": "Xcode 缺省设备集(本 run 在其中新建一台专用模拟器)",
           "allowed": "只许多出并最终删除本 run 专用模拟器这一台(UDID 绑定在本 run 记录); 顶层 device_set.plist 等 CoreSimulator 服务维护性写入 = 系统服务副作用(记入证据, 不判失败); 其他 UDID 不许变化",
           "verify": "helper sim-create / sim-verify / sim-delete 前后对 Devices 顶层 UDID 清单比对, 证据 .lybra-vr/simulator.json; 收口 run-finish --sim-evidence 同一函数核对"
         },
@@ -660,7 +660,7 @@
           "证据回传: `{sim_evidence}` 与 `{side_evidence}` 原样复制进本卡证据目录; 收口由顾问 / 驱动方 `{run_finish_sim}`(核对未删除 / 多出他台 = 收口拒)"
         ],
         "retracted": {
-          "scheme": "xcrun simctl --set {run_dir}/simdevices(独立设备集; AIPOS-F190 件⑤)",
+          "scheme": "xcrun simctl --set {run_dir}/simdevices(独立设备集)",
           "retracted_at": "2026-10-20",
           "reason": "Xcode 不支持 XCTest 连接自定义设备集: simctl 公开帮助支持 --set, 但 xcodebuild 无受支持参数让 XCTest 使用自定义设备集; chris 理想 HBLX-21B run-4 `xcodebuild -IDECustomDeviceSetPath … -showdestinations` 退出 64 `invalid option -IDECustomDeviceSetPath`(证据 chris 治理根 5_tasks/records/returns/HBLX-21B/artifacts/validation-blocker-20261020.md/.json, 提交 c626175b)。Owner 10-20 裁定改为本 run 专用模拟器(本段)。"
         }
@@ -679,7 +679,7 @@
         "pi": {
           "render": "pi 工位护栏若读 write-boundary: 每次写前 `lybra roles write-boundary --check <路径> --host <主机> --instance <实例> --task-id <卡> --run-id <run> --level mutate --json`(退出码 0 允许 / 3 拒, 字段 allowed / code / reason), 远端主机再以 helper check 复核 realpath",
           "forbid": "kiwiai-pi 不在本声明车道, 此处只给接口; 工位护栏改造另卡",
-          "source": "本声明(AIPOS-F190 件④)"
+          "source": "本声明"
         }
       }
     },

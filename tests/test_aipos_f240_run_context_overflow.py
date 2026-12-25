@@ -266,20 +266,18 @@ def test_item1_launch_overflow_still_not_resumed(lrig, monkeypatch):
 # ===========================================================================
 
 def test_item3_read_discipline_single_source_in_kickoff_and_charters():
-    from tools.aipos_cli.subagent_kickoff import charter_timing_values, kickoff_contract, read_discipline_rule
+    from tools.aipos_cli.subagent_kickoff import kickoff_contract, read_discipline_rule
 
     contract = kickoff_contract()
     rule = read_discipline_rule(contract)
     _show(f"---- 件③ 读法纪律原文(lybra_kickoff.read_discipline) ----\n{rule}")
     assert "先 grep / head / wc 定位, 再按行段分段读" in rule and "远端源码不整文件 cat" in rule and "草稿目录笔记" in rule
     assert "20000" in rule
+    # AIPOS-F335: 常规开工只在章程说一句, 具体读法只在真超限后的续接提示给(loop 续接, 见下方用例)
     for role in ("executor", "auditor"):
-        assert "read_discipline" in contract["layout"][role]
+        assert "read_discipline" not in contract["layout"][role]
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        line = next(ln for ln in master.splitlines() if "{{read_discipline_rule}}" in ln)
-        _show(f"---- 件③ {role} 章程母本行 ----\n{line}")
-    assert charter_timing_values("1500")["read_discipline_rule"] == rule
-    assert contract["texts"]["read_discipline"] == "- 大文件读法(AIPOS-F240): {read_discipline}"
+        assert master.count("大文件和长日志分段读") == 1
     bad = copy.deepcopy(contract)
     bad["read_discipline"]["text"] = "无占位"
     from tools.schema_loader import SchemaLoadError
@@ -289,14 +287,14 @@ def test_item3_read_discipline_single_source_in_kickoff_and_charters():
 
 
 def test_item3_kickoff_and_charter_render_contain_discipline(tmp_path, monkeypatch):
-    from test_aipos_f137_audit_long_test_charter import AUDITOR_MASTER, _auditor_ctx, _make_gov
+    from test_aipos_f99_audit_runall_baseline import AUDITOR_MASTER, _auditor_ctx, _make_gov
     from tools.aipos_cli.charter_render import render_charter
 
     gov = _make_gov(tmp_path, monkeypatch, project="lybra", test_contract={"runall_path": "tests/run-all.sh", "require_tests": True})
     rendered = render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov, "lybra"))
-    line = next(ln for ln in rendered.splitlines() if "AIPOS-F240" in ln)
+    line = next(ln for ln in rendered.splitlines() if "大文件和长日志分段读" in ln)
     _show(f"---- 件③ 审计章程渲染行 ----\n{line}")
-    assert "{{" not in rendered and "单次读入可能超过 20000 字的文件" in line
+    assert "{{" not in rendered
 
 
 # ===========================================================================

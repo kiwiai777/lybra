@@ -1513,7 +1513,7 @@ def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: 
             view["worktree_refusal"] = {
                 "code": "WORKTREE_NOT_REQUIRED",
                 "reason": (f"本卡只写治理根(不写产品仓, 不建卡工作树/卡分支; 判据 enums.schema task_mode.product_repo_write): "
-                           f"产物写治理根报告落点 {where}; 工位开工提示只给建树卡与显式声明只写治理根的卡(AIPOS-F197: 卡面 task_mode "
+                           f"产物写治理根报告落点 {where}; 工位开工提示只给建树卡与显式声明只写治理根的卡(卡面 task_mode "
                            f"docs / governance / config + lane.repo: governance_root), 本卡开工说明见卡渲染物(card render)"),
             }
         else:

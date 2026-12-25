@@ -1,4 +1,3 @@
-{"file": "agents/skills/advisor-commands/SKILL.md", "fp": "066e2d8334f3", "func": "<template>", "kind": "card_literal", "reason": "顾问技能手册结案说明示例(顾问写给人看的 conclusion-note 文案, 非产品渲染给执行体 / 审计体的指令); 存量登记", "text": "--conclusion-note \"工作在 card/<卡ID> 完成, 由续卡 <续卡ID> 承接交回"}
 {"file": "docs/release_discipline.md", "fp": "d8c38a691d57", "func": "<template>", "kind": "card_literal", "reason": "发布纪律文档说明卡分支命名约定(人读文档); 存量登记", "text": "n its own card branch (`card/<card ID>`), created by t"}
 {"file": "schema/config.schema.json", "fp": "65bb380b7439", "func": "<template>", "kind": "card_literal", "reason": "test_file_globs 判据说明(卡分支改动集的 git 区间, 描述门侧判据, 非渲染措辞); 存量登记", "text": "diff --name-status main...card/<ID>)中删除项 D 排除、重命名/复制取新路"}
 {"file": "schema/transitions.schema.json", "fp": "6266f6afa465", "func": "<template>", "kind": "card_literal", "reason": "分支式样声明本体(branch_pattern 唯一声明)及其描述 / F204 病史描述; 声明本体永久保留", "text": "\"branch_pattern\": \"card/{task_id}\","}

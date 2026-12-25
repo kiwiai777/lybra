@@ -82,7 +82,7 @@ def test_claim_return_audit_merge_isolated_from_main(rig,monkeypatch):
     afm=audit['metadata'];assert afm['target_branch']=='ota'
     from tools.aipos_cli.audit_derivation import build_forensic_anchor_section
     section=build_forensic_anchor_section(TASK,gov,fm,audit_task_id=afm['task_id'],audit_metadata=afm)
-    assert 'git diff ota...' in section and '--sha '+subject['base_commit'] in section
+    assert 'git diff ota...' in section  # 基线查询命令只在开工材料给一次(AIPOS-F335, 下方 baseline_state)
     from tools.aipos_cli.subagent_kickoff import baseline_state, kickoff_contract
     baseline=baseline_state(gov,repo,kickoff_contract(),'ota')
     assert baseline['baseline_sha']==subject['base_commit']

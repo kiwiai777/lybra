@@ -136,29 +136,16 @@ def test_item1_kickoff_reads_view_no_recompute():
 # 件② 硬规矩: lybra charter 与 lybra kickoff 同序同数(未声明 / 声明两态)
 # ===========================================================================
 
-def _charter_rules(gov: Path, role: str, instance: str) -> tuple[list[str], str]:
+def _charter_red_lines(gov: Path, role: str, instance: str) -> list[str]:
     rc, text, err = _cli("charter", "--role", role, "--instance", instance, "--workspace-root", gov)
     assert rc == 0, err
-    start = text.index("## 🟡 硬规矩(门交互与职责边界")
-    section = text[start:text.index("\n---", start)]
-    return [ln for ln in section.splitlines() if re.match(r"\d+\. \*\*", ln)], section
-
-
-def _kickoff_rules(gov: Path, card: str) -> tuple[list[str], str]:
-    rc, brief, err = _cli("kickoff", "--task-id", card, "--workspace-root", gov)
-    assert rc == 0, err
-    start = brief.index("门交互硬规矩(单源 ")
-    lines = brief[start:].splitlines()
-    rules = []
-    for ln in lines[1:]:
-        if not re.match(r"  \d+\. \*\*", ln):
-            break
-        rules.append(ln[2:])
-    return rules, "\n".join([lines[0], *("  " + r for r in rules)])
+    section = text[text.index("## 红线\n"):]
+    return [ln for ln in section[:section.index("\n## ")].splitlines() if ln.strip()][1:]
 
 
 def test_item2_charter_and_kickoff_hard_rules_same_order_and_count(rig):
-    from tools.aipos_cli.hard_rules_extractor import UNDECLARED_REF
+    """AIPOS-F335: 红线只在章程出现(登记渲染), 开工稿不再抄第二份; 项目自己声明的硬规矩来源在章程红线末尾指过去。"""
+    from tools.aipos_cli.rule_registry import render_red_lines
 
     gov = rig["gov"]
     for declared in (False, True):
@@ -171,37 +158,22 @@ def test_item2_charter_and_kickoff_hard_rules_same_order_and_count(rig):
             data = json.loads((gov / "project.json").read_text(encoding="utf-8"))
             data.setdefault("paths", {})["hard_rules_source"] = "manuals/rules.md"
             (gov / "project.json").write_text(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-        charter_rules, charter_section = _charter_rules(gov, "executor", EXEC)
-        kickoff_rules, kickoff_section = _kickoff_rules(gov, CARD)
-        _show(f"---- 件②[{'声明 manuals/rules.md' if declared else '未声明 hard_rules_source'}] lybra charter 硬规矩节 ----\n{charter_section}"
-              f"\n---- 同项目 lybra kickoff 门交互硬规矩 ----\n{kickoff_section}")
-        assert charter_rules and charter_rules == kickoff_rules, "同序同数同文"
-        if declared:
-            assert len(charter_rules) == 6 and "manuals/rules.md § 0.5" in charter_section and "manuals/rules.md § 0.5" in kickoff_section
-        else:
-            assert len(charter_rules) == 5 and UNDECLARED_REF in charter_section and UNDECLARED_REF in kickoff_section
-
-
-def test_item2_declared_but_unreadable_fails_closed_both_faces(rig):
-    gov = rig["gov"]
-    data = json.loads((gov / "project.json").read_text(encoding="utf-8"))
-    data.setdefault("paths", {})["hard_rules_source"] = "manuals/missing.md"
-    (gov / "project.json").write_text(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    rc_c, _o, err_c = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", gov)
-    rc_k, _o, err_k = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    _show(f"[件② 声明了读不出] lybra charter exit {rc_c}: {err_c.strip()}\n[件② 声明了读不出] lybra kickoff exit {rc_k}: {err_k.strip()}")
-    assert rc_c != 0 and rc_k == declared_exit_code("lybra_kickoff", "unreadable")
-    for err in (err_c, err_k):
-        assert "硬规矩来源 manuals/missing.md § 0.5 不可用" in err and "出口:" in err
+        lines = _charter_red_lines(gov, "executor", EXEC)
+        rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
+        assert rc == 0, err
+        _show(f"---- 件②[{'声明 manuals/rules.md' if declared else '未声明 hard_rules_source'}] 章程红线节 ----\n" + "\n".join(lines))
+        registry = render_red_lines("executor", "zh").splitlines()
+        assert lines[:len(registry)] == registry and not any(ln in brief for ln in registry), "红线只说一次"
+        extra = lines[len(registry):]
+        assert (len(extra) == 1 and "manuals/rules.md" in extra[0]) if declared else not extra, extra
 
 
 def test_item2_masters_carry_only_placeholder():
-    roles_decl = json.loads((REPO_ROOT / "schema" / "roles.schema.json").read_text(encoding="utf-8"))["gate_hard_rules"]
     for role in MASTERS:
         text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert text.count("{{hard_rules_section}}") == 1 and roles_decl["section_title"] not in text and "实撞背景" not in text, role
+        assert text.count("{{red_lines}}") == 1 and "实撞背景" not in text, role
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")
-    assert "gate_hard_rules(" in src and "extract_hard_rules_from_handbook" not in src
+    assert "render_red_lines" not in src and "extract_hard_rules_from_handbook" not in src
 
 
 # ===========================================================================
@@ -218,18 +190,14 @@ def test_item3_timing_sentences_single_producer(tmp_path, monkeypatch):
         gov = f189._kickoff_rig(tmp_path, monkeypatch, card=card, harness=harness)
         rc, brief, err = _cli("kickoff", "--task-id", card, "--workspace-root", gov)
         assert rc == 0, err
-        seen[harness] = [ln for ln in brief.splitlines() if ln.startswith(("- 全量命令: ", "- 预计超过", "- 本卡 harness"))]
+        seen[harness] = [ln for ln in brief.splitlines() if ln.startswith(("- 全量: ", "- 耗时长的命令: "))]
         _show(f"---- 件③ harness={harness} 开工稿时限句 / run-long 门槛原文 ----\n" + "\n".join(seen[harness]))
-    assert "超过本卡 harness claude-code 的单次工具时限 600 秒" in seen["claude-code"][0]
-    assert seen["claude-code"][1].startswith("- 预计超过本卡 harness claude-code 单次工具时限 600 秒的命令用 run-long")
-    assert "本卡 harness pi 未声明单次工具时限" in seen["pi"][0] and seen["pi"][1].startswith("- 本卡 harness pi 未声明单次工具时限")
-    gov = _make_gov(tmp_path, monkeypatch, project="otherproj", test_contract={"runall_path": "ci/all.sh"})
-    rendered = render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov, "otherproj"))
-    line = next(ln for ln in rendered.splitlines() if "**全量时限**" in ln)
-    _show(f"---- 件③ 审计章程全量时限句(章程态)原文 ----\n{line}")
-    assert "以开工稿「验证」节为准" in line and "一律 run-long" in line
-    master = AUDITOR_MASTER.read_text(encoding="utf-8")
-    assert "{{runall_timing_charter}}" in master and "禁取更短值" not in master and "显式传 timeout**" not in master
+    assert "超过单次工具时限 600 秒, 用 run-long 跑" in seen["claude-code"][0]
+    assert "单次工具时限未声明, 用 run-long 跑" in seen["pi"][0]
+    assert all(lines[1].startswith("- 耗时长的命令: 起 `lybra ") for lines in seen.values())
+    # 时限句只在开工稿(AIPOS-F335): 母本不带任何时限数字与占位
+    master = (REPO_ROOT / "agents" / "roles" / "auditor" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "runall_timing" not in master and "超过单次工具时限的命令用 `lybra run-long`" in master
     hits = sorted(str(p.relative_to(REPO_ROOT)) for p in (REPO_ROOT / "tools").rglob("*.py")
                   if re.search(r"runall_timing_(sync|run_long|undeclared)|texts\[.runall_timing_charter|run_long_threshold_(charter|declared|undeclared)", p.read_text(encoding="utf-8", errors="ignore")))
     assert hits == ["tools/aipos_cli/subagent_kickoff.py"], hits
@@ -263,14 +231,10 @@ def _find_wait_timeout(node):
 # ===========================================================================
 
 def test_item4_baseline_labels_single_declaration():
-    from tools.aipos_cli.post_merge_regression import baseline_state_labels, baseline_state_rules
+    from tools.aipos_cli.post_merge_regression import baseline_state_labels
 
     labels = baseline_state_labels()
     assert labels == {"recorded": "已记录, 可复用", "pending": "合并后回归在跑", "self_run_required": "须自跑"}
-    for role in ("executor", "auditor"):
-        rules = baseline_state_rules(role)
-        assert all(f"「{label}」" in rules for label in labels.values()), role
-    assert baseline_state_rules("advisor") is None
     for rel in ("tools/aipos_cli/post_merge_regression.py", "tools/aipos_cli/subagent_kickoff.py", "tools/aipos_cli/audit_derivation.py",
                 "tools/aipos_cli/charter_render.py"):
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
@@ -308,15 +272,11 @@ _TIME_TOPIC = re.compile(r"run-long|时限|timeout|超时")
 
 
 def _r10_patterns() -> dict[str, list[str]]:
-    from tools.aipos_cli.hard_rules_extractor import gate_hard_rules_declaration
     from tools.aipos_cli.post_merge_regression import baseline_state_labels
+    from tools.aipos_cli.rule_registry import rule_registry
 
-    titles = set()
-    for rules in gate_hard_rules_declaration()["fallback"]["rules_by_role_class"].values():
-        for rule in rules:
-            match = re.search(r"\*\*(.+?)\*\*", rule)
-            if match:
-                titles.add(f"**{match.group(1)}**")
+    # AIPOS-F335: 红线条文唯一来源 = roles.schema rule_registry; 母本出现条文标题 = 静态复制
+    titles = {m.group(0) for text in rule_registry()["texts"]["zh"].values() for m in [re.match(r"\*\*.+?\*\*", text)] if m}
     labels = baseline_state_labels()
     label_needles = {f"「{label}」" for label in labels.values()} | {labels["recorded"], labels["pending"]}
     return {"gate_rule": sorted(titles), "baseline_label": sorted(label_needles)}
@@ -368,14 +328,14 @@ def test_r10_master_static_copy_baseline_only_shrinks():
     for hit in hits:
         _show(f"  命中 [{hit['kind']}] {hit['file']} {hit['needle']}: {hit['text']}")
     assert not new, ("角色母本新增静态复制(门交互硬规矩条文 / 基线三态标签 / run-long·时限数字句一律经渲染占位产出: "
-                     "{{hard_rules_section}} / {{regression_baseline_states}} / {{runall_timing_charter}} / {{run_long_threshold}}): "
+                     "{{red_lines}}; 基线与时限只在开工材料): "
                      + "; ".join(f"[{h['kind']}] {h['file']} {h['text']}" for h in hits if _key(h) in new))
     assert not stale, f"基线条目已不存在(已修 / 已删)→ 从 {BASELINE_PATH.name} 删除这些行(只减不增): {sorted(stale)}"
 
 
 def test_r10_pattern_catches_pre_f212_shapes():
     patterns = _r10_patterns()
-    old = ("1. **你不接触门** — 不调用任何 `lybra_*` 动词\n"
+    old = ("1. **不自审**:自己执行过的工作不由自己审计或放行。\n"
            "  - 「已记录, 可复用」= 直接引用该记录\n"
            "  - 「须自跑」= 在草稿目录\n"
            "- **长验证命令用 run-long(AIPOS-F179)**:预计超过 5 分钟的验证命令\n"

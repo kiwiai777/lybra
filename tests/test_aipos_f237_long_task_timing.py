@@ -255,7 +255,7 @@ def test_item2_kickoff_timing_reads_same_derivation(tmp_path, monkeypatch):
     gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-237", harness="claude-code")
     line, data = _runall_line(gov, "HBX-237")
     _show(f"---- 件② 开工稿全量句(未开推导, 行为不变)原文 ----\n{line}")
-    assert "`1500` 秒(来源 " in line and "推导" not in line
+    assert "时限 1500 秒, " in line
     _samples(gov, [300.0, 320.0, 340.0])
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     _update_project(gov, test_contract={**pj["test_contract"], "post_merge_regression": {
@@ -263,7 +263,7 @@ def test_item2_kickoff_timing_reads_same_derivation(tmp_path, monkeypatch):
     line, data = _runall_line(gov, "HBX-237")
     _show(f"---- 件② 开工稿全量句(推导: 中位数 320 × 1.5 = 480)原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "sync"  # 480 ≤ claude-code 单次工具时限 600 = 同步(按推导值判)
-    assert "`480` 秒(按近期全量实测推导" in line and "时限 480s = max(声明下限 100s, ceil(1.5 × 近 3 次全量实测中位数 320s))" in line
+    assert "时限 480 秒, " in line
     full = pmr.full_run_timeout(gov, Path(pj["code_repo"]))
     assert full["timeout_seconds"] == 480 and full["derived"] is True  # 与 loop 等交回上限同一推导
 
