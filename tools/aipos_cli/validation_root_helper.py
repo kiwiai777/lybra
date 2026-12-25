@@ -64,6 +64,11 @@ tools/aipos_cli/validation_root.py 直接 import 本模块的同名函数(声明
       审计在同一主机把执行 run 内交付物复制进本 run 的 deliverables/<序号>/(摘要 = 交回声明才复制, 复制后再核); 每次都记
       <本 run>/.lybra-vr/deliverables.jsonl; 不一致 = DENY [DELIVERABLE_SHA_MISMATCH](FAIL 线索)。
 
+  AIPOS-F331 临时目录清单与清理(计划由治理根侧 `lybra project scratch` 产出, 经 ssh 送入标准输入; 只认已声明的根):
+  scratch-scan | scratch-inspect | scratch-delete --expect-fingerprint <hfp1:…>
+      scan / inspect 只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
+      看见的条目; 任何不符 = 跳过。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
+
 判定(全部 fail-closed):
   1. 本机指纹 = --expect-fingerprint, 否则 HOST_FINGERPRINT_MISMATCH(跨机调用核对);
   2. run 目录与目标须为规范绝对路径(无 `..` / `.` / 重复斜杠), 否则 PATH_NOT_CANONICAL;
@@ -82,6 +87,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import errno
 import fnmatch
 import hashlib
 import json
@@ -91,9 +97,11 @@ import plistlib
 import posixpath
 import re
 import socket
+import stat
 import subprocess
 import sys
 import time
+import unicodedata
 from typing import Any
 
 FINGERPRINT_SCHEME = "hfp1"
@@ -1331,6 +1339,564 @@ def judge_sim_target(run_dir: str, udid: str, target: str, home: str | None = No
 # CLI(目标主机上运行)
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# AIPOS-F331 件④–⑦: 临时目录的列举 / 复核 / 删除(归属与引用判定在治理根侧 scratch_lifecycle; 本机直接 import, 跨机按摘要送入)
+# ---------------------------------------------------------------------------
+
+SCRATCH_MARKER = ".lybra-scratch.json"
+SCRATCH_MARKER_KIND = "lybra-scratch-v1"
+_SCRATCH_TICK = 256
+
+
+class ScratchTimeUp(Exception):
+    """到时限(整份结果不完整)。"""
+
+
+class ScratchChanged(Exception):
+    """复核时内容与预期不符。"""
+
+
+def scratch_key(root: str, rel: str) -> str:
+    """一个条目的短键(预演摘要里认条目用; 不含内容)。"""
+    return hashlib.sha256(f"{root}\0{rel}".encode("utf-8", "surrogateescape")).hexdigest()[:12]
+
+
+def path_norm(text: str, case_insensitive: bool) -> str:
+    """路径比较用的归一形: Unicode 组合形统一; 大小写不敏感的文件系统再折叠大小写。"""
+    out = unicodedata.normalize("NFC", text)
+    return out.casefold() if case_insensitive else out
+
+
+def _is_case_insensitive() -> bool:
+    return platform.system() == "Darwin"
+
+
+def _open_dir(name: str, dir_fd: int | None = None) -> int:
+    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+
+
+def open_dir_chain(path: str, start_fd: int | None = None) -> int:
+    """从 / (或 start_fd)起逐级 O_NOFOLLOW 打开目录: 任何一级是符号链接 = 打不开。返回末级目录描述符(调用方关闭)。"""
+    fd = _open_dir("/") if start_fd is None else os.dup(start_fd)
+    try:
+        for part in [p for p in path.split("/") if p]:
+            if part in (".", ".."):
+                raise OSError(errno.EINVAL, "path component not allowed", path)
+            inner = _open_dir(part, dir_fd=fd)
+            os.close(fd)
+            fd = inner
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def write_scratch_marker(directory: str, fields: dict[str, Any]) -> bool:
+    """在一个目录里写归属标记(只供辨认, 不赋予删除资格)。标记记下该目录自己的设备号与 inode: 整份复制到别处即对不上。
+    已有标记 = 不动, 返回 False。失败 = OSError。"""
+    fd = _open_dir(directory)
+    try:
+        st = os.fstat(fd)
+        body = {"kind": SCRATCH_MARKER_KIND, **fields, "dir_dev": st.st_dev, "dir_ino": st.st_ino}
+        try:
+            out = os.open(SCRATCH_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        except FileExistsError:
+            return False
+        with os.fdopen(out, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(body, ensure_ascii=False, sort_keys=True) + "\n")
+        return True
+    finally:
+        os.close(fd)
+
+
+def _read_scratch_marker(fd: int, st: os.stat_result) -> dict[str, Any] | None:
+    """条目根上的归属标记 {fields, bound}; 无 = None。读不出 / 形不合 = {fields: {}, bound: False}(不当有效)。"""
+    try:
+        handle_fd = os.open(SCRATCH_MARKER, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return {"fields": {}, "bound": False}
+    with os.fdopen(handle_fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return {"fields": {}, "bound": False}
+        raw = handle.read(65536)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or data.get("kind") != SCRATCH_MARKER_KIND:
+        return {"fields": {}, "bound": False}
+    return {"fields": {k: v for k, v in data.items() if isinstance(v, (str, int))},
+            "bound": (data.get("dir_dev"), data.get("dir_ino")) == (st.st_dev, st.st_ino)}
+
+
+class _ScratchWalk:
+    """一个条目的只读遍历(全程基于目录描述符, 不跟符号链接): 内容指纹 / 大小 / 文件数 / 最近修改 / 保护线索。"""
+
+    def __init__(self, deadline: float, keep_tree: bool = False) -> None:
+        self.deadline, self.keep_tree = deadline, keep_tree
+        self.uid = os.getuid()
+        self.hash = hashlib.sha256()
+        self.size = self.files = self.mtime = self.ticks = 0
+        self.seen: set[tuple[int, int]] = set()
+        self.git: list[str] = []
+        self.foreign = self.mount = self.device = False
+        self.sizes: dict[str, int] = {}
+
+    def _node(self, st: os.stat_result, rel: str, link: str = "") -> dict[str, Any]:
+        self.ticks += 1
+        if self.ticks % _SCRATCH_TICK == 0 and time.monotonic() > self.deadline:
+            raise ScratchTimeUp()
+        kind = stat.S_IFMT(st.st_mode)
+        size = 0 if stat.S_ISDIR(st.st_mode) else st.st_size
+        self.hash.update(f"{rel}\0{kind}\0{st.st_dev}\0{st.st_ino}\0{size}\0{st.st_mtime_ns}\0{link}\n".encode("utf-8", "surrogateescape"))
+        blocks = getattr(st, "st_blocks", 0) * 512
+        if (st.st_dev, st.st_ino) not in self.seen:
+            self.seen.add((st.st_dev, st.st_ino))
+            self.size += blocks
+        self.mtime = max(self.mtime, st.st_mtime_ns)
+        self.foreign = self.foreign or st.st_uid != self.uid
+        self.device = self.device or stat.S_ISBLK(st.st_mode) or stat.S_ISCHR(st.st_mode)
+        if not stat.S_ISDIR(st.st_mode):
+            self.files += 1
+            if self.keep_tree:
+                self.sizes[rel] = blocks
+        return {"kind": kind, "dev": st.st_dev, "ino": st.st_ino, "size": size, "mtime_ns": st.st_mtime_ns, "children": None}
+
+    def walk(self, parent_fd: int, name: str, dev: int, rel: str = "") -> dict[str, Any]:
+        st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if st.st_dev != dev:
+            self.mount = True
+            return self._node(st, rel)
+        if not stat.S_ISDIR(st.st_mode):
+            return self._node(st, rel, os.readlink(name, dir_fd=parent_fd) if stat.S_ISLNK(st.st_mode) else "")
+        fd = _open_dir(name, dir_fd=parent_fd)
+        try:
+            opened = os.fstat(fd)
+            if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+                raise ScratchChanged(rel)
+            node = self._node(opened, rel)
+            names = sorted(os.listdir(fd))
+            if ".git" in names or {"HEAD", "objects", "refs"} <= set(names):
+                self.git.append(rel)
+            children = {child: self.walk(fd, child, dev, f"{rel}/{child}" if rel else child) for child in names}
+            if self.keep_tree:
+                node["children"] = children
+            return node
+        finally:
+            os.close(fd)
+
+    def fingerprint(self) -> str:
+        return self.hash.hexdigest()
+
+
+def _mount_points() -> list[str]:
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as handle:
+            rows = [line.split(" ") for line in handle]
+    except FileNotFoundError:
+        return []  # 非 Linux: 挂载点由设备号不同识别(_ScratchWalk.mount)
+    return [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), row[4]) for row in rows if len(row) > 4]
+
+
+def _ancestor_pids() -> set[int]:
+    pids, pid = {os.getpid()}, os.getppid()
+    while pid > 1 and pid not in pids:
+        pids.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+                pid = int(handle.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return pids
+
+
+def process_paths(prefixes: list[str]) -> list[tuple[int, str, bool]] | None:
+    """正在使用这些前缀下路径的进程 [(pid, 路径或命令行, 是否命令行)]: 工作目录 / 根 / 可执行文件 / 已打开文件 / 命令行参数。
+    看不到进程表 = None(调用方按「判不出」处理, 不删)。他人进程的打开文件本用户无权读, 只看其命令行。"""
+    found: list[tuple[int, str, bool]] = []
+
+    def add(pid: int, text: str, cmdline: bool) -> None:
+        if any(p in text for p in prefixes):
+            found.append((pid, text, cmdline))
+
+    if not os.path.isdir("/proc/self"):
+        try:
+            files = subprocess.run(["lsof", "-nP", "-w", "-u", str(os.getuid()), "-Fpn"], capture_output=True, text=True,
+                                   errors="surrogateescape", timeout=60)
+            table = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, errors="surrogateescape",
+                                   timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if table.returncode != 0 or not files.stdout:
+            return None
+        me = _ancestor_pids()
+        pid = 0
+        for line in files.stdout.splitlines():
+            if line.startswith("p"):
+                pid = int(line[1:])
+            elif line.startswith("n") and pid != os.getpid():
+                add(pid, line[1:], False)
+        for line in table.stdout.splitlines():
+            head, _, command = line.strip().partition(" ")
+            if head.isdigit() and int(head) not in me:
+                add(int(head), command, True)
+        return found
+    me = _ancestor_pids()
+    try:
+        pids = [int(n) for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return None
+    for pid in pids:
+        if pid == os.getpid():
+            continue
+        base = f"/proc/{pid}"
+        links = [f"{base}/{n}" for n in ("cwd", "root", "exe")]
+        try:
+            links += [f"{base}/fd/{n}" for n in os.listdir(f"{base}/fd")]
+        except OSError:
+            pass  # 他人进程 / 刚退出: 只剩命令行可看
+        for link in links:
+            try:
+                add(pid, os.readlink(link), False)
+            except OSError:
+                continue
+        if pid not in me:
+            try:
+                with open(f"{base}/cmdline", "rb") as handle:
+                    add(pid, handle.read().replace(b"\0", b" ").decode("utf-8", "surrogateescape"), True)
+            except OSError:
+                continue
+    return found
+
+
+def path_in_use(processes: list[tuple[int, str, bool]], forms: list[str], case_insensitive: bool) -> list[int]:
+    """用到 forms(同一目录的各种写法)任一的进程号。"""
+    hits: set[int] = set()
+    for pid, text, cmdline in processes:
+        hay = path_norm(text, case_insensitive)
+        for form in forms:
+            needle = path_norm(form, case_insensitive)
+            if cmdline:
+                if re.search(re.escape(needle) + r"(?![A-Za-z0-9._-])", hay):
+                    hits.add(pid)
+            elif hay == needle or hay.startswith(needle + "/") or hay.startswith(needle + " (deleted)"):
+                hits.add(pid)
+    return sorted(hits)
+
+
+def _scratch_item(fd: int, name: str, root_dev: int, deadline: float) -> dict[str, Any]:
+    """一个条目的只读事实(不含归属)。读不出 = error。"""
+    item: dict[str, Any] = {"type": "other", "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False,
+                            "mount": False, "device": False, "error": None}
+    try:
+        name.encode("utf-8")
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        item["type"] = ("symlink" if stat.S_ISLNK(st.st_mode) else "dir" if stat.S_ISDIR(st.st_mode)
+                        else "file" if stat.S_ISREG(st.st_mode) else "other")
+        walk = _ScratchWalk(deadline)
+        walk.walk(fd, name, root_dev)
+        if item["type"] == "dir":
+            inner = _open_dir(name, dir_fd=fd)
+            try:
+                item["marker"] = _read_scratch_marker(inner, os.fstat(inner))
+            finally:
+                os.close(inner)
+        item.update(size=walk.size, files=walk.files, mtime=walk.mtime, fp=walk.fingerprint(), git=walk.git, foreign=walk.foreign,
+                    mount=walk.mount, device=walk.device)
+    except (OSError, UnicodeError, ScratchChanged, RecursionError) as exc:
+        item["error"] = f"{type(exc).__name__}: {exc}".encode("utf-8", "backslashreplace").decode("utf-8")
+    return item
+
+
+def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
+    """只读列举。spec = {roots: [{root, descend: [相对目录], skip: [相对目录]}], only_keys: [短键] | None, seconds}。
+    descend = 其下另有已声明 run 的目录(不当一个条目, 往下一层列); skip = 另一个声明根。时限内没列完 = complete False。"""
+    ci = _is_case_insensitive()
+    deadline = time.monotonic() + float(spec["seconds"])
+    only = set(spec["only_keys"]) if spec.get("only_keys") is not None else None
+    out: dict[str, Any] = {"platform": platform.system(), "case_insensitive": ci, "home": os.path.expanduser("~"), "label": host_label(),
+                           "complete": True, "processes_visible": True, "roots": []}
+    reals = [os.path.realpath(r["root"]) for r in spec["roots"]]
+    processes = process_paths(sorted(set(reals) | {r["root"] for r in spec["roots"]}))
+    out["processes_visible"] = processes is not None
+    mounts = _mount_points()
+    for want, real in zip(spec["roots"], reals):
+        root = want["root"]
+        entry: dict[str, Any] = {"root": root, "real": real, "present": os.path.isdir(root), "dev": 0, "ino": 0, "items": [], "error": None}
+        out["roots"].append(entry)
+        if canonical_problem(root):
+            entry["error"] = canonical_problem(root)
+            continue
+        if not entry["present"]:
+            continue
+        descend = {path_norm(d, ci) for d in want.get("descend") or []}
+        skip = {path_norm(d, ci) for d in want.get("skip") or []}
+
+        def visit(fd: int, prefix: str) -> None:
+            for name in sorted(os.listdir(fd)):
+                rel = f"{prefix}{name}"
+                flat = path_norm(rel, ci)
+                if flat in skip:
+                    continue
+                if flat in descend and stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                    inner = _open_dir(name, dir_fd=fd)
+                    try:
+                        visit(inner, rel + "/")
+                    finally:
+                        os.close(inner)
+                    continue
+                if only is not None and scratch_key(root, rel) not in only:
+                    continue
+                if time.monotonic() > deadline:
+                    raise ScratchTimeUp()
+                item = {"rel": rel, **_scratch_item(fd, name, entry["dev"], deadline)}
+                item["mount"] = item["mount"] or any(is_within(m, f"{real}/{rel}") for m in mounts)
+                item["pids"] = path_in_use(processes or [], sorted({f"{root}/{rel}", f"{real}/{rel}"}), ci)
+                entry["items"].append(item)
+
+        try:
+            fd = open_dir_chain(real)
+            try:
+                st = os.fstat(fd)
+                entry.update(dev=st.st_dev, ino=st.st_ino)
+                visit(fd, "")
+            finally:
+                os.close(fd)
+        except ScratchTimeUp:
+            out["complete"] = False
+            break
+        except (OSError, UnicodeError) as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+            out["complete"] = False
+    return out
+
+
+_GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
+
+
+def _git_read(cwd: str, *args: str, timeout: float) -> str:
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+    proc = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", cwd, *args],
+                          capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
+    if proc.returncode != 0:
+        raise OSError(errno.EIO, (proc.stderr or proc.stdout).strip()[:300] or f"git exit {proc.returncode}")
+    return proc.stdout
+
+
+def git_protection(item: str, repo: str, deadline: float) -> str | None:
+    """条目内一处 git 仓为什么不能删: worktree(登记在条目外的仓)/ has_worktrees(别处有它的工作树)/ dirty / unpushed / unreadable;
+    None = 工作区干净且全部提交都在某个远端跟踪分支里(或从无提交)。只读, 不碰索引。"""
+    admin = os.path.join(repo, ".git")
+    bare = not os.path.lexists(admin)
+    try:
+        if os.path.islink(admin):
+            return "unreadable"
+        if not bare and os.path.isfile(admin):
+            with open(admin, encoding="utf-8", errors="surrogateescape") as handle:
+                target = handle.read(4096).strip()
+            target = target[len("gitdir:"):].strip() if target.startswith("gitdir:") else ""
+            real = os.path.realpath(os.path.join(repo, target)) if target else ""
+            if not real or not is_within(real, os.path.realpath(item)):
+                return "worktree"
+        else:
+            trees = os.path.join(repo if bare else admin, "worktrees")
+            for name in os.listdir(trees) if os.path.isdir(trees) else []:
+                with open(os.path.join(trees, name, "gitdir"), encoding="utf-8", errors="surrogateescape") as handle:
+                    where = os.path.realpath(handle.read(4096).strip())
+                if os.path.lexists(where) and not is_within(where, os.path.realpath(item)):
+                    return "has_worktrees"
+        left = lambda: max(1.0, min(30.0, deadline - time.monotonic()))  # noqa: E731
+        if not bare and _git_read(repo, "status", "--porcelain", "--untracked-files=all", timeout=left()).strip():
+            return "dirty"
+        if _git_read(repo, "rev-list", "-n1", "--all", "--not", "--remotes", timeout=left()).strip():
+            return "unpushed"
+        try:
+            _git_read(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}", timeout=left())
+        except OSError:
+            return None  # 从无提交
+        return "unpushed" if _git_read(repo, "rev-list", "-n1", "HEAD", "--not", "--remotes", timeout=left()).strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "unreadable"
+
+
+def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
+    """只读补查。spec = {items: [{root, rel, stat: [条目内相对路径], git: [仓相对目录]}], seconds}。
+    返回 {complete, items: [{root, rel, stat: {路径: [file | dir | missing | other, 占用字节]}, git: 原因 | None}]}。"""
+    deadline = time.monotonic() + float(spec["seconds"])
+    out: dict[str, Any] = {"complete": True, "items": []}
+    for want in spec["items"]:
+        if time.monotonic() > deadline:
+            out["complete"] = False
+            break
+        base = os.path.join(os.path.realpath(want["root"]), want["rel"])
+        kinds: dict[str, list[Any]] = {}
+        for sub in want.get("stat") or []:
+            current, kind, blocks = base, "dir", 0
+            for part in sub.split("/"):
+                current = os.path.join(current, part)
+                try:
+                    found = os.lstat(current)
+                except OSError:
+                    kind = "missing"
+                    break
+                mode, blocks = found.st_mode, getattr(found, "st_blocks", 0) * 512
+                kind = "dir" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "other"
+                if kind != "dir":
+                    if current != os.path.join(base, sub):
+                        kind = "other"
+                    break
+            kinds[sub] = [kind, blocks if kind == "file" else 0]
+        problem = None
+        for rel in want.get("git") or []:
+            problem = git_protection(base, os.path.join(base, rel) if rel else base, deadline)
+            if problem:
+                break
+        out["items"].append({"root": want["root"], "rel": want["rel"], "stat": kinds, "git": problem})
+    return out
+
+
+def _same_node(st: os.stat_result, node: dict[str, Any]) -> bool:
+    size = 0 if stat.S_ISDIR(st.st_mode) else st.st_size
+    return ((stat.S_IFMT(st.st_mode), st.st_dev, st.st_ino, size) == (node["kind"], node["dev"], node["ino"], node["size"])
+            and (stat.S_ISDIR(st.st_mode) or st.st_mtime_ns == node["mtime_ns"]))
+
+
+def _remove_seen(parent_fd: int, name: str, node: dict[str, Any], rel: str, keep: set[str], freed: dict[str, int], ci: bool) -> bool:
+    """只删刚才复核时看见的那些条目(逐级基于目录描述符, 每一步删前再认一次身份)。返回本条目是否已整个删掉(内有保留文件 = False)。"""
+    if path_norm(rel, ci) in keep:
+        return False
+    st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    if not _same_node(st, node):
+        raise ScratchChanged(rel)
+    if not stat.S_ISDIR(st.st_mode):
+        os.unlink(name, dir_fd=parent_fd)
+        freed["bytes"] += node.get("blocks", 0)
+        freed["files"] += 1
+        return True
+    fd = _open_dir(name, dir_fd=parent_fd)
+    try:
+        opened = os.fstat(fd)
+        if (opened.st_dev, opened.st_ino) != (node["dev"], node["ino"]):
+            raise ScratchChanged(rel)
+        if stat.S_IMODE(opened.st_mode) & 0o700 != 0o700:
+            os.fchmod(fd, stat.S_IMODE(opened.st_mode) | 0o700)
+        empty = True
+        for child in sorted(node["children"], key=lambda n: (n == SCRATCH_MARKER, n)):  # 归属标记最后删: 删到一半仍认得出
+            child_rel = f"{rel}/{child}" if rel else child
+            empty = _remove_seen(fd, child, node["children"][child], child_rel, keep, freed, ci) and empty
+    finally:
+        os.close(fd)
+    if empty:
+        os.rmdir(name, dir_fd=parent_fd)
+    return empty
+
+
+def _attach_blocks(node: dict[str, Any], rel: str, sizes: dict[str, int]) -> None:
+    for name, child in (node["children"] or {}).items():
+        _attach_blocks(child, f"{rel}/{name}" if rel else name, sizes)
+    if node["children"] is None:
+        node["blocks"] = sizes.get(rel, 0)
+
+
+def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
+    """按计划复核并删除一个条目。want = {root, real, dev, ino, rel, fp, keep: [保留文件]}。任何不符 = 不删。
+    返回 {root, rel, result: deleted | kept_files | skipped | partial | not_started, reason, detail, bytes, files}。"""
+    ci = _is_case_insensitive()
+    root, rel = str(want["root"]), str(want["rel"])
+    out: dict[str, Any] = {"root": root, "rel": rel, "result": "skipped", "reason": "", "detail": "", "bytes": 0, "files": 0}
+    freed = {"bytes": 0, "files": 0}
+
+    def skip(reason: str, detail: str = "") -> dict[str, Any]:
+        return {**out, "reason": reason, "detail": detail}
+
+    if time.monotonic() > deadline:
+        return {**out, "result": "not_started", "reason": "time_limit"}
+    if canonical_problem(root) or canonical_problem(f"{root}/{rel}") or not rel or not is_within(f"{root}/{rel}", root):
+        return skip("path_refused")
+    real = os.path.realpath(root)
+    if real != want["real"]:
+        return skip("root_changed")
+    parts = rel.split("/")
+    parent = -1
+    try:
+        base = open_dir_chain(real)
+        try:
+            st = os.fstat(base)
+            if (st.st_dev, st.st_ino) != (want["dev"], want["ino"]):
+                return skip("root_changed")
+            parent = open_dir_chain("/".join(parts[:-1]), base)
+        finally:
+            os.close(base)
+        walk = _ScratchWalk(deadline, keep_tree=True)
+        node = walk.walk(parent, parts[-1], want["dev"])
+        if walk.fingerprint() != want["fp"]:
+            return skip("changed")
+        if walk.mount or any(is_within(m, f"{real}/{rel}") for m in _mount_points()):
+            return skip("mount")
+        if walk.foreign or walk.device or stat.S_ISLNK(node["kind"]):
+            return skip("changed")
+        forms = sorted({f"{root}/{rel}", f"{real}/{rel}"})
+        processes = process_paths(forms)
+        if processes is None:
+            return skip("in_use_unknown")
+        pids = path_in_use(processes, forms, ci)
+        if pids:
+            return skip("in_use", ", ".join(map(str, pids)))
+        _attach_blocks(node, "", walk.sizes)
+        keep = {path_norm(k, ci) for k in want.get("keep") or []}
+        try:
+            whole = _remove_seen(parent, parts[-1], node, "", keep, freed, ci)
+        except (OSError, ScratchChanged, RecursionError) as exc:
+            return {**out, "result": "partial" if freed["files"] else "skipped", "reason": "delete_stopped",
+                    "detail": f"{type(exc).__name__}: {exc}", **freed}
+        return {**out, "result": "deleted" if whole else "kept_files", **freed}
+    except ScratchTimeUp:
+        return {**out, "result": "not_started", "reason": "time_limit"}
+    except (OSError, UnicodeError, ScratchChanged, RecursionError) as exc:
+        gone = isinstance(exc, FileNotFoundError)
+        return skip("gone" if gone else "changed", f"{type(exc).__name__}: {exc}")
+    finally:
+        if parent >= 0:
+            os.close(parent)
+
+
+def scratch_delete(spec: dict[str, Any], emit: Any) -> int:
+    """逐项执行删除计划, 每项完成即 emit(结果)(emit 抛或返回 False = 立即停, 后面的不删)。返回处理项数。"""
+    deadline = time.monotonic() + float(spec["seconds"])
+    for count, want in enumerate(spec["items"], start=1):
+        if emit(scratch_delete_one(want, deadline)) is False:
+            return count
+    return len(spec["items"])
+
+
+def _scratch_cli(args: argparse.Namespace) -> int:
+    """跨机入口: 计划 JSON 从标准输入读一行(产品经 ssh 送入), 结果逐行 JSON, 末行 {"done": 项数}——没有末行 = 中途断了。
+    scratch-delete 每报一项即等治理根侧回一行 "next"(= 该项结果已落记录)才动下一项: 断线或记录写不成即停。"""
+    if os.name != "posix":
+        print("DENY [SCRATCH_PLATFORM_UNSUPPORTED] only Linux and macOS are supported")
+        return EXIT_DENY
+    spec = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
+
+    def emit(row: dict[str, Any]) -> None:
+        sys.stdout.write(json.dumps(row) + "\n")
+        sys.stdout.flush()
+
+    def emit_and_wait(row: dict[str, Any]) -> bool:
+        emit(row)
+        return sys.stdin.buffer.readline().strip() == b"next"
+
+    if args.command == "scratch-delete":
+        count = scratch_delete(spec, emit_and_wait)
+    else:
+        emit(scratch_scan(spec) if args.command == "scratch-scan" else scratch_inspect(spec))
+        count = 1
+    emit({"done": count})
+    return EXIT_ALLOW
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="validation_root_helper.py", description="Lybra validation-root host-side check (AIPOS-F190)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1348,6 +1914,8 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--base", required=True)
     init.add_argument("--run-dir", required=True)
     init.add_argument("--expect-fingerprint", required=True)
+    init.add_argument("--scratch-project", default=None, help="AIPOS-F331: project name for the ownership marker in the run directory")
+    init.add_argument("--scratch-role", default=None, help="AIPOS-F331: role for the ownership marker")
     init.add_argument("--expires-at", required=True)
     init.add_argument("--seal", required=True)
     check.add_argument("--sim-udid", default=None, help="AIPOS-F194: judge a path inside this run's own simulator device directory "
@@ -1416,6 +1984,11 @@ def _parser() -> argparse.ArgumentParser:
     cmp_ = sub.add_parser("compare", help="Compare two snapshots; exit 0 unchanged, 4 changed")
     cmp_.add_argument("before")
     cmp_.add_argument("after")
+    for name, text in (("scratch-scan", "AIPOS-F331: list temporary directories under declared roots (read-only)"),
+                       ("scratch-inspect", "AIPOS-F331: look up referenced files and git state inside listed items (read-only)"),
+                       ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items")):
+        scratch = sub.add_parser(name, help=text + "; the plan is JSON on stdin, sent by the product")
+        scratch.add_argument("--expect-fingerprint", required=True)
     return parser
 
 
@@ -1476,6 +2049,13 @@ def _init_run_cli(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"ERROR [INIT_EVIDENCE_UNWRITABLE] {evidence}: {exc}", file=sys.stderr)
         return EXIT_ERROR
+    if args.scratch_project:  # AIPOS-F331 件④: run 目录写归属标记(只供辨认; 写不成不影响建目录)
+        card, run_id = args.run_dir.split("/")[-2:]
+        try:
+            write_scratch_marker(args.run_dir, {"project": args.scratch_project, "task_id": card, "run_id": run_id,
+                                                "role": args.scratch_role or "", "purpose": "validation_run", "created_at": record["at"]})
+        except OSError as exc:
+            print(f"WARN [SCRATCH_MARKER_UNWRITABLE] {args.run_dir}/{SCRATCH_MARKER}: {exc}")
     print(f"INIT_OK run_dir={args.run_dir} created={len(result['created'])} evidence={evidence}")
     return EXIT_ALLOW
 
@@ -1522,6 +2102,12 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"ERROR [HOST_IO_FAILED] {type(exc).__name__}: {exc}", file=sys.stderr)
             return EXIT_ERROR
+    if args.command in ("scratch-scan", "scratch-inspect", "scratch-delete"):  # AIPOS-F331
+        problem = _own_fingerprint_problem(args.expect_fingerprint)
+        if problem:
+            print(f"DENY {problem}")
+            return EXIT_DENY
+        return _scratch_cli(args)
     if args.command in ("sim-create", "sim-verify", "sim-delete", "sys-snapshot"):
         problem = _own_fingerprint_problem(args.expect_fingerprint)
         if problem:

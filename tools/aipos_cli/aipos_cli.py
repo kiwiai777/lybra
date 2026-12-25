@@ -2018,6 +2018,27 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
                                         details=details)
 
 
+def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
+    """AIPOS-F331: `lybra project scratch …` 薄壳。逻辑全在 scratch_lifecycle; 写 project.json 的四个动作经同一两阶段输出包装落账。"""
+    from tools.aipos_cli.scratch_lifecycle import run_scratch_cli
+
+    target = _project_write_target(args, home, args.name)
+    if target is None:
+        return 1
+    result = run_scratch_cli(args, target)
+    if isinstance(result, int):
+        return result
+    outcome = result.pop("outcome")
+    common = {"json_out": bool(args.json), **result}
+    if args.scratch_command == "register":
+        return _project_json_two_phase_emit("scratch register", target, outcome, actor=args.actor, **common)
+    if args.scratch_command == "keep":
+        return _project_json_two_phase_emit("scratch keep", target, outcome, actor=args.actor, **common)
+    if args.scratch_command == "release":
+        return _project_json_two_phase_emit("scratch release", target, outcome, actor=args.actor, **common)
+    return _project_json_two_phase_emit("scratch set-retention", target, outcome, actor=args.actor, **common)
+
+
 def _card_policy_cli(args: argparse.Namespace, home: Path | None) -> int:
     """AIPOS-F252 件①: `lybra project card-policy show|set-task-id-pattern` 薄壳。逻辑全在 card_policy_loader(唯一实现); 写动作两阶段 =
     two_phase_protocol.card_policy_writers, --confirm 写后经 _land_project_writes(post_write_landing.commands.card_policy_writers)落账。
@@ -2872,7 +2893,7 @@ def build_parser() -> argparse.ArgumentParser:
     workspace_roots_parser = workspace_subparsers.add_parser(
         "roots", help="Show resolved governance workspace / product repo / home roots (read-only, AIPOS-F88)")
     workspace_roots_parser.add_argument(
-        "--field", choices=["governance_root", "product_repo", "code_repo", "schema_dir", "home_root"],
+        "--field", choices=["governance_root", "product_repo", "worktree_root", "code_repo", "schema_dir", "home_root"],
         help="Print only this field's value (plain text, for shell command substitution); unresolvable = exit 1")
     workspace_roots_parser.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -3548,6 +3569,48 @@ def build_parser() -> argparse.ArgumentParser:
     _project_json_two_phase_flags(rt_revoke, "release-target revoke")
     rt_list = project_rt_sub.add_parser("list", help="List release target declarations (read-only)")
     _vr_common(rt_list)
+    # AIPOS-F331 件④–⑦: 临时目录归属 / 清单 / 确认后删除(唯一实现 scratch_lifecycle)
+    project_scratch_parser = project_subparsers.add_parser(
+        "scratch",
+        help="AIPOS-F331: list temporary directories under the declared roots with their owner card and a verdict (read-only), clean the "
+             "previewed ones, and register / keep hand-made ones")
+    project_scratch_sub = project_scratch_parser.add_subparsers(dest="scratch_command", required=True)
+    host_help = "Host declared in project.json validation_roots (default: this host)"
+    scratch_list = project_scratch_sub.add_parser("list", help="List every temporary directory with size, owner and verdict (read-only)")
+    _vr_common(scratch_list)
+    scratch_list.add_argument("--host", default=None, help=host_help)
+    scratch_clean = project_scratch_sub.add_parser(
+        "clean", help="Preview what would be deleted and print its digest (default, writes nothing); --confirm <digest> deletes exactly that")
+    _vr_common(scratch_clean)
+    scratch_clean.add_argument("--host", default=None, help=host_help)
+    scratch_clean.add_argument("--path", action="append", default=None, help="Only this listed item (full path, no wildcards); repeatable; "
+                                                                            "required for items without a known owner")
+    scratch_clean.add_argument("--owner-ref", default=None, help="Owner approval reference (single line, no credentials); required for items "
+                                                                "without a known owner")
+    scratch_clean.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
+    scratch_clean.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the cleanup record")
+    scratch_register = project_scratch_sub.add_parser("register", help="Register a hand-made temporary directory: what for, and until when")
+    _vr_common(scratch_register)
+    scratch_register.add_argument("--host", default=None, help=host_help)
+    scratch_register.add_argument("--path", required=True, help="Absolute path inside a declared root")
+    scratch_register.add_argument("--purpose", required=True, help="What it is for (single line)")
+    scratch_register.add_argument("--expires-at", required=True, help="Expiry date YYYY-MM-DD (or ISO time)")
+    _project_json_two_phase_flags(scratch_register, "scratch register")
+    scratch_keep = project_scratch_sub.add_parser("keep", help="Mark a temporary directory as kept long-term")
+    _vr_common(scratch_keep)
+    scratch_keep.add_argument("--host", default=None, help=host_help)
+    scratch_keep.add_argument("--path", required=True, help="Absolute path inside a declared root")
+    scratch_keep.add_argument("--reason", required=True, help="Why it is kept (single line)")
+    _project_json_two_phase_flags(scratch_keep, "scratch keep")
+    scratch_release = project_scratch_sub.add_parser("release", help="Remove a register / keep entry")
+    _vr_common(scratch_release)
+    scratch_release.add_argument("--host", default=None, help=host_help)
+    scratch_release.add_argument("--path", required=True, help="Registered path")
+    _project_json_two_phase_flags(scratch_release, "scratch release")
+    scratch_retention = project_scratch_sub.add_parser("set-retention", help="Days to keep temporary directories after a card is closed")
+    _vr_common(scratch_retention)
+    scratch_retention.add_argument("--days", type=int, required=True, help="Positive number of days")
+    _project_json_two_phase_flags(scratch_retention, "scratch set-retention")
     # AIPOS-F252 件①: 项目卡号形状声明(card_policy task_id_pattern; 唯一实现 card_policy_loader.apply_task_id_pattern / task_id_pattern_view)
     project_cp_parser = project_subparsers.add_parser(
         "card-policy",
@@ -4853,6 +4916,7 @@ def _render_token_lifecycle_result(result: dict[str, Any]) -> None:
 def _workspace_roots_command(args: argparse.Namespace) -> int:
     """AIPOS-F88 件③: `lybra workspace roots` —— 根路径语义分域的只读出口。
     governance_root = workspace_config.governance_workspace_root; product_repo = product_repo_root(治理根)(项目声明的产品仓);
+    worktree_root = next_resolver._resolve_worktree_root(治理根, 产品仓)(卡工作树根, 与认领建树同一推导);
     code_repo / schema_dir = product_repo_root()(运行中 Lybra 代码所在仓 / 其 schema/); home_root = resolve_home_root。
     各字段按需惰性解析; 解析失败的字段带拒因原文(不猜路径)。--field 取单值, 解析不到 = 退出码 1。"""
     from tools.aipos_cli.workspace_config import (
@@ -4871,9 +4935,16 @@ def _workspace_roots_command(args: argparse.Namespace) -> int:
         return governance_workspace_root(merge_workspace_root_flags(getattr(args, "global_workspace_root", None),
                                                                     getattr(args, "workspace_root", None)))
 
+    def _worktree_root() -> Path:
+        from tools.aipos_cli.next_resolver import _resolve_worktree_root
+
+        gov = _gov()
+        return _resolve_worktree_root(gov, product_repo_root(gov)).resolve()
+
     resolvers = {
         "governance_root": _gov,
         "product_repo": lambda: product_repo_root(_gov()),
+        "worktree_root": _worktree_root,  # AIPOS-F331 件③: 部署快照据此排除工作树根
         "code_repo": lambda: product_repo_root(),
         "schema_dir": lambda: product_repo_root() / "schema",
         "home_root": lambda: resolve_home_root(),
@@ -6109,6 +6180,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _validation_root_cli(args, home)
             if args.project_command == "release-target":  # AIPOS-F251 件①
                 return _release_target_cli(args, home)
+            if args.project_command == "scratch":  # AIPOS-F331 件④–⑦
+                return _scratch_cli(args, home)
             if args.project_command == "card-policy":  # AIPOS-F252 件①
                 return _card_policy_cli(args, home)
             if args.project_command == "grant":  # AIPOS-F224(子命令名避开凭据判据词 authorization: loop 日志 / 状态按 harness_launch.redact_progress 整行隐去含该词的行)

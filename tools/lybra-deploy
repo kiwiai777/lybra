@@ -144,6 +144,37 @@ build_rsync_excludes() {
     echo "${args[@]}"
 }
 
+# AIPOS-F331 件③: 工作树根不进快照。落点只读产品声明(`lybra workspace roots --field worktree_root` = next_resolver._resolve_worktree_root,
+# 与认领建树同一推导; 治理根可覆盖), 不写死目录名。打印锚定的 rsync 式样; 工作树根在产品仓外 = 打印空(无需排除)。
+# 解析不到 / 就是产品仓本身或其祖先 = 非零(调用方拒绝部署: 宁可不部署, 不把工作树副本拷进快照)。
+worktree_snapshot_exclude() {
+    local wt repo rel
+    wt="$(cd "$PRODUCT_REPO" && python3 -m tools.aipos_cli.aipos_cli workspace roots --workspace-root "$GOVERNANCE_ROOT" --field worktree_root)" || return 1
+    repo="$(cd "$PRODUCT_REPO" && pwd -P)" || return 1
+    [[ -n "$wt" && "$wt" != "$repo" && "$repo" != "$wt"/* ]] || return 1
+    [[ "$wt" == "$repo"/* ]] || return 0
+    rel="${wt#"$repo"}"
+    printf '%s\n' "$rel/" | sed 's/[][*?\\]/\\&/g'
+}
+
+# 产品仓工作树 → 快照目录(部署唯一拷贝口)。$1 = 目标目录
+snapshot_to() {
+    local excludes_str wt_exclude
+    local wt_args=()
+    if ! wt_exclude="$(worktree_snapshot_exclude)"; then
+        err "Cannot resolve the declared worktree root (lybra workspace roots --field worktree_root); refusing to snapshot."
+        return 1
+    fi
+    [[ -n "$wt_exclude" ]] && wt_args+=("--exclude=$wt_exclude")
+    excludes_str=$(build_rsync_excludes)
+    # shellcheck disable=SC2086
+    rsync -a --delete \
+        $excludes_str \
+        ${wt_args[@]+"${wt_args[@]}"} \
+        "$PRODUCT_REPO/" \
+        "$1/"
+}
+
 get_current_release_dir() {
     if [[ -L "$CURRENT_LINK" ]]; then
         readlink -f "$CURRENT_LINK"
@@ -453,13 +484,11 @@ cmd_deploy() {
     # ── Step 1: rsync to staging ────────────────────────────────────────
     log "Step 1/5: Creating snapshot in staging..."
     mkdir -p "$RELEASES_DIR"
-    local excludes_str
-    excludes_str=$(build_rsync_excludes)
-    # shellcheck disable=SC2086
-    rsync -a --delete \
-        $excludes_str \
-        "$PRODUCT_REPO/" \
-        "$staging_dir/"
+    if ! snapshot_to "$staging_dir"; then
+        err "Snapshot FAILED. Aborting deploy; old version is untouched."
+        rm -rf "$staging_dir"
+        exit 1
+    fi
 
     # Write VERSION file into the staging release
     local dirty_flag=""

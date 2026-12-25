@@ -727,6 +727,42 @@
             "VR_EVIDENCE_HOST_MISMATCH": "AIPOS-F223 件②: 审计报告运行记录的 run 属本审计卡本实例的未选中声明(卡面 audit_runtime_evidence.host 选定的是另一台主机的声明); 拒因点名所选声明与 run 目录"
           }
         },
+        "scratch": {
+          "type": "object",
+          "required": false,
+          "default": null,
+          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
+          "schema": {
+            "retention_days": "结案后保留天数(正整数; 缺省 defaults.retention_days)",
+            "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}"
+          },
+          "defaults": {
+            "retention_days": 14,
+            "list_seconds": 900,
+            "clean_seconds": 3600,
+            "auto_seconds": 45,
+            "max_confirm_items": 200
+          },
+          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做)",
+          "closure_time_fields": [
+            "closed_at",
+            "completed_at",
+            "withdrawn_at",
+            "superseded_at",
+            "audit_verdict_at",
+            "reopened_at"
+          ],
+          "closure_time_fields_description": "卡面上可作结案时刻的字段(多个取最晚; 一个都没有 = 结案时间未知 = 保留, 不按别的时间猜)",
+          "reference_excludes": [
+            "**/project.json",
+            "**/run_long/**",
+            "**/*.log",
+            "**/records/scratch_cleanups/**",
+            "**/records/events/**/scratch_cleanup_*.md",
+            "**/records/events/**/worktree_cleanup_*.md"
+          ],
+          "reference_excludes_description": "查「治理仓文本是否提到该路径」时不算引用的产品自写文件(git pathspec glob, 相对治理仓根): 登记本身、长命令运行目录与日志(机器输出, 几乎每条都带草稿目录路径)、清理记录自身。其余全部文本(卡、交回、审计报告、裁决、决策、交接、研究)都算"
+        },
         "release_targets": {
           "type": "object",
           "required": false,

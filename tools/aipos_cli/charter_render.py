@@ -18,6 +18,7 @@ import difflib
 import hashlib
 import json
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -361,20 +362,26 @@ def charter_render_context(
     return ctx
 
 
-def runall_context(gov: Path, code_repo: Any, *, log_dir: str = "<本工位临时目录>") -> dict[str, Any]:
+#: AIPOS-F331 件②: 章程不按卡, 日志目录只能写占位; 占位须指明「开工材料给出的本卡草稿目录」(原「<本工位临时目录>」无落点说明,
+#: 审计体把日志写进取证工作树, 7 棵审计树因此清不掉)。
+CARD_DRAFT_DIR_PLACEHOLDER = "<开工材料给出的本卡草稿目录>"
+
+
+def runall_context(gov: Path, code_repo: Any, *, log_dir: str = CARD_DRAFT_DIR_PLACEHOLDER) -> dict[str, Any]:
     """全量测试清单的命令式样与时限(章程占位 runall_path / runall_command / runall_timeout_seconds 与 AIPOS-F187 开工稿同一渲染)。
 
     AIPOS-F99 件②: 审计「独立全量基线」的测试清单位置 = 项目声明 test_contract.runall_path(唯一读取口
     workspace_config.project_test_contract, code_repo = 卡仓 / 缺省产品仓; 形坏 = ValueError 原样抛, fail-closed); 未声明 = 明确文字。
     AIPOS-F137 件③(gap #117/#101): 长测试写法——全量一次的命令式样与 bash 工具超时。超时 = 同一清单全量跑一次的既有时限声明
     test_contract.post_merge_regression.timeout_seconds(finalize 合并后回归跑的正是同一清单全量; 同一读取口, 未声明取 config.schema
-    缺省), 不另设键、不写死数值; 命令式样只拼声明的清单位置。log_dir = 日志目录(章程 = 占位; 开工稿 = 本卡草稿目录)。
+    缺省), 不另设键、不写死数值; 命令式样只拼声明的清单位置。log_dir = 日志目录(章程 = 占位; 开工稿 = 本卡草稿目录), 命令先建目录再写日志(AIPOS-F331)。
     另返回 runall(声明值或 None)与 test_contract(读取结果, 开工稿取 ratchet / residual_processes)。"""
     from tools.aipos_cli.workspace_config import project_test_contract
 
     test_contract = project_test_contract(gov, code_repo)
     runall = test_contract.get("runall_path")
     pmr = test_contract["post_merge_regression"]
+    quoted = log_dir if log_dir == CARD_DRAFT_DIR_PLACEHOLDER else shlex.quote(log_dir)
     return {
         "runall_path": (
             f"`{runall}`(相对产品仓根; 来源 {test_contract['source']}.runall_path)"
@@ -382,7 +389,7 @@ def runall_context(gov: Path, code_repo: Any, *, log_dir: str = "<本工位临�
             else "本项目未声明测试清单(project.json 无 test_contract.runall_path)——独立全量基线跳过, 报告注明「项目未声明 test_contract.runall_path」"
         ),
         "runall_command": (
-            f"`bash {runall} 2>&1 | tee {log_dir}/runall-<tip|main>.log`"
+            f"`mkdir -p {quoted} && bash {runall} 2>&1 | tee {quoted}/runall-<tip|main>.log`"
             if runall
             else "(本项目未声明测试清单, 无全量可跑——见第 6 条)"
         ),

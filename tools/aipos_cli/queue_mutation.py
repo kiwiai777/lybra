@@ -1478,6 +1478,15 @@ def mutate_queue_task(
             result["worktree_commit"] = str(built_worktree.get("commit") or "")
             result["forensic_reviewed_task_id"] = str(built_worktree.get("reviewed_task_id") or "")
 
+    if action == RecordType.CLAIM:
+        # AIPOS-F331 件④: 认领成功即建好本卡草稿目录并写归属标记(唯一实现 scratch_lifecycle; 写不成不阻断认领, 只出声)
+        from tools.aipos_cli.scratch_lifecycle import ensure_card_draft_dir
+
+        result["scratch_dir"] = ensure_card_draft_dir(Path(repo_root), str(updated_metadata.get("task_id") or ""),
+                                                      role=str(actor or ""))
+        if result["scratch_dir"]["line"]:
+            result.setdefault("warnings", []).append(result["scratch_dir"]["line"])
+
     return result
 
 

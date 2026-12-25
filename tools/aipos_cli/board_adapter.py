@@ -3903,6 +3903,13 @@ def audit_dispatch_task(
         response["performed_writes"] = performed
         response["owner_confirmation_required"] = False
         response["owner_confirmation_reasons"] = []
+        # AIPOS-F331 件④: 派审成功即建好审计卡草稿目录并写归属标记(写不成不阻断派审, 只出声)
+        from tools.aipos_cli.scratch_lifecycle import ensure_card_draft_dir
+
+        draft = ensure_card_draft_dir(resolved_root, str(data.get("audit_task_id") or ""), role=str(audit_agent_instance or audit_by or ""))
+        response["data"]["scratch_dir"] = draft
+        if draft["line"]:
+            response.setdefault("warnings", []).append(draft["line"])
         return response
     except Exception as exc:
         return _normalize_exception("audit_dispatch", exc, dry_run=dry_run, actor=_actor_payload(actor))
@@ -8017,6 +8024,7 @@ def queue_write_paths(result: dict[str, Any] | None) -> list[str]:
         paths += [str(data[k]) for k in ("task_path", "amendment_record_path") if data.get(k)]
     if data.get("worktree_cleanup_record"):  # AIPOS-F187: 清理记录随同落账
         paths.append(str(data["worktree_cleanup_record"]))
+    paths += [str(p) for p in data.get("scratch_cleanup_records") or []]  # AIPOS-F331 件⑧: 到期草稿自动清理的记录
     paths += linked_audit_write_paths(data.get("linked_audits"))  # AIPOS-F230 件⑤: 连带撤回的审计卡随同落账
     for item in list(result.get("record_writes") or []) + list(result.get("record_updates") or []):
         if isinstance(item, dict) and item.get("path") and (item.get("wrote") or item.get("updated")):
@@ -8234,6 +8242,7 @@ def withdraw_task(
                 "wrote": result.get("wrote", False),
                 "worktree_cleanup": worktree_cleanup,
                 "worktree_cleanup_record": worktree_cleanup.get("record"),
+                "scratch_cleanup_records": worktree_cleanup["scratch"]["records"],
                 "in_transit": in_transit_view,  # AIPOS-F234 件①: 在途判定(与预演同一判据)
             },
             summary={"task_id": result.get("task_id"), "withdrawn": True},
@@ -8429,6 +8438,7 @@ def supersede_task(
     report["worktree_cleanup"] = cleanup_after(root, report["task_id"], trigger="supersede", actor=actor_text)
     if report["worktree_cleanup"].get("record"):
         report["written"].append(str(report["worktree_cleanup"]["record"]))
+    report["written"] += report["worktree_cleanup"]["scratch"]["records"]
     report["linked_audits"] = withdraw_linked_audits(root, report["task_id"], action="supersede", actor=actor_text, dry_run=False,
                                                      detail=f"由 {report['by']} 承接", profiles=profiles)
     report["written"] += linked_audit_write_paths(report["linked_audits"])
@@ -8446,6 +8456,7 @@ def linked_audit_write_paths(items: list[dict[str, Any]] | None) -> list[str]:
         record = (item.get("worktree_cleanup") or {}).get("record")
         if record:
             paths.append(str(record))
+        paths += ((item.get("worktree_cleanup") or {}).get("scratch") or {}).get("records") or []
     return paths
 
 

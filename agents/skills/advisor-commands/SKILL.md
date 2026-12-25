@@ -343,6 +343,24 @@ lybra kickoff --task-id <卡ID> --workspace-root <治理根> --json     # 机读
 拒(stderr 原文): 卡未认领 / 已结案 / 当前不该本角色动 / 产物已交(与工位 `/go` 同一判据)、实例章程不可取、工作树未建、草稿目录落在治理根内(给 set-paths 出口)。
 项目可声明: `lybra project set-paths <项目> --key scratch_root --value <治理根外绝对路径> --confirm`; project.json `test_contract.ratchet`(棘轮一句话)/ `test_contract.residual_processes`(交回前 pgrep 式样)。
 
+#### 临时目录: 看清单、确认后清理(AIPOS-F331)
+
+```bash
+lybra project scratch list --workspace-root <治理根>   # 只读: 每个目录多大、是哪张卡的、能不能清、为什么
+lybra project scratch clean --workspace-root <治理根>   # 预演(零写入): 列出将删的「可清」项, 末行给出带摘要的确认命令
+lybra project scratch clean --workspace-root <治理根> --confirm <预演摘要>   # 逐项重判后删除; 预演后有变化的只跳过那一项
+lybra project scratch clean --workspace-root <治理根> --path <清单中的完整路径> --owner-ref <Owner依据>   # 待确认项: 逐项点名, 预演与确认带同样参数
+lybra project scratch register --workspace-root <治理根> --path <临时目录> --purpose <临时目录用途> --expires-at <到期日>   # 自己建的临时目录登记
+lybra project scratch keep --workspace-root <治理根> --path <临时目录> --reason <保留原因>    # 长期保留; release 取消登记
+lybra project scratch set-retention --workspace-root <治理根> --days <保留天数>           # 结案后保留天数(缺省 14)
+```
+
+- 看另一台主机: list / clean 加 `--host <主机>`(只认本项目已声明的主机, 经 ssh)。register / keep / release / set-retention 缺省预演, 加 `--confirm` 写入。
+- 归属由卡草稿目录与验证根声明推导, 目录里的 `.lybra-scratch.json` 只供辨认。「保留」与「读不出」没有强删开关; 清单不完整时给不出摘要, 不能删。
+- 卡文、交回、裁决等文本引用到个别文件 = 只留那几个文件; 引用整个目录或指不到具体文件 = 整目录保留。写证据引用时写到具体文件。
+- 结案 / 撤回 / 撤换后, 本机到期且带标记的卡草稿自动清理; 他机、验证根、手工登记与没有标记的旧目录从不自动删, 到期后看清单再确认。
+- 草稿根若在 `~/.claude` 等禁区(roles.schema `forbidden_bases`)下, 只列不删; 出口 = `lybra project set-paths --key scratch_root --value <禁区外目录>`。
+
 #### 卡工作树清理: 自动 + `lybra project cleanup-worktrees`(AIPOS-F187)
 卡结案(closure 落盘后)/ 撤回 / 撤换后, 产品自动清理该卡工作树与审计工作树(<卡>R、<卡>R2…): 干净 = `git worktree remove`(分支保留); 有未提交改动 = 不碰,
 结案输出与 `loop status` 报路径与改动计数; 被 pending 卡 `carried_from` 引用的原卡树保留到承继卡认领。清理失败不影响结案。存量:

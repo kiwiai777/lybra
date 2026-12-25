@@ -150,6 +150,9 @@ def test_item1_remote_launch_stdin_kickoff_ready_cleanup_and_single_render(lrig,
                    "gate_ssh_alias": GATE_ALIAS, "material_access": MATERIAL}, ctx
     assert not [x for x in renders if x[0] == TASK and x[1] is None], "跨机卡只经 my-tasks --remote-workstation 渲染一次"
     local_same_card = real_render(next_card)  # 同一 next_card 按本机口径(remote=None)渲染
+    # AIPOS-F331 件④: 认领时产品在门机建好草稿目录, 本机口径多一行指向它; 他机没有这个目录, 不带该行
+    local_same_card, draft_lines = re.subn(r"^本卡草稿目录: .+\n", "", local_same_card, flags=re.M)
+    assert draft_lines == 1 and "本卡草稿目录" not in received.decode("utf-8")
     block = nr.kickoff_declaration()["remote_material"]
     for key, value in ctx.items():
         block = block.replace("{" + key + "}", value)

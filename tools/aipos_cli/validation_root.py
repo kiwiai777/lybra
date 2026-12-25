@@ -1114,6 +1114,18 @@ def init_run_command(governance_root: str | Path, entry: dict[str, Any], run: di
     seal = helper.init_seal(entry["base"], run_dir, entry["host_fingerprint"], entry["expires_at"])
     args = " ".join(shlex.quote(str(a)) for a in ("--base", entry["base"], "--run-dir", run_dir, "--expect-fingerprint",
                                                     entry["host_fingerprint"], "--expires-at", entry["expires_at"], "--seal", seal))
+    # AIPOS-F331 件④: 归属标记参数只给认得它的 helper(AIPOS-F203: 旧 run 固定的旧快照没有这两个参数, 照旧命令仍可用)
+    try:
+        marker_args = (run.get("helper_sha256") == helper_sha256()  # 本次 run-start 预演: 快照尚未写出, 固定的就是当前部署版
+                       or "--scratch-project" in run_helper(governance_root, entry, run)["source"])
+    except ValidationRootError:  # 快照不可用: 命令照出, 由取用 helper 那一步给拒因(原行为)
+        marker_args = False
+    if marker_args:
+        from tools.aipos_cli.workspace_config import read_project_json
+
+        project = str(read_project_json(governance_root).get("project") or "").strip()
+        if project:
+            args += f" --scratch-project {shlex.quote(project)} --scratch-role {shlex.quote(str(entry['role_class']))}"
     alias = ssh_alias_for(governance_root, entry)
     if alias:
         return helper_pipe_command(governance_root, alias, f"init-run {args}", entry, run)

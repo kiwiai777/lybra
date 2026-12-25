@@ -42,6 +42,10 @@
         "validation-root run-finish",
         "validation-root sim-bind",
         "validation-root set-host",
+        "scratch register",
+        "scratch keep",
+        "scratch release",
+        "scratch set-retention",
         "release-target declare",
         "release-target revoke",
         "set-gate-profile"
@@ -2714,9 +2718,9 @@
       ],
       "cli_command": "lybra my-tasks",
       "kickoff": {
-        "template": "已认领任务卡 {task_id}。\n\n工作树路径: {worktree_path}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
-        "template_no_worktree": "已认领任务卡 {task_id}。\n\n工作树: {worktree_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
-        "template_governance_root": "已认领任务卡 {task_id}。\n\n产物落点: {outputs_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template": "已认领任务卡 {task_id}。\n\n工作树路径: {worktree_path}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template_no_worktree": "已认领任务卡 {task_id}。\n\n工作树: {worktree_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
+        "template_governance_root": "已认领任务卡 {task_id}。\n\n产物落点: {outputs_note}\n报告落点: {report_path}\n任务卡路径: {card_path}{draft_dir_line}{remote_material}\n报告 frontmatter 必填(产品给出; {refusal_clause}):\n{report_field_lines}{validation_root}\n\n按你的 AGENTS.md 执行，完成后写报告到报告落点。",
         "template_no_worktree_note": "AIPOS-F196 件①: 交付主体为固定候选的卡(enums.schema task_mode.candidate_subject: validation 卡及其审计卡)不建卡工作树, 照常入选 next_card, 开工提示按 template_no_worktree 渲染(worktree_note = card_workstation_view 的不建树说明)。AIPOS-F197 件①: 不建树判据仍唯一 next_resolver.card_needs_worktree; 显式声明只写治理根的执行卡(next_resolver.card_governance_outputs: task_mode docs / governance / config + lane.repo 解析到治理根, 保留值 governance_root; 交回契约 transitions artifact_ingest.return.governance_root)同样入选 next_card, 按 template_governance_root 渲染(outputs_note = 产物落点说明, 不提分支 / 工作树); 其审计卡与固定候选卡按 template_no_worktree; 缺 lane.repo / 缺 task_mode 的存量不建树卡照 F178 不入选。",
         "report_field_line": {
           "with_value": "- {key}: {value}({hint})",
@@ -2730,10 +2734,12 @@
           "refusal_clause": "AIPOS-F215 件③: 报告必填拒收条款 = transitions.schema artifact_ingest.report_refusal_clause(读取口 next_resolver.report_refusal_clause; 章程报告必填句与 lybra kickoff 交回节同读)",
           "report_field_lines": "next_card.report_required_frontmatter 逐项按 report_field_line 成行(声明 transitions artifact_ingest 单源; 审计卡附被审 tip/tree 实值), 以换行连接",
           "remote_material": "AIPOS-F110 件②: 本机工位 = 空串(开工提示与 F110 前逐字节相同); 跨机工位 = 按 remote_material 模板渲染的门机材料段(`my-tasks --remote-workstation` 经 next_resolver.remote_kickoff_context 取上下文交 render_kickoff; lybra loop 拉起跨机工位时传该参数)",
+          "draft_dir_line": "AIPOS-F331 件②: 本机工位且产品已在认领 / 派审时建好本卡草稿目录(next_card.draft_dir = subagent_kickoff.card_scratch_dir)时按 draft_dir_line 渲染; 跨机工位 / 目录不在盘 = 空串",
           "worktree_note": "AIPOS-F196: 只用于 template_no_worktree = next_card.worktree_note(不建树说明: 交付主体 = 固定候选, 产物只落验证根与报告落点; AIPOS-F197: 只写治理根卡的审计卡 = 审计对象是被审卡交回绑定的治理根产出清单)",
           "outputs_note": "AIPOS-F197 件①: 只用于 template_governance_root = next_card.outputs_note(只写治理根: 产物写本卡报告落点及其子目录, 受写权限边界判定; 报告 frontmatter outputs 列产出文件, 产品计算并核对 sha256)",
           "validation_root": "AIPOS-F196 件③: 本卡(本实例)验证根节 = validation_root.render_section_lines(实例 = 卡认领实例, 卡 = 本卡, harness = 卡面 harness, 含已撤销 / 到期; AIPOS-F206: 本卡声明 / run / 命令明细只在开工提示, 章程只留通用段 render_charter_section_lines); 无声明 = 空串(开工提示与 F196 前逐字节相同); 有 = 空行 + 节文本(经 ssh 操作目标主机时含 ssh 命令)"
         },
+        "draft_dir_line": "\n本卡草稿目录: {draft_dir}(测试日志、中间文件只写这里, 不写进产品仓)",
         "remote_material": "\n以上工作树、报告落点、任务卡均在门机 {gate_host}(治理根 {governance_root}), 不在你的工位 {workstation_host} 本地; 门机在你的工位上的 ssh 别名: {gate_ssh_alias}; 材料访问方式(项目声明): {material_access}",
         "remote_material_note": "AIPOS-F110 件②: 占位 gate_host = 门机(驱动方)主机名, governance_root = 门机治理根, workstation_host = land 事件 host, gate_ssh_alias / material_access = project.json workstations.<实例> 声明(远端视角)。占位缺值 = 渲染失败(fail-closed); 声明值含凭据字样在读声明时即拒。",
         "note": "与 F95 前 go.ts 字面量文案等义(开工提示只含工作树/报告落点/卡路径/报告必填字段, 零门动词)。任一占位缺值或报告必填字段形变 = 渲染失败, 该卡不入选 next_card(拒因 KICKOFF_UNRESOLVED, fail-closed)。"
@@ -8775,6 +8781,11 @@
             "scope": "AIPOS-F160 件③: 本次补生成的 decision_log 指针文件(decision_log_pointers.run_pointer_backfill 的 written); 推导不出 / 不补的不入, 决策记录本身不改不入",
             "message_template": "chore(governance): decision_log 指针补生成 {count} 份\n\nActor: {actor}\nType: governance_commit\nCommand: lybra migrate decision-log-pointers --confirm"
           },
+          "scratch_clean": {
+            "cli": "lybra project scratch clean --confirm <摘要>",
+            "scope": "AIPOS-F331 件⑥: 本次清理的意图与结果记录(records scratch_cleanups/<主机>/, 两份)+ 他机清理时本次新留底的 helper 原文快照(validation_helper_root)",
+            "message_template": "chore(governance): 临时目录清理 {host}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project scratch clean --confirm"
+          },
           "advisor_headline": {
             "cli": "lybra project headline --confirm",
             "scope": "AIPOS-F246 件①: 本次写出的顾问简报记录(records advisor_headlines/<实例>/headline_*.md, 一份)",
@@ -8822,6 +8833,10 @@
               "validation-root run-finish",
               "validation-root sim-bind",
               "validation-root set-host",
+              "scratch register",
+              "scratch keep",
+              "scratch release",
+              "scratch set-retention",
               "release-target declare",
               "release-target revoke",
               "set-gate-profile"
@@ -9222,6 +9237,265 @@
         }
       }
     },
+    "lybra_project_scratch": {
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|register|keep|release|set-retention` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(paths.scratch_root 与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。结案 / 撤回 / 撤换后自动清理 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用)。缺省值 config.schema project_json.scratch。",
+      "phase": "two_phase",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra project scratch",
+      "single_implementation": "tools/aipos_cli/scratch_lifecycle.py(判定 assess; 删除 execute; 写 apply_scratch_change)",
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "清单完整 / 预演完成 / 已按计划清理并落账"
+        },
+        "refused": {
+          "code": 1,
+          "meaning": "拒: 主机未声明 / 路径不在声明根内 / 摘要不符 / 受保护项 / 缺 Owner 依据等, 零删除"
+        },
+        "usage": {
+          "code": 2,
+          "meaning": "参数错"
+        },
+        "landing_failed": {
+          "code": 3,
+          "meaning": "清理已生效但记录落账未完成(= post_write_landing.landing_failed_exit_code)"
+        },
+        "incomplete": {
+          "code": 4,
+          "meaning": "清单不完整(不得用于删除)或清理中途停下(输出与记录写明停在哪)"
+        }
+      },
+      "texts": {
+        "zh": {
+          "refused": "未执行: {error}",
+          "refusals": {
+            "declaration_invalid": "project.json 的 scratch 段或参数不合: {problem}",
+            "host_undeclared": "主机 {host} 没有在本项目声明过(已声明: {hosts}); 只清点已声明的主机。先用 `lybra project validation-root set-host` 声明",
+            "host_no_fingerprint": "主机 {host} 没有登记过指纹, 无法确认连到的是不是那台机器; 先为它声明一个带指纹的验证根",
+            "path_outside_roots": "{path} 不在主机 {host} 已声明的临时目录根之内(已声明: {roots})",
+            "not_registered": "{path} 在主机 {host} 上没有登记过",
+            "purpose_required": "须写清用途或保留原因(一行)",
+            "expiry_invalid": "到期日 {value} 读不出或已经过去; 写成 2027-01-31 这样的将来日期",
+            "path_not_listed": "{path} 不是清单里的一项; 须逐项写清单中的完整路径, 不接受通配符或「全部」",
+            "path_protected": "{path} 不能删: {reason}。没有强制删除开关",
+            "owner_ref_required": "{path} 归属未确认, 删除须附 Owner 依据(--owner-ref)",
+            "digest_mismatch": "确认用的摘要与当前参数、主机或产品版本对不上; 重新预演一次, 用新摘要确认",
+            "incomplete": "清点没有做完, 不能据此删除: {why}",
+            "remote_failed": "主机 {host} 没有完成: {error}"
+          },
+          "incomplete": {
+            "line": "这份清单不完整, 不能用来删除: {why}",
+            "time": "到时限仍没查完",
+            "cards": "有在途卡的卡面读不出, 不知道它护着哪些目录: {paths}",
+            "references": "没能查完治理仓里有没有文本引用这些目录: {error}"
+          },
+          "note_broad": "有 {count} 处文字用通配或占位写法泛指整个临时目录根, 指不到具体目录, 未按引用处理",
+          "list_title": "{host} 上的临时目录: 共 {count} 项, 占用 {total}",
+          "summary": {
+            "clearable": "可以放心释放: {size}({count} 项)",
+            "pending": "要人看一眼再定: {size}({count} 项, 不知道是谁的)",
+            "keep": "还要留着: {size}({count} 项)",
+            "unreadable": "读不出来: {size}({count} 项, 不会删)"
+          },
+          "next_clean": "  下一步: 先看一遍将删除什么(不会真的删): {command}",
+          "root_line": "范围: {root}",
+          "root_absent": "范围: {root}(目录不存在)",
+          "group": {
+            "clearable": "【可清】",
+            "pending": "【待确认】",
+            "keep": "【保留】",
+            "unreadable": "【读不出】"
+          },
+          "item_line": "{path}  {size}, {files} 个文件, 最近修改 {modified}, 归属 {owner}",
+          "keep_files_suffix": "; 其中 {count} 个被引用的文件原地留下",
+          "keep_file_line": "留下 {path}",
+          "reasons": {
+            "closed": "卡 {task_id} 已于 {closed} 结案, 已过 {days} 天保留期",
+            "retention": "卡 {task_id} 于 {closed} 结案, 保留 {days} 天, {due} 之后可清",
+            "in_flight": "卡 {task_id} 还没结束({state})",
+            "carried": "卡 {by} 正在接着 {task_id} 的工作做",
+            "closure_time_unknown": "卡 {task_id} 已结束, 但卡面没有结案时间, 算不出是否过了保留期",
+            "owner_unknown": "查不到 {name} 是谁建的",
+            "owner_ambiguous": "卡号 {name} 在队列里对应多张卡",
+            "reviewed_unknown": "审计卡 {task_id} 找不到它审的那张卡",
+            "looks_like_card": "{name} 只是名字像卡号, 队列里没有这张卡",
+            "marker_mismatch": "目录里的归属标记(自称 {claimed})与登记的事实对不上, 可能是复制来的",
+            "run_open": "卡 {task_id} 的运行 {run_id} 还没收口",
+            "marked_keep": "{by} 标为长期保留: {why}",
+            "registered_until": "{by} 登记的临时目录, {due} 到期: {why}",
+            "registration_expired": "登记的用途已于 {due} 到期: {why}",
+            "not_regular": "不是普通文件或目录(符号链接 / 设备 / 管道等)",
+            "foreign_owner": "里面有别的系统用户的文件",
+            "mount": "里面有挂载点或另一个文件系统",
+            "in_use": "有进程正在使用(进程号 {pids})",
+            "in_use_unknown": "看不到进程列表, 不知道有没有程序在用",
+            "root_forbidden": "所在的根目录属于禁止删除的区域: {why}",
+            "unreadable": "读不出: {error}",
+            "referenced": "治理仓的 {source} 引用了它",
+            "only_evidence_left": "只剩 {count} 个被引用的文件",
+            "git_worktree": "里面有别处 git 仓登记的工作树",
+            "git_has_worktrees": "里面的 git 仓在别处还有工作树",
+            "git_dirty": "里面的 git 仓有未提交内容",
+            "git_unpushed": "里面的 git 仓有未推送的提交",
+            "git_unreadable": "里面的 git 仓状态读不出"
+          },
+          "interrupted": "注意: 上一次清理 {run_id} 没有走完(计划 {planned} 项, 已删 {deleted} 项); 下面按现状重新列出剩下的",
+          "plan_title": "预演(没有删除任何东西): 将从 {host} 删除 {count} 项, 释放约 {size}",
+          "plan_empty": "{host} 上没有可清的临时目录",
+          "plan_more": "另有 {count} 项超出单次上限, 做完这批再预演一次",
+          "plan_confirm": "确认删除以上各项: {command}",
+          "done_title": "{host}: 已清理 {count} 项, 释放 {size}; {rest} 项没有删",
+          "result_line": "{path} — {result}: {reason}",
+          "outcomes": {
+            "deleted": "已删除",
+            "kept_files": "已清理, 留下被引用的文件",
+            "skipped": "跳过",
+            "partial": "只删了一部分",
+            "not_started": "没有开始",
+            "unknown": "结果未知"
+          },
+          "results": {
+            "gone": "已经不在了",
+            "changed": "预演之后有变化",
+            "now_protected": "预演之后情况变了, 现在不能删: {reason}",
+            "root_changed": "根目录与预演时不是同一个",
+            "path_refused": "路径不合规",
+            "mount": "里面出现了挂载点",
+            "in_use": "有进程正在使用",
+            "in_use_unknown": "看不到进程列表",
+            "delete_stopped": "删除中途出错, 已停在当前位置",
+            "time_limit": "到时限, 下次再做",
+            "no_answer": "没有收到主机的回报, 不知道删了没有; 重新预演即可看到现状"
+          },
+          "stopped": "清理没有走完: {error}",
+          "record_failed": "记录写不成, 已停止, 后面的没有删: {error}",
+          "draft_dir_failed": "卡 {task_id} 的草稿目录 {path} 没有建好(不影响认领): {error}",
+          "auto_line": "到期临时目录自动清理: 删除 {count} 项, 释放 {size}; {rest} 项留到下次",
+          "auto_failed": "到期临时目录自动清理没有完成(不影响结案): {error}",
+          "changed": {
+            "register": "登记 {path}: {why}, {until} 到期",
+            "keep": "长期保留 {path}: {why}",
+            "release": "取消登记 {path}",
+            "set_retention": "结案后保留天数改为 {days}"
+          }
+        },
+        "en": {
+          "refused": "Not done: {error}",
+          "refusals": {
+            "declaration_invalid": "the scratch section of project.json or an argument is invalid: {problem}",
+            "host_undeclared": "host {host} is not declared in this project (declared: {hosts}); only declared hosts are listed. Declare it with `lybra project validation-root set-host`",
+            "host_no_fingerprint": "host {host} has no recorded fingerprint, so the machine cannot be verified; declare a validation root with a fingerprint first",
+            "path_outside_roots": "{path} is outside the temporary-directory roots declared on {host} (declared: {roots})",
+            "not_registered": "{path} is not registered on {host}",
+            "purpose_required": "state the purpose or the reason to keep it (one line)",
+            "expiry_invalid": "expiry {value} cannot be read or is already past; use a future date such as 2027-01-31",
+            "path_not_listed": "{path} is not an item in the list; name each item by its full listed path, wildcards and \"all\" are not accepted",
+            "path_protected": "{path} cannot be deleted: {reason}. There is no force option",
+            "owner_ref_required": "nobody is known to own {path}; deleting it needs the Owner's approval reference (--owner-ref)",
+            "digest_mismatch": "the confirmation digest does not match the current arguments, host or product version; preview again and confirm with the new digest",
+            "incomplete": "the check did not finish, so nothing may be deleted from it: {why}",
+            "remote_failed": "host {host} did not finish: {error}"
+          },
+          "incomplete": {
+            "line": "This list is incomplete and cannot be used to delete anything: {why}",
+            "time": "the time limit was reached",
+            "cards": "an unfinished card cannot be read, so what it protects is unknown: {paths}",
+            "references": "the governance repository could not be fully searched for references: {error}"
+          },
+          "note_broad": "{count} mentions refer to a whole root with a wildcard or placeholder and point to no specific directory; they are not counted as references",
+          "list_title": "Temporary directories on {host}: {count} items using {total}",
+          "summary": {
+            "clearable": "Safe to free: {size} ({count} items)",
+            "pending": "Needs a look: {size} ({count} items with no known owner)",
+            "keep": "Still needed: {size} ({count} items)",
+            "unreadable": "Unreadable: {size} ({count} items, never deleted)"
+          },
+          "next_clean": "  Next: preview what would be deleted (nothing is removed): {command}",
+          "root_line": "Scope: {root}",
+          "root_absent": "Scope: {root} (does not exist)",
+          "group": {
+            "clearable": "[Safe to free]",
+            "pending": "[Needs a look]",
+            "keep": "[Still needed]",
+            "unreadable": "[Unreadable]"
+          },
+          "item_line": "{path}  {size}, {files} files, last changed {modified}, owner {owner}",
+          "keep_files_suffix": "; {count} referenced files in it stay in place",
+          "keep_file_line": "stays: {path}",
+          "reasons": {
+            "closed": "card {task_id} closed on {closed}, past the {days}-day retention",
+            "retention": "card {task_id} closed on {closed}; kept for {days} days, can be freed after {due}",
+            "in_flight": "card {task_id} is not finished ({state})",
+            "carried": "card {by} continues the work of {task_id}",
+            "closure_time_unknown": "card {task_id} is finished but has no closing time, so its retention cannot be computed",
+            "owner_unknown": "nobody is known to have created {name}",
+            "owner_ambiguous": "card id {name} matches several cards in the queue",
+            "reviewed_unknown": "the card reviewed by audit card {task_id} cannot be found",
+            "looks_like_card": "{name} only looks like a card id; the queue has no such card",
+            "marker_mismatch": "the ownership marker inside (claiming {claimed}) does not match the recorded facts and may have been copied",
+            "run_open": "run {run_id} of card {task_id} is not finished",
+            "marked_keep": "kept long-term by {by}: {why}",
+            "registered_until": "registered by {by} until {due}: {why}",
+            "registration_expired": "its registered purpose expired on {due}: {why}",
+            "not_regular": "not a regular file or directory (symbolic link, device, pipe or similar)",
+            "foreign_owner": "contains files owned by another system user",
+            "mount": "contains a mount point or another file system",
+            "in_use": "in use by running processes (pid {pids})",
+            "in_use_unknown": "the process list is not visible, so use cannot be ruled out",
+            "root_forbidden": "its root is in an area where deletion is forbidden: {why}",
+            "unreadable": "cannot be read: {error}",
+            "referenced": "referenced by {source} in the governance repository",
+            "only_evidence_left": "only {count} referenced files are left",
+            "git_worktree": "contains a worktree registered in a git repository elsewhere",
+            "git_has_worktrees": "a git repository inside has worktrees elsewhere",
+            "git_dirty": "a git repository inside has uncommitted changes",
+            "git_unpushed": "a git repository inside has unpushed commits",
+            "git_unreadable": "the state of a git repository inside cannot be read"
+          },
+          "interrupted": "Note: the previous cleanup {run_id} did not finish (planned {planned}, deleted {deleted}); what remains is listed again below",
+          "plan_title": "Preview (nothing deleted): {count} items would be removed from {host}, freeing about {size}",
+          "plan_empty": "No temporary directories on {host} can be freed",
+          "plan_more": "{count} more items exceed the per-run limit; preview again after this batch",
+          "plan_confirm": "To delete the items above: {command}",
+          "done_title": "{host}: cleaned {count} items, freed {size}; {rest} items not deleted",
+          "result_line": "{path} — {result}: {reason}",
+          "outcomes": {
+            "deleted": "deleted",
+            "kept_files": "cleaned, referenced files kept",
+            "skipped": "skipped",
+            "partial": "partly deleted",
+            "not_started": "not started",
+            "unknown": "unknown"
+          },
+          "results": {
+            "gone": "no longer there",
+            "changed": "changed since the preview",
+            "now_protected": "changed since the preview and may no longer be deleted: {reason}",
+            "root_changed": "the root is not the one seen in the preview",
+            "path_refused": "the path is not acceptable",
+            "mount": "a mount point appeared inside",
+            "in_use": "in use by a running process",
+            "in_use_unknown": "the process list is not visible",
+            "delete_stopped": "deletion failed part-way and stopped there",
+            "time_limit": "time limit reached; left for next time",
+            "no_answer": "the host did not report back, so it is unknown whether this was deleted; preview again to see the current state"
+          },
+          "stopped": "The cleanup did not finish: {error}",
+          "record_failed": "the record could not be written; stopped, and the remaining items were not deleted: {error}",
+          "draft_dir_failed": "The draft directory {path} of card {task_id} was not created (the claim is unaffected): {error}",
+          "auto_line": "Expired temporary directories: {count} deleted, {size} freed; {rest} left for next time",
+          "auto_failed": "Automatic cleanup of expired temporary directories did not finish (closing is unaffected): {error}",
+          "changed": {
+            "register": "Register {path}: {why}, until {until}",
+            "keep": "Keep {path} long-term: {why}",
+            "release": "Remove the registration of {path}",
+            "set_retention": "Retention after closing set to {days} days"
+          }
+        }
+      }
+    },
     "lybra_project_release_target": {
       "description": "AIPOS-F251 件①: `lybra project release-target declare|revoke|list` —— 受控生产发布目标声明(project.json release_targets, 声明 config.schema project_json.release_targets)。declare --id <目标> --host <主机标签> --repo <源仓名> --allow <白名单项>… --release-root <发布根> --entry <入口绝对路径>=current/<对象>… [--entry-order <入口路径>…] [--owner-ref] [--actor] [--dry-run|--confirm]: 主机非本机须已 `validation-root set-host` 声明 ssh 别名(复用 F196); owner_ref 判定与验证根同一实现(validation_root.authorized_owner_ref: 项目授权内自动引用授权修订, 授权外拒; 无授权须 --owner-ref = Owner 确认引用); 同 id 再声明 = 修改(覆盖, 提交史可追溯, 须同样的 Owner 确认)。revoke --id --reason; list 只读。声明本身不放行任何写入。写动作两阶段与写后落账同一包装(two_phase_protocol.project_json_writers; post_write_landing.commands.project_writers)。",
       "phase": "two_phase",
@@ -9489,6 +9763,22 @@
         "reason_failed": "删失败: {error}",
         "reason_removable": "已终态且干净, 尚未清理(lybra project cleanup-worktrees --confirm)",
         "loop_residual": "本卡保留的工作树: {items}"
+      },
+      "product_log_texts": {
+        "zh": {
+          "item": "  只剩产品日志(可清) {worktree}({task_id} {state}; 检出 {branch}): {logs}; 清理 = 日志移到该卡草稿目录后删工作树, 分支保留",
+          "moved": "    日志已移到: {logs}",
+          "reason": "只剩 {count} 个产品日志, 可清; 清理: lybra project cleanup-worktrees 预演后 --confirm",
+          "move_failed": "日志没能移到该卡草稿目录, 工作树未删: {error}",
+          "summary": "只剩产品日志的工作树: 可清 {count}"
+        },
+        "en": {
+          "item": "  Only product logs left (removable) {worktree} ({task_id} {state}; checked out {branch}): {logs}; cleanup = move the logs to the card's draft directory, then remove the tree (branch kept)",
+          "moved": "    Logs moved to: {logs}",
+          "reason": "only {count} product log(s) left, removable; clean up: lybra project cleanup-worktrees to preview, then --confirm",
+          "move_failed": "the logs could not be moved to the card's draft directory, so the work tree was not removed: {error}",
+          "summary": "Work trees with only product logs left: removable {count}"
+        }
       },
       "claim_residue_texts": {
         "zh": {

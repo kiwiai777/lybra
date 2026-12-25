@@ -1827,6 +1827,15 @@
         "legacy_filenames": [],
         "note": "AIPOS-F246 件①: 顾问简报(每项目每顾问实例一个目录, 只追加; 看板取最新一条; 写入 + 落账唯一实现 advisor_headline.write_headline, 读取 advisor_headline.latest_headlines)"
       },
+      "scratch_cleanups": {
+        "location": "5_tasks/records/scratch_cleanups/{host}/scratch_cleanup_{host}_{timestamp}.md",
+        "record_types": [
+          "scratch_cleanup"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F331 件⑥: 确认删除临时目录的记录, 每次两份: 意图(先写, 写后不改)与 <同名>_result(每删一项改写一次, 中断后看得出删到哪)。结案后自动清理用同一形写在 records/events/<卡>/。写入唯一实现 scratch_lifecycle._RunRecord, 读取 scratch_lifecycle.interrupted_runs"
+      },
       "owner_recommendations": {
         "location": "5_tasks/records/owner_recommendations/{item_id}/recommend_{item_id}_{timestamp}.md",
         "record_types": [
@@ -2122,6 +2131,11 @@
       ],
       "closing_triggers_description": "AIPOS-F209: 结案类触发(属 triggers 键)——承继卡结案时一并清卡面 carried_from 所指原卡的树(cleanup_after include_carried_source); 撤回 / 撤换不清原卡树",
       "projected_states": "AIPOS-F214 件③(F208 P2-2: 原 terminal_states / carry_protect_states 两份手写集合与 enums 终态、撤换承继 successor_states 只校验子集): 本段不再另列状态集合, 读取口 worktree_cleanup.cleanup_declaration 投影——terminal_states = enums.schema queue_state 中 terminal=true 的值(task_loader.QUEUE_TERMINAL_STATES); carry_protect_states = queue_mutations.transitions.supersede.carry_branch.successor_states(承继卡未认领 = 新卡仍在撤换承继允许的状态, 原卡树须留到承继卡认领建树)。本段再写这两个键 = SchemaLoadError(防第二份)。",
+      "product_log_patterns": [
+        "runall-*.log",
+        ".audit-tmp/runall-*.log"
+      ],
+      "product_log_patterns_description": "AIPOS-F331 件②(7 棵已结案审计树共 344 MB 清不掉: 判 dirty 的唯一原因是产品自己写死的全量命令把 runall-tip.log / runall-main.log 落在工作树里): 产品已知日志的窄式样(相对工作树根逐段匹配; 目录段须为字面, 文件名须有字面前缀并以 .log 结尾, 读取口 worktree_cleanup.product_log_patterns 对过宽式样 fail-closed, 不得放宽成 *.log)。终态卡的工作树未提交项全部是命中式样的未跟踪普通文件 = log_only(可删): 先把日志移到该卡草稿目录(subagent_kickoff.scratch_dir)并核对内容, 复核已干净后 git worktree remove(不加 --force); 有已跟踪改动 / 暂存 / 式样外文件 / 符号链接任一 = 仍判 dirty; 日志移不成 = failed, 不删树。文案 verbs.schema lybra_project_cleanup_worktrees.product_log_texts",
       "event_type": "worktree_cleanup",
       "actions": [
         "absent",
@@ -2133,6 +2147,7 @@
         "removed",
         "failed",
         "unknown",
+        "log_only",
         "claim_residue",
         "residue_removed"
       ],
