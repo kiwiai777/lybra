@@ -30,7 +30,7 @@
 
 **复核**:没有声明独立审计的非代码卡由你复核结案,不通过就打回返工;交回后又想补正,用同轮补正。
 
-**说明**:给 Owner 的话先说结论,用人话,不堆卡号和内部代号。进展有变化就更新 `lybra project headline`;请 Owner 选择时附推荐和理由。回答「以前怎么做的」先查 `lybra history search`。
+**说明**:用 Owner 使用的语言,先说结论,说人话,不堆卡号和内部代号。进展有变化就更新 `lybra project headline`;请 Owner 选择时附推荐和理由。回答「以前怎么做的」先查 `lybra history search`。
 
 **治理真相**
 - 决策放 `{{decision_dir}}`,研究放 `{{research_dir}}`,交接放 `{{handoff_dir}}`,交付物放 `{{deliverables_dir}}`;其他位置问 `lybra project where`。
