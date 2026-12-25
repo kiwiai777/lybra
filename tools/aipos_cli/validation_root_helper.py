@@ -65,8 +65,8 @@ tools/aipos_cli/validation_root.py 直接 import 本模块的同名函数(声明
       <本 run>/.lybra-vr/deliverables.jsonl; 不一致 = DENY [DELIVERABLE_SHA_MISMATCH](FAIL 线索)。
 
   AIPOS-F331 临时目录清单与清理(计划由治理根侧 `lybra project scratch` 产出, 经 ssh 送入标准输入; 只认已声明的根):
-  scratch-scan | scratch-inspect | scratch-delete --expect-fingerprint <hfp1:…>
-      scan / inspect 只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
+  scratch-scan | scratch-inspect | scratch-usage | scratch-delete --expect-fingerprint <hfp1:…>
+      scan / inspect / usage(AIPOS-F332: 只问哪些进程在用给定目录)只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
       看见的条目; 任何不符 = 跳过。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
 
 判定(全部 fail-closed):
@@ -1512,21 +1512,24 @@ def _ancestor_pids() -> set[int]:
     return pids
 
 
-def process_paths(prefixes: list[str]) -> list[tuple[int, str, bool]] | None:
+def process_paths(prefixes: list[str], deadline: float | None = None) -> list[tuple[int, str, bool]] | None:
     """正在使用这些前缀下路径的进程 [(pid, 路径或命令行, 是否命令行)]: 工作目录 / 根 / 可执行文件 / 已打开文件 / 命令行参数。
-    看不到进程表 = None(调用方按「判不出」处理, 不删)。他人进程的打开文件本用户无权读, 只看其命令行。"""
+    看不到进程表 / 到 deadline 仍没看完 = None(调用方按「判不出」处理, 不删)。他人进程的打开文件本用户无权读, 只看其命令行。"""
     found: list[tuple[int, str, bool]] = []
 
     def add(pid: int, text: str, cmdline: bool) -> None:
         if any(p in text for p in prefixes):
             found.append((pid, text, cmdline))
 
+    def left(limit: float) -> float:
+        return limit if deadline is None else max(0.1, min(limit, deadline - time.monotonic()))
+
     if not os.path.isdir("/proc/self"):
         try:
             files = subprocess.run(["lsof", "-nP", "-w", "-u", str(os.getuid()), "-Fpn"], capture_output=True, text=True,
-                                   errors="surrogateescape", timeout=60)
+                                   errors="surrogateescape", timeout=left(60))
             table = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, errors="surrogateescape",
-                                   timeout=30)
+                                   timeout=left(30))
         except (OSError, subprocess.SubprocessError):
             return None
         if table.returncode != 0 or not files.stdout:
@@ -1551,6 +1554,8 @@ def process_paths(prefixes: list[str]) -> list[tuple[int, str, bool]] | None:
     for pid in pids:
         if pid == os.getpid():
             continue
+        if deadline is not None and time.monotonic() > deadline:
+            return None
         base = f"/proc/{pid}"
         links = [f"{base}/{n}" for n in ("cwd", "root", "exe")]
         try:
@@ -1586,6 +1591,17 @@ def path_in_use(processes: list[tuple[int, str, bool]], forms: list[str], case_i
     return sorted(hits)
 
 
+def scratch_usage(spec: dict[str, Any]) -> dict[str, Any]:
+    """AIPOS-F332: 只读, 只问「这些目录有没有进程在用」, 不遍历目录内容。spec = {roots: [它们所在的声明根], paths: [目录], seconds}。
+    返回 {processes_visible, pids: {目录: [进程号]}}; 看不到进程表 / 到时限 = processes_visible False。目录不在盘 = 没有进程在用。"""
+    forms = {path: sorted({path, os.path.realpath(path)}) for path in spec["paths"]}
+    prefixes = sorted({f for root in spec["roots"] for f in (root, os.path.realpath(root))} | {f for both in forms.values() for f in both})
+    prefixes = [p for p in prefixes if not any(p != other and is_within(p, other) for other in prefixes)]
+    processes = process_paths(prefixes, time.monotonic() + float(spec["seconds"]))
+    ci = _is_case_insensitive()
+    return {"processes_visible": processes is not None, "pids": {p: path_in_use(processes or [], both, ci) for p, both in forms.items()}}
+
+
 def _scratch_item(fd: int, name: str, root_dev: int, deadline: float) -> dict[str, Any]:
     """一个条目的只读事实(不含归属)。读不出 = error。"""
     item: dict[str, Any] = {"type": "other", "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False,
@@ -1612,7 +1628,8 @@ def _scratch_item(fd: int, name: str, root_dev: int, deadline: float) -> dict[st
 
 def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
     """只读列举。spec = {roots: [{root, descend: [相对目录], skip: [相对目录]}], only_keys: [短键] | None, seconds}。
-    descend = 其下另有已声明 run 的目录(不当一个条目, 往下一层列); skip = 另一个声明根。时限内没列完 = complete False。"""
+    descend = 其下另有已声明 run 的目录(不当一个条目, 往下一层列); skip = 另一个声明根。时限内没列完 = complete False。
+    only_keys 点名时只遍历点到的条目; names 始终是全部条目的相对路径(只列名字, 供治理根侧分清引用指的是哪一个)。"""
     ci = _is_case_insensitive()
     deadline = time.monotonic() + float(spec["seconds"])
     only = set(spec["only_keys"]) if spec.get("only_keys") is not None else None
@@ -1624,7 +1641,8 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
     mounts = _mount_points()
     for want, real in zip(spec["roots"], reals):
         root = want["root"]
-        entry: dict[str, Any] = {"root": root, "real": real, "present": os.path.isdir(root), "dev": 0, "ino": 0, "items": [], "error": None}
+        entry: dict[str, Any] = {"root": root, "real": real, "present": os.path.isdir(root), "dev": 0, "ino": 0, "items": [], "names": [],
+                                 "error": None}
         out["roots"].append(entry)
         if canonical_problem(root):
             entry["error"] = canonical_problem(root)
@@ -1647,6 +1665,7 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
                     finally:
                         os.close(inner)
                     continue
+                entry["names"].append(rel)
                 if only is not None and scratch_key(root, rel) not in only:
                     continue
                 if time.monotonic() > deadline:
@@ -1891,7 +1910,7 @@ def _scratch_cli(args: argparse.Namespace) -> int:
     if args.command == "scratch-delete":
         count = scratch_delete(spec, emit_and_wait)
     else:
-        emit(scratch_scan(spec) if args.command == "scratch-scan" else scratch_inspect(spec))
+        emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage}[args.command](spec))
         count = 1
     emit({"done": count})
     return EXIT_ALLOW
@@ -1986,6 +2005,7 @@ def _parser() -> argparse.ArgumentParser:
     cmp_.add_argument("after")
     for name, text in (("scratch-scan", "AIPOS-F331: list temporary directories under declared roots (read-only)"),
                        ("scratch-inspect", "AIPOS-F331: look up referenced files and git state inside listed items (read-only)"),
+                       ("scratch-usage", "AIPOS-F332: tell which processes use the given directories, without walking them (read-only)"),
                        ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items")):
         scratch = sub.add_parser(name, help=text + "; the plan is JSON on stdin, sent by the product")
         scratch.add_argument("--expect-fingerprint", required=True)
@@ -2102,7 +2122,7 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"ERROR [HOST_IO_FAILED] {type(exc).__name__}: {exc}", file=sys.stderr)
             return EXIT_ERROR
-    if args.command in ("scratch-scan", "scratch-inspect", "scratch-delete"):  # AIPOS-F331
+    if args.command in ("scratch-scan", "scratch-inspect", "scratch-usage", "scratch-delete"):  # AIPOS-F331
         problem = _own_fingerprint_problem(args.expect_fingerprint)
         if problem:
             print(f"DENY {problem}")

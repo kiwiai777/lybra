@@ -67,7 +67,7 @@ class ValidationRootError(ValueError):
 def entry_key_table() -> dict[str, tuple[str, ...]]:
     """AIPOS-F214 件⑤(F208 P2-4): project.json validation_roots 条目键表唯一读取口——config.schema project_json.validation_roots.schema
     declarations.entry_schema / run_entry_schema / run_optional_keys / simulator_entry_schema 与 hosts.entry_schema 投影(原手写常量
-    ENTRY_KEYS / RUN_KEYS / RUN_OPTIONAL_KEYS / SIM_KEYS / HOST_ENTRY_KEYS 退役)。返回 {entry, run, run_optional, simulator, host};
+    ENTRY_KEYS / RUN_KEYS / RUN_OPTIONAL_KEYS / SIM_KEYS / HOST_ENTRY_KEYS 退役)。返回 {entry, run, run_optional, simulator, host, finish_basis};
     run = run_entry_schema 键去掉可选键。缺 / 形不合(非对象 / 空 / 可选键不在 run_entry_schema)= SchemaLoadError。"""
     from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
 
@@ -76,14 +76,15 @@ def entry_key_table() -> dict[str, tuple[str, ...]]:
               .get("schema") or {}).get("validation_roots") or {}).get("schema")) or {}
     decl, hosts = spec.get("declarations") or {}, spec.get("hosts") or {}
     tables = {"entry": decl.get("entry_schema"), "run_all": decl.get("run_entry_schema"), "simulator": decl.get("simulator_entry_schema"),
-              "host": hosts.get("entry_schema")}
+              "host": hosts.get("entry_schema"), "finish_basis": decl.get("finish_basis_entry_schema")}
     bad = [k for k, v in tables.items() if not isinstance(v, dict) or not v]
     optional = decl.get("run_optional_keys")
     if bad or not isinstance(optional, list) or not set(optional) <= set(tables["run_all"] or {}):
         raise SchemaLoadError(f"{where} 条目键表未声明齐({bad or 'run_optional_keys 须为 run_entry_schema 键的子集'}, AIPOS-F214 件⑤)")
     run_optional = tuple(str(k) for k in optional)
     return {"entry": tuple(tables["entry"]), "run": tuple(k for k in tables["run_all"] if k not in run_optional),
-            "run_optional": run_optional, "simulator": tuple(tables["simulator"]), "host": tuple(tables["host"])}
+            "run_optional": run_optional, "simulator": tuple(tables["simulator"]), "host": tuple(tables["host"]),
+            "finish_basis": tuple(tables["finish_basis"])}
 
 
 def write_actions() -> tuple[str, ...]:
@@ -284,6 +285,10 @@ def project_validation_roots(governance_root: str | Path, *, project: dict[str, 
                 raise _err("VR_DECLARATION_INVALID", f"{rat}.candidate 须为 40 位 sha")
             if "helper_sha256" in run and not (isinstance(run["helper_sha256"], str) and _SHA256_RE.match(run["helper_sha256"])):
                 raise _err("VR_DECLARATION_INVALID", f"{rat}.helper_sha256 须为 64 位小写 hex(本 run 固定 helper 摘要; 旧 run 缺键)")
+            basis = run.get("finish_basis")
+            if basis is not None and (not isinstance(basis, dict) or set(basis) != set(keys_table["finish_basis"]) or run["finished_at"] is None
+                                      or any(v is not None and (not isinstance(v, str) or not v.strip() or "\n" in v) for v in basis.values())):
+                raise _err("VR_DECLARATION_INVALID", f"{rat}.finish_basis 键须恰为 {list(keys_table['finish_basis'])}, 值为单行串或 null, 且只出现在已收口的 run")
             _parse_iso(run["started_at"], f"{rat}.started_at")
             if run["finished_at"] is not None:
                 _parse_iso(run["finished_at"], f"{rat}.finished_at")
@@ -686,6 +691,67 @@ def authorized_owner_ref(governance_root: Path, host: str, given: Any, notes: li
     return ref
 
 
+def _finished_run(entries: list[dict[str, Any]], entry: dict[str, Any], run: dict[str, Any], *, evidence_path: str, actor: str, now: datetime,
+                  basis: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """一条活动 run 收口后的样子(逐项 run-finish / 批量 / 结案自动收口同一实现, 含专用模拟器证据核对; 不写盘)。返回 (run, notes)。
+    basis = 收口依据(finish_basis, AIPOS-F332); 逐项人工收口不给 = 缺键。证据不合 = ValidationRootError。"""
+    run_id, notes = run["run_id"], []
+    sim = run.get("simulator")
+    if sim and not evidence_path:
+        raise _err("VR_SIM_EVIDENCE_REJECTED", f"run {run_id} 绑定了专用模拟器 {sim['name']}({sim['udid']}), 收口须带 --sim-evidence "
+                                               f"<目标主机 {run_directory(entry, run_id)}/{ios_simulator_declaration()['evidence_file']} "
+                                               "在治理根所在机的副本>; 未删除 / 无证据不收口")
+    if evidence_path:
+        check = sim_evidence_check(entry, run, evidence_path, expect_udid=sim["udid"] if sim else None)
+        if not check["ok"]:
+            raise _err("VR_SIM_EVIDENCE_REJECTED", *[f"收口拒: {p}" for p in check["problems"]])
+        if not sim:
+            reused = [f"{e['id']}/{r['run_id']}" for e, r in bound_simulators(entries)
+                      if r["simulator"]["udid"].upper() == str(check["udid"]).upper()]
+            if reused:
+                raise _err("VR_SIM_INVALID", f"证据 UDID {check['udid']} 已绑定于 {reused}(不得复用他 run 的 UDID)")
+            sim = {"udid": check["udid"], "name": simulator_name(entry, run_id), "bound_at": _iso(now), "bound_by": actor}
+            notes.append("本 run 未经 sim-bind: 收口按证据补记专用模拟器(运行中写判定未按 UDID 放行过)")
+        sim = {**sim, "verified_at": _iso(now), "verified_by": actor, "evidence_sha256": check["sha256"]}
+        notes.append(f"专用模拟器证据核对通过: 只多出并只删除 {sim['udid']}" + (f"; 系统服务副作用 {check['service']}" if check["service"] else ""))
+    return {**run, "finished_at": _iso(now), "finished_by": actor, **({"simulator": sim} if sim else {}),
+            **({"finish_basis": basis} if basis else {})}, notes
+
+
+def finish_runs(governance_root: str | Path, picks: list[dict[str, Any]], *, actor: str, basis: dict[str, Any], dry_run: bool,
+                lock_seconds: float | None = None) -> dict[str, Any]:
+    """AIPOS-F332: 一次收口多条 run 的唯一写入口(批量与结案自动收口同用; 只写一次 project.json, 不删文件)。picks = [{entry, run, evidence}]
+    (evidence = 专用模拟器证据路径 | None)。锁内按盘上现状逐条再认: 声明或 run 与 picks 所见不同(已被别人收口 / 改动)= 只跳过该条。
+    返回 update_project_json 结果 + {finished: [picks 项], skipped: [(picks 项, 盘上 run | None, 原因 | None)]}。"""
+    from tools.aipos_cli.workspace_config import update_project_json
+
+    gov = Path(governance_root).expanduser().resolve()
+    actor, now = _single_line(actor, "--actor"), _now()
+    finished: list[dict[str, Any]] = []
+    skipped: list[tuple[dict[str, Any], dict[str, Any] | None, str | None]] = []
+
+    def mutate(data: dict[str, Any]) -> None:
+        entries = project_validation_roots(gov, project=data)
+        by_id = {e["id"]: e for e in entries}
+        for pick in picks:
+            entry = by_id.get(pick["entry"]["id"])
+            index = next((i for i, r in enumerate(entry["runs"]) if r["run_id"] == pick["run"]["run_id"]), None) if entry else None
+            run = entry["runs"][index] if index is not None else None
+            if run != pick["run"] or any(entry[k] != pick["entry"][k] for k in ("host", "host_fingerprint", "base", "task_id")):
+                skipped.append((pick, run, None))
+                continue
+            try:
+                entry["runs"][index], _notes = _finished_run(entries, entry, run, evidence_path=str(pick.get("evidence") or ""), actor=actor,
+                                                             now=now, basis=basis)
+            except ValidationRootError as exc:
+                skipped.append((pick, run, str(exc)))
+                continue
+            finished.append(pick)
+
+    outcome = update_project_json(gov, mutate, verify=project_validation_roots, dry_run=dry_run, lock_seconds=lock_seconds)
+    return {**outcome, "finished": finished, "skipped": skipped}
+
+
 def apply_validation_root_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, **kw: Any) -> dict[str, Any]:
     """declare / revoke / run-start / run-finish 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。
     返回 update_project_json 结果 + {action, entry(写后条目), run, notes}。不合 = ValidationRootError(零写入)。"""
@@ -790,7 +856,8 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
             data["validation_roots"] = section
     else:
         decl_id = str(kw.get("decl_id") or "").strip()
-        entry = dict(_find(entries, decl_id))
+        before = _find(entries, decl_id)
+        entry = dict(before)
         status = declaration_status(entry, now)
         if action == "revoke":
             if status == "revoked":
@@ -877,32 +944,16 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
                 raise _err("VR_NOT_FOUND", f"声明 {decl_id} 无 run {run_id!r}")
             if run["finished_at"]:
                 raise _err("VR_STATE_CONFLICT", f"run {run_id} 已于 {run['finished_at']} 收口")
-            sim = run.get("simulator")
-            evidence_path = str(kw.get("sim_evidence") or "").strip()
-            if sim and not evidence_path:
-                raise _err("VR_SIM_EVIDENCE_REJECTED", f"run {run_id} 绑定了专用模拟器 {sim['name']}({sim['udid']}), 收口须带 --sim-evidence "
-                                                       f"<目标主机 {run_directory(entry, run_id)}/{ios_simulator_declaration()['evidence_file']} "
-                                                       "在治理根所在机的副本>; 未删除 / 无证据不收口")
-            if evidence_path:
-                check = sim_evidence_check(entry, run, evidence_path, expect_udid=sim["udid"] if sim else None)
-                if not check["ok"]:
-                    raise _err("VR_SIM_EVIDENCE_REJECTED", *[f"收口拒: {p}" for p in check["problems"]])
-                if not sim:
-                    reused = [f"{e['id']}/{r['run_id']}" for e, r in bound_simulators(entries)
-                              if r["simulator"]["udid"].upper() == str(check["udid"]).upper()]
-                    if reused:
-                        raise _err("VR_SIM_INVALID", f"证据 UDID {check['udid']} 已绑定于 {reused}(不得复用他 run 的 UDID)")
-                    sim = {"udid": check["udid"], "name": simulator_name(entry, run_id), "bound_at": _iso(now), "bound_by": actor}
-                    notes.append("本 run 未经 sim-bind: 收口按证据补记专用模拟器(运行中写判定未按 UDID 放行过)")
-                sim = {**sim, "verified_at": _iso(now), "verified_by": actor, "evidence_sha256": check["sha256"]}
-                notes.append(f"专用模拟器证据核对通过: 只多出并只删除 {sim['udid']}" + (f"; 系统服务副作用 {check['service']}" if check["service"] else ""))
-            run = {**run, "finished_at": _iso(now), "finished_by": actor, **({"simulator": sim} if sim else {})}
+            run, finish_notes = _finished_run(entries, entry, run, evidence_path=str(kw.get("sim_evidence") or "").strip(), actor=actor, now=now)
+            notes += finish_notes
             entry["runs"] = [run if r["run_id"] == run_id else r for r in entry["runs"]]
             result = {"entry": entry, "run": run}
             notes.append(f"run {run_id} 收口后其目录一律拒写(RUN_NOT_ACTIVE)")
 
         def mutate(data: dict[str, Any]) -> None:
             section = data.get("validation_roots") or {"declarations": []}
+            if before not in section["declarations"]:  # AIPOS-F332: 读出之后、拿到锁之前被别人改过 = 不覆盖别人的写入
+                raise _err("VR_STATE_CONFLICT", f"声明 {decl_id} 刚被另一处写入改动, 本次未写; 重跑本命令即按最新内容处理")
             section["declarations"] = [entry if isinstance(e, dict) and e.get("id") == decl_id else e for e in section["declarations"]]
             data["validation_roots"] = section
 

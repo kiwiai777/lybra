@@ -1911,6 +1911,23 @@ def _validation_root_cli(args: argparse.Namespace, home: Path | None) -> int:
             print(f"FETCH_OK copy_dir={got['copy_dir']}")
         return codes["ok"]
     action = args.vr_command
+    if action == "run-finish":  # AIPOS-F332 件②: --batch = 存量批量收口(唯一实现 validation_run_finish); 不带 = 原有逐项用法
+        from tools.aipos_cli import validation_run_finish as vf
+
+        try:
+            batch_only = args.host or args.task_id or args.pick or args.owner_ref or args.digest
+            if batch_only if not args.batch else (args.decl_id or args.run_id or args.sim_evidence):
+                raise vf.FinishRefused("mixed_arguments")
+            if not args.batch and not (args.decl_id and args.run_id):
+                raise vf.FinishRefused("single_arguments")
+            batch = vf.run_batch_cli(args, target) if args.batch else None
+        except (vf.FinishRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError) as exc:
+            print(vf.text("refused", error=str(exc)), file=sys.stderr)
+            usage = isinstance(exc, vf.FinishRefused) and exc.code in ("mixed_arguments", "single_arguments")
+            return codes["usage"] if usage else codes["refused"]
+        if batch is not None:
+            return _project_json_two_phase_emit("validation-root run-finish", target, batch["outcome"], actor=args.actor,
+                                                json_out=bool(args.json), extra=batch["extra"], details=batch["details"])
     try:
         outcome = vr.apply_validation_root_change(
             root, action, dry_run=not args.confirm, actor=args.actor, host=getattr(args, "host", None), base=getattr(args, "base", None),
@@ -3494,10 +3511,18 @@ def build_parser() -> argparse.ArgumentParser:
     vr_runstart.add_argument("--candidate", required=True, help="Fixed dev candidate: full 40-hex commit sha in the card's product repo (AIPOS-F205: an environment card bound via validation_source_task / validation_candidate = the source card's product repo, and it must equal the card's validation_candidate)")
     vr_runstart.add_argument("--host-fingerprint", default=None, help="Optional cross-check against the declared host fingerprint")
     _project_json_two_phase_flags(vr_runstart, "validation-root run-start")
-    vr_runfinish = project_vr_sub.add_parser("run-finish", help="Close a run (its directory is refused afterwards)")
+    vr_runfinish = project_vr_sub.add_parser("run-finish", help="Close a run (its directory is refused afterwards); --batch closes many at once")
     _vr_common(vr_runfinish)
-    vr_runfinish.add_argument("--id", dest="decl_id", required=True, help="Declaration id")
-    vr_runfinish.add_argument("--run-id", required=True, help="Run id to close")
+    vr_runfinish.add_argument("--id", dest="decl_id", default=None, help="Declaration id (one run: give --id and --run-id)")
+    vr_runfinish.add_argument("--run-id", default=None, help="Run id to close")
+    vr_runfinish.add_argument("--batch", action="store_true", help="AIPOS-F332: preview every open run in scope as closable / not closable with the "
+                              "reason, then close the closable ones with --confirm --digest (one project.json write, one commit; no file is deleted)")
+    vr_runfinish.add_argument("--host", action="append", default=None, help="Batch: only runs on this host (repeatable); other hosts are not contacted")
+    vr_runfinish.add_argument("--task-id", action="append", default=None, help="Batch: only runs of this card; wildcards allowed, e.g. 'DEMO-*' (repeatable)")
+    vr_runfinish.add_argument("--pick", action="append", default=None, metavar="DECLARATION/RUN", help="Batch: only this run, as listed by the preview "
+                              "(repeatable); the only way to close a run whose card is not in the queue")
+    vr_runfinish.add_argument("--owner-ref", default=None, help="Batch: the Owner's approval reference for --pick runs whose card is not in the queue")
+    vr_runfinish.add_argument("--digest", default=None, help="Batch: digest printed by the preview; required with --confirm")
     vr_runfinish.add_argument("--sim-evidence", default=None, help="AIPOS-F194: local copy of the run's .lybra-vr/simulator.json (required when the "
                                                                    "run has a bound simulator; checks only that one was created and deleted)")
     _project_json_two_phase_flags(vr_runfinish, "validation-root run-finish")

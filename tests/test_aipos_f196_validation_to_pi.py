@@ -93,7 +93,8 @@ def _fake_bin(tmp: Path, mp: pytest.MonkeyPatch) -> Path:
     bindir = tmp / "fakebin"
     bindir.mkdir()
     log = tmp / "fake-ssh.log"
-    (bindir / "ssh").write_text('#!/bin/sh\nalias="$1"; shift\nprintf \'%s\\t%s\\n\' "$alias" "$*" >> "$FAKE_SSH_LOG"\nexec sh -c "$*"\n',
+    # AIPOS-F332: 结案自动收口经 enroll_deliver.ssh_argv(`ssh -- <别名> <命令>`)问主机, 假 ssh 同真 ssh 一样认 `--`
+    (bindir / "ssh").write_text('#!/bin/sh\n[ "$1" = "--" ] && shift\nalias="$1"; shift\nprintf \'%s\\t%s\\n\' "$alias" "$*" >> "$FAKE_SSH_LOG"\nexec sh -c "$*"\n',
                                 encoding="utf-8")
     (bindir / "lybra").write_text(f'#!/bin/sh\nPYTHONPATH="{REPO_ROOT}" exec "{sys.executable}" -m tools.aipos_cli "$@"\n', encoding="utf-8")
     for name in ("ssh", "lybra"):

@@ -356,6 +356,7 @@ lybra project scratch set-retention --workspace-root <治理根> --days <保留�
 ```
 
 - 看另一台主机: list / clean 加 `--host <主机>`(只认本项目已声明的主机, 经 ssh)。register / keep / release / set-retention 缺省预演, 加 `--confirm` 写入。
+- `clean --path` 只扫点到的目录, 不用等全量清单; 判定与全量相同。
 - 归属由卡草稿目录与验证根声明推导, 目录里的 `.lybra-scratch.json` 只供辨认。「保留」与「读不出」没有强删开关; 清单不完整时给不出摘要, 不能删。
 - 卡文、交回、裁决等文本引用到个别文件 = 只留那几个文件; 引用整个目录或指不到具体文件 = 整目录保留。写证据引用时写到具体文件。
 - 结案 / 撤回 / 撤换后, 本机到期且带标记的卡草稿自动清理; 他机、验证根、手工登记与没有标记的旧目录从不自动删, 到期后看清单再确认。
@@ -571,6 +572,15 @@ lybra loop --task-id <卡ID> --workspace-root <治理根>
 ```
    loop 自动拉起 pi(开工提示含本卡验证根节与经 ssh 的命令); 交回 → 派审 → 审计 pi → 裁决绑候选 → finalize(无合入)→ 结案。
    收口: 验证结束 `validation-root run-finish`(绑定了模拟器带 `--sim-evidence`)。
+   卡结案 / 撤回 / 撤换时, 该卡与其审计轮的运行自动收口(AIPOS-F332): 目录没有进程在用、没有未删除的模拟器才收; 收不了的留着并在结案输出与记录里写原因。
+   历史存量一次处理(只改登记, 不删文件; 项目有几位顾问时用 `--task-id` / `--host` 只看自己的):
+
+   ```bash
+   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <你的顾问实例> --task-id <卡ID> --host <主机>   # 预演: 可收口 / 不可收口各多少、为什么
+   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <你的顾问实例> --task-id <卡ID> --host <主机> --confirm --digest <预演摘要>   # 筛选参数与预演相同; 一次写入, 预演后有变化的只跳过那一项
+   ```
+
+   `--task-id`(可用通配, 如 `'DEMO-*'`)与 `--host` 都可省可重复。不带 `--host` 会联系每台有可收口运行的主机。查不到卡的运行须 `--pick <声明ID>/<run-id>` 逐项点名并附 `--owner-ref <Owner依据>`。
    **候选源码送达(AIPOS-F197)**: run-start 输出与开工稿(章程验证根节同源)在目录链初始化之后给「② 候选源码送达」两条命令——
    送达 = 在治理根所在机 `git -C <候选所在仓> archive --prefix=src/ <候选> | ssh <别名> 'tar -x -C <run 目录>'`(只送已提交的候选树;
    pi 在目标主机本机时为本机 `| tar -x -C <run 目录>` 形); 核对 = helper `src-verify`(目标主机按 git 规则算 `<run 目录>/src` 的 tree 指纹,
