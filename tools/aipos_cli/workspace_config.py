@@ -1884,7 +1884,8 @@ def update_project_json(
     path = project_json_path(project_root)
     if not path.is_file():
         raise FileNotFoundError(f"{path} 不存在(项目未建; 先 lybra project new)")
-    with open(path, "r+", encoding="utf-8") as handle, exclusive_flock(handle, seconds=lock_seconds):  # AIPOS-F135: 锁唯一实现
+    with open(path, "r+", encoding="utf-8") as handle, (  # AIPOS-F332: 给了等锁上限才限时
+            exclusive_flock(handle) if lock_seconds is None else exclusive_flock(handle, seconds=lock_seconds)):  # AIPOS-F135: 锁唯一实现
         original = handle.read()
         data = json.loads(original)
         if not isinstance(data, dict):

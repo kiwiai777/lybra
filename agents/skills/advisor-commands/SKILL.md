@@ -576,11 +576,11 @@ lybra loop --task-id <卡ID> --workspace-root <治理根>
    历史存量一次处理(只改登记, 不删文件; 项目有几位顾问时用 `--task-id` / `--host` 只看自己的):
 
    ```bash
-   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <顾问实例> [--task-id '<卡号前缀>-*'] [--host <主机>]   # 预演: 可收口 / 不可收口各多少、为什么
-   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <顾问实例> <同样的筛选> --confirm --digest <预演摘要>   # 一次写入; 预演后有变化的只跳过那一项
+   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <你的顾问实例> --task-id <卡ID> --host <主机>   # 预演: 可收口 / 不可收口各多少、为什么
+   lybra project validation-root run-finish --batch --workspace-root <治理根> --actor <你的顾问实例> --task-id <卡ID> --host <主机> --confirm --digest <预演摘要>   # 筛选参数与预演相同; 一次写入, 预演后有变化的只跳过那一项
    ```
 
-   不带 `--host` 会联系每台有可收口运行的主机。查不到卡的运行须 `--pick <声明ID>/<run-id>` 逐项点名并附 `--owner-ref <Owner依据>`。
+   `--task-id`(可用通配, 如 `'DEMO-*'`)与 `--host` 都可省可重复。不带 `--host` 会联系每台有可收口运行的主机。查不到卡的运行须 `--pick <声明ID>/<run-id>` 逐项点名并附 `--owner-ref <Owner依据>`。
    **候选源码送达(AIPOS-F197)**: run-start 输出与开工稿(章程验证根节同源)在目录链初始化之后给「② 候选源码送达」两条命令——
    送达 = 在治理根所在机 `git -C <候选所在仓> archive --prefix=src/ <候选> | ssh <别名> 'tar -x -C <run 目录>'`(只送已提交的候选树;
    pi 在目标主机本机时为本机 `| tar -x -C <run 目录>` 形); 核对 = helper `src-verify`(目标主机按 git 规则算 `<run 目录>/src` 的 tree 指纹,

@@ -16,9 +16,7 @@ import base64
 import fnmatch
 import hashlib
 import json
-import os
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -39,15 +37,11 @@ _TOKEN_PREFIX = "sc1"
 _KEY_BYTES, _HASH_BYTES = 6, 9
 _SUB_LIMIT = 200
 
-#: ssh 送入的引导段: 只核对收到的 helper 原文摘要, 对得上才执行(对不上 = 拒, 什么也不做)
-_BOOT = ("import sys,hashlib\n"
-         "n,h=int(sys.argv[1]),sys.argv[2]\n"
-         "b=sys.stdin.buffer.read(n)\n"
-         "if hashlib.sha256(b).hexdigest()!=h:\n"
-         " print('DENY [SCRATCH_HELPER_DIGEST] helper received by this host does not match the pinned digest');sys.exit(3)\n"
-         "sys.argv=['lybra-helper']+sys.argv[3:]\n"
-         "g={'__name__':'__main__','__file__':'lybra-helper'}\n"
-         "exec(compile(b,'lybra-helper','exec'),g)\n")
+#: ssh 送入的引导段(一行): 只核对收到的 helper 原文摘要, 对得上才执行(对不上 = 拒, 什么也不做)
+_BOOT = ("import sys,hashlib;n,h=int(sys.argv[1]),sys.argv[2];b=sys.stdin.buffer.read(n);"
+         "hashlib.sha256(b).hexdigest()==h or "
+         "sys.exit('DENY [SCRATCH_HELPER_DIGEST] helper received by this host does not match the pinned digest');"
+         "sys.argv=['lybra-helper']+sys.argv[3:];g={'__name__':'__main__','__file__':'lybra-helper'};exec(compile(b,'lybra-helper','exec'),g)")
 
 
 class ScratchRefused(ValueError):
@@ -361,7 +355,8 @@ _READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "us
 
 
 def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float = 60.0) -> dict[str, Any]:
-    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒, 到时连同它拉起的子进程一起停掉。scan / inspect / usage 返回其结果; delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
+    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒, 到时即停。scan / inspect / usage 返回其结果;
+    delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
     if scope["local"]:
         if op == "delete":
             helper.scratch_delete(spec, on_row)
@@ -377,7 +372,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
     finished = False
     failure: BaseException | None = None
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as exc:
         raise ScratchRefused("remote_failed", host=scope["host"], error=f"{type(exc).__name__}: {exc}") from exc
     errors: list[bytes] = []
@@ -386,15 +381,9 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
     limit = float(spec["seconds"]) + grace
     expired = threading.Event()
 
-    def stop() -> None:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            return  # 已经自己结束
-
     def expire() -> None:
         expired.set()
-        stop()
+        proc.kill()
 
     watchdog = threading.Timer(limit, expire)
     watchdog.start()
@@ -428,7 +417,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
         try:
             proc.wait(timeout=min(30.0, limit))
         except subprocess.TimeoutExpired:
-            stop()
+            proc.kill()
             proc.wait()
         drain.join(timeout=min(5.0, limit))
     stderr_lines = [ln for ln in b"".join(errors).decode("utf-8", "replace").splitlines() if ln.strip()]

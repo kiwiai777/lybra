@@ -24,8 +24,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
+import test_aipos_f187_kickoff_worktree_cleanup as f187  # noqa: E402
 from test_aipos_f184_queue_landing_supersede import DRIVER as Q_DRIVER, _card as _q_card, _commit_all, _head_files, rig as qrig  # noqa: E402,F401
 from test_aipos_f187_kickoff_worktree_cleanup import _cli, _git, _q_claim, _show, _write  # noqa: E402
+from test_aipos_f90_loop_one_stage import rig as lrig  # noqa: E402,F401
 from test_aipos_f331_scratch_lifecycle import NOW, OLD, Box, box, ssh  # noqa: E402,F401
 from tools.aipos_cli import scratch_lifecycle as sl  # noqa: E402
 from tools.aipos_cli import validation_root as vr  # noqa: E402
@@ -99,7 +101,7 @@ def _with_origin(box: Box) -> None:
 
 @pytest.mark.parametrize("path", ["withdraw", "supersede", "conclude", "close"])
 def test_item1_every_terminal_path_finishes_runs(qrig, tmp_path, path):
-    """撤回 / 撤换 / 顾问复核结案走真实命令; close 走共用入口(完整 close 链在 F187 / F209 靶场)。卡与审计轮一并收口, 别的卡不动。"""
+    """撤回 / 撤换 / 顾问复核结案走真实命令; close 走共用入口(完整 close 链见下一条)。卡与审计轮一并收口, 别的卡不动。"""
     from tools.aipos_cli.worktree_cleanup import cleanup_after
 
     repo, gov, base = qrig["repo"], qrig["gov"], tmp_path / "vr"
@@ -138,6 +140,25 @@ def test_item1_every_terminal_path_finishes_runs(qrig, tmp_path, path):
     assert "随卡收口 3 次" in out
     assert _git(repo, "status", "--porcelain", "--", str(gov / "project.json"), str(record)) == "", "登记与记录已落账"
     assert (base / "PROJ-T1" / "run-1" / "out.log").is_file(), "收口不删文件"
+
+
+def test_item1_real_loop_close_finishes_card_and_audit_runs(lrig, tmp_path):
+    """真实 loop 从认领跑到结案: 卡与派生审计卡的运行都已收口, 登记随该卡落账并已推送。"""
+    from tools.aipos_cli.loop_driver import run_loop
+
+    f187._lybra_shape(lrig, tmp_path)
+    gov, base = lrig.gov, tmp_path / "vr"
+    names = {f"{_declare(gov, base, f187.TASK, ['run-1'])}/run-1", f"{_declare(gov, base, f187.AUDIT, ['run-1'], role_class='auditor')}/run-1"}
+    _git(gov, "add", "--", "project.json")
+    _git(gov, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "runs")
+    _git(gov, "push", "-q", "origin", "HEAD")
+    res = run_loop(f187.TASK, gov, actor=f187.DRIVER, policy_id=f187.POLICY, watch=f187._kickoff_watch(lrig, {}), interval=0.05, max_wait=5, max_steps=30)
+    assert res.outcome == "completed" and _open(gov) == set()
+    assert {_run(gov, n)["finish_basis"]["trigger"] for n in names} == {"close"}
+    log = _git(gov, "log", "--format=%s", "--", "project.json").splitlines()
+    _show(f"[件① 真实结案] project.json 提交: {log}")
+    assert log[0].startswith("chore(governance): 验证运行随卡收口") and _git(gov, "status", "--porcelain", "--", "project.json") == ""
+    assert _git(gov, "rev-list", "--count", "@{u}..HEAD") == "0", "自动收口的提交已随该卡落账推送"
 
 
 def test_item1_runs_before_scratch_auto_clean(qrig, tmp_path, monkeypatch):
@@ -244,7 +265,7 @@ def test_item1_remote_run_finishes_over_ssh(box, ssh):
 def test_item1_hanging_host_is_cut_at_the_time_limit(box, monkeypatch):
     """主机连上不回话: 到时限即放弃, 保持未收口, 不留下子进程。"""
     pidfile = box.tmp / "hang.pid"
-    _write(box.tmp / "bin" / "ssh", f"#!/bin/sh\necho $$ > '{pidfile}'\nsleep 300 &\nwait\n")
+    _write(box.tmp / "bin" / "ssh", f"#!/bin/sh\necho $$ > '{pidfile}'\nexec sleep 300\n")
     (box.tmp / "bin" / "ssh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{box.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}")
     real = vf.declaration()
@@ -257,7 +278,7 @@ def test_item1_hanging_host_is_cut_at_the_time_limit(box, monkeypatch):
     _show(f"[件① 主机卡住] 时限 2 秒, 实际 {took:.1f} 秒")
     assert code == "host_unreachable" and took < 15
     with pytest.raises(ProcessLookupError):
-        os.killpg(int(pidfile.read_text()), 0)
+        os.kill(int(pidfile.read_text()), 0)
 
 
 def _sim_evidence(run_dir: Path, *, deleted: bool) -> dict:
