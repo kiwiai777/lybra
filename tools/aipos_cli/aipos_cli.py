@@ -2460,6 +2460,24 @@ def _emit_board_deprecation_notice(args: argparse.Namespace, prog: str) -> bool:
     return True
 
 
+def _attach_help_notes(parser: argparse.ArgumentParser) -> None:
+    """AIPOS-F335: 把 verbs.schema cli_help_notes 的使用说明挂到对应子命令 --help 的末尾。键对不上任何子命令 = SchemaLoadError。"""
+    from tools.aipos_cli.i18n import resolve_language, texts
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    where = "verbs.schema.json cli_help_notes.notes"
+    notes = texts((load_schema("verbs", code_repo_schema_root()).get("cli_help_notes") or {}).get("notes"), resolve_language(), where=where)
+    for path, note in notes.items():
+        target: argparse.ArgumentParser | None = parser
+        for name in path.split():
+            subs = next((a for a in target._actions if isinstance(a, argparse._SubParsersAction)), None)  # noqa: SLF001
+            target = subs.choices.get(name) if subs is not None else None
+            if target is None:
+                raise SchemaLoadError(f"{where}: 没有子命令 {path!r}")
+        target.formatter_class = argparse.RawDescriptionHelpFormatter
+        target.epilog = str(note).replace("%", "%%")
+
+
 def build_parser() -> argparse.ArgumentParser:
     from tools.aipos_cli.machine_zone import add_lane_argument  # AIPOS-F133 件②: --lane 声明 verbs.schema lane_view
     from tools.aipos_cli.machine_zone import add_owner_view_argument  # AIPOS-F156 件②: --actor 归属视角(lane_view.owner_view)
@@ -4959,6 +4977,7 @@ def build_parser() -> argparse.ArgumentParser:
     _mirror_subparser(brief_parser, _overview_brief_sub)
     _overview_brief_sub.set_defaults(command="brief")
 
+    _attach_help_notes(parser)
     return parser
 
 

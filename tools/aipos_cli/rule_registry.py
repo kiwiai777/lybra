@@ -5,10 +5,8 @@
 """
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-ACTIVE, RETIRE_CANDIDATE = "active", "retire_candidate"
 _WHERE = "roles.schema.json rule_registry"
 
 
@@ -35,11 +33,6 @@ def rule_registry() -> dict[str, Any]:
     return decl
 
 
-def rule_status(rule: dict[str, Any]) -> str:
-    """Owner 裁定的红线类恒为 active; 其余要同时写得出事故和执行代码, 否则 = retire_candidate(由登记推出, 不另写)。"""
-    return ACTIVE if rule.get("category") or (rule["enforced_by"] and rule["incident"]) else RETIRE_CANDIDATE
-
-
 def charter_rules(role_class: str) -> list[dict[str, Any]]:
     """本角色类章程要写出的规则(按登记顺序)。"""
     return [r for r in rule_registry()["rules"] if role_class in r["charter_roles"]]
@@ -57,20 +50,6 @@ def render_red_lines(role_class: str, lang: str | None = None) -> str:
         raise SchemaLoadError(f"{_WHERE}: 角色类 {role_class} 的章程缺必备红线 {missing}")
     table = texts(decl["texts"], lang, where=f"{_WHERE}.texts")
     return "\n".join(f"{n}. {table[r['id']]}" for n, r in enumerate(rules, 1))
-
-
-def enforcement_problems(repo_root: Path) -> list[str]:
-    """登记所指的代码与测试是否真在(`文件:名字` / `文件::测试名`)。"""
-    problems: list[str] = []
-    for rule in rule_registry()["rules"]:
-        for ref in [*rule["enforced_by"], *rule["tests"]]:
-            path, _sep, name = str(ref).replace("::", ":").partition(":")
-            file = Path(repo_root) / path
-            if not name or not file.is_file() or name not in file.read_text(encoding="utf-8"):
-                problems.append(f"{rule['id']}: {ref}")
-        if rule["enforced_by"] and not rule["tests"]:
-            problems.append(f"{rule['id']}: 有执行代码而无测试")
-    return problems
 
 
 # AIPOS-316: Guard against direct invocation

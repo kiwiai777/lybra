@@ -1773,14 +1773,8 @@ def _skeleton_frontmatter(contract: list[dict[str, Any]]) -> str:
     return render_frontmatter_block({str(e["key"]): _placeholder(e) for e in contract}, keys) + "\n"
 
 
-def _requirement_section(ids: list[str] | None) -> str:
-    from tools.aipos_cli.card_requirements import skeleton_section
-
-    return skeleton_section(ids, "zh") if ids else ""
-
-
 def build_return_skeleton_markdown(task_id: str, contract: list[dict[str, Any]] | None = None,
-                                   requirement_ids: list[str] | None = None) -> str:
+                                   requirement_section: str = "") -> str:
     """Build RETURN.md skeleton with fixed section headings (AIPOS-F65A 大项①).
     
     Claim confirm 时门在声明位创建骨架, 执行体只填不选址。
@@ -1788,7 +1782,7 @@ def build_return_skeleton_markdown(task_id: str, contract: list[dict[str, Any]] 
     
     Args:
         task_id: 任务 ID
-        requirement_ids: 卡面要求编号(AIPOS-F335); 有 = 「逐条结果」节逐编号留行, 代替「验收对账」
+        requirement_section: 「逐条结果」节(AIPOS-F335, card_requirements.skeleton_section); 有 = 代替「验收对账」
         
     Returns:
         RETURN.md skeleton markdown content
@@ -1802,7 +1796,7 @@ def build_return_skeleton_markdown(task_id: str, contract: list[dict[str, Any]] 
     # AIPOS-F197 件②: contract = 调用方按卡给出的契约(只写治理根的卡 = return.governance_root 分形: outputs 产出清单); 缺 = 建树卡契约
     contract = contract if contract is not None else report_frontmatter_contract("return", branch_task_id=task_id)
     frontmatter = _skeleton_frontmatter(contract)
-    acceptance = _requirement_section(requirement_ids) or "## 验收对账\n(待填写: 对照任务卡验收项, 逐项说明完成情况)\n"
+    acceptance = requirement_section or "## 验收对账\n(待填写: 对照任务卡验收项, 逐项说明完成情况)\n"
     return frontmatter + f"""# RETURN — {task_id}
 
 ## 一句话结论
@@ -1829,7 +1823,7 @@ def build_return_skeleton_markdown(task_id: str, contract: list[dict[str, Any]] 
 
 
 def build_verdict_skeleton_markdown(audit_task_id: str, reviewed_task_id: str | None = None,
-                                   contract: list[dict[str, Any]] | None = None, requirement_ids: list[str] | None = None) -> str:
+                                   contract: list[dict[str, Any]] | None = None, requirement_section: str = "") -> str:
     """AIPOS-F89 件③c: 审计卡认领时的报告空模板(与真实报告同名同位: next_resolver.card_report_path)。
 
     frontmatter 键 = transitions artifact_ingest.verdict.required_frontmatter(verdict / commit_sha), 值为 `(待填写` 占位;
@@ -1843,7 +1837,7 @@ def build_verdict_skeleton_markdown(audit_task_id: str, reviewed_task_id: str | 
     # AIPOS-F197 件②: contract = 调用方按卡给出的契约(被审卡只写治理根 = verdict.governance_root 分形); 缺 = 建树卡契约
     frontmatter = _skeleton_frontmatter(contract if contract is not None
                                         else report_frontmatter_contract("verdict", branch_task_id=reviewed_task_id or None))
-    checks = _requirement_section(requirement_ids) or "## 逐条验收核验\n(待填写: 对照原卡验收断言逐条给出命令与输出摘录)\n"
+    checks = requirement_section or "## 逐条验收核验\n(待填写: 对照原卡验收断言逐条给出命令与输出摘录)\n"
     return frontmatter + f"""# 审计报告 — {audit_task_id}(被审 {subject})
 
 ## 一句话结论

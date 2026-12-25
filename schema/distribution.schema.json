@@ -92,7 +92,6 @@
         "include": [
           "block-and-report",
           "chunked-io",
-          "task-closure-loop",
           "write-return"
         ]
       },
@@ -120,7 +119,6 @@
           "audit-independent-evidence",
           "block-and-report",
           "chunked-io",
-          "task-closure-loop",
           "write-return"
         ]
       },
@@ -149,7 +147,6 @@
           "lybra-onboarding",
           "block-and-report",
           "card-author",
-          "task-closure-loop",
           "truth-first-drafting",
           "truth-navigator",
           "write-return"

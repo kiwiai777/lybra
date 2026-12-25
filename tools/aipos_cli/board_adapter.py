@@ -1458,13 +1458,13 @@ def _create_return_skeleton(repo_root: Path, task_id: str,
         from tools.aipos_cli.next_resolver import card_report_contract
 
         contract = card_report_contract(Path(repo_root), task_id, {**fm, "task_id": task_id})
-        from tools.aipos_cli.card_requirements import reviewed_requirement_ids
+        from tools.aipos_cli.card_requirements import reviewed_requirement_ids, skeleton_section
 
-        ids = reviewed_requirement_ids(Path(repo_root), fm, task_id=task_id)
+        section = skeleton_section(reviewed_requirement_ids(Path(repo_root), fm, task_id=task_id), "zh")
         if reviewed is not None:
-            content, record_type = build_verdict_skeleton_markdown(task_id, reviewed or None, contract, ids), "verdict_skeleton"
+            content, record_type = build_verdict_skeleton_markdown(task_id, reviewed or None, contract, section), "verdict_skeleton"
         else:
-            content, record_type = build_return_skeleton_markdown(task_id, contract, ids), "return_skeleton"
+            content, record_type = build_return_skeleton_markdown(task_id, contract, section), "return_skeleton"
         skeleton_path.parent.mkdir(parents=True, exist_ok=True)
         skeleton_path.write_text(content, encoding="utf-8")
         try:

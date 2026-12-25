@@ -165,14 +165,14 @@ def _body_template() -> dict[str, Any]:
 
 def default_draft_body(lang: str | None = None) -> str:
     """任务卡正文模板(声明 card.schema body_template)。"""
-    from tools.aipos_cli.i18n import texts
+    from tools.aipos_cli.i18n import resolve_language, texts
 
-    return str(texts(_body_template()["texts"], lang, where="card.schema.json body_template.texts")["template"])
+    return str(texts(_body_template()["texts"], lang or resolve_language(), where="card.schema.json body_template.texts")["template"])
 
 
 def card_length_notice(body: str) -> list[str]:
     """顾问所写正文超过建议长度 = 一行提醒(不拦; 机器区节不计)。"""
-    from tools.aipos_cli.i18n import texts
+    from tools.aipos_cli.i18n import resolve_language, texts
     from tools.aipos_cli.machine_zone import machine_zone_section_titles
 
     decl = _body_template()
@@ -181,7 +181,7 @@ def card_length_notice(body: str) -> list[str]:
     chars, limit = len(body.strip()), int(decl["suggested_max_chars"])
     if chars <= limit:
         return []
-    return [str(texts(decl["texts"], None, where="card.schema.json body_template.texts")["length_notice"]).format(chars=chars, limit=limit)]
+    return [str(texts(decl["texts"], resolve_language(), where="card.schema.json body_template.texts")["length_notice"]).format(chars=chars, limit=limit)]
 
 
 def load_create_payload_from_json(path: str | Path) -> tuple[dict[str, Any], str]:

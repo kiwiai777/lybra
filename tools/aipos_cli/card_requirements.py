@@ -24,9 +24,9 @@ def coverage_declaration() -> dict[str, Any]:
 
 
 def text(key: str, lang: str | None = None, **values: Any) -> str:
-    from tools.aipos_cli.i18n import texts
+    from tools.aipos_cli.i18n import resolve_language, texts
 
-    return str(texts(coverage_declaration()["texts"], lang, where=f"{_WHERE}.texts")[key]).format(**values)
+    return str(texts(coverage_declaration()["texts"], lang or resolve_language(), where=f"{_WHERE}.texts")[key]).format(**values)
 
 
 def requirement_problems(value: Any, *, lang: str | None = None) -> list[str]:
@@ -170,8 +170,8 @@ def closure_notices(governance_root: Path, task_id: str) -> list[str]:
 
 
 def skeleton_section(ids: list[str], lang: str | None = None) -> str:
-    """报告骨架里逐条待填的一节(编号后留空 = 还没说明)。"""
-    return text("skeleton_title", lang) + "\n" + "".join(f"- {rid}:\n" for rid in ids)
+    """报告骨架里逐条待填的一节(编号后留空 = 还没说明; 没有编号要求 = 空串)。"""
+    return text("skeleton_title", lang) + "\n" + "".join(f"- {rid}:\n" for rid in ids) if ids else ""
 
 
 def kickoff_rule(governance_root: Path, task_id: str, card_frontmatter: dict[str, Any], *, role: str, reviewed_card: Path | None = None,

@@ -1,31 +1,16 @@
-# agents/ — Lybra 角色资产单一源(AIPOS-C4B 大项C 目录重排)
+# agents/ — 角色说明与技能的唯一来源
 
-**设计权威**: LOOP-REDESIGN v2 §4;AIPOS-C4B 大项C。
+| 目录 | 内容 |
+|---|---|
+| `agents/roles/<role>/AGENTS.md` | 角色说明母本: 你是谁、负责什么、红线、交付物。占位由 `tools/aipos_cli/charter_render.py` 填值; 红线条文来自 `schema/roles.schema.json` 的 `rule_registry` |
+| `agents/skills/<name>/` | 技能母本, 原样分发 |
+| `agents/harness/pi/` | pi 适配物(扩展) |
 
-分发物母本分三处,按职责分离(源侧单一源):
+哪个角色装哪些, 只看 `schema/distribution.schema.json` 的 `distributions[]`。工位用 `lybra sync` 拉取, 工位里的副本是生成物, 不要改。
 
-| 目录 | 内容 | 角色相关性 |
-|---|---|---|
-| `agents/skills/<name>/` | skill 母本(角色无关内容) | 无(按 distribution.schema.json 装配清单分发) |
-| `agents/roles/<role>/` | 角色契约 AGENTS.md(宪章) | 按角色 |
-| `agents/harness/pi/` | pi harness 适配物(声明分发的扩展, 如 `_shared/extensions/go.ts`) | 按 harness |
+写这些文件时:
 
-## 装配清单(该角色装哪些 skill)
-
-单一真相 = [`schema/distribution.schema.json`](../schema/distribution.schema.json) 的
-`distributions[]`(每条目 `applies_to_roles` + skills 条目 `filter.include`)。分发器
-`tools/distribute_tools.py` 与清单构建器 `tools/distribution_manifest.py`(`build_role_manifest`)
-均只读它,按 (role, harness) 组装。roles.schema.json 不再承载装配清单(AIPOS-F83 件②
-`tool_package` 退役, 只留 `tool_package_retired` 指向说明;AIPOS-F84 件③ 删除其零调用读取函数)。
-
-## 分发
-
-- **母本 = 此处**;工位副本 = 分发落点(`_distributed/` + charter AGENTS.md),生成物不入库。
-- **版本戳** = 源 commit 短哈希,写在 `.version-{role}` 的 `version` 字段。
-- **工位拉取** = `lybra sync`(工位发起 pull,gater 被动);落点与 shim 不变。
-- 旧路径 `agents/pi/` 只留指路 README,不留双源。
-
-## 历史
-
-- 2026-08-12 AIPOS-R3:从 kiwiai-pi 迁移到 `agents/pi/`(5 TS + skills + tests)。
-- 2026-08-19 AIPOS-C4B:重排为 skills / roles / harness 三源,消"pi 混放全角色资产"。
+- 只写目标、边界、红线和交付物, 模型自己能判断的不教。同一件事只在一处说。
+- 不写卡号和事故经过。硬规则的来由与执行它的代码写在 `rule_registry`。
+- 本卡的实际取值(路径、命令、基线)由开工材料给出, 不写进角色说明。命令用法写进命令自己的 `--help`(`schema/verbs.schema.json` 的 `cli_help_notes`)。
+- 长度建议见 `schema/roles.schema.json` 的 `charter_size_guard.suggested_max_chars`。

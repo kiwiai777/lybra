@@ -968,7 +968,7 @@
         "tests": []
       },
       {
-        "id": "no_owner_credential",
+        "id": "not_the_owner",
         "category": "",
         "charter_roles": [
           "lybra-advisor"
@@ -1094,7 +1094,7 @@
         "no_retry_after_deny": "**被护栏拦下就停**:不换命令、路径或工具重试同一写入,把缺口写进报告。",
         "shared_checkout": "**共用仓**:不用 `git stash`、`git pull --rebase`、`git add -A`。",
         "own_processes": "**只停自己启动的进程,只删自己创建的文件。**",
-        "no_owner_credential": "**不持有 Owner 凭据**:不冒用 Owner 身份,不申请或签发 Owner / `lybra-advisor` 注册码。",
+        "not_the_owner": "**不持有 Owner 凭据**:不冒用 Owner 身份,不申请或签发 Owner / `lybra-advisor` 注册码。",
         "tier3_owner_only": "**高风险操作只由 Owner 确认**:开禁区、扩大委托、轮换或撤销 Owner 凭据,由门生成挑战短码,Owner 亲自运行 `lybra owner confirm <challenge_id>`。",
         "obey_revocation": "**委托撤销即停**:遇 `DELEGATION_REVOKED` 立即停下并报告。",
         "start_by_product": "工位开工只由产品选卡并核验,已结案或已交回的卡不能重开。",
@@ -1113,12 +1113,12 @@
         "no_self_audit": "**No self-audit**: never audit or approve work you did yourself.",
         "ledger_by_product": "**Bookkeeping belongs to the product**: do not call gate verbs, edit `queue/` or `records/`, push, deploy, sync workstations or launch other agents.",
         "ledger_by_commands": "**Bookkeeping only through `lybra` commands**: never hand-edit `queue/` or `records/`, never script the gate interface directly.",
-        "owner_decides": "**Owner decisions belong to the Owner**: authorization, opening forbidden zones, changing acceptance and handling credentials are only relayed, with the Owner's own words.",
+        "owner_decides": "**Owner decisions belong to the Owner**: authorization, opening forbidden zones, changing acceptance and use of credentials are only relayed, with the Owner's own words.",
         "no_privilege_escalation": "**No privilege escalation**: no sudo / su, no changes to system paths. If a declared command cannot run here, use an equivalent one and say so.",
         "no_retry_after_deny": "**Stop when a guard refuses**: do not retry the same write with another command, path or tool; put the gap in the report.",
         "shared_checkout": "**Shared checkout**: no `git stash`, `git pull --rebase` or `git add -A`.",
         "own_processes": "**Stop only processes you started and delete only files you created.**",
-        "no_owner_credential": "**Never hold Owner credentials**: do not act as the Owner, and do not request or issue Owner / `lybra-advisor` enrollment codes.",
+        "not_the_owner": "**Never hold Owner credentials**: do not act as the Owner, and do not request or issue Owner / `lybra-advisor` enrollment codes.",
         "tier3_owner_only": "**High-risk actions are confirmed only by the Owner**: opening forbidden zones, widening a delegation, rotating or revoking Owner credentials produce a challenge code that the Owner confirms with `lybra owner confirm <challenge_id>`.",
         "obey_revocation": "**Stop on revocation**: on `DELEGATION_REVOKED` stop immediately and report.",
         "start_by_product": "A workstation starts only the card the product selected and checked; finished or returned cards cannot be restarted.",
