@@ -14396,7 +14396,10 @@
         "envelope mint": "项目已有常设授权时不用再签信封。由 Owner 亲自运行。",
         "project grant": "签发、扩大、收回由 Owner 亲自运行(加 --confirm 与 Owner 的 --connection-json); 顾问只看和起草。",
         "project headline": "写给 Owner 看: 一两句人话, 不写卡号、授权编号、实例全名。项目暂时不推写 --status paused。",
-        "sync": "手写章程的工位会拒绝覆盖; 经 Owner 同意后用 --adopt-hand-charter --owner-ref <依据>, 原文件会备份。"
+        "sync": "手写章程的工位会拒绝覆盖; 经 Owner 同意后用 --adopt-hand-charter --owner-ref <依据>, 原文件会备份。",
+        "queue rework": "登记后用原命令续跑 loop: 执行体按要点改完重交, 产品自动派下一轮审计。--verdict-ref 写审计裁决编号或审计报告路径。",
+        "roles redeclare": "同一实例同时只留一个会话在岗: 先收住旧会话, 改登记, 再开新会话。会话在他机时, 新会话按 sync --dry-run 给出的命令拉取章程与技能。在跑的 loop 不受影响。",
+        "project cleanup-worktrees": "结案、撤回后, 干净的工作树由产品自动清理(分支保留)。有未提交改动的不会删: 看清内容, 该提交的提交、不要的删掉, 再跑一次。"
       },
       "en": {
         "draft create": "Draft JSON = {\"frontmatter\": {...}, \"body\": \"...\"}; without body the five-section template is used (goal / background facts / boundaries / acceptance / source requirements).\nCommon frontmatter fields:\n  requirements      numbered requirements: [{\"text\": \"<requirement>\", \"source\": \"<where the Owner said it>\"}]; IDs are filled in; return and audit are checked against each one\n  task_mode         code goes to a sub-agent; docs / governance / config / validation go to the pi executor workstation; omit harness / assigned_to to follow the project declaration\n  lane              {\"repo\": \"<repo name>\", \"paths\": [\"src/\"]}; for a card that only writes the governance root use repo governance_root (the return lists outputs, no work tree)\n  milestone / criteria   roadmap link: \"<milestone id>\" / [\"<criterion id>\"]\n  artifacts         artifacts to spot-check: [{\"criterion\": \"<criterion id>\", \"path_glob\": \"home.png\", \"kind\": \"screenshot|output|report\"}], relative to the card's evidence directory\n  audit / audit_by  set audit: required for an independent audit of a docs / config card; omitted = reviewed by the advisor\n  audit_runtime_evidence  commands the auditor must run: {\"required\": true, \"commands\": [\"...\"], \"host\": \"<host>\"}; placeholders {worktree} {commit_sha} (code cards) or {run_dir} {src_dir} {candidate} (validation cards); no ssh prefix, no hard-coded run directory\n  validation_source_task / validation_candidate  source card / 40-hex candidate commit: required for validation cards; write both on an environment card that prepares for a candidate\n  requires_capabilities  needs a GUI session or keychain: [\"gui_session\", \"login_keychain\"] (declare with set-execution --capability-executor first)\n  resources         exclusive resource names; cards sharing a name never run at the same time\n  advisor_notice    when advisor-visible behaviour changes: {\"audience\": [\"advisor\"], \"summary\": \"...\", \"actions\": [\"...\"]}",
@@ -14417,7 +14420,10 @@
         "envelope mint": "Not needed when the project has a standing grant. The Owner runs this.",
         "project grant": "The Owner runs sign, extend and revoke (with --confirm and the Owner's --connection-json); advisors only show and draft.",
         "project headline": "Written for the Owner: one or two plain sentences, no card ids, grant ids or instance names. Use --status paused while the project is on hold.",
-        "sync": "A hand-written charter is not overwritten; with the Owner's approval use --adopt-hand-charter --owner-ref <reference>, the original is backed up."
+        "sync": "A hand-written charter is not overwritten; with the Owner's approval use --adopt-hand-charter --owner-ref <reference>, the original is backed up.",
+        "queue rework": "After registering, rerun the same loop command: the executor fixes the items and returns again, and the product dispatches the next audit round. --verdict-ref takes the audit verdict id or the audit report path.",
+        "roles redeclare": "Keep only one session on duty per instance: wind down the old session, change the registration, then open the new one. For a session on another host, the new session pulls its charter and skills with the commands printed by sync --dry-run. Running loops are not affected.",
+        "project cleanup-worktrees": "After a card closes or is withdrawn, clean worktrees are removed automatically (branches kept). Worktrees with uncommitted changes are never removed: look at them, commit what matters, delete the rest, then run this again."
       }
     }
   }
