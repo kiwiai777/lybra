@@ -107,6 +107,16 @@ def text(key: str, /, *, lang: str | None = None, **values: Any) -> str:
     return fill(node, values, where=f"{where}.{key}", lang=lang)
 
 
+def _line_or_error(key: str, error: str, **values: Any) -> str:
+    """失败出声一句; 文案声明自身读不出(正是失败原因时)= 直接给出错误原文——调用方(认领 / 结案)绝不因此失败。"""
+    from tools.schema_loader import SchemaLoadError
+
+    try:
+        return text(key, error=error, **values)
+    except SchemaLoadError as exc:
+        return f"{key}: {error}; {exc}"
+
+
 def size_text(size: int) -> str:
     value = float(max(0, size))
     for unit in ("B", "KB", "MB"):
@@ -261,7 +271,7 @@ def ensure_card_draft_dir(governance_root: str | Path, task_id: str, *, role: st
         out["marker"] = True
     except (KickoffRefused, SchemaLoadError, OSError, ValueError) as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"
-        out["line"] = text("draft_dir_failed", task_id=task_id, path=out["path"] or "-", error=out["error"])
+        out["line"] = _line_or_error("draft_dir_failed", out["error"], task_id=task_id, path=out["path"] or "-")
     return out
 
 
@@ -1072,7 +1082,7 @@ def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor
             out["line"] += " " + text("auto_failed", error=done["error"])
     except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         out.update(error=f"{type(exc).__name__}: {exc}")
-        out["line"] = text("auto_failed", error=out["error"])
+        out["line"] = _line_or_error("auto_failed", out["error"])
     return out
 
 

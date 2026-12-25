@@ -346,15 +346,16 @@ lybra kickoff --task-id <卡ID> --workspace-root <治理根> --json     # 机读
 #### 临时目录: 看清单、确认后清理(AIPOS-F331)
 
 ```bash
-lybra project scratch list --workspace-root <治理根> [--host <主机>] [--json]   # 只读: 每个目录多大、是哪张卡的、能不能清、为什么
-lybra project scratch clean --workspace-root <治理根> [--host <主机>]           # 预演(零写入): 列出将删的「可清」项, 末行给出带摘要的确认命令
-lybra project scratch clean --workspace-root <治理根> [--host <主机>] --confirm <摘要>   # 逐项重判后删除; 预演后有变化的只跳过那一项
-lybra project scratch clean --workspace-root <治理根> --path <清单中的完整路径> --owner-ref <Owner 依据>   # 待确认项: 逐项点名, 预演与确认带同样参数
-lybra project scratch register --workspace-root <治理根> --path <目录> --purpose <用途> --expires-at <YYYY-MM-DD> [--confirm]   # 自己建的临时目录登记
-lybra project scratch keep --workspace-root <治理根> --path <目录> --reason <原因> [--confirm]    # 长期保留; release 取消登记
-lybra project scratch set-retention --workspace-root <治理根> --days <天数> [--confirm]           # 结案后保留天数(缺省 14)
+lybra project scratch list --workspace-root <治理根>   # 只读: 每个目录多大、是哪张卡的、能不能清、为什么
+lybra project scratch clean --workspace-root <治理根>   # 预演(零写入): 列出将删的「可清」项, 末行给出带摘要的确认命令
+lybra project scratch clean --workspace-root <治理根> --confirm <预演摘要>   # 逐项重判后删除; 预演后有变化的只跳过那一项
+lybra project scratch clean --workspace-root <治理根> --path <清单中的完整路径> --owner-ref <Owner依据>   # 待确认项: 逐项点名, 预演与确认带同样参数
+lybra project scratch register --workspace-root <治理根> --path <临时目录> --purpose <临时目录用途> --expires-at <到期日>   # 自己建的临时目录登记
+lybra project scratch keep --workspace-root <治理根> --path <临时目录> --reason <保留原因>    # 长期保留; release 取消登记
+lybra project scratch set-retention --workspace-root <治理根> --days <保留天数>           # 结案后保留天数(缺省 14)
 ```
 
+- 看另一台主机: list / clean 加 `--host <主机>`(只认本项目已声明的主机, 经 ssh)。register / keep / release / set-retention 缺省预演, 加 `--confirm` 写入。
 - 归属由卡草稿目录与验证根声明推导, 目录里的 `.lybra-scratch.json` 只供辨认。「保留」与「读不出」没有强删开关; 清单不完整时给不出摘要, 不能删。
 - 卡文、交回、裁决等文本引用到个别文件 = 只留那几个文件; 引用整个目录或指不到具体文件 = 整目录保留。写证据引用时写到具体文件。
 - 结案 / 撤回 / 撤换后, 本机到期且带标记的卡草稿自动清理; 他机、验证根、手工登记与没有标记的旧目录从不自动删, 到期后看清单再确认。

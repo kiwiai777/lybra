@@ -2029,14 +2029,14 @@ def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
     if isinstance(result, int):
         return result
     outcome = result.pop("outcome")
-    common = {"actor": args.actor, "json_out": bool(args.json), **result}
+    common = {"json_out": bool(args.json), **result}
     if args.scratch_command == "register":
-        return _project_json_two_phase_emit("scratch register", target, outcome, **common)
+        return _project_json_two_phase_emit("scratch register", target, outcome, actor=args.actor, **common)
     if args.scratch_command == "keep":
-        return _project_json_two_phase_emit("scratch keep", target, outcome, **common)
+        return _project_json_two_phase_emit("scratch keep", target, outcome, actor=args.actor, **common)
     if args.scratch_command == "release":
-        return _project_json_two_phase_emit("scratch release", target, outcome, **common)
-    return _project_json_two_phase_emit("scratch set-retention", target, outcome, **common)
+        return _project_json_two_phase_emit("scratch release", target, outcome, actor=args.actor, **common)
+    return _project_json_two_phase_emit("scratch set-retention", target, outcome, actor=args.actor, **common)
 
 
 def _card_policy_cli(args: argparse.Namespace, home: Path | None) -> int:

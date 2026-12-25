@@ -57,6 +57,15 @@ PLACEHOLDER_VALUES = {
     "<到期时间>": "2026-11-01T00:00:00Z",
     "<主机>": "kiwiai-dev",  # AIPOS-F224: lybra project grant --host(主机标签)
     "<步骤号>": "1",
+    # AIPOS-F331: 临时目录清单与清理(lybra project scratch)占位
+    "<预演摘要>": "sc1.0.0",
+    "<清单中的完整路径>": "/tmp/f84-scratch/proj-1",
+    "<临时目录>": "/tmp/f84-scratch/trial",
+    "<临时目录用途>": "trial",
+    "<保留原因>": "sample",
+    "<到期日>": "2027-01-31",
+    "<保留天数>": "30",
+    "<Owner依据>": "OWNER-REF",
     # AIPOS-F92: 九步接入流程(lybra-onboarding / advisor-commands)新增占位
     "<home根>": "/tmp/f84-home",
     "<会话目录>": "/tmp/f84-session",

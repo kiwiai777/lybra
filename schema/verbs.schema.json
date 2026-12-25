@@ -2739,7 +2739,7 @@
           "outputs_note": "AIPOS-F197 件①: 只用于 template_governance_root = next_card.outputs_note(只写治理根: 产物写本卡报告落点及其子目录, 受写权限边界判定; 报告 frontmatter outputs 列产出文件, 产品计算并核对 sha256)",
           "validation_root": "AIPOS-F196 件③: 本卡(本实例)验证根节 = validation_root.render_section_lines(实例 = 卡认领实例, 卡 = 本卡, harness = 卡面 harness, 含已撤销 / 到期; AIPOS-F206: 本卡声明 / run / 命令明细只在开工提示, 章程只留通用段 render_charter_section_lines); 无声明 = 空串(开工提示与 F196 前逐字节相同); 有 = 空行 + 节文本(经 ssh 操作目标主机时含 ssh 命令)"
         },
-        "draft_dir_line": "\n本卡草稿目录: {draft_dir}(测试日志、中间文件只写这里, 不写进工作树)",
+        "draft_dir_line": "\n本卡草稿目录: {draft_dir}(测试日志、中间文件只写这里, 不写进产品仓)",
         "remote_material": "\n以上工作树、报告落点、任务卡均在门机 {gate_host}(治理根 {governance_root}), 不在你的工位 {workstation_host} 本地; 门机在你的工位上的 ssh 别名: {gate_ssh_alias}; 材料访问方式(项目声明): {material_access}",
         "remote_material_note": "AIPOS-F110 件②: 占位 gate_host = 门机(驱动方)主机名, governance_root = 门机治理根, workstation_host = land 事件 host, gate_ssh_alias / material_access = project.json workstations.<实例> 声明(远端视角)。占位缺值 = 渲染失败(fail-closed); 声明值含凭据字样在读声明时即拒。",
         "note": "与 F95 前 go.ts 字面量文案等义(开工提示只含工作树/报告落点/卡路径/报告必填字段, 零门动词)。任一占位缺值或报告必填字段形变 = 渲染失败, 该卡不入选 next_card(拒因 KICKOFF_UNRESOLVED, fail-closed)。"
