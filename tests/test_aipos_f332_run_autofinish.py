@@ -516,6 +516,26 @@ def test_item2_concurrent_writers_lose_nothing(box):
     assert json.loads((box.gov / "project.json").read_text(encoding="utf-8"))["notes"] == {str(n): n for n in range(20)}
 
 
+def test_item2_reader_waits_out_a_half_written_file(box):
+    """读到别人正在原地改写的半截: 等写者放锁再读; 文件真坏了照旧报错。"""
+    path = box.gov / "project.json"
+    good = path.read_text(encoding="utf-8")
+    with open(path, "r+", encoding="utf-8") as handle, wc.exclusive_flock(handle):
+        handle.truncate(5)
+        got: list = []
+        reader = threading.Thread(target=lambda: got.append(wc.read_project_json(box.gov)))
+        reader.start()
+        time.sleep(0.3)
+        assert got == []
+        handle.write(good)
+        handle.flush()
+    reader.join()
+    assert got == [json.loads(good)]
+    path.write_text("{坏", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid Lybra workspace config JSON"):
+        wc.read_project_json(box.gov)
+
+
 def test_item2_entry_changed_between_read_and_lock(box, monkeypatch):
     """读出之后、拿到锁之前别人改了同一条声明: 批量只跳过那一条; 逐项命令拒绝并保住对方的写入。"""
     for n in (1, 2):

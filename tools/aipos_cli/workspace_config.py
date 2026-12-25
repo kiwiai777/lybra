@@ -656,7 +656,14 @@ def read_project_json(project_root: str | Path, *, shared: bool = False) -> dict
     path = project_json_path(project_root)
     if not path.is_file():
         return {}
-    return load_workspace_config(path, shared=shared)
+    try:
+        return load_workspace_config(path, shared=shared)
+    except ValueError as exc:  # AIPOS-F332: 可能正撞上 update_project_json 原地改写的半截; 等写者放锁再读一次, 仍坏 = 真坏
+        try:
+            with open(path, encoding="utf-8") as handle, exclusive_flock(handle, seconds=2):
+                return load_workspace_config(path, shared=shared)
+        except FileLockBusy:
+            raise exc
 
 
 def declared_project_id(governance_root: str | Path) -> str:
