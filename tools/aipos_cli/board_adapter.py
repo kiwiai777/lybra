@@ -3903,6 +3903,13 @@ def audit_dispatch_task(
         response["performed_writes"] = performed
         response["owner_confirmation_required"] = False
         response["owner_confirmation_reasons"] = []
+        # AIPOS-F331 件④: 派审成功即建好审计卡草稿目录并写归属标记(写不成不阻断派审, 只出声)
+        from tools.aipos_cli.scratch_lifecycle import ensure_card_draft_dir
+
+        draft = ensure_card_draft_dir(resolved_root, str(data.get("audit_task_id") or ""), role=str(audit_agent_instance or audit_by or ""))
+        response["data"]["scratch_dir"] = draft
+        if draft["line"]:
+            response.setdefault("warnings", []).append(draft["line"])
         return response
     except Exception as exc:
         return _normalize_exception("audit_dispatch", exc, dry_run=dry_run, actor=_actor_payload(actor))

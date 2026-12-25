@@ -4,9 +4,13 @@
 件① 四种结束(通过 / 失败 / 超时 / SIGTERM)后系统临时目录净增 0; SIGKILL 的由下一轮按归属证明回收, 伪造 / 复制的标记不碰。
 件② 只剩产品日志的终态工作树: 日志核对后移到本卡草稿目录再删; 多一个式样外文件 / 暂存 / 符号链接仍判脏; 移不成 = 不删。
 件③ 部署快照不含声明的工作树根(缺省 / 自定义 / 仓外 / 带空格与通配字符), 其余内容不变。
+件④ 归属: 认领即建草稿目录与标记; 登记 / 长期保留。件⑤ 四类判定、引用(整目录 / 个别文件)、进程、git 仓、伪造标记。
+件⑥ 摘要确认、变化即跳过、点名 + Owner 依据、链接与替换攻击下根外完好、记录写不成零删除、中断续跑。件⑦ 假 ssh 全链与各种断法。
+件⑧ 结案触发只清到期且带标记的本机草稿; 失败出声不影响结案。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -15,6 +19,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -29,6 +34,11 @@ from test_aipos_f184_queue_landing_supersede import DRIVER as Q_DRIVER  # noqa: 
 from test_aipos_f187_kickoff_worktree_cleanup import _cli, _commit_in, _git, _q_claim, _show, _write  # noqa: E402
 from test_aipos_f315_runall_parallel import RUNALL, _fake_real_home, _product_repo  # noqa: E402
 from tools.aipos_cli import runall_home  # noqa: E402
+from tools.aipos_cli import scratch_lifecycle as sl  # noqa: E402
+from tools.aipos_cli import validation_root as vr  # noqa: E402
+from tools.aipos_cli import validation_root_helper as helper  # noqa: E402
+from tools.aipos_cli.frontmatter import require_frontmatter  # noqa: E402
+from tools.aipos_cli.subagent_kickoff import card_scratch_dir  # noqa: E402
 
 
 # ===========================================================================
@@ -57,7 +67,7 @@ def _litter():
     locked.mkdir()
     (locked / "f").write_text("x")
     locked.chmod(0o500)
-    pathlib.Path(os.environ["F331_SEEN"] if "F331_SEEN" in os.environ else {seen!r}).write_text(tempfile.gettempdir())
+    pathlib.Path({seen!r}).write_text(tempfile.gettempdir())
 
 def test_x():
     _litter()
@@ -68,7 +78,7 @@ def test_x():
 def _leak_round(tmp_path: Path, tail: str, *, timeout: float = 60) -> tuple[subprocess.Popen, Path, Path]:
     """另起进程跑一轮执行器, 系统临时目录 = 本用例自建的空目录(净增直接数得出来)。"""
     home, _root = _fake_real_home(tmp_path)
-    seen = tmp_path / "seen.txt"
+    seen = tmp_path / "product" / "seen.txt"  # 产品仓内: 隔离沙箱(含嵌套 landlock)下测试进程仍可写
     product = _product_repo(tmp_path, {"test_leaky.py": _LEAKY.format(seen=str(seen), tail=tail)})
     systmp = tmp_path / "systmp"
     systmp.mkdir()
@@ -352,3 +362,238 @@ def test_item3_unresolvable_worktree_root_refuses_to_snapshot(deploy_repo, tmp_p
     _write(gov / ".lybra" / "config.json", json.dumps({"config_version": 2, "worktree_root": "{code_repo}"}))
     done = _snapshot(repo, gov, tmp_path / "after")
     assert done.returncode != 0 and "refusing to snapshot" in done.stderr and not _files(tmp_path / "after")
+
+
+# ===========================================================================
+# 件④–⑧: 归属 / 清单 / 确认后删除 / 跨机 / 自动清理
+# ===========================================================================
+
+NOW = datetime(2030, 6, 30, tzinfo=timezone.utc)
+OLD, RECENT = "2030-05-01T00:00:00Z", "2030-06-25T00:00:00Z"  # 结案: 已过 / 未过 14 天保留期(NOW 由参数给)
+PROJECT = "demo-proj"
+
+
+class Box:
+    """一个自建的治理仓 + 草稿根 + 验证根(后者经假 ssh 当作另一台主机)。"""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp = tmp_path
+        self.gov, self.drafts, self.base = tmp_path / "gov", tmp_path / "drafts", tmp_path / "vr base"
+        self.gov.mkdir()
+        self.drafts.mkdir()
+        _git(self.gov, "init", "-q", "-b", "main")
+        self.project = {"project": PROJECT, "paths": {"scratch_root": str(self.drafts)}}
+        self.save()
+
+    def save(self) -> None:
+        _write(self.gov / "project.json", json.dumps(self.project, ensure_ascii=False))
+
+    def card(self, task_id: str, state: str = "completed", closed: str | None = OLD, **fields: object) -> None:
+        field = {"completed": "completed_at", "withdrawn": "withdrawn_at"}.get(state, "note_at")
+        meta = {"task_id": task_id, "status": state, "task_mode": "code", **({field: closed} if closed else {}), **fields}
+        body = "\n".join(f"{k}: {json.dumps(v)}" for k, v in meta.items())
+        _write(self.gov / "5_tasks" / "queue" / state / f"{task_id.lower()}.md", f"---\n{body}\n---\n\n# {task_id}\n")
+
+    def draft(self, name: str, *, marker: bool = False, files: tuple[str, ...] = ("run.log", "sub/data.bin")) -> Path:
+        path = self.drafts / name
+        path.mkdir()
+        if marker:
+            helper.write_scratch_marker(str(path), {"project": PROJECT, "task_id": name.upper(), "role": "exec.x", "purpose": "card_draft"})
+        for rel in files:
+            _write(path / rel, f"{rel}\n" * 50)
+        return path
+
+    def run_decl(self, task_id: str, runs: list[tuple[str, bool]], *, host: str = "fake-mac") -> None:
+        section = self.project.setdefault("validation_roots", {"declarations": [], "hosts": {}})
+        if host == "fake-mac":
+            section["hosts"][host] = {"ssh_alias": "fake-alias", "owner_ref": "o", "declared_by": "a", "declared_at": OLD}
+        section["declarations"].append({
+            **{k: None for k in vr.entry_key_table()["entry"]}, "id": f"vr-{task_id.lower()}", "host": host, "base": str(self.base), "task_id": task_id,
+            "instance": "exec.x", "role_class": "executor", "owner_ref": "o", "declared_by": "a", "declared_at": OLD, "expires_at": "2031-01-01T00:00:00Z",
+            "host_fingerprint": helper.host_fingerprint(), "runs": [
+                {**{k: None for k in vr.entry_key_table()["run"]}, "run_id": rid, "started_at": OLD, "started_by": "a", "candidate": "0" * 40,
+                 "finished_at": OLD if done else None} for rid, done in runs]})
+        self.save()
+
+    def list(self, host: str | None = None, now: datetime = NOW) -> dict:
+        return sl.assess(self.gov, host, now=now)
+
+    def row(self, name: str, host: str | None = None, now: datetime = NOW) -> dict:
+        return next(r for r in self.list(host, now)["items"] if r["rel"] == name)
+
+    def codes(self, name: str, host: str | None = None, now: datetime = NOW) -> tuple[str, list[str]]:
+        row = self.row(name, host, now)
+        return row["verdict"], [c for _v, c, _x in row["reasons"]]
+
+    def plan(self, host: str | None = None, **kw: object) -> dict:
+        return sl.plan(self.gov, host, now=NOW, **kw)
+
+    def confirm(self, digest: str, host: str | None = None, **kw: object) -> dict:
+        return sl.execute(self.gov, host, digest=digest, actor="advisor.x", now=NOW, **kw)
+
+    def records(self) -> list[Path]:
+        return sorted((self.gov / "5_tasks" / "records").rglob("scratch_cleanup_*.md"))
+
+
+@pytest.fixture
+def box(tmp_path):
+    return Box(tmp_path)
+
+
+def _tree_digest(root: Path) -> dict[str, str]:
+    """根下每个文件的校验和 + 修改时刻(前后比对用)。"""
+    return {str(p.relative_to(root)): f"{hashlib.sha256(p.read_bytes()).hexdigest()} {p.stat().st_mtime_ns}"
+            for p in sorted(root.rglob("*")) if p.is_file() and not p.is_symlink()}
+
+
+@pytest.fixture
+def ssh(box, monkeypatch):
+    """假 ssh: `ssh -- <别名> <命令>` 就地 sh 执行, stdin 透传; 环境变量注入各种毛病。"""
+    bindir = box.tmp / "bin"
+    log = box.tmp / "ssh.log"
+    _write(bindir / "ssh", f"#!{sys.executable}\nimport os,subprocess,sys\nopen({str(log)!r},'a').write(sys.argv[2]+'\\n')\n"
+           "mode=os.environ.get('FAKE_SSH','')\n"
+           "if mode=='down': sys.stderr.write('connect: refused');sys.exit(255)\n"
+           "if mode=='tamper':\n import select\n p=subprocess.Popen(['sh','-c',sys.argv[3]],stdin=subprocess.PIPE)\n os.write(p.stdin.fileno(),b'X');os.read(0,1)\n"
+           " while p.poll() is None:\n  if select.select([0],[],[],0.1)[0]:\n   p.stdin.write(os.read(0,65536));p.stdin.flush()\n sys.exit(p.returncode)\n"
+           "if mode=='cut' and 'scratch-delete' in sys.argv[3]:\n"
+           " p=subprocess.Popen(['sh','-c',sys.argv[3]],stdin=0,stdout=subprocess.PIPE)\n"
+           " sys.stdout.buffer.write(p.stdout.readline());sys.stdout.flush();p.stdout.readline();p.kill();sys.exit(255)\n"
+           "os.execvp('sh',['sh','-c',sys.argv[3]])\n")
+    (bindir / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return log
+
+
+# --- 件④ 归属 ---------------------------------------------------------------
+
+def test_item4_claim_creates_marked_draft_dir_and_kickoff_stays_read_only(qrig):
+    gov = qrig["gov"]
+    f187._update_project(gov, paths={"scratch_root": str(qrig["repo"].parent / "drafts")})
+    _q_card(gov, "AIPOS-T1", "pending")
+    _commit_all(qrig["repo"], "card")
+    _q_claim(gov, "AIPOS-T1")
+    path = card_scratch_dir(gov, "AIPOS-T1")
+    marker = json.loads((path / helper.SCRATCH_MARKER).read_text(encoding="utf-8"))
+    _show(f"[件④ 认领后] {path}: {marker}")
+    assert marker["task_id"] == "AIPOS-T1" and marker["project"] == json.loads((gov / "project.json").read_text())["project"]
+    assert marker["role"] and marker["purpose"] and marker["created_at"] and oct(path.stat().st_mode & 0o777) == "0o700"
+
+
+def test_item4_draft_dir_failure_speaks_but_does_not_block(box):
+    box.drafts.rmdir()
+    box.drafts.write_text("占位文件", encoding="utf-8")
+    out = sl.ensure_card_draft_dir(box.gov, "DEMO-1", role="exec.x")
+    _show(f"[件④ 建不成] {out['line']}")
+    assert out["error"] and "DEMO-1" in out["line"] and not out["marker"]
+
+
+def test_item4_existing_unmarked_draft_is_not_adopted(box):
+    path = box.draft("demo-1")
+    out = sl.ensure_card_draft_dir(box.gov, "DEMO-1", role="exec.x")
+    assert out["error"] is None and not out["marker"] and not (path / helper.SCRATCH_MARKER).exists()
+
+
+def test_item4_register_keep_release_and_retention(box):
+    keep, temp = box.draft("notes"), box.draft("trial")
+    change = lambda action, **kw: sl.apply_scratch_change(box.gov, action, actor="advisor.x", now=NOW, **kw)  # noqa: E731
+    before = (box.gov / "project.json").read_bytes()
+    assert change("keep", dry_run=True, path=str(keep), purpose="长期样本")["changed"] and (box.gov / "project.json").read_bytes() == before
+    change("keep", dry_run=False, path=str(keep), purpose="长期样本")
+    change("register", dry_run=False, path=str(temp), purpose="一次试验", expires_at="2030-07-10")
+    assert box.codes("notes") == ("keep", ["marked_keep"]) and box.codes("trial") == ("keep", ["registered_until"])
+    assert box.codes("trial", now=datetime(2030, 7, 12, tzinfo=timezone.utc)) == ("clearable", ["registration_expired"])
+    change("release", dry_run=False, path=str(keep))
+    assert box.codes("notes") == ("pending", ["owner_unknown"])
+    change("set-retention", dry_run=False, days=90)
+    box.card("DEMO-1")
+    box.draft("demo-1")
+    assert box.codes("demo-1") == ("keep", ["retention"])
+    for kw, code in [({"path": "/etc/x", "purpose": "p", "expires_at": "2030-07-10"}, "path_outside_roots"),
+                     ({"path": str(box.drafts), "purpose": "p", "expires_at": "2030-07-10"}, "path_outside_roots"),
+                     ({"path": f"{box.drafts}/../x", "purpose": "p", "expires_at": "2030-07-10"}, "path_outside_roots"),
+                     ({"path": str(temp), "purpose": "", "expires_at": "2030-07-10"}, "purpose_required"),
+                     ({"path": str(temp), "purpose": "p", "expires_at": "2030-01-01"}, "expiry_invalid"),
+                     ({"path": str(temp), "purpose": "p", "expires_at": "2030-07-10", "host": "nobody"}, "host_undeclared")]:
+        with pytest.raises(sl.ScratchRefused) as exc:
+            change("register", dry_run=False, **kw)
+        assert exc.value.code == code
+
+
+def test_item5_protections_never_clearable(box):
+    box.card("DEMO-1", "claimed", None)
+    box.card("DEMO-2", closed=RECENT)
+    box.card("DEMO-3", closed=None)
+    box.card("DEMO-4", "withdrawn")
+    box.card("DEMO-5", "pending", None, carried_from={"task_id": "DEMO-4", "branch": "card/DEMO-4", "tip": "a" * 40})
+    box.card("DEMO-6", "claimed", None)
+    box.card("DEMO-6R", "completed", task_mode="audit", reviewed_task_id="DEMO-6")
+    box.card("DEMO-7")
+    box.card("DEMO-7R", "completed", task_mode="audit", reviewed_task_id="DEMO-7")
+    for name in ("demo-1", "demo-2", "demo-3", "demo-4", "demo-6r", "demo-7r", "demo-99", "demo-7-old", "scrap"):
+        box.draft(name)
+    got = {r["rel"]: (r["verdict"], r["reasons"][0][1]) for r in box.list()["items"]}
+    _show(f"[件⑤ 判定] {got}")
+    assert got == {"demo-1": ("keep", "in_flight"), "demo-2": ("keep", "retention"), "demo-3": ("keep", "closure_time_unknown"),
+                   "demo-4": ("keep", "carried"), "demo-6r": ("keep", "in_flight"), "demo-7r": ("clearable", "closed"),
+                   "demo-99": ("pending", "looks_like_card"), "demo-7-old": ("pending", "looks_like_card"), "scrap": ("pending", "owner_unknown")}
+
+
+def test_item5_marker_alone_never_grants(box):
+    """伪造(自称已结案卡)/ 整份复制到别处的标记: 一律不升为可清; 与推导不符时把原本可清的也降为待确认。"""
+    box.card("DEMO-1")
+    real = box.draft("demo-1", marker=True)
+    forged = box.draft("scrap")
+    helper.write_scratch_marker(str(forged), {"project": PROJECT, "task_id": "DEMO-1", "role": "x", "purpose": "card_draft"})
+    box.card("DEMO-2")
+    copied = box.draft("demo-2")
+    shutil.copy2(real / helper.SCRATCH_MARKER, copied / helper.SCRATCH_MARKER)
+    assert box.codes("demo-1")[0] == "clearable"
+    assert box.codes("scrap")[0] == "pending" and box.codes("demo-2") == ("pending", ["marker_mismatch", "closed"])
+
+
+@pytest.mark.parametrize("mention", ["{path}", "~/drafts/demo-1", "$HOME/drafts/demo-1/", "some-host:{path}/sub", "{path}/sub/*.bin", "{path}/gone.txt",
+                                     "{path}*", "{drafts}/demo-*", "见{path}。"])
+def test_item5_whole_reference_keeps_directory(box, monkeypatch, mention):
+    monkeypatch.setenv("HOME", str(box.tmp))
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    _write(box.gov / "5_tasks" / "notes.md", "证据在 " + mention.replace("{path}", str(path)).replace("{drafts}", str(box.drafts)) + " 里\n")
+    assert box.codes("demo-1") == ("keep", ["referenced", "closed"])
+
+
+@pytest.mark.parametrize("mention", ["{path}2/x", "{path}-old", "{drafts}/<卡号>/x", "其他目录 /srv/demo-1"])
+def test_item5_other_names_are_not_references(box, mention):
+    box.card("DEMO-1")
+    path = box.draft("demo-1")
+    _write(box.gov / "notes.md", mention.replace("{path}", str(path)).replace("{drafts}", str(box.drafts)))
+    assert box.codes("demo-1")[0] == "clearable"
+
+
+def test_item5_process_and_git_protection(box):
+    for n in range(1, 7):
+        box.card(f"DEMO-{n}")
+    busy = box.draft("demo-1")
+    proc = subprocess.Popen(["sleep", "60"], cwd=busy)
+    try:
+        assert box.codes("demo-1") == ("keep", ["in_use", "closed"])
+    finally:
+        proc.terminate()
+        proc.wait()
+    remote = box.tmp / "remote.git"
+    _git(box.tmp, "init", "-q", "--bare", str(remote))
+    repos = {}
+    for n in (2, 3, 4, 5):
+        repos[n] = box.draft(f"demo-{n}", files=()) / "repo"
+        _git(box.tmp, "clone", "-q", str(remote), str(repos[n]))
+        _commit_in(repos[n], "a.txt", str(n))
+        if n != 2:
+            _git(repos[n], "push", "-q", "origin", f"HEAD:refs/heads/b{n}")
+            _git(repos[n], "fetch", "-q")
+    _write(repos[3] / "loose.txt", "x")
+    _git(repos[4], "worktree", "add", "-q", "--detach", str(box.tmp / "elsewhere"))
+    _git(repos[5], "worktree", "add", "-q", "--detach", str(box.draft("demo-6", files=()) / "tree"))
+    got = {n: box.codes(f"demo-{n}")[1][0] for n in (2, 3, 4, 5, 6)}
+    assert got == {2: "git_unpushed", 3: "git_dirty", 4: "git_has_worktrees", 5: "git_has_worktrees", 6: "git_worktree"}
+    _git(repos[4], "worktree", "remove", str(box.tmp / "elsewhere"))
+    assert box.codes("demo-4")[0] == "clearable", "干净且已推送的仓不拦"

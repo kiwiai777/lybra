@@ -2018,6 +2018,27 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
                                         details=details)
 
 
+def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
+    """AIPOS-F331: `lybra project scratch …` 薄壳。逻辑全在 scratch_lifecycle; 写 project.json 的四个动作经同一两阶段输出包装落账。"""
+    from tools.aipos_cli.scratch_lifecycle import run_scratch_cli
+
+    target = _project_write_target(args, home, args.name)
+    if target is None:
+        return 1
+    result = run_scratch_cli(args, target)
+    if isinstance(result, int):
+        return result
+    outcome = result.pop("outcome")
+    common = {"actor": args.actor, "json_out": bool(args.json), **result}
+    if args.scratch_command == "register":
+        return _project_json_two_phase_emit("scratch register", target, outcome, **common)
+    if args.scratch_command == "keep":
+        return _project_json_two_phase_emit("scratch keep", target, outcome, **common)
+    if args.scratch_command == "release":
+        return _project_json_two_phase_emit("scratch release", target, outcome, **common)
+    return _project_json_two_phase_emit("scratch set-retention", target, outcome, **common)
+
+
 def _card_policy_cli(args: argparse.Namespace, home: Path | None) -> int:
     """AIPOS-F252 件①: `lybra project card-policy show|set-task-id-pattern` 薄壳。逻辑全在 card_policy_loader(唯一实现); 写动作两阶段 =
     two_phase_protocol.card_policy_writers, --confirm 写后经 _land_project_writes(post_write_landing.commands.card_policy_writers)落账。
@@ -3548,6 +3569,38 @@ def build_parser() -> argparse.ArgumentParser:
     _project_json_two_phase_flags(rt_revoke, "release-target revoke")
     rt_list = project_rt_sub.add_parser("list", help="List release target declarations (read-only)")
     _vr_common(rt_list)
+    # AIPOS-F331 件④–⑦: 临时目录归属 / 清单 / 确认后删除(唯一实现 scratch_lifecycle)
+    project_scratch_parser = project_subparsers.add_parser(
+        "scratch",
+        help="AIPOS-F331: list temporary directories under the declared roots with their owner card and a verdict (read-only), clean the "
+             "previewed ones, and register / keep hand-made ones")
+    project_scratch_sub = project_scratch_parser.add_subparsers(dest="scratch_command", required=True)
+    host_help = "Host declared in project.json validation_roots (default: this host)"
+    scratch_list = project_scratch_sub.add_parser("list", help="List every temporary directory with size, owner and verdict (read-only)")
+    _vr_common(scratch_list)
+    scratch_list.add_argument("--host", default=None, help=host_help)
+    scratch_register = project_scratch_sub.add_parser("register", help="Register a hand-made temporary directory: what for, and until when")
+    _vr_common(scratch_register)
+    scratch_register.add_argument("--host", default=None, help=host_help)
+    scratch_register.add_argument("--path", required=True, help="Absolute path inside a declared root")
+    scratch_register.add_argument("--purpose", required=True, help="What it is for (single line)")
+    scratch_register.add_argument("--expires-at", required=True, help="Expiry date YYYY-MM-DD (or ISO time)")
+    _project_json_two_phase_flags(scratch_register, "scratch register")
+    scratch_keep = project_scratch_sub.add_parser("keep", help="Mark a temporary directory as kept long-term")
+    _vr_common(scratch_keep)
+    scratch_keep.add_argument("--host", default=None, help=host_help)
+    scratch_keep.add_argument("--path", required=True, help="Absolute path inside a declared root")
+    scratch_keep.add_argument("--reason", required=True, help="Why it is kept (single line)")
+    _project_json_two_phase_flags(scratch_keep, "scratch keep")
+    scratch_release = project_scratch_sub.add_parser("release", help="Remove a register / keep entry")
+    _vr_common(scratch_release)
+    scratch_release.add_argument("--host", default=None, help=host_help)
+    scratch_release.add_argument("--path", required=True, help="Registered path")
+    _project_json_two_phase_flags(scratch_release, "scratch release")
+    scratch_retention = project_scratch_sub.add_parser("set-retention", help="Days to keep temporary directories after a card is closed")
+    _vr_common(scratch_retention)
+    scratch_retention.add_argument("--days", type=int, required=True, help="Positive number of days")
+    _project_json_two_phase_flags(scratch_retention, "scratch set-retention")
     # AIPOS-F252 件①: 项目卡号形状声明(card_policy task_id_pattern; 唯一实现 card_policy_loader.apply_task_id_pattern / task_id_pattern_view)
     project_cp_parser = project_subparsers.add_parser(
         "card-policy",
@@ -6117,6 +6170,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _validation_root_cli(args, home)
             if args.project_command == "release-target":  # AIPOS-F251 件①
                 return _release_target_cli(args, home)
+            if args.project_command == "scratch":  # AIPOS-F331 件④–⑦
+                return _scratch_cli(args, home)
             if args.project_command == "card-policy":  # AIPOS-F252 件①
                 return _card_policy_cli(args, home)
             if args.project_command == "grant":  # AIPOS-F224(子命令名避开凭据判据词 authorization: loop 日志 / 状态按 harness_launch.redact_progress 整行隐去含该词的行)

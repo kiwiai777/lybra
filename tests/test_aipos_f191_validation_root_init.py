@@ -79,7 +79,8 @@ def test_item1_init_run_creates_chain_then_idempotent(rig):
         assert f"mkdir  {level} 0o700" in host_out
     listing = "\n".join(f"{_mode(p)} {p}" for p in (base, base / CARD, run_dir))
     _show(f"[件① 三级目录与权限]\n{listing}")
-    assert sorted(p.name for p in run_dir.iterdir()) == [".lybra-vr"], "run 目录内只有证据目录(不写其他文件)"
+    assert sorted(p.name for p in run_dir.iterdir()) == [".lybra-scratch.json", ".lybra-vr"], \
+        "run 目录内只有证据目录与归属标记(AIPOS-F331 件④: init-run 写 .lybra-scratch.json)"
     assert sorted(p.name for p in (base / CARD).iterdir()) == ["run-1"] and sorted(p.name for p in base.iterdir()) == [CARD], \
         "base / 卡层只建空目录链, 不写文件"
     evidence = [json.loads(ln) for ln in (run_dir / ".lybra-vr" / "init-run.jsonl").read_text(encoding="utf-8").splitlines()]
