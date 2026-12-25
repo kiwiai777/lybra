@@ -51,7 +51,7 @@ _CODES: dict[str, tuple[str, bool, bool]] = {
     # 保护
     "in_flight": (KEEP, False, False), "cited_in_flight": (KEEP, False, False), "project_setting": (KEEP, False, False), "in_use": (KEEP, False, False),
     "in_use_unknown": (KEEP, False, False), "not_regular": (KEEP, False, False), "foreign_owner": (KEEP, False, False), "has_git": (KEEP, False, False),
-    "recent": (KEEP, False, False), "referenced": (ASK, True, False), "uncommitted": (ASK, False, False), "untracked": (ASK, True, False),
+    "recent": (KEEP, False, False), "referenced": (ASK, True, False), "uncommitted": (ASK, False, False), "untracked": (ASK, True, True),
     "unpushed": (ASK, True, False), "ignored_only_copy": (ASK, True, True), "unreadable": (ASK, False, False), "unfinished": (ASK, False, False),
     "reading_changes": (ASK, False, False), "relative_links": (ASK, True, True),
     # 只拦归位
@@ -960,7 +960,8 @@ def render_list(report: dict[str, Any], *, base: str, picked: str, full: bool) -
         for row in rows:
             groups.setdefault(text(f"work_{name}") if row["area"] == "work" and "reason" not in row else text(f"groups.{_main_code(row)}"), []).append(row)
         for label, members in sorted(groups.items(), key=lambda g: -sum(r["size"] or 0 for r in g[1])):
-            lines.append(text("group_line", label=label, count=len(members), size=sl.size_text(sum(r["size"] or 0 for r in members))))
+            sizes = [r["size"] for r in members if r["size"] is not None]
+            lines.append(text("group_line", label=label, count=len(members), size=sl.size_text(sum(sizes)) if sizes else text("size_unknown")))
             for row in members[:shown]:
                 lines += ["  " + ln for ln in _item_lines(row)]
             if shown and len(members) > shown:
