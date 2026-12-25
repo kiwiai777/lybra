@@ -406,8 +406,8 @@ def test_11_no_hardcoded_roles():
     for banned in ["hbj-coder", "hbj-auditor", "chris", "kiwiai-dev", "lybra-executor", "probe-xyz"]:
         ok(f"⑱ 代码无 {banned} 硬编码", banned not in src)
     skills = declared_role_skills(declared_role_distributions("executor", "executor"))
-    ok("⑱ distribution 声明可查(F82: 执行体 4 技能, 零门无 finalize-slice)",
-       len(skills) == 4 and "finalize-slice" not in skills, str(sorted(skills)))
+    ok("⑱ distribution 声明可查(执行体 3 技能, 零门无 finalize-slice)",
+       len(skills) == 3 and "finalize-slice" not in skills, str(sorted(skills)))
     roles = json.loads((REPO / "schema" / "roles.schema.json").read_text(encoding="utf-8"))
     ok("⑱ F83 roles.schema 无 tool_package(工具包单源 = distribution.schema)",
        not any("tool_package" in r for r in roles["roles"]) and "tool_package_retired" in roles)

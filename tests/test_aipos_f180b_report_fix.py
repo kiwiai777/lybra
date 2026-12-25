@@ -267,8 +267,8 @@ def test_item3_auditor_charter_renders_rev_parse_rule(rig):
     master = (REPO_ROOT / "agents" / "roles" / "auditor" / "AGENTS.md").read_text(encoding="utf-8")
     text = cr.render_charter(master, cr.charter_render_context(rig.gov, identity={
         "instance": AUDITOR, "project": "lybra", "role": "auditor", "harness_root": str(rig.gov)}))
-    line = next(ln for ln in text.splitlines() if "必填字段照审计卡和开工材料" in ln)
-    # 逐字段说明(含「git rev-parse 原样粘贴, 禁手抄」)只在审计卡 / 开工材料给实值(AIPOS-F335), 章程不再抄
+    line = next(ln for ln in text.splitlines() if "报告必填字段见开工材料" in ln)
+    # 逐字段说明(含「git rev-parse 原样粘贴, 禁手抄」)只在开工材料给实值(AIPOS-F335), 章程不再抄
     from tools.aipos_cli.next_resolver import render_report_field_lines, report_frontmatter_contract
 
     fields = render_report_field_lines(report_frontmatter_contract("verdict", branch_task_id=f90.TASK))

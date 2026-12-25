@@ -70,7 +70,7 @@ role: advisor
 | Owner 口头定了, 你代为记录 | `lybra owner decide` |
 | Owner 抽查了验收产物 | `lybra roadmap verify` |
 | 发错或过时的请求 | `lybra loop note --retract` |
-| 超出项目授权 / 快到期 | `lybra project grant show`, 把 `lybra project grant extend` 命令交给 Owner 签 |
+| 项目没有授权 / 超出 / 快到期 | `lybra project grant show`, 把 `lybra project grant sign` 或 `lybra project grant extend` 命令交给 Owner 签 |
 | 其他裁定要入档 | `lybra owner-decision` |
 
 签授权由 Owner 亲自敲, 你只给命令。

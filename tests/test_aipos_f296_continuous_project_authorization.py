@@ -449,7 +449,7 @@ def test_f_legacy_revision_without_quota_mode_defaults_to_hard_cap(owner):
 # (g) build_authorization_markdown 与 CLI help 英文文案零 CJK
 # ===========================================================================
 
-def test_g_english_surfaces_have_zero_cjk(owner):
+def test_g_english_surfaces_have_zero_cjk(owner, monkeypatch):
     o = owner
     rc, out = _sign_continuous(o, confirm=True)
     assert rc == 0, out
@@ -460,6 +460,8 @@ def test_g_english_surfaces_have_zero_cjk(owner):
     # CLI help for grant / sign / extend / upgrade must be pure English (zero CJK)
     from tools.aipos_cli.aipos_cli import build_parser
 
+    # AIPOS-F335: 帮助末尾的使用说明按用户语言出(zh / en 两份), 英文面 = 选英文时
+    monkeypatch.setenv("LYBRA_LANG", "en")
     parser = build_parser()
     for cmd in (["project", "grant", "--help"], ["project", "grant", "sign", "--help"],
                 ["project", "grant", "extend", "--help"], ["project", "grant", "upgrade", "--help"]):

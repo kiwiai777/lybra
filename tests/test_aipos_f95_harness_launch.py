@@ -590,6 +590,6 @@ def test_discipline_single_source_no_spin_no_daemon_registered():
 
     assert runall_unregistered(["tests/test_aipos_f95_harness_launch.py"], runall)[0] == []
     skill = (REPO_ROOT / "agents" / "skills" / "advisor-commands" / "SKILL.md").read_text(encoding="utf-8")
-    assert "--launch-harness pi" in skill and "两种开工模式" in skill and "禁 `until`/`sleep` 轮询" in skill
+    assert "等待只用 `lybra loop status --wait <秒>`" in skill  # AIPOS-F335: 拉起方式由授权与声明定, 旗标说明归 --help
     onboarding = (REPO_ROOT / "agents" / "skills" / "lybra-onboarding" / "SKILL.md").read_text(encoding="utf-8")
     assert "--launch-harness pi" in onboarding and "缺省 = 手工模式" in onboarding

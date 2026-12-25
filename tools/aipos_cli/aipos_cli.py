@@ -2461,13 +2461,28 @@ def _emit_board_deprecation_notice(args: argparse.Namespace, prog: str) -> bool:
 
 
 def _attach_help_notes(parser: argparse.ArgumentParser) -> None:
-    """AIPOS-F335: 把 verbs.schema cli_help_notes 的使用说明挂到对应子命令 --help 的末尾。键对不上任何子命令 = SchemaLoadError。"""
-    from tools.aipos_cli.i18n import resolve_language, texts
+    """AIPOS-F335: 把 verbs.schema cli_help_notes 的使用说明挂到对应子命令 --help 的末尾。键对不上任何子命令 = SchemaLoadError。
+    语言到打印帮助时才定(全局 --lang > 环境变量 > home 配置); 语言设置写错不影响命令本身, 帮助退回缺省语言。"""
+    from tools.aipos_cli.i18n import LanguageError, check_block, resolve_language, texts
     from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
 
     where = "verbs.schema.json cli_help_notes.notes"
-    notes = texts((load_schema("verbs", code_repo_schema_root()).get("cli_help_notes") or {}).get("notes"), resolve_language(), where=where)
-    for path, note in notes.items():
+    block = check_block((load_schema("verbs", code_repo_schema_root()).get("cli_help_notes") or {}).get("notes"), where=where)
+
+    def noted(target: argparse.ArgumentParser, path: str) -> Any:
+        plain = target.format_help
+
+        def format_help() -> str:
+            try:
+                lang = resolve_language()
+            except LanguageError:
+                lang = None
+            target.epilog = str(texts(block, lang, where=where)[path]).replace("%", "%%")
+            return plain()
+
+        return format_help
+
+    for path in next(iter(block.values())):
         target: argparse.ArgumentParser | None = parser
         for name in path.split():
             subs = next((a for a in target._actions if isinstance(a, argparse._SubParsersAction)), None)  # noqa: SLF001
@@ -2475,7 +2490,7 @@ def _attach_help_notes(parser: argparse.ArgumentParser) -> None:
             if target is None:
                 raise SchemaLoadError(f"{where}: 没有子命令 {path!r}")
         target.formatter_class = argparse.RawDescriptionHelpFormatter
-        target.epilog = str(note).replace("%", "%%")
+        target.format_help = noted(target, path)  # type: ignore[method-assign]
 
 
 def build_parser() -> argparse.ArgumentParser:

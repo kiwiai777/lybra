@@ -397,7 +397,7 @@
           "deliverable_action_type": "candidate_deliverable_fail",
           "deliverable_end_reason": "candidate_deliverable_fail",
           "texts": {
-            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope(AIPOS-F227): candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
+            "audit_rule": "被审卡交付主体为固定候选, 裁决 FAIL 时报告 frontmatter 写 fail_scope: candidate = {candidate}; deliverable = {deliverable}。判据: {criterion} = deliverable, 否则 candidate; 不写 = 按 candidate 处理。只有材料不齐 = 同时写 fail_basis: material(产品改记 PASS_WITH_NOTES)",
             "criterion": "审计发现全部指向交付物(报告 / 证据 / 声明产物)、无任何候选行为缺陷",
             "scope_declared": "审计声明 fail_scope={scope}({meaning})",
             "scope_undeclared": "审计未声明 fail_scope, 按 candidate 处理(兼容)",

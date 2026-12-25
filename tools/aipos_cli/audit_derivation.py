@@ -138,7 +138,7 @@ def build_forensic_anchor_section(
     carried = card_carried_from(source_metadata) if subject.get("kind") == "branch" else None
     carried_line = (f"- **撤换承继**: 本卡分支承继自 `{carried['task_id']}` 分支 `{carried['branch']}`@`{carried['tip']}`; "
                     f"差异基线仍为 `{subject['base']}`(上一行三点 diff 含承继提交, 一并审)\n") if carried else ""
-    # AIPOS-F227 件①: 被审卡交付主体为固定候选 = 附「FAIL 时写 fail_scope」说明(唯一渲染 next_resolver.fail_scope_audit_rule, 开工稿同读)
+    # AIPOS-F227 件①: 被审卡交付主体为固定候选 = 附「FAIL 时写 fail_scope」说明(唯一渲染 next_resolver.fail_scope_audit_rule)
     from tools.aipos_cli.next_resolver import fail_scope_audit_rule
 
     fail_scope_line = f"- **FAIL 范围**: {fail_scope_audit_rule()}\n" if subject.get("kind") == "candidate" else ""

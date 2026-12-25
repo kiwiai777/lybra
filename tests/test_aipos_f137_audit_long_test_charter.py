@@ -70,7 +70,7 @@ def test_render_timeout_follows_declaration_and_schema_default(tmp_path, monkeyp
 def test_render_undeclared_project_says_so(tmp_path, monkeypatch):
     gov = _make_gov(tmp_path, monkeypatch, project="rangeproj", test_contract=None)
     lines = _verify_lines(gov)
-    assert "本项目未声明全量测试清单" in _full_run_line(lines) and "{" not in lines and "run-all" not in lines
+    assert "本项目未声明全量测试清单" in _full_run_line(lines) and "{" not in lines and "bash tests/run-all.sh" not in lines
 
 
 def test_single_key_table_and_skill_only_references():

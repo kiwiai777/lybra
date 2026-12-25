@@ -219,6 +219,9 @@ def test_code_card_closes_with_lean_instructions(rig):
     assert "R1、R2、R3" in brief and "R1、R2、R3" in audit_brief
     for role, body in (("executor", brief), ("auditor", audit_brief)):
         assert body.count(render_red_lines(role, "zh")) <= 1  # 红线在章程说一次, 开工稿不另抄
+    audit_card = (gov / "5_tasks/queue/completed" / f"{AUDIT.lower()}.md").read_text(encoding="utf-8").split("---\n", 2)[2]
+    for name, body in ((TASK, brief), (AUDIT, audit_brief), ("audit card", audit_card)):
+        assert re.findall(r"AIPOS-F\d+|实撞", body) == [], name  # 产品写的文案不带历史卡号
     _reports_answer(gov, TASK)
     assert _notices(gov) == "" and (gov / "5_tasks/queue/completed" / f"{TASK.lower()}.md").is_file()
     assert "report_fix" not in text
@@ -250,6 +253,8 @@ def test_docs_card_closes_with_lean_instructions(vrig, monkeypatch):  # noqa: F8
     card = _docs_card(vrig, monkeypatch)
     _pi_loop(vrig, monkeypatch, card, f197.POL_DOCS, "docs")
     kickoff = (vrig.log / f"{card}.kickoff").read_text(encoding="utf-8")
+    for name in (card, f"{card}R"):
+        assert not re.findall(r"AIPOS-F\d+|实撞", (vrig.log / f"{name}.kickoff").read_text(encoding="utf-8")), name
     _show(f"[③ 文档卡] /go 开工提示 {len(kickoff)} 字\n{kickoff}")
     assert "R1、R2、R3" in kickoff and "R1、R2、R3" in (vrig.log / f"{card}R.kickoff").read_text(encoding="utf-8")
     _reports_answer(vrig.gov, card)
@@ -266,6 +271,10 @@ def test_validation_card_closes_with_lean_instructions(vrig, monkeypatch):  # no
     assert f196._vr(gov, "run-start", "--id", decl, "--candidate", vrig.candidate, "--actor", DRIVER, "--confirm")[0] == 0
     main_before = f78._git(vrig.code_repo, "rev-parse", "main")
     _pi_loop(vrig, monkeypatch, card, f"{f196.POLICY_V}_validation", "validate")
+    for name in (card, f"{card}R"):
+        assert not re.findall(r"AIPOS-F\d+|实撞", (vrig.log / f"{name}.kickoff").read_text(encoding="utf-8")), name
+        body = (gov / "5_tasks/queue/completed" / f"{name.lower()}.md").read_text(encoding="utf-8").split("---\n", 2)[2]
+        assert not re.findall(r"AIPOS-F\d+|实撞", body), name
     _reports_answer(gov, card)
     assert f90._records(gov, "closures", card) and _notices(gov) == "" and f78._git(vrig.code_repo, "rev-parse", "main") == main_before
 
