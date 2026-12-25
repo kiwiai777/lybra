@@ -117,6 +117,11 @@ def _line_or_error(key: str, error: str, **values: Any) -> str:
         return f"{key}: {error}; {exc}"
 
 
+def _shown(name: str) -> str:
+    """能印出来的名字(非 UTF-8 文件名的字节转写; 这类条目一律判读不出, 不参与删除)。"""
+    return name.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def size_text(size: int) -> str:
     value = float(max(0, size))
     for unit in ("B", "KB", "MB"):
@@ -560,9 +565,9 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
     for name in sorted(n for n in proc.stdout.split(b"\0") if n):
         if time.monotonic() > deadline:
             raise OSError(text("incomplete.time"))
-        source = name.decode("utf-8", "surrogateescape")
+        source = _shown(name.decode("utf-8", "surrogateescape"))
         try:
-            body = (base / source).read_text(encoding="utf-8", errors="replace")
+            body = (base / name.decode("utf-8", "surrogateescape")).read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError:
             continue
         for match in pattern.finditer(helper.path_norm(body, ignore_case)):
@@ -638,7 +643,7 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
         meta = declared[root["root"]]
         meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
         for facts in root["items"]:
-            row = {**facts, "root": root["root"], "path": f"{root['root']}/{facts['rel']}", "key": helper.scratch_key(root["root"], facts["rel"]),
+            row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
                    "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False}
             _judge_item(row, scope, meta, cards, entries, scan, retention_days=settings["retention_days"], now=now)
             out["items"].append(row)

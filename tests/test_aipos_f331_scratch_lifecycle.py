@@ -651,15 +651,18 @@ def test_item5_incomplete_list_cannot_delete(box, monkeypatch):
     assert exc.value.code == "incomplete" and path.is_dir() and not box.records()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root 无视目录权限")
 def test_item5_unreadable_is_listed_not_deleted(box):
-    box.card("DEMO-1")
-    path = box.draft("demo-1")
-    (path / "sub").chmod(0)
-    try:
-        assert box.codes("demo-1")[0] == "unreadable" and box.plan()["digest"] is None
-    finally:
-        (path / "sub").chmod(0o700)
+    """文件系统读不出的(这里用非 UTF-8 名字)如实列出, 点名也删不了; 引用它的文本同样不挡清单。"""
+    odd = os.fsencode(box.drafts) + b"/bad-\xff"
+    os.mkdir(odd)
+    _write(box.gov / "x.md", f"{box.drafts}/other\n")
+    report = box.list()
+    view = sl.item_view(report["items"][0])
+    print("\n".join(sl.render_list(report, workspace="w")), json.dumps(view, ensure_ascii=False))
+    assert view["verdict"] == "unreadable" and box.plan()["digest"] is None
+    with pytest.raises(sl.ScratchRefused) as exc:
+        box.plan(paths=[view["path"]], owner_ref="o")
+    assert exc.value.code == "path_protected" and os.path.isdir(odd)
 
 
 # --- 件⑥ 确认删除 ------------------------------------------------------------
