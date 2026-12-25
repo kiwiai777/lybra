@@ -239,6 +239,10 @@
           "description": "AIPOS-F331 件⑥: 一次确认删除临时目录的意图 / 结果记录(records/scratch_cleanups/<主机>/scratch_cleanup_*.md; `lybra project scratch clean --confirm` 写出并落账; 唯一实现 scratch_lifecycle._RunRecord)"
         },
         {
+          "value": "file_tidy",
+          "description": "AIPOS-F337: 存量文件归位 / 退回的意图与结果记录(records/file_tidies/<主机>/file_tidy_*.md; `lybra project tidy move|undo --confirm` 写出并落账; 唯一实现 file_tidy._MoveRecord)"
+        },
+        {
           "value": "owner_recommendation",
           "description": "AIPOS-F248 件①: 收件箱事项推荐(看板「需要你」推荐按钮; records/owner_recommendations/<事项ID>/recommend_*.md, 只追加; `lybra owner recommend --confirm` 写出并落账; 声明 verbs.schema lybra_owner_recommend; 写入 + 落账 owner_recommend.write_recommendation)"
         },

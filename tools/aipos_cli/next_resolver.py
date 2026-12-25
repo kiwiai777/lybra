@@ -4777,11 +4777,12 @@ def verdict_report(workspace_root: Path, verdict_fm: dict[str, Any]) -> dict[str
     并核 sha256)优先, 快照缺 / 不存在退回 report_source_ref(相对治理根); 都没有 = None。返回 {path, meta, body, problem}: 快照校验不符 /
     frontmatter 解析告警 = problem 非空(meta / body 不可信, 调用方按未声明 / 无摘录处理, 不取其值)。verdict_fail_scope 与原因摘录兜底同读。"""
     from tools.aipos_cli.board_adapter import unwrap_report_snapshot
+    from tools.aipos_cli.moved_files import resolve
     from tools.aipos_cli.frontmatter import parse_markdown_frontmatter
 
     for key in ("report_snapshot_ref", "report_source_ref"):
         ref = str(verdict_fm.get(key) or "").strip()
-        path = (Path(ref) if Path(ref).is_absolute() else Path(workspace_root) / ref) if ref else None
+        path = resolve(workspace_root, ref) if ref else None
         if path is None or not path.is_file():
             continue
         try:

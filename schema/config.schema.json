@@ -780,6 +780,7 @@
             "**/project.json",
             "**/*.log",
             "**/records/scratch_cleanups/**",
+            "**/records/file_tidies/**",
             "**/records/events/**/scratch_cleanup_*.md",
             "**/records/events/**/worktree_cleanup_*.md"
           ],
@@ -1612,6 +1613,133 @@
           "legacy_dir": ""
         }
       },
+      "existing": {
+        "description": "AIPOS-F337: 整理存量文件时认旧文件用的词表(`lybra project tidy`, 唯一读取口 file_tidy._rules)。英文词按整词、中文按包含比对文件名。kind_words 命中唯一一类且名字带日期的文档才自动归位; restricted_* 只列出、不建议删; stage_words 像阶段进展, 建议归 stage_kind 但要人点名; disposable 是可再生的缓存与日志; product_files 是产品或会话按固定名字读写的文件, 在治理根与 governance 顶层都原地不动。preview_seconds = 清单缺省时限。",
+        "preview_seconds": 50,
+        "product_files": [
+          "AGENTS.md",
+          "CLAUDE.md",
+          "README.md",
+          "project.json",
+          "card_policy.json",
+          "roadmap.json",
+          "roadmap.yaml",
+          "workspace_artifacts",
+          "INDEX.md",
+          "decision_log.md",
+          "enrollment_log.md",
+          "custom_roles_log.md",
+          "dispatch_mode_log.md",
+          "naming_profile_log.md"
+        ],
+        "disposable": [
+          ".pytest_cache",
+          "__pycache__",
+          ".DS_Store",
+          "._*",
+          "*.pyc",
+          "serve.log",
+          "nohup.out",
+          "*.swp"
+        ],
+        "restricted_words": [
+          "authorization",
+          "authorizations",
+          "signature",
+          "signatures",
+          "signed",
+          "credential",
+          "credentials",
+          "secret",
+          "secrets",
+          "password",
+          "passwords",
+          "customer",
+          "delivery",
+          "delivered",
+          "deliverable",
+          "deliverables",
+          "email",
+          "授权",
+          "签名",
+          "签字",
+          "签署",
+          "凭据",
+          "密钥",
+          "密码",
+          "合同",
+          "客户",
+          "交付",
+          "邮件"
+        ],
+        "restricted_suffixes": [
+          ".doc",
+          ".docx",
+          ".xls",
+          ".xlsx",
+          ".ppt",
+          ".pptx",
+          ".pdf",
+          ".key",
+          ".pem",
+          ".p12",
+          ".pfx",
+          ".cer",
+          ".crt",
+          ".mobileprovision",
+          ".jks",
+          ".keystore",
+          ".env",
+          ".apk",
+          ".aab",
+          ".ipa"
+        ],
+        "document_suffixes": [
+          ".md",
+          ".txt",
+          ".html"
+        ],
+        "kind_words": {
+          "research": [
+            "research",
+            "assessment",
+            "analysis",
+            "investigation",
+            "survey",
+            "study",
+            "review",
+            "调研",
+            "研究",
+            "评估",
+            "分析",
+            "评审"
+          ],
+          "handoff": [
+            "handover",
+            "handoff",
+            "交接"
+          ]
+        },
+        "stage_kind": "handoff",
+        "stage_words": [
+          "progress",
+          "status",
+          "checkpoint",
+          "readback",
+          "followup",
+          "observation",
+          "validation",
+          "release",
+          "installed",
+          "ready",
+          "summary",
+          "进展",
+          "阶段",
+          "状态",
+          "小结",
+          "回读"
+        ]
+      },
       "texts": {
         "zh": {
           "kinds": {
@@ -1649,7 +1777,8 @@
           "upgrade_bases": "验证运行现有 {count} 个不同的根目录 → 每台主机一个: <主目录>/{work_root}/<卡号>/",
           "upgrade_inflight": "在途 {count} 张卡按原位置做完, 旧文件一律不搬",
           "upgrade_ignored": "注意: {path} 被 git 忽略({rule}), 放在这里的报告不会进治理仓历史",
-          "upgrade_adopt": "project.json 写入 file_layout.adopted_at, 此后新建的卡用标准位置"
+          "upgrade_adopt": "project.json 写入 file_layout.adopted_at, 此后新建的卡用标准位置",
+          "where_moved": "{path} 已归位到 {target}(执行 {run_id})"
         },
         "en": {
           "kinds": {
@@ -1687,7 +1816,8 @@
           "upgrade_bases": "Verification runs use {count} different base directories -> one per host: <home>/{work_root}/<card id>/",
           "upgrade_inflight": "{count} cards in progress finish where they are; no old file is moved",
           "upgrade_ignored": "Note: git ignores {path} ({rule}); reports kept there do not enter the governance repository history",
-          "upgrade_adopt": "project.json gets file_layout.adopted_at; cards created after that use the standard places"
+          "upgrade_adopt": "project.json gets file_layout.adopted_at; cards created after that use the standard places",
+          "where_moved": "{path} was moved to {target} (run {run_id})"
         }
       }
     },

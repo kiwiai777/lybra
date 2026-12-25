@@ -564,6 +564,16 @@ def normalize_entries(entries: Iterable[tuple[str, str]]) -> list[tuple[str, str
     return out
 
 
+def _moved_unchanged(repo_root: Path, target: Path, entries: Iterable[tuple[str, str]]) -> bool:
+    """target 是否由同一批里删除的同名文件原样移来(字节一致)。"""
+    for status, file in entries:
+        if status == STATUS_DELETED and Path(file).name == target.name:
+            shown = subprocess.run(["git", "show", f"HEAD:{file}"], cwd=str(repo_root), capture_output=True, timeout=30)
+            if shown.returncode == 0 and shown.stdout == target.read_bytes():
+                return True
+    return False
+
+
 def check_entries(
     repo_root: Path,
     entries: Iterable[tuple[str, str]],
@@ -604,6 +614,8 @@ def check_entries(
             text = abs_path.read_text(encoding="utf-8", errors="replace")
             fm = _frontmatter_block(text)
             required = "|".join(decls.gov_doc_required_fm)
+            if status == STATUS_ADDED and _moved_unchanged(repo_root, abs_path, normalized):
+                continue  # AIPOS-F337: 归位的旧文档(同一次提交里从别处原样移来), 不算新写
             if fm is None:
                 add(file, CHECK_B2, f"Missing frontmatter (B②, required: {required})")
             else:

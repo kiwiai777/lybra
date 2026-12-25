@@ -42,6 +42,8 @@ def _source_ref(path: Any) -> str | None:
 
 
 def _path_status(repo_root: Path, ref: Any) -> dict[str, Any]:
+    from tools.aipos_cli.moved_files import resolve
+
     value = str(ref or "").strip()
     if not value:
         return {"ref": None, "exists": False, "status": "absent"}
@@ -54,7 +56,8 @@ def _path_status(repo_root: Path, ref: Any) -> dict[str, Any]:
         target = pure
     else:
         target = repo_root / pure
-    return {"ref": value, "exists": target.exists(), "status": "ok" if target.exists() else "missing"}
+    exists = resolve(repo_root, target).exists()
+    return {"ref": value, "exists": exists, "status": "ok" if exists else "missing"}
 
 
 def _list_path_status(repo_root: Path, refs: Any) -> list[dict[str, Any]]:

@@ -3627,6 +3627,34 @@ def build_parser() -> argparse.ArgumentParser:
     project_where_parser.add_argument("--task-id", default=None, help="Card: list the place of every kind of file it has")
     project_where_parser.add_argument("--kind", default=None, help="Only this kind (report, evidence, logs, research, scratch, build, runs, ...)")
     project_where_parser.add_argument("--path", default=None, help="Identify this path instead: its card, its kind and its standard place")
+    project_tidy_parser = project_subparsers.add_parser(
+        "tidy", help="AIPOS-F337: sort a project's existing files into move / clearable / needs a person / leave as is (read-only list), then move "
+                     "or clear the previewed ones; a whole move can be undone")
+    project_tidy_sub = project_tidy_parser.add_subparsers(dest="tidy_command", required=True)
+    for tidy_action, tidy_help in (("list", "List every item with its category, new place and reason (read-only)"),
+                                   ("move", "Preview the moves into the standard places (default); --confirm <digest> does exactly that"),
+                                   ("clean", "Preview what would be deleted (default); --confirm <digest> deletes exactly that"),
+                                   ("undo", "Preview moving one earlier run back (default); --confirm <digest> does it")):
+        tidy_parser = project_tidy_sub.add_parser(tidy_action, help=tidy_help)
+        _vr_common(tidy_parser)
+        if tidy_action == "undo":
+            tidy_parser.add_argument("--run", required=True, help="Run id printed by the move")
+        else:
+            tidy_parser.add_argument("--subproject", action="append", default=None, help="Only this subproject (advisor instance or its short name); repeatable")
+        if tidy_action == "list":
+            tidy_parser.add_argument("--full", action="store_true", help="List every item instead of the largest of each group")
+            tidy_parser.add_argument("--seconds", type=float, default=None, help="Time limit; items not checked in time are listed as needing a person")
+            continue
+        if tidy_action != "undo":
+            tidy_parser.add_argument("--path", action="append", default=None, help="Only this listed item (governance-root relative or absolute; quoted "
+                                                                                  "wildcards allowed); repeatable")
+        if tidy_action == "move":
+            tidy_parser.add_argument("--to", default=None, metavar="KIND", help="With --path: file it as this kind (research, handoff, deliverable, evidence, ...)")
+            tidy_parser.add_argument("--task-id", default=None, help="With --to: the card, for kinds kept per card")
+        if tidy_action == "clean":
+            tidy_parser.add_argument("--owner-ref", default=None, help="Owner approval reference (single line); required for items not clearable by themselves")
+        tidy_parser.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same options")
+        tidy_parser.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the records")
     scratch_list = project_scratch_sub.add_parser("list", help="List every temporary directory with size, owner and verdict (read-only)")
     _vr_common(scratch_list)
     scratch_list.add_argument("--host", default=None, help=host_help)
@@ -6238,6 +6266,11 @@ def main(argv: list[str] | None = None) -> int:
                 return _project_where_cli(args, home)
             if args.project_command == "scratch":  # AIPOS-F331 件④–⑦
                 return _scratch_cli(args, home)
+            if args.project_command == "tidy":  # AIPOS-F337
+                from tools.aipos_cli.file_tidy import run_tidy_cli
+
+                target = _project_write_target(args, home, args.name)
+                return 1 if target is None else run_tidy_cli(args, target)
             if args.project_command == "card-policy":  # AIPOS-F252 件①
                 return _card_policy_cli(args, home)
             if args.project_command == "grant":  # AIPOS-F224(子命令名避开凭据判据词 authorization: loop 日志 / 状态按 harness_launch.redact_progress 整行隐去含该词的行)

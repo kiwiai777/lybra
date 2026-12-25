@@ -352,6 +352,17 @@ lybra governance add doc --governance-root <治理根> --kind research --name ma
 ```
 既有项目经 `lybra project upgrade` 采用: 之后新建的卡用标准位置, 旧卡与旧文件原地不动。放错位置不阻塞, 只归位或提醒。
 
+#### 旧文件整理(AIPOS-F337)
+
+```bash
+lybra project tidy list --workspace-root <治理根> --subproject <子项目>   # 只读: 归位 / 可清 / 需要人判断 / 保持原样, 各带原因; 加 --full 全列
+lybra project tidy move --workspace-root <治理根>   # 归位预演, 末行给出确认命令
+lybra project tidy move --workspace-root <治理根> --path 'governance/<名字>*' --to research   # 需要人判断的: 点名(可通配)并指定用途
+lybra project tidy clean --workspace-root <治理根>   # 清理预演; 点名清不在可清之列的加 --owner-ref
+lybra project tidy undo --workspace-root <治理根> --run <执行编号>   # 整批退回一次归位
+```
+旧路径仍查得到新位置(`project where --path`、历史查询)。在途卡、有改动、被引用的不会自动动。
+
 #### 临时目录: 看清单、确认后清理(AIPOS-F331)
 
 ```bash

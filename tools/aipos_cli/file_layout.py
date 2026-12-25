@@ -522,6 +522,11 @@ def where_lines(governance_root: str | Path, *, task_id: str | None = None, kind
     gov = Path(governance_root)
     labels = {k: text(f"kinds.{k}") for k in declaration()["kinds"]}
     if path:
+        from tools.aipos_cli.moved_files import current_path
+
+        moved = None if os.path.lexists(gov / Path(path).expanduser()) else current_path(gov, path)  # AIPOS-F337: 归位前的旧路径
+        if moved:
+            return {"path": path, "moved_to": str(moved[0]), "run_id": moved[1]}, [text("where_moved", path=path, target=moved[0], run_id=moved[1])]
         got = classify(gov, path)
         if got is None:
             return {"path": path, "kind": None}, [text("where_unknown", path=path)]

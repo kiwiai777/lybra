@@ -209,6 +209,8 @@ def card_evidence(root: Path, card: dict[str, Any], truth: dict[str, Any], crite
         "unreadable": truth.get("unreadable"), "evidence_required": None, "declaration_problem": None, "report_ref": None,
         "evidence": None, "evidence_problem": None, "artifacts": None, "criterion": criterion,
     }
+    from tools.aipos_cli.moved_files import resolve
+
     if criterion is not None:
         from tools.aipos_cli.roadmap import card_artifacts
 
@@ -221,7 +223,7 @@ def card_evidence(root: Path, card: dict[str, Any], truth: dict[str, Any], crite
         out["declaration_problem"] = str(exc)
     problem = "裁决记录无报告引用 evidence_refs"
     for ref in verdict.get("evidence_refs") or []:
-        report = Path(str(ref)) if Path(str(ref)).is_absolute() else root / str(ref)
+        report = resolve(root, str(ref))
         if not report.is_file():
             problem = f"报告 {ref} 不存在"
             continue
