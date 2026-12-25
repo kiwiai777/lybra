@@ -41,12 +41,6 @@ def refusal_classes() -> dict[str, str]:
     return {code: name for name, entry in refusal_declaration()["classes"].items() for code in _codes_of(entry)}
 
 
-def refusal_fixer(code: str) -> str | None:
-    """cannot_continue 类的码由谁补齐(executor / auditor / advisor / product); 其余 = None。"""
-    groups = refusal_declaration()["classes"][CANNOT_CONTINUE]["codes"]
-    return next((who for who, codes in groups.items() if code in codes), None)
-
-
 def gate_is_lean(workspace_root: Path | str) -> bool:
     """项目门档位是否宽松(唯一读取口 workspace_config.project_gate_profile)。档位读不出 = False(照旧拦)。"""
     from tools.aipos_cli.workspace_config import project_gate_profile

@@ -7,7 +7,6 @@ C = 配置卡交付小程序、交回报告缺机械报告头。
 from __future__ import annotations
 
 import ast
-import io
 import json
 import re
 import sys
@@ -26,6 +25,7 @@ import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR, _fm, _git, _write, strict_gate  # noqa: E402
 from test_aipos_f90_loop_one_stage import AUDIT, TASK, rig  # noqa: E402,F401
+from test_aipos_f196_validation_to_pi import vrig as vrig196  # noqa: E402,F401
 from test_aipos_f218_candidate_rework_recovery import VAL, vrig  # noqa: E402,F401
 from tools.aipos_cli import gate_policy as gp  # noqa: E402
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
@@ -252,6 +252,25 @@ def test_case_b_wrong_card_command_verified_by_equivalent_completes(rig, extra, 
     assert any(say in w for w in check["gate_warnings"]), check
     assert res.outcome == "completed", text
     assert any(say in w for w in _records(rig.gov, TASK)[0]["gate_warnings"])
+
+
+def test_case_b_fixed_candidate_card_with_missing_env_vars(vrig196):  # noqa: F811
+    """案例 B 原场景: 固定候选验证卡的命令模板少两个环境变量, 审计在自己的验证根 run 里补上后重跑 = 已核验; 用执行体的 run 仍不算。"""
+    import test_aipos_f199_validation_audit_run_evidence as f199
+
+    gov = vrig196.gov
+    candidate, tree = f199._setup_cards(vrig196)
+    runs = {}
+    for card, who in ((f199.VALR, AUDITOR), (f199.VAL, f78.EXEC)):
+        decl = f199._declare(gov, vrig196.base, card, who)
+        f199._run_start(gov, decl, candidate)
+        entries = f199._exec_commands(f199._prepare_run(gov, decl), candidate, tree)
+        runs[card] = [{**e, "command": f"SOURCE_CANDIDATE={candidate} SOURCE_TREE={tree} {e['command']}"} for e in entries]
+    assert f199._check(gov, f199.VALR, f199.VAL, candidate, runs[f199.VALR]) is None
+    refused = f199._check(gov, f199.VALR, f199.VAL, candidate, runs[f199.VAL])
+    assert refused and refused["category"] == "RUNTIME_EVIDENCE_MISSING"
+    strict_gate(gov)
+    assert f199._check(gov, f199.VALR, f199.VAL, candidate, runs[f199.VALR])["category"] == "RUNTIME_EVIDENCE_MISSING"
 
 
 def test_case_b_wrong_declaration_does_not_stop_the_line(rig):  # noqa: F811
