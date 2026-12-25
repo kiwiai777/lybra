@@ -300,10 +300,13 @@ def validate_draft_metadata(
                 for note in checked["notes"]:
                     _add(warnings, note)
         # AIPOS-F335: 编号要求的形状(缺编号由起草 / 发卡自动补)
-        from tools.aipos_cli.card_requirements import number_requirements, requirement_problems
+        from tools.aipos_cli.card_requirements import number_requirements, requirement_problems, source_notices
 
-        for message in requirement_problems(number_requirements(metadata.get("requirements"))):
+        requirements = number_requirements(metadata.get("requirements"))
+        for message in requirement_problems(requirements):
             _add(blocking_reasons, message)
+        for message in source_notices(requirements):  # 只提醒
+            _add(warnings, message)
         # AIPOS-F167 件①: 顾问须知卡面声明(advisor_notice)形校验 + 改可见面的卡缺须知警告(不拒); 唯一判据 advisor_updates.notice_problems
         from tools.aipos_cli.advisor_updates import notice_problems
 

@@ -420,6 +420,18 @@ def test_ids_are_filled_in_and_bad_shapes_are_named():
     assert cr.requirement_problems(None) == [] and cr.requirement_problems("x", lang="en")
 
 
+def test_requirement_without_a_source_gets_a_reminder():
+    """每条要求要能指回 Owner 原话: 没写出处的点名提醒, 不拦; 写齐了或旧卡没有编号要求 = 不提醒。"""
+    from tools.aipos_cli.draft_validator import validate_draft_metadata
+
+    card = [{"text": "第一条", "source": "Owner 12-25 原话"}, "第二条"]
+    result = validate_draft_metadata(REPO_ROOT, {"requirements": card})
+    assert [w for w in result["warnings"] if "R2" in w and "出处" in w and "R1" not in w], result["warnings"]
+    assert not any("出处" in r for r in result["blocking_reasons"])
+    assert cr.source_notices(None) == [] and cr.source_notices([{"id": "R1", "text": "a", "source": "b"}]) == []
+    assert "R1" in cr.source_notices([{"id": "R1", "text": "a"}], lang="en")[0]
+
+
 # ---------------------------------------------------------------------------
 # 帮助与声明
 # ---------------------------------------------------------------------------

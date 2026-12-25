@@ -48,6 +48,14 @@ def requirement_problems(value: Any, *, lang: str | None = None) -> list[str]:
     return problems
 
 
+def source_notices(value: Any, *, lang: str | None = None) -> list[str]:
+    """没写出处的要求 = 一行提醒(不拦): 每条都要能指回 Owner 原话。"""
+    if requirement_problems(value):
+        return []
+    ids = [str(item.get("id")) for item in value or [] if not str(item.get("source") or "").strip()]
+    return [text("source_missing", lang, ids="、".join(ids))] if ids else []
+
+
 def number_requirements(value: Any) -> Any:
     """给缺编号的条目补 R1、R2…(已用的编号跳过)。字符串条目 = 只有原文。形状不合 = 原样返回, 由 requirement_problems 点名。"""
     if not isinstance(value, list):
