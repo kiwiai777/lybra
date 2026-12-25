@@ -6924,9 +6924,9 @@ def main(argv: list[str] | None = None) -> int:
                 # task_cards
                 if details.get('task_cards', {}).get('exists'):
                     files = details['task_cards'].get('files', [])
-                    print(f"✓ {details['task_cards']['path']}/ ({len(files)} files)")
+                    print(f"✓ {details['task_cards']['ref']}/ ({len(files)} files)")
                 else:
-                    print(f"✗ {details.get('task_cards', {}).get('path') or result['task_id']}/ (missing)")
+                    print(f"✗ {details.get('task_cards', {}).get('ref') or result['task_id']}/ (missing)")
                 
                 # decision_log
                 decision = details.get('decision_log', {})
