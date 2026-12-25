@@ -368,6 +368,16 @@ def test_target_taken_at_the_last_moment_is_not_overwritten(site, monkeypatch):
     assert mf.current_path(site.gov, HANDOFF) is None
 
 
+def test_symlinked_standard_directory_is_not_followed_out(site):
+    outside = site.tmp / "outside"
+    outside.mkdir()
+    (site.gov / "governance").mkdir(exist_ok=True)
+    (site.gov / "governance/handoff").symlink_to(outside)
+    site.start()
+    out = site.do("move", "--path", HANDOFF)
+    assert "治理根之外" in out and list(outside.iterdir()) == [] and (site.gov / HANDOFF).is_file()
+
+
 def test_named_kind_uses_the_standard_place_and_refuses_losing_history(site):
     site.put("governance/lantu/2026-03-11-lantu-1-readback.json", "{}")
     site.put("governance/lantu/2026-03-12-script.py", "print()\n")

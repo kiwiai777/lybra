@@ -801,9 +801,9 @@ def _move_one(gov: Path, item: dict[str, Any]) -> dict[str, Any]:
             return {"result": "skipped", "reason": str(before["problem"])}
         if item.get("sha256") and before["sha256"] != item["sha256"]:
             return {"result": "skipped", "reason": text("results.content_changed")}
+        if not helper.is_within(str(target.parent.resolve()), str(gov)):  # 中途有符号链接指到治理根外
+            return {"result": "skipped", "reason": text("results.outside", target=item["target"])}
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not helper.is_within(str(target.parent.resolve()), str(gov)):
-            return {"result": "skipped", "reason": text("reasons.target_exists", target=item["target"])}
         if before["kind"] == "file":
             if not (target.is_file() and os.path.samefile(source, target)):
                 os.link(source, target, follow_symlinks=False)
@@ -879,8 +879,7 @@ def plan_undo(governance_root: str | Path, run_id: str) -> dict[str, Any]:
                text("results.content_changed") if row["sha256"] and now["sha256"] != row["sha256"] else None)
         row["fp"] = now["sha256"]
         (skipped if why else items).append({**row, "reason": why, "result": "skipped", "bytes": 0} if why else row)
-    limit = int(sl.declaration()["defaults"]["max_confirm_items"])
-    return {"items": items[:limit], "skipped": skipped, "more": max(0, len(items) - limit), "digest": _token(gov, "undo", {"run": run_id}, items[:limit]) if items else None}
+    return {"items": items, "skipped": skipped, "more": 0, "digest": _token(gov, "undo", {"run": run_id}, items) if items else None}
 
 
 def undo(governance_root: str | Path, run_id: str, *, digest: str, actor: str) -> dict[str, Any]:

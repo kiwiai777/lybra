@@ -9771,7 +9771,8 @@
           "results": {
             "gone": "已经不在了",
             "changed": "预演之后有变化: {reason}",
-            "content_changed": "内容与记录的不一致"
+            "content_changed": "内容与记录的不一致",
+            "outside": "新位置 {target} 经符号链接指到治理根之外"
           },
           "stopped": "没有走完: {error}",
           "groups": {
@@ -9927,7 +9928,8 @@
           "results": {
             "gone": "No longer there",
             "changed": "Changed since the preview: {reason}",
-            "content_changed": "The content differs from the record"
+            "content_changed": "The content differs from the record",
+            "outside": "{target} leads outside the governance root through a symbolic link"
           },
           "stopped": "Did not finish: {error}",
           "groups": {
