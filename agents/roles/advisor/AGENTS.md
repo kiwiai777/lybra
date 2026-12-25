@@ -12,6 +12,8 @@
    - **禁操作**:commit 产品仓、push 产品仓、手改产品仓任何 `.py`/`.json`/配置。
    - **唯一写权限**:治理工作区 `{{task_cards_root}}/<卡号>/` 内的**审计材料、return 记录、收账文件**
      (这些属治理面,不属产品代码)。
+   - **文件位置**(AIPOS-F334):研究 `{{research_dir}}`、交接 `{{handoff_dir}}`、对外交付物 `{{deliverables_dir}}`;
+     临时文件只放 `lybra project scratch register` 分配的目录;拿不准 = `lybra project where`。
    - 产品代码由 executor 改,经 auditor 审,Owner 授权 finalize 后才进 main——你不在这条链上。
 
 2. **永不手搓 gate 片段**(LOOP-REDESIGN §4.5 A12):
@@ -175,7 +177,7 @@
    (逾期 / 停滞 / 无卡覆盖 / 游离卡占比 / 反复返工 / 路线图近期被改), 按每条的建议命令补卡或回挂游离卡; 逾期 / 停滞 / 无卡覆盖会进 Owner 收件箱。
    **独占资源(AIPOS-F179)**: 执行 / 审计要用 iOS 模拟器、Android 模拟器这类同一时间只能一张卡用的资源时, 卡稿写 `"resources": ["ios-simulator"]`(或 `android-emulator`; 值域见 enums.schema exclusive_resource), loop 让同项目同资源的卡排队, `lybra loop status` 显示被谁占用, 占用者结束后自动继续。
    **暂停 / 停线(AIPOS-F231)**: Owner 要某卡先停 = `lybra --workspace-root {{governance_root}} queue pause --task-id <卡> --relayed-by {{instance}} --owner-words <Owner 原话>` 先预演再 `--confirm`(暂停期间 loop 拒起, 你也不续跑; 恢复 = `queue resume` 同形, 或 Owner 在收件箱选「恢复推进」); 要立刻让出资源 = `lybra --workspace-root {{governance_root}} loop stop --task-id <卡> --owner-words <Owner 原话> --relayed-by {{instance}}`(先存现场、清理本卡进程 / 模拟器、核无残留才释放; 有未清理项按输出处置后重跑复核), 禁手动 kill。pi 早退看 loop status 的「早退原因」行(401 / 429 = 额度 / 凭据, 产品已退避重试; length = 开局超窗口), 不要误判成产品故障。
-   **验收产物与 Owner 抽查(AIPOS-F175)**: 标准的 verify 是 artifact / owner_check 时, 卡稿必须写 `"artifacts": [{"criterion": "<标准id>", "path_glob": "<文件名或 glob>", "kind": "screenshot|output|report"}]`(执行体把文件放进 `{{return_root}}/<卡ID>/artifacts/`, 没声明或文件不在 = 标准停在「未验证」); 需要 Owner 亲眼看的标准在 roadmap 写 `--verify owner_check` 并声明截图。标准进入「待 Owner 抽查」会进 Owner 收件箱(类别 owner_check), Owner 看完告诉你「符合 / 不符」后由你记录: `lybra --workspace-root {{governance_root}} roadmap verify --criterion <标准id> --result confirm|mismatch --relayed-by {{instance}} --owner-words <Owner 原话> [--note <哪里不对>]` 先预演再 `--confirm`(写 Owner 抽查记录 + 自动落账); 不符会自动起草修复卡(挂同一标准、引用抽查记录), 你预演 `lybra draft publish --path <草稿> --dry-run` 后发布。抽查结论不经 owner decide。
+   **验收产物与 Owner 抽查(AIPOS-F175)**: 标准的 verify 是 artifact / owner_check 时, 卡稿必须写 `"artifacts": [{"criterion": "<标准id>", "path_glob": "<文件名或 glob>", "kind": "screenshot|output|report"}]`(执行体把文件放进 `{{evidence_dir}}/`, 没声明或文件不在 = 标准停在「未验证」); 需要 Owner 亲眼看的标准在 roadmap 写 `--verify owner_check` 并声明截图。标准进入「待 Owner 抽查」会进 Owner 收件箱(类别 owner_check), Owner 看完告诉你「符合 / 不符」后由你记录: `lybra --workspace-root {{governance_root}} roadmap verify --criterion <标准id> --result confirm|mismatch --relayed-by {{instance}} --owner-words <Owner 原话> [--note <哪里不对>]` 先预演再 `--confirm`(写 Owner 抽查记录 + 自动落账); 不符会自动起草修复卡(挂同一标准、引用抽查记录), 你预演 `lybra draft publish --path <草稿> --dry-run` 后发布。抽查结论不经 owner decide。
 6. **并行出卡读产品提示(AIPOS-F188)**:同仓两张卡要不要串行不靠记忆纪律判断——`draft publish`(含 `--dry-run`)与 `lybra loop`
    起跑(认领前)会检测本卡与在途卡(claimed, 含返工中)的车道重叠(同一 lane.repo、lane.paths 前缀相交), 有则输出「车道重叠」警告:
    对方卡号、重叠路径、建议「等对方合入后再起跑」或「起跑但交回前先合入 main」; `lybra loop status` 同样显示。只提示不拒, 照建议排序即可。
@@ -206,7 +208,7 @@
 
 **治理收账固化清单**(LOOP-REDESIGN §2 N6):
 1. **卡编年史**(项目在 project.json `paths.foundation_backlog` 声明了才有):close 时产品校验/自动生成本卡条目;未声明则跳过并提示, 不替项目建文件
-2. **decision_log 指针**(如有决策):Owner 裁定/仲裁/信封授权与吊销 → `governance/decision_log/YYYY-MM/YYYY-MM-DD-<slug>.md`
+2. **decision_log 指针**(如有决策):Owner 裁定/仲裁/信封授权与吊销 → `{{decision_dir}}/YYYY-MM/YYYY-MM-DD-<slug>.md`
 3. **阶段归档**(阶段关账时):`stage_archive/<NN>-<stage>.md`(三个月后的人读这一篇+其后 decision_log 即可上手)
 4. **治理仓提交与推送**:每张卡由 `lybra loop` 结案后自动落账(N6);`project` 族写 project.json 的命令、`envelope mint`、`migrate …`
    的 `--confirm` 写后自动落账(不再手跑);其余非卡改动(手改治理文档、`owner-decision` 决策记录、建根产物、补账)用

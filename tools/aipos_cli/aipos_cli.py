@@ -2035,6 +2035,25 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
                                         details=details)
 
 
+def _project_where_cli(args: argparse.Namespace, home: Path | None) -> int:
+    """AIPOS-F334: `lybra project where` 薄壳(只读)。逻辑全在 file_layout。"""
+    from tools.aipos_cli.file_layout import where_lines
+    from tools.aipos_cli.verb_contract import declared_exit_codes
+    from tools.schema_loader import SchemaLoadError
+
+    codes = declared_exit_codes("lybra_project_where")
+    target = _project_write_target(args, home, args.name)
+    if target is None:
+        return codes["refused"]
+    try:
+        view, lines = where_lines(target["project_root"], task_id=args.task_id, kind=args.kind, path=args.path)
+    except (SchemaLoadError, OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return codes["refused"]
+    print(json.dumps(view, ensure_ascii=False, indent=2) if args.json else "\n".join(lines))
+    return codes["ok"]
+
+
 def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
     """AIPOS-F331: `lybra project scratch …` 薄壳。逻辑全在 scratch_lifecycle; 写 project.json 的四个动作经同一两阶段输出包装落账。"""
     from tools.aipos_cli.scratch_lifecycle import run_scratch_cli
@@ -3493,7 +3512,8 @@ def build_parser() -> argparse.ArgumentParser:
     vr_declare = project_vr_sub.add_parser("declare", help="Declare a validation root for one executor or auditor instance on one card")
     _vr_common(vr_declare)
     vr_declare.add_argument("--host", required=True, help="Target host label (e.g. the Mac running the validation)")
-    vr_declare.add_argument("--base", required=True, help="Absolute base path on that host; writable = <base>/<task-id>/<run-id>/")
+    vr_declare.add_argument("--base", default=None, help="Home directory on that host (first time only; this host needs none): runs go to the "
+                                                         "standard work root. Cards older than the standard layout: absolute base path")
     vr_declare.add_argument("--task-id", required=True, help="The instance's own card (executor card, or the audit card for an auditor)")
     vr_declare.add_argument("--instance", required=True, help="Executor or auditor instance enrolled in this project")
     vr_declare.add_argument("--expires-at", default=None, help="Expiry ISO time YYYY-MM-DDTHH:MM:SSZ (default: declared_at + roles.schema validation_root.default_ttl_hours)")
@@ -3601,6 +3621,12 @@ def build_parser() -> argparse.ArgumentParser:
              "previewed ones, and register / keep hand-made ones")
     project_scratch_sub = project_scratch_parser.add_subparsers(dest="scratch_command", required=True)
     host_help = "Host declared in project.json validation_roots (default: this host)"
+    project_where_parser = project_subparsers.add_parser(
+        "where", help="AIPOS-F334: where a card's or the project's files belong, or whether a path is in its standard place (read-only)")
+    _vr_common(project_where_parser)
+    project_where_parser.add_argument("--task-id", default=None, help="Card: list the place of every kind of file it has")
+    project_where_parser.add_argument("--kind", default=None, help="Only this kind (report, evidence, logs, research, scratch, build, runs, ...)")
+    project_where_parser.add_argument("--path", default=None, help="Identify this path instead: its card, its kind and its standard place")
     scratch_list = project_scratch_sub.add_parser("list", help="List every temporary directory with size, owner and verdict (read-only)")
     _vr_common(scratch_list)
     scratch_list.add_argument("--host", default=None, help=host_help)
@@ -4729,8 +4755,11 @@ def build_parser() -> argparse.ArgumentParser:
     gov_add_stage.add_argument("--json", action="store_true", help="Output JSON")
 
     # governance add doc
+    from tools.aipos_cli.file_layout import document_kinds
+
     gov_add_doc = governance_add_subparsers.add_parser("doc", help="生成 governance doc 骨架")
     gov_add_doc.add_argument("--name", "-n", required=True, help="Document name (used for filename)")
+    gov_add_doc.add_argument("--kind", choices=document_kinds(), default=None, help="Put it in the standard directory for this kind (default: governance/)")
     gov_add_doc.add_argument("--title", "-t", default="", help="Document title")
     gov_add_doc.add_argument("--status", default="active", help="Status field (default: active)")
     gov_add_doc.add_argument("--body", help="Body content")
@@ -6200,11 +6229,13 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 return _project_json_two_phase_emit(
                     "set-paths", target, outcome, actor=args.actor, json_out=getattr(args, "json", False),
-                    details=[f"paths.{change['key']}: {change['before']!r} → {change['after']!r}" for change in outcome["changes"]])
+                    details=[f"paths.{change['key']}: {change['before']!r} → {change['after']!r}" for change in outcome["changes"]] + outcome.pop("notes"))
             if args.project_command == "validation-root":
                 return _validation_root_cli(args, home)
             if args.project_command == "release-target":  # AIPOS-F251 件①
                 return _release_target_cli(args, home)
+            if args.project_command == "where":  # AIPOS-F334
+                return _project_where_cli(args, home)
             if args.project_command == "scratch":  # AIPOS-F331 件④–⑦
                 return _scratch_cli(args, home)
             if args.project_command == "card-policy":  # AIPOS-F252 件①
@@ -7065,6 +7096,7 @@ def main(argv: list[str] | None = None) -> int:
             result = add_doc(
                 governance_root,
                 name=getattr(args, "name", "") or "",
+                kind=getattr(args, "kind", None),
                 title=getattr(args, "title", "") or "",
                 status=getattr(args, "status", "active"),
                 body=body_content,

@@ -1542,7 +1542,10 @@ def adoption_paths_refusal(repo_root: Path) -> str | None:
     from tools.aipos_cli.workspace_config import adoption_paths_declaration, project_paths
 
     decl = adoption_paths_declaration()
-    declared = project_paths(repo_root).get("declared") or {}
+    paths = project_paths(repo_root)
+    if paths.get("adopted_at"):  # AIPOS-F334: 已采用统一目录标准 = 落点已定, 不靠逐键声明
+        return None
+    declared = paths.get("declared") or {}
     missing = [key for key in decl["required_declared_keys"] if not declared.get(key)]
     if not missing:
         return None

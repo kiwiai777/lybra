@@ -52,7 +52,7 @@ role: advisor
 - [ ] **AIPOS-F205**:环境卡(config / docs / governance)要在专用验证根为固定候选准备依赖 / 缓存时, 成对写 `validation_source_task` + `validation_candidate`
   (候选 = 来源卡产品仓的完整 40 位 sha; 候选仓按来源卡 lane.repo 解析), 本卡 lane 与交付契约不变(只写治理根仍 `outputs` + 顾问复核);code / validation 卡不用此绑定。
 - [ ] **AIPOS-F197**:只写治理根的文档 / 配置卡写 **`lane.repo: governance_root`**(保留值; 不写 lane.repo = 缺省派生到产品仓 = 写仓卡, 建卡分支、交回分支三键、裁决绑 tip), `output_target` 写
-  `<报告落点>/artifacts/`, 正文写清要哪些产出文件; 交回由执行体在 Return frontmatter `outputs` 列产出清单(产品核 sha256), 卡面不再要求 commit_sha / branch。
+  本卡证据目录, 正文写清要哪些产出文件; 交回由执行体在 Return frontmatter `outputs` 列产出清单(产品核 sha256), 卡面不再要求 commit_sha / branch。
 
 ### ✅ 执行体上下文预算(冷启动知识入口)
 - [ ] 卡内**知识入口**指向的文档总量 < 执行体一次会话能消化的上限(约 50-100k tokens)。

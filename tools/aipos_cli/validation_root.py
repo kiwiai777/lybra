@@ -752,6 +752,28 @@ def finish_runs(governance_root: str | Path, picks: list[dict[str, Any]], *, act
     return {**outcome, "finished": finished, "skipped": skipped}
 
 
+def _standard_base(gov: Path, given: str, *, task_id: str, host: str, local: bool, entries: list[dict[str, Any]], notes: list[str]) -> str:
+    """AIPOS-F334: 用标准位置的卡, 验证运行一律放目标主机的标准工作根(file_layout); 给出的目录不同 = 改用并提醒, 认不出主目录 = 原样使用并提醒。"""
+    from tools.aipos_cli import file_layout
+
+    if not file_layout.follows_standard(gov, task_id):
+        return given
+    if local:
+        standard = str(file_layout.work_root(file_layout.project_name(gov)))
+    elif given:
+        standard = file_layout.host_work_root(gov, given)
+    else:  # 这台主机以前声明过标准位置 = 沿用
+        standard = next((e["base"] for e in reversed(entries) if same_host(e["host"], host) and file_layout.is_work_root(gov, e["base"])), None)
+        if standard is None:
+            raise _err("VR_DECLARATION_INVALID", file_layout.text("base_required"))
+    if standard is None:
+        notes.append(file_layout.text("base_kept", given=given, work_root=file_layout.work_root_rel(gov)))
+        return given
+    if given and given != standard:
+        notes.append(file_layout.text("base_replaced", base=standard, given=given))
+    return standard
+
+
 def apply_validation_root_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, **kw: Any) -> dict[str, Any]:
     """declare / revoke / run-start / run-finish 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。
     返回 update_project_json 结果 + {action, entry(写后条目), run, notes}。不合 = ValidationRootError(零写入)。"""
@@ -772,11 +794,11 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
         if not _HOST_RE.match(host):
             raise _err("VR_DECLARATION_INVALID", f"--host {host!r} 须为主机标签([A-Za-z0-9._-], 不含空白)")
         local = is_local_host(host)
-        base = str(kw.get("base") or "")
+        task_id = str(kw.get("task_id") or "").strip()
+        base = _standard_base(gov, str(kw.get("base") or "").strip(), task_id=task_id, host=host, local=local, entries=entries, notes=notes)
         problems = base_problems(gov, base, local=local)
         if problems:
             raise _err("VR_BASE_FORBIDDEN", *problems)
-        task_id = str(kw.get("task_id") or "").strip()
         instance = str(kw.get("instance") or "").strip()
         if not task_id or "/" in task_id or task_id in (".", ".."):
             raise _err("VR_DECLARATION_INVALID", f"--task-id {task_id!r} 不合法")

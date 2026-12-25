@@ -2030,8 +2030,10 @@ def set_project_paths(project_root: str | Path, pairs: list[tuple[str, str]], *,
         data["paths"] = current
 
     outcome = update_project_json(project_root, _mutate, verify=project_paths, dry_run=dry_run)
+    from tools.aipos_cli.file_layout import legacy_only_note
+
     return {"project_json": str(path), "dry_run": dry_run, "written": outcome["written"], "changed": outcome["changed"],
-            "changes": changes, "diff": outcome["diff"]}
+            "changes": changes, "diff": outcome["diff"], "notes": legacy_only_note(project_paths(project_root), list(values))}
 
 
 def set_project_repos(

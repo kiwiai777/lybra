@@ -355,8 +355,24 @@ def _execution_division(ctx: _Ctx, step: dict[str, Any], fn: Any, *, execute: bo
             "detail": "; ".join(changes) or "无退役键"}
 
 
+def _file_layout(ctx: _Ctx, step: dict[str, Any], fn: Any, *, execute: bool, actor: str | None) -> dict[str, Any]:
+    """AIPOS-F334: 采用统一文件目录标准(file_layout.layout_upgrade_step): 只写采用时刻, 不搬动文件。"""
+    outcome = fn(ctx.root, dry_run=not execute)
+    out = {"state": "current" if outcome["adopted"] else "pending", "changes": [] if outcome["adopted"] else [outcome["change"]],
+           "details": outcome["details"]}
+    if not execute:
+        return out
+    from tools.aipos_cli.governance_commit import land_written_paths
+
+    written = [_rel(ctx.root, outcome["project_json"])] if outcome["written"] else []
+    landing = land_written_paths(ctx.root, written, str(actor), command=str(step["landing"]), subcommand="upgrade",
+                                 project=ctx.project) if written else None
+    return {**out, "ok": landing is None or bool(landing["landed"]), "written": written, "landing_line": (landing or {}).get("line"),
+            "detail": outcome["change"]}
+
+
 _ADAPTERS = {"config_defaults": _config_defaults, "workstation_charter": _workstation_charter, "record_type": _record_type,
-             "decision_log_pointers": _decision_log_pointers, "execution_division": _execution_division}
+             "decision_log_pointers": _decision_log_pointers, "execution_division": _execution_division, "file_layout": _file_layout}
 
 
 # ---------------------------------------------------------------------------

@@ -284,15 +284,19 @@ def add_doc(
     title: str = "",
     status: str = "active",
     body: str = "",
+    kind: str | None = None,
     repo_root: Path | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """生成 governance doc 骨架。
 
     声明来源: config.schema governance_structure.file_declarations.governance_doc
+    kind = 研究 / 交接等有自己目录的用途(AIPOS-F334 file_layout.document_kinds); 不给 = governance/ 顶层。
     """
+    from tools.aipos_cli.file_layout import governance_dir
+
     decl = _get_file_declaration("governance_doc", repo_root)
-    target_dir = _resolve_target_dir(decl["path_key"], governance_root, repo_root)
+    target_dir = governance_dir(governance_root, kind) if kind else _resolve_target_dir(decl["path_key"], governance_root, repo_root)
 
     slug = _slugify(name) if name else "doc"
     filename = f"{slug}.md"

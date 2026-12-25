@@ -82,6 +82,12 @@ def apply_to_paths(root: Path, project: dict[str, Any], paths: dict[str, Any]) -
             "adopted_at": since, "adopted_from_start": from_start, "previous": previous}
 
 
+def legacy_only_note(paths: dict[str, Any], keys: list[str]) -> list[str]:
+    """已采用标准的项目改这些落点键 = 只影响旧卡, 说明一句。"""
+    moot = [k for k in keys if k in (paths.get("previous") or {})]
+    return [text("set_paths_unused", keys=", ".join(moot))] if moot else []
+
+
 def standard_card_root() -> str:
     """治理根内放卡目录的那个目录名(相对治理根)。"""
     from tools.aipos_cli.workspace_config import _project_paths_declaration
@@ -200,6 +206,16 @@ def _work_rel(project: str) -> str:
     if not project or "/" in project:
         raise ValueError(f"project.json project = {project!r}")
     return str(declaration()["work_root"]).format(project=project)
+
+
+def work_root_rel(governance_root: str | Path) -> str:
+    """工作根相对主目录的写法(文案用)。"""
+    return _work_rel(project_name(governance_root))
+
+
+def document_kinds() -> list[str]:
+    """治理文档里有自己目录、不按卡分的用途(决策另有 `governance add decision`)。"""
+    return [k for k, spec in declaration()["kinds"].items() if spec["scope"] == "project" and not spec.get("per_card") and k != "decision"]
 
 
 def project_name(governance_root: str | Path) -> str:
@@ -494,3 +510,98 @@ def loose_notice(governance_root: str | Path, task_id: str) -> list[str]:
         return []
     shown = ", ".join(loose[:5]) + (f" (+{len(loose) - 5})" if len(loose) > 5 else "")
     return [text("loose", directory=directory, names=shown, dirs=", ".join(known))]
+
+
+# ---------------------------------------------------------------------------
+# 给人看: `lybra project where` 与升级预演
+# ---------------------------------------------------------------------------
+
+def where_lines(governance_root: str | Path, *, task_id: str | None = None, kind: str | None = None, path: str | None = None) -> tuple[dict[str, Any], list[str]]:
+    """(机读结果, 人读行)。path = 认一个路径; 否则列某卡(缺 = 本项目)各类文件的位置。未知用途 = ValueError。"""
+    gov = Path(governance_root)
+    labels = {k: text(f"kinds.{k}") for k in declaration()["kinds"]}
+    if path:
+        got = classify(gov, path)
+        if got is None:
+            return {"path": path, "kind": None}, [text("where_unknown", path=path)]
+        view = {"path": path, **got, "expected": str(got["expected"])}
+        if not got["standard"]:
+            return view, [text("where_misplaced", path=path, expected=view["expected"])]
+        card = text("where_card", task_id=got["task_id"]) if got["task_id"] else ""
+        return view, [text("where_standard", path=path, label=labels[got["kind"]], card=card)]
+    kinds = declaration()["kinds"]
+    if kind and kind not in kinds:
+        raise ValueError(f"{kind!r}: {', '.join(kinds)}")
+    current = bool(task_id) and follows_standard(gov, task_id)
+    wanted = [kind] if kind else [k for k, spec in kinds.items() if bool(task_id) == (spec["scope"] != "project" or bool(spec.get("per_card")))
+                                  and (k != "runs" or current)]  # 旧卡的验证运行位置 = 当时的声明
+    places = {k: str(locate(gov, k, task_id)) for k in wanted}
+    lines = [text("where_line", label=labels[k], path=p) for k, p in places.items()]
+    if task_id and not current and _paths(gov).get("adopted_at"):
+        lines.append(text("legacy_card", task_id=task_id))
+    return {"task_id": task_id, "places": places}, lines
+
+
+def layout_upgrade_step(governance_root: str | Path, *, dry_run: bool = True) -> dict[str, Any]:
+    """`lybra project upgrade` 的目录标准一步(声明 verbs.schema upgrade_steps file_layout): 预演 = 列现在与标准的差异(零写入);
+    确认 = 只写 project.json file_layout.adopted_at, 不动任何文件。返回 {adopted, change, details, written, project_json}。"""
+    from tools.aipos_cli.clock import iso_z
+    from tools.aipos_cli.workspace_config import project_json_path, project_paths, update_project_json
+
+    gov = Path(governance_root)
+    out: dict[str, Any] = {"adopted": _paths(gov).get("adopted_at"), "change": text("upgrade_adopt"), "details": [], "written": False,
+                           "project_json": str(project_json_path(gov))}
+    if out["adopted"]:
+        return out
+    out["details"] = _differences(gov)
+    if not dry_run:
+        outcome = update_project_json(gov, lambda data: data.update(file_layout={"adopted_at": iso_z()}), verify=project_paths, dry_run=False)
+        out["written"] = bool(outcome["written"])
+    return out
+
+
+def _differences(gov: Path) -> list[str]:
+    """现在与标准的差异(只读)。"""
+    from tools.aipos_cli.task_loader import QUEUE_TERMINAL_STATES, iter_queue_task_paths
+    from tools.aipos_cli.workspace_config import read_project_json
+
+    lines: list[str] = []
+    standard = gov / standard_card_root()
+    roots = card_roots(gov)
+    for key, root in roots:
+        if root != standard and key != "task_cards_root":
+            lines.append(text("upgrade_root", label=text("kinds.report"), current=root, standard=standard))
+    scratch, work = legacy_scratch_root(gov)[0], work_root(project_name(gov))
+    lines.append(text("upgrade_root", label=text("kinds.scratch"), current=scratch, standard=work))
+    names = sorted(set(_dirs("card").values()) - {""})
+    present = {entry.name for _key, root in roots if root.is_dir() for card in os.scandir(root) if card.is_dir(follow_symlinks=False)
+               for entry in os.scandir(card.path) if entry.is_dir(follow_symlinks=False)}
+    lines.append(text("upgrade_dirs", count=len(present), standard=len(names), names=", ".join(names)))
+    documents = gov / _governance_rel("governance_docs")
+    if documents.is_dir():
+        lines.append(text("upgrade_docs", count=sum(1 for p in documents.iterdir() if p.is_file())))
+    section = read_project_json(gov, shared=True).get("validation_roots") or {}
+    bases = {(e.get("host"), e.get("base")) for e in section.get("declarations") or [] if isinstance(e, dict)}
+    if bases:
+        lines.append(text("upgrade_bases", count=len(bases), work_root=work_root_rel(gov)))
+    lines.append(text("upgrade_inflight", count=sum(1 for p in iter_queue_task_paths(gov) if p.parent.name not in QUEUE_TERMINAL_STATES)))
+    rule = _ignored_by(gov, standard)
+    if rule and not all(_ignored_by(gov, root) for _key, root in roots):
+        lines.append(text("upgrade_ignored", path=standard, rule=rule))
+    return lines
+
+
+def _ignored_by(gov: Path, directory: Path) -> str | None:
+    """治理仓里忽略这个目录下文件的规则(文件:行:规则); 不忽略 / 不在 git 仓 = None。只读。"""
+    import subprocess
+
+    try:
+        proc = subprocess.run(["git", "-C", str(gov), "check-ignore", "-v", "--no-index", "--", str(directory / "x" / _report_patterns()[0])],
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return proc.stdout.split("\t")[0].strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+from tools.aipos_cli._cli_entry_guard import check_direct_invocation  # noqa: E402
+check_direct_invocation(__name__)

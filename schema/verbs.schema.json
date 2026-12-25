@@ -7574,6 +7574,16 @@
           "execute": "tools.aipos_cli.execution_division.division_upgrade_step",
           "mechanical": true,
           "landing": "project_writers"
+        },
+        {
+          "name": "file_layout",
+          "label": "统一文件目录标准",
+          "why": "看卡号就知道文件在哪: 采用后新建的卡用标准位置, 旧卡与旧文件原地不动",
+          "applies_when": "project_json",
+          "preview": "tools.aipos_cli.file_layout.layout_upgrade_step",
+          "execute": "tools.aipos_cli.file_layout.layout_upgrade_step",
+          "mechanical": true,
+          "landing": "project_writers"
         }
       ],
       "applies_when": {
@@ -9647,6 +9657,25 @@
             "set_retention": "Retention after closing set to {days} days"
           },
           "make_dir": "Create it on {host}: mkdir -p {path}"
+        }
+      }
+    },
+    "lybra_project_where": {
+      "description": "AIPOS-F334: `lybra project where [--task-id][--kind][--path]` 只读。给卡号 = 该卡各类文件的位置; 不给 = 本项目决策 / 研究 / 交接的位置; --path = 认出是哪张卡的哪类文件、在不在标准位置。标准与文案 config.schema governance_structure.file_layout。",
+      "phase": "render",
+      "surface": [
+        "cli"
+      ],
+      "cli_command": "lybra project where",
+      "single_implementation": "tools/aipos_cli/file_layout.where_lines",
+      "exit_codes": {
+        "ok": {
+          "code": 0,
+          "meaning": "已输出"
+        },
+        "refused": {
+          "code": 1,
+          "meaning": "目标项目解析不出 / 用途未知 / 按卡分的用途缺卡号 / 声明读不出(stderr 原因)"
         }
       }
     },
