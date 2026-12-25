@@ -31,3 +31,10 @@ def test_item4_kickoff_and_charter_context_json_sentence(rig):  # noqa: F811
     for role, inst in (("executor", EXEC), ("auditor", AUD)):  # AIPOS-F335: 验证根规则只在开工稿, 章程不带
         rc, text, err = _cli("charter", "--role", role, "--instance", inst, "--workspace-root", rig["gov"])
         assert rc == 0 and "context.json" not in text and VR_TITLE not in text, err
+
+
+def test_f218_item4_fixture_discovered_by_runall():
+    from tools.aipos_cli.workspace_config import default_test_contract, discover_test_files
+
+    rel = "tests/test_aipos_f218_context_json_sentence.py"
+    assert rel in discover_test_files([rel], default_test_contract())

@@ -168,6 +168,19 @@ def test_item2_charter_and_kickoff_hard_rules_same_order_and_count(rig):
         assert (len(extra) == 1 and "manuals/rules.md" in extra[0]) if declared else not extra, extra
 
 
+def test_item2_declared_but_unreadable_fails_closed_both_faces(rig):
+    gov = rig["gov"]
+    data = json.loads((gov / "project.json").read_text(encoding="utf-8"))
+    data.setdefault("paths", {})["hard_rules_source"] = "manuals/missing.md"
+    (gov / "project.json").write_text(json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+    rc_c, _o, err_c = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", gov)
+    rc_k, _o, err_k = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
+    _show(f"[件② 声明了读不出] lybra charter exit {rc_c}: {err_c.strip()}\n[件② 声明了读不出] lybra kickoff exit {rc_k}: {err_k.strip()}")
+    assert rc_c != 0 and rc_k == declared_exit_code("lybra_kickoff", "unreadable")
+    for err in (err_c, err_k):
+        assert "硬规矩来源 manuals/missing.md § 0.5 不可用" in err and "出口:" in err
+
+
 def test_item2_masters_carry_only_placeholder():
     for role in MASTERS:
         text = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
