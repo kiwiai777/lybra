@@ -159,17 +159,6 @@ def resolve(governance_root: str | Path, ref: str | Path) -> Path:
     return found[0] if found else path
 
 
-def former_paths_under(governance_root: str | Path, root: str) -> list[tuple[str, str]]:
-    """现在落在 root 之内、由归位移来的 [(旧绝对路径, 相对 root 的现路径)]。"""
-    gov = Path(governance_root).resolve()
-    out = []
-    for old in moved_paths(gov):
-        now = str(current_path(gov, old)[0])
-        if helper.is_within(now, root) and now != root:
-            out.append((str(gov / old), now[len(root) + 1:]))
-    return out
-
-
 def moved_matching(governance_root: str | Path, words: list[str]) -> list[dict[str, str]]:
     """历史查询用: 旧路径里含任一关键字的归位项。"""
     needles = [w.casefold() for w in words if len(w) >= 3]
@@ -455,8 +444,8 @@ def _find_citations(gov: Path, rows: list[dict[str, Any]], git: _Git, deadline: 
     else:
         names = [os.path.relpath(os.path.join(d, f), base).encode() for d, _dirs, files in os.walk(base) for f in files]
     former: dict[str, list[str]] = {}
-    for old, rel in former_paths_under(gov, str(gov.resolve())):
-        former.setdefault(rel, []).append(_gov_rel(gov, old))
+    for old in moved_paths(gov):
+        former.setdefault(_gov_rel(gov, current_path(gov, old)[0]), []).append(old)
     patterns = _citation_patterns(rows, Counter(os.path.basename(n) for n in git.tracked), former)
     if not patterns or not names:
         return
@@ -484,10 +473,10 @@ def _find_citations(gov: Path, rows: list[dict[str, Any]], git: _Git, deadline: 
         if not sep or (source, word) in seen:
             continue
         seen.add((source, word))
-        cite = os.fsdecode(source[len(own):] if own and source.startswith(own) else b"/" + source if own else source)
+        cite = sl._shown(os.fsdecode(source[len(own):] if own and source.startswith(own) else source))
         for row in patterns.get(word.decode("utf-8", "surrogateescape"), []):
-            if cite != row["path"] and not cite.startswith(row["path"] + "/"):
-                row["citations"].append(sl._shown(cite.lstrip("/")))
+            if cite != row["path"] and not cite.startswith(row["path"] + "/") and cite not in row["citations"][-1:]:
+                row["citations"].append(cite)
 
 
 class _Subprojects:

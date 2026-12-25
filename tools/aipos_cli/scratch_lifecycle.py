@@ -585,24 +585,19 @@ def _git_toplevel(governance_root: Path) -> Path | None:
 def collect_references(governance_root: Path, forms: dict[str, list[str]], items: dict[str, list[str]], ancestors: dict[str, set[str]], *,
                        ignore_case: bool, deadline: float) -> _References:
     """forms = {根: [写法]}, items = {根: [条目 rel]}, ancestors = {根: 其下另有条目的中间目录}。检索失败 / 超时 = OSError(整份清单不完整)。"""
-    from tools.aipos_cli.file_tidy import former_paths_under
-
     refs = _References()
     where: dict[str, list[str]] = {}
-    former: dict[str, list[tuple[str, str]]] = {}  # AIPOS-F337: 归位前的旧路径 → (根, 现在的相对路径); 写旧路径 = 引用现在这一份
     for root, names in forms.items():
         if items.get(root):
             for form in names:
                 where.setdefault(helper.path_norm(form, ignore_case), []).append(root)
-            for old, rel in former_paths_under(governance_root, root):
-                former.setdefault(helper.path_norm(old, ignore_case), []).append((root, rel))
     if not where:
         return refs
     top = _git_toplevel(governance_root)
     base = top or governance_root
     argv = ["git", "-C", str(base), "grep", *([] if top else ["--no-index"]), "-l", "-z", "-I", "-F", *(["-i"] if ignore_case else []),
             *(["--untracked"] if top else [])]
-    for form in sorted({f for root in items for f in forms.get(root, [])} | set(former)):
+    for form in sorted({f for root in items for f in forms.get(root, [])}):
         argv += ["-e", form]
     argv += ["--", ".", *reference_exclude_specs()]
     left = deadline - time.monotonic()
@@ -617,8 +612,6 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
     index = {root: {helper.path_norm(rel, ignore_case): rel for rel in rels} for root, rels in items.items()}
     middle = {root: {helper.path_norm(a, ignore_case) for a in names} for root, names in ancestors.items()}
     pattern = re.compile("(" + "|".join(re.escape(f) for f in sorted(where, key=len, reverse=True)) + r")/+(?=([^\n]{0,2048}))")
-    old_pattern = re.compile("(" + "|".join(re.escape(f) for f in sorted(former, key=len, reverse=True)) + r")(?![A-Za-z0-9_-])(?=([^\n]{0,2048}))") \
-        if former else None
     for name in sorted(n for n in proc.stdout.split(b"\0") if n):
         if time.monotonic() > deadline:
             raise OSError(text("incomplete.time"))
@@ -627,13 +620,9 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
             body = (base / name.decode("utf-8", "surrogateescape")).read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError:
             continue
-        body = helper.path_norm(body, ignore_case)
-        for match in pattern.finditer(body):
+        for match in pattern.finditer(helper.path_norm(body, ignore_case)):
             for root in where[match.group(1)]:
                 _match_reference(refs, root, match.group(2), index[root], middle.get(root) or set(), source)
-        for match in old_pattern.finditer(body) if old_pattern else ():
-            for root, rel in former[match.group(1)]:
-                _match_reference(refs, root, helper.path_norm(rel, ignore_case) + match.group(2), index[root], middle.get(root) or set(), source)
     return refs
 
 
