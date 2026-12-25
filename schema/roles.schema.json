@@ -821,7 +821,7 @@
         "basis": "Owner 2026-12-25 裁定的四类红线之一; AIPOS-F66B 声明写边界, AIPOS-F333 起跨项目改动硬拦",
         "enforced_by": [
           "tools/aipos_cli/write_boundary.py:check_access",
-          "tools/aipos_cli/board_adapter.py:_check_changes_in_scope"
+          "tools/aipos_cli/board_adapter.py:_foreign_project_files"
         ],
         "tests": [
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed",
@@ -839,7 +839,7 @@
         "basis": "Owner 2026-12-25 裁定的四类红线之一; 顾问不改产品仓出自 LOOP-REDESIGN A6",
         "enforced_by": [
           "tools/aipos_cli/write_boundary.py:check_access",
-          "tools/aipos_cli/board_adapter.py:_check_changes_in_scope"
+          "tools/aipos_cli/board_adapter.py:_foreign_project_files"
         ],
         "tests": [
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed",
@@ -861,6 +861,7 @@
           "tools/aipos_cli/board_adapter.py:_build_audit_verdict_preview"
         ],
         "tests": [
+          "tests/test_aipos_f335_lean_instructions.py::test_self_audit_is_refused_when_the_verdict_is_written",
           "tests/test_aipos_f333_gate_policy.py::test_redline_executor_cannot_audit_own_work_in_lean"
         ]
       },
@@ -878,6 +879,7 @@
           "tools/mcp_server/tools.py:_verb_scope_allowed"
         ],
         "tests": [
+          "tests/test_aipos_f335_lean_instructions.py::test_role_credentials_cannot_move_the_ledger",
           "tests/test_aipos_f66b_project_scoped_distribution.py::test_item2_check_access_three_levels_and_fail_closed"
         ]
       },
@@ -911,6 +913,7 @@
           "tools/aipos_cli/owner_inbox.py:relay_fields"
         ],
         "tests": [
+          "tests/test_aipos_f335_lean_instructions.py::test_role_credentials_cannot_move_the_ledger",
           "tests/test_aipos_f170_inbox_cleanup.py::test_item3_decide_requires_relayed_by_and_owner_words"
         ]
       },
@@ -976,7 +979,7 @@
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 防止委托身份自我扩权",
         "enforced_by": [
-          "tools/aipos_cli/owner_delegation.py:create_challenge"
+          "tools/aipos_cli/owner_delegation.py:_validate_delegate"
         ],
         "tests": [
           "tests/test_aipos_f303_lybra_advisor_delegation.py::test_g_security_redlines"
@@ -991,7 +994,7 @@
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 防止委托身份代批高风险操作",
         "enforced_by": [
-          "tools/aipos_cli/owner_delegation.py:create_challenge"
+          "tools/aipos_cli/owner_delegation.py:confirm_challenge"
         ],
         "tests": [
           "tests/test_aipos_f303_lybra_advisor_delegation.py::test_d_tier3_challenge_owner_only_confirm_mismatch_expire_replay"
@@ -1032,7 +1035,7 @@
         "incident": "2026-10-20 AIPOS-F195: 报告目录里的临时脚本让结案后的收账被拒",
         "basis": "",
         "enforced_by": [
-          "tools/aipos_cli/governance_guardrails.py:slot_code_rule_text"
+          "tools/aipos_cli/artifact_ingest.py:slot_code_refusal"
         ],
         "tests": [
           "tests/test_aipos_f195_slot_code_files.py::test_item1_return_ingest_rejects_code_file_then_txt_passes"
@@ -1045,7 +1048,7 @@
         "incident": "2026-10-22 AIPOS-F215: 正文仍是占位的交回报告通过了入门",
         "basis": "",
         "enforced_by": [
-          "tools/aipos_cli/validation_common.py:report_write_last_rule"
+          "tools/aipos_cli/validation_common.py:report_placeholder_refusal"
         ],
         "tests": [
           "tests/test_aipos_f215_report_placeholder_wording.py::test_item1_return_with_body_placeholder_rejected_with_line_numbers_then_passes"

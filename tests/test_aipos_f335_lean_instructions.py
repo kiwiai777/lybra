@@ -156,6 +156,38 @@ def test_registry_points_at_real_code_and_real_tests():
         assert bool(rule["enforced_by"]) == bool(rule["tests"]), rule["id"]
 
 
+def test_self_audit_is_refused_when_the_verdict_is_written(rig):
+    """登记 no_self_audit 的执行代码: 审计实例 = 执行实例 = 裁决写入口点名拒; 换成别的实例没有这条拒因。"""
+    from tools.aipos_cli.board_adapter import _build_audit_verdict_preview
+
+    f90._card(rig.gov, TASK, "claimed", claimed_by=EXEC, executor_completed_by=EXEC)
+    for auditor, refused in ((EXEC, True), (AUDITOR, False)):
+        f78._card(rig.gov, AUDIT, "claimed", assigned=auditor, task_mode="audit",
+                  extra={"reviewed_task_id": TASK, "claimed_by": auditor, "audit": "", "audit_by": "", "reviewed_executor_instance": EXEC})
+        got = _build_audit_verdict_preview(
+            audit_task_id=AUDIT, audit_task_path=None, reviewed_task_id=TASK, actor=auditor, agent_instance=auditor, owner_policy_ref=f90.POLICY,
+            audit_claim_id=None, audit_session_id=None, audit_dispatch_record_ref=None, reviewed_return_record_ref=None, verdict_value="PASS",
+            findings_summary="x", evidence_refs=[], recommended_next_action=None, owner_waiver_ref=None, repo_root=rig.gov, dry_run=True)
+        reasons = [r for r in got["blocking_reasons"] if r.startswith("INDEPENDENCE_FAILED")]
+        assert bool(reasons) is refused, (auditor, got["blocking_reasons"])
+
+
+def test_role_credentials_cannot_move_the_ledger():
+    """登记 ledger_by_product / owner_decides 的执行代码: 执行、审计凭据不能认领或裁决; 顾问凭据拿不到 Owner 专属的确认权。"""
+    from tools.mcp_server import tools as gate
+    from tools.schema_loader import get_role_spec
+
+    def allowed(role: str, verb: str, key: str = "required_scope") -> bool:
+        with gate.request_capability_scope({"role": role, "role_class": role, "agent_instance": f"{role}.p.h", "projects": ["p"],
+                                            "token_ref": "svc-x", "scopes": list(get_role_spec(role)["scopes"]), "expires_at": "2999-01-01T00:00:00Z"}):
+            return gate._verb_scope_allowed(verb, key)
+
+    for role in ("executor", "auditor"):
+        assert not allowed(role, "lybra_queue_claim_confirm") and not allowed(role, "lybra_audit_verdict_confirm"), role
+    assert allowed("advisor", "lybra_queue_claim_confirm")
+    assert not allowed("advisor", "lybra_queue_claim_confirm", "also_requires_scope")
+
+
 def _retire_candidates() -> set[str]:
     return {r["id"] for r in rule_registry()["rules"] if not r["category"] and not (r["incident"] and r["enforced_by"])}
 
