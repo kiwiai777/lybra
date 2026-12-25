@@ -1030,6 +1030,70 @@ def interrupted_runs(governance_root: Path, host: str) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# 件⑧ 结案 / 撤回 / 撤换后的自动清理
+# ---------------------------------------------------------------------------
+
+def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor: str, now: datetime | None = None) -> dict[str, Any]:
+    """顺带清掉本项目、本机、判为可清、且归属由本机卡草稿推导并有产品标记互证的条目(worktree_cleanup.cleanup_after 调用)。
+    绝不抛; 没有到期的 = 不出声不写记录。时限(defaults.auto_seconds)内做不完 = 下次继续。返回 {line, records, deleted, error}。"""
+    from tools.schema_loader import SchemaLoadError
+
+    out: dict[str, Any] = {"line": "", "records": [], "deleted": [], "error": None}
+    try:
+        gov = Path(governance_root).expanduser().resolve()
+        started = time.monotonic()
+        keys = _auto_candidates(gov, now=now)
+        if not keys:
+            return out
+        budget = float(declaration()["defaults"]["auto_seconds"])
+        try:
+            scope = resolve_scope(gov)
+            scope["roots"] = [r for r in scope["roots"] if "draft" in r["kinds"]]
+            report = assess(gov, now=now, seconds=budget, only_keys=keys, scope=scope)
+            if not report["complete"]:
+                raise ValueError(text("incomplete.line", why="; ".join(report["problems"])))
+            items = [r for r in report["items"] if r["verdict"] == CLEARABLE and r["auto"]]
+            if not items:
+                return out
+            left = max(1.0, budget - (time.monotonic() - started))
+            done = execute(gov, digest="auto", actor=actor, trigger=trigger, record_key=task_id, prepared={"report": report, "items": items},
+                           seconds=left)
+        except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            if not isinstance(exc, _RecordFailed):
+                record = _RunRecord(gov, vr.local_host_label(), actor=actor, digest="auto", owner_ref="", trigger=trigger, key=task_id, planned=[],
+                                    skipped=[])
+                record.finish(f"{type(exc).__name__}: {exc}")
+                out["records"] = record.paths
+            raise
+        gone = [r for r in done["results"] if r["result"] in ("deleted", "kept_files")]
+        out.update(records=done["records"], deleted=[r["path"] for r in gone], error=done["error"])
+        out["line"] = text("auto_line", count=len(gone), size=size_text(sum(r["bytes"] for r in gone)), rest=len(items) - len(gone))
+        if done["error"]:
+            out["line"] += " " + text("auto_failed", error=done["error"])
+    except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        out.update(error=f"{type(exc).__name__}: {exc}")
+        out["line"] = text("auto_failed", error=out["error"])
+    return out
+
+
+def _auto_candidates(gov: Path, *, now: datetime | None) -> set[str]:
+    """廉价预筛: 草稿根下带产品标记、且所属卡已终态并过保留期的目录(之后仍走完整判定)。根属禁区 / 不在盘 = 空。"""
+    from tools.aipos_cli.clock import utc_now
+    from tools.aipos_cli.subagent_kickoff import card_scratch_dir
+
+    root = card_scratch_dir(gov, "x").parent
+    if not root.is_dir() or helper.canonical_problem(str(root)) or vr.base_problems(gov, str(root), local=True):
+        return set()
+    names = [p.name for p in root.iterdir() if (p / helper.SCRATCH_MARKER).is_file() and not p.is_symlink()]
+    if not names:
+        return set()
+    cards = _cards(gov)
+    days = project_scratch(gov)["retention_days"]
+    return {helper.scratch_key(str(root), name) for name in names
+            if _card_verdict(cards, name, retention_days=days, now=now or utc_now())[0] == CLEARABLE}
+
+
+# ---------------------------------------------------------------------------
 # CLI 薄壳
 # ---------------------------------------------------------------------------
 

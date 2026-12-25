@@ -666,7 +666,19 @@ def cleanup_after(governance_root: Path, task_id: str, *, trigger: str, actor: s
     withdraw_task / supersede_task 调用)。trigger 不在声明 triggers = 不清理, 原因进 error(fail-closed)。closing_triggers(结案类)
     一并清卡面 carried_from 所指原卡的树。
     绝不抛: 声明 / git / 记录写入失败只进返回的 line 与 error(调用方照常完成本动作)。有任一树在盘才写清理记录。
-    返回 {ok, task_id, trigger, line, removed: [路径], kept: [{worktree, action, reason}], record, error}。"""
+    AIPOS-F331 件⑧: 随后顺带清到期的本机卡草稿目录(scratch_lifecycle.auto_clean, 同样绝不抛), 结果在 scratch, 有事才接在 line 后。
+    返回 {ok, task_id, trigger, line, removed: [路径], kept: [{worktree, action, reason}], record, error, scratch: {line, records, deleted, error}}。"""
+    from tools.aipos_cli.scratch_lifecycle import auto_clean
+
+    out = _cleanup_worktrees_after(governance_root, task_id, trigger=trigger, actor=actor)
+    out["scratch"] = auto_clean(governance_root, task_id, trigger=trigger, actor=actor)
+    if out["scratch"]["line"]:
+        out["line"] = f"{out['line']}\n{out['scratch']['line']}"
+    return out
+
+
+def _cleanup_worktrees_after(governance_root: Path, task_id: str, *, trigger: str, actor: str) -> dict[str, Any]:
+    """cleanup_after 的工作树部分(不抛)。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError
     from tools.schema_loader import SchemaLoadError
 

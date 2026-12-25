@@ -782,7 +782,7 @@ def test_item6_forbidden_root_is_never_cleaned(box, monkeypatch):
     box.card("DEMO-1")
     path = box.draft("demo-1", marker=True)
     assert box.codes("demo-1") == ("keep", ["root_forbidden", "closed"]) and box.plan()["digest"] is None
-    assert path.is_dir()
+    assert sl.auto_clean(box.gov, "DEMO-1", trigger="close", actor="a", now=NOW)["records"] == [] and path.is_dir()
 
 
 def test_item6_no_record_no_deletion(box):
@@ -893,6 +893,51 @@ def test_item7_case_insensitive_and_private_prefix_forms():
     refs = sl._References()
     sl._match_reference(refs, "/r", helper.path_norm("DEMO-1/RUN-1/Out.log", True), {"demo-1/run-1": "Demo-1/run-1"}, {"demo-1"}, "f")
     assert refs.hits == {("/r", "Demo-1/run-1"): {"out.log": "f"}}
+
+
+# --- 件⑧ 自动清理 -------------------------------------------------------------
+
+def test_item8_auto_clean_only_expired_marked_local_drafts(box):
+    for n, closed in ((1, OLD), (2, RECENT), (3, OLD), (4, OLD)):
+        box.card(f"DEMO-{n}", closed=closed)
+    expired, recent, unmarked = box.draft("demo-1", marker=True), box.draft("demo-2", marker=True), box.draft("demo-3")
+    quoted = box.draft("demo-4", marker=True)
+    _write(box.gov / "x.md", f"见 {quoted}\n")
+    box.run_decl("DEMO-1", [("run-1", True)], host=vr.local_host_label())
+    _write(box.base / "DEMO-1" / "run-1" / "out.log", "x")
+    trial = box.draft("trial")
+    sl.apply_scratch_change(box.gov, "register", dry_run=False, actor="a", path=str(trial), purpose="p", expires_at="2030-06-02",
+                            now=datetime(2030, 6, 1, tzinfo=timezone.utc))
+    out = sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW)
+    _show(f"[件⑧] {out}")
+    assert out["deleted"] == [str(expired)] and out["error"] is None and "1" in out["line"]
+    assert all(p.is_dir() for p in (recent, unmarked, quoted, trial, box.base / "DEMO-1" / "run-1"))
+    assert all("/events/DEMO-9/" in p for p in out["records"]) and len(out["records"]) == 2
+    assert sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW) == {"line": "", "records": [], "deleted": [], "error": None}
+
+
+def test_item8_failure_and_time_cap_speak_and_never_raise(box, monkeypatch):
+    box.card("DEMO-1")
+    path = box.draft("demo-1", marker=True)
+    monkeypatch.setattr(sl, "collect_references", lambda *a, **k: (_ for _ in ()).throw(OSError("到时限")))
+    out = sl.auto_clean(box.gov, "DEMO-1", trigger="close", actor="a", now=NOW)
+    assert path.is_dir() and out["error"] and out["line"] and out["records"]
+    assert require_frontmatter(box.gov / out["records"][-1])[0]["status"] == "incomplete"
+
+
+def test_item8_close_hook_triggers_auto_clean(qrig):
+    """真实结案路径(cleanup_after): 到期草稿随手清掉, 结果进 line 与 scratch; 本卡(刚结案)的草稿不动。"""
+    from tools.aipos_cli import worktree_cleanup as wc
+
+    gov, _tree, own = _terminal_tree(qrig, "AIPOS-T9")
+    old = own.parent / "aipos-t8"
+    _q_card(gov, "AIPOS-T8", "completed", extra={"completed_at": "2020-01-01T00:00:00Z"})
+    sl.ensure_card_draft_dir(gov, "AIPOS-T8", role="exec.x")
+    _write(old / "x.log", "x")
+    out = wc.cleanup_after(gov, "AIPOS-T9", trigger="close", actor="advisor.x")
+    _show(f"[件⑧ 结案] {out['line']}")
+    assert out["scratch"]["deleted"] == [str(old)] and not old.exists() and out["scratch"]["line"] in out["line"]
+    assert own.is_dir()
 
 
 # --- 命令与文案 ---------------------------------------------------------------
