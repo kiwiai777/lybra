@@ -245,7 +245,9 @@ def _attach_workstation_view(output: dict[str, Any], actor_report: dict[str, Any
         except (ValueError, OSError) as exc:
             remote_error = str(exc)
     # AIPOS-F87 件③: 开工选卡由产品给出(判据唯一声明 next_resolver.NEXT_CARD_RULE), 工位 /go 只读 next_card
-    output.update(select_next_card(candidates, remote=remote_ctx))
+    from tools.aipos_cli.subagent_kickoff import station_lines
+
+    output.update(select_next_card(candidates, remote=remote_ctx, station_lines=lambda card: station_lines(root, card)))
     if remote_error and isinstance(output.get("next_card"), dict):
         output["next_card_excluded"] = [{"task_id": output["next_card"]["task_id"], "code": "KICKOFF_UNRESOLVED",
                                          "reason": f"跨机开工提示不可渲染: {remote_error}"}, *output.get("next_card_excluded", [])]

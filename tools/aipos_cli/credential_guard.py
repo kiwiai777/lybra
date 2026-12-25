@@ -15,7 +15,7 @@ _CREDENTIAL_SCAN_KEYS = ("full_text_dirs", "slot_globs", "output_target", "outpu
                          "max_scan_bytes", "max_listed")
 _CREDENTIAL_EXEMPT_KEYS = ("strip_chars", "key_patterns", "value_patterns", "loose_value_patterns", "value_words", "value_substrings")
 _CREDENTIAL_TEXTS = ("refusal", "hit", "more", "what_return", "what_verdict", "what_finalization", "stock_title", "stock_root",
-                     "stock_clean", "stock_summary", "stock_slot", "stock_hit", "stock_next", "charter_rule")
+                     "stock_clean", "stock_summary", "stock_slot", "stock_hit", "stock_next")
 
 
 _COMPILED_MEMO: list[Any] = []  # [原声明对象, 编译结果](只缓存最近一份; 键 = 对象身份)

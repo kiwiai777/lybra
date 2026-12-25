@@ -860,16 +860,6 @@ def credential_guard_fingerprint(decl: dict[str, Any] | None = None) -> str:
     return hashlib.sha256(json.dumps(basis, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
-def credential_charter_rule() -> str:
-    """AIPOS-F242 件④: 执行 / 审计章程「报告不写明文凭据」事前提示(章程占位 {{credential_rule}}, charter_render 唯一调用)。文案唯一声明
-    transitions artifact_ingest.credential_guard.texts.charter_rule(与入门判据同节); 声明缺本节 = 明确文字(不查, 不留空占位)。
-    声明坏 = SchemaLoadError(fail-closed, 章程不渲染半截)。"""
-    decl = credential_guard_declaration()
-    if decl is None:
-        return "(本产品未声明产物凭据判据 transitions artifact_ingest.credential_guard; 报告与产物仍不得写明文凭据)"
-    return str(decl["texts"]["charter_rule"])
-
-
 def _credential_text(path: Path, scan: dict[str, Any]) -> str | None:
     """可扫的文本内容(普通文件, 不跟软链; 前 sniff_bytes 字节无 NUL; 只读前 max_scan_bytes 字节)。不是文本 / 读不出 = None。"""
     try:
@@ -3515,6 +3505,10 @@ def ingest_task_artifact(
               for line in lines]
     check = validate_task_artifact(task_id, root, frontmatter_overrides=preview_overrides)
     check.setdefault("gate_warnings", []).extend(layout)
+    if check["ok"] and check["kind"] in ("return", "verdict"):
+        from tools.aipos_cli.card_requirements import gap_notice
+
+        check["gate_warnings"].extend(gap_notice(root, task_id, check["path"]))
     result: dict[str, Any] = {
         "task_id": task_id, "kind": check["kind"], "ok": False, "exit_code": check["exit_code"],
         "category": check["category"], "reasons": list(check["reasons"]), "command": "", "path": check["path"],

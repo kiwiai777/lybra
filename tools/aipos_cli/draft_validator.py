@@ -299,6 +299,11 @@ def validate_draft_metadata(
                     _add(blocking_reasons, problem)
                 for note in checked["notes"]:
                     _add(warnings, note)
+        # AIPOS-F335: 编号要求的形状(缺编号由起草 / 发卡自动补)
+        from tools.aipos_cli.card_requirements import number_requirements, requirement_problems
+
+        for message in requirement_problems(number_requirements(metadata.get("requirements"))):
+            _add(blocking_reasons, message)
         # AIPOS-F167 件①: 顾问须知卡面声明(advisor_notice)形校验 + 改可见面的卡缺须知警告(不拒); 唯一判据 advisor_updates.notice_problems
         from tools.aipos_cli.advisor_updates import notice_problems
 

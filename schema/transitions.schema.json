@@ -2338,7 +2338,7 @@
         "note",
         "notes"
       ],
-      "quote_rule": "- 报告头 YAML: 值含冒号(`: `)须加引号, 自由文本键({keys})同此, 如 `model: \"glm-5.3 (provider: kiwiai)\"`(不加引号 = YAML 读不出, 报告被拒收)",
+      "quote_rule": "- 值含冒号(`: `)须加引号, 自由文本键同此, 如 `model: \"x (provider: y)\"`",
       "repair_note": "报告头第 {line_no} 行自由文本键 {key} 的值含冒号未加引号(`{line_text}`), 已按整行值加引号读出(AIPOS-F233 件⑥ 容错; 报告原文未改, 下次请加引号)"
     },
     "report_refusal_clause_note": "AIPOS-F215 件③(F208 P2-7: 「缺任一项或仍为占位, 拒收」原文在 my-tasks 开工提示三模板 / lybra kickoff 交回节 / 章程报告必填句 / write-return 技能 5+ 处复制): 报告必填字段拒收条款的唯一声明。读取口 next_resolver.report_refusal_clause; 渲染进 verbs lybra_my_tasks.kickoff 模板占位 {refusal_clause}、verbs lybra_kickoff.texts.return_report 占位 {refusal_clause}、章程报告必填句 render_report_frontmatter_clause; 技能只引用开工提示, 不另写原文。",
@@ -2372,8 +2372,8 @@
         "verdict": "写该审计报告的审计体"
       },
       "temp_suffix": ".tmp",
-      "write_last_rule": "全部证据(全量 / 两边基线 / 残留进程原文等)都完成后, 最后才写报告: 先写临时名 `{temp}`(不以 .md 结尾, 产品不认作报告), 写完再改名为 `{report}`(产品以报告文件出现为交回信号, loop 一见即续推); 报告正文仍有占位(认领骨架的待填写行、*_PLACEHOLDER 式填空词、整行 TODO / TBD 等)= 入门即拒并指出行号。",
-      "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report=报告路径); 开工稿 verbs lybra_kickoff.texts.return_write_last 与执行 / 审计章程占位 {{return_write_last_rule}} / {{verdict_write_last_rule}} 同读。"
+      "write_last_rule": "最后才写报告: 先写 `{temp}`, 全部完成后改名为 `{report}`(产品见到它就当作交回); 正文留有占位 = 拒收。",
+      "write_last_rule_note": "唯一渲染 validation_common.report_write_last_rule(report = 报告文件名); 两种开工材料同读(verbs lybra_kickoff.texts.return_write_last)。"
     },
     "refusal_classes": {
       "description": "AIPOS-F333: 交回与裁决入门的拒收码归类, 单一声明(读取与校验唯一 gate_policy.refusal_classes)。每个拒收码恰好属于一类; 未归类的码照旧拦下, 且测试失败。只在宽松档(gate_profile, 缺省)按类处理; strict 档 auto_fix / notice 照旧拒收。cannot_continue 按由谁补齐分组。",
@@ -2461,7 +2461,8 @@
             "AUDIT_SESSION_RECORD_MISSING",
             "RETURN_RECORD_UNREADABLE",
             "SELF_CHECK_WAIVED",
-            "FILE_MISPLACED"
+            "FILE_MISPLACED",
+            "REQUIREMENTS_UNANSWERED"
           ]
         },
         "cannot_continue": {
@@ -3526,7 +3527,6 @@
         "refusal": "{what} 含明文凭据 {count} 处: {hits}(只列文件 / 行号 / 种类, 命中值不回显; 判据 transitions artifact_ingest.credential_guard)。报告一旦入门即随 N6 收账进治理仓提交历史、撤不回。出口: 把命中处的值换成占位(如 <口令> / [已打码] / ${{变量名}}), 并在报告写明凭据存放处(被 .gitignore 排除的私有运行目录, 如 runtime/private/ 下的文件名); 不删验证结论与其余证据; 改完重写报告(先写 .tmp 再改名)后重交。凭据确属运行所需 = 只放被 git 忽略的私有目录。豁免只经声明表 exempt, 无绕过开关。",
         "hit": "{path} 第 {line} 行({label})",
         "more": "等共 {count} 处",
-        "charter_rule": "报告与产物不写明文凭据(口令 / 令牌 / 私钥 / 带口令的连接串 / 命令行口令参数): 值一律写占位(如 <口令> / [已打码] / ${变量名}), 并注明凭据存放处(被 git 忽略的私有运行目录, 如 runtime/private/ 下的文件名); 交回 / 审计报告、报告落点与产出在入门处(artifact ingest 与门侧交回 / 裁决写入口同核)按判据 transitions artifact_ingest.credential_guard 检查, 命中即拒(拒因只给文件 / 行号 / 种类)——报告入门即随 N6 收账进治理仓提交历史、撤不回, 事前就别写。",
         "what_return": "交回产物",
         "what_verdict": "审计报告落点",
         "what_finalization": "FINALIZE 交回产物",
@@ -3606,6 +3606,47 @@
         "correctable": "报告头形式错误, 不是审错了产物: 审计体只把报告头 commit_sha 更正为被审分支 tip(git rev-parse 输出原样), 不改裁决与正文; loop 以同一审计会话自动续接一次(verbs.schema lybra_loop.launch.report_fix), 会话不可续接 = advisor_fix",
         "not_correctable": "审的不是当前产物"
       }
+    },
+    "requirement_coverage": {
+      "description": "AIPOS-F335: 卡面 requirements 的编号核对。交回报告与审计报告正文逐条以编号起行说明; 唯一判定 card_requirements.unanswered(缺哪条点哪条)。入门前 loop 先请写报告的原会话补一次(每份报告每次运行至多 resume_max_per_run 次, 指令 = texts.resume_prompt); 会话不可续接 / 补后仍缺 = 归 refusal_classes 的 notice 照常继续: 不拦入门、不计返工、不停项目, 审计卡与结案记录点名。卡面没有 requirements = 不核。",
+      "id_pattern": "[A-Za-z](?:[A-Za-z0-9_-]*[A-Za-z0-9])?",
+      "auto_id_prefix": "R",
+      "notice_code": "REQUIREMENTS_UNANSWERED",
+      "texts": {
+        "zh": {
+          "kickoff_executor": "卡面要求 {ids}: 报告正文每条以编号起行写明结果, 一条不漏。",
+          "kickoff_auditor": "被审卡要求 {ids}: 报告正文每条以编号起行写核验结论, 一条不漏。",
+          "skeleton_title": "## 逐条结果",
+          "notice": "报告没有说明要求 {ids}; 请补一行「编号: 结果」",
+          "audit_missing": "执行报告没有说明 {ids}, 请独立核验",
+          "invalid_shape": "requirements 须为列表, 每项含 text(要求原文)与可选 id / source",
+          "invalid_text": "requirements 第 {n} 项缺 text",
+          "invalid_id": "requirements 第 {n} 项编号 {id} 不合式样(字母开头, 只含字母数字 _ -)",
+          "duplicate_id": "requirements 编号 {id} 重复",
+          "resume_prompt": "你的报告 {report} 没有说明要求 {ids}。只在正文补上这几条, 每条以编号起行写明结果(没做也如实写); 其余结论与产物不动。先写 .tmp 再改名, 写完即停。",
+          "resume_head": "报告没有说明要求 {ids}, 请原会话补齐(不计返工)",
+          "resume_continue": "要求 {ids} 未补齐({why}), 记为提醒并继续",
+          "closure_missing": "结案时仍未说明的要求: {ids}({report})",
+          "numbered": "卡面要求已编号: {ids}"
+        },
+        "en": {
+          "kickoff_executor": "Card requirements {ids}: in the report body, start one line per ID with the result. Leave none out.",
+          "kickoff_auditor": "Requirements of the audited card {ids}: in the report body, start one line per ID with your finding. Leave none out.",
+          "skeleton_title": "## Results by requirement",
+          "notice": "The report does not cover requirements {ids}; add one line per ID with the result",
+          "audit_missing": "The executor's report does not cover {ids}; verify them independently",
+          "invalid_shape": "requirements must be a list; each item needs text (the original wording) and may have id / source",
+          "invalid_text": "requirements item {n} has no text",
+          "invalid_id": "requirements item {n}: ID {id} is malformed (start with a letter; letters, digits, _ and - only)",
+          "duplicate_id": "requirements ID {id} is used twice",
+          "resume_prompt": "Your report {report} does not cover requirements {ids}. Add only these to the body, one line per ID with the result (say so if it was not done); leave every other finding and artifact as is. Write to .tmp, rename, then stop.",
+          "resume_head": "The report does not cover requirements {ids}; asking the same session to add them (not counted as rework)",
+          "resume_continue": "Requirements {ids} still not covered ({why}); recorded as a notice, continuing",
+          "closure_missing": "Requirements still not covered at closure: {ids} ({report})",
+          "numbered": "Card requirements numbered: {ids}"
+        }
+      },
+      "resume_max_per_run": 1
     }
   },
   "supplementary_audit": {

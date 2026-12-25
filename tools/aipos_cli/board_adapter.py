@@ -1458,10 +1458,13 @@ def _create_return_skeleton(repo_root: Path, task_id: str,
         from tools.aipos_cli.next_resolver import card_report_contract
 
         contract = card_report_contract(Path(repo_root), task_id, {**fm, "task_id": task_id})
+        from tools.aipos_cli.card_requirements import reviewed_requirement_ids
+
+        ids = reviewed_requirement_ids(Path(repo_root), fm, task_id=task_id)
         if reviewed is not None:
-            content, record_type = build_verdict_skeleton_markdown(task_id, reviewed or None, contract), "verdict_skeleton"
+            content, record_type = build_verdict_skeleton_markdown(task_id, reviewed or None, contract, ids), "verdict_skeleton"
         else:
-            content, record_type = build_return_skeleton_markdown(task_id, contract), "return_skeleton"
+            content, record_type = build_return_skeleton_markdown(task_id, contract, ids), "return_skeleton"
         skeleton_path.parent.mkdir(parents=True, exist_ok=True)
         skeleton_path.write_text(content, encoding="utf-8")
         try:
@@ -3709,21 +3712,11 @@ def _build_audit_dispatch_preview(
             audit_metadata.pop(key, None)
         if supplementary_runtime_evidence:
             audit_metadata["audit_runtime_evidence"] = supplementary_runtime_evidence
-    # AIPOS-A1 大项C: 手动派审也注入取证锚点到 governance_refs
-    # AIPOS-F78C 产品仓 = 被审卡声明的仓; AIPOS-F66B 件③ 报告落点 = 审计卡 ID 目录; AIPOS-F210 件②: 锚点一行与自动派生同一函数
-    # forensic_anchor_ref(按被审卡交付主体三态: 卡分支 diff / 固定候选只读 / 治理根产出清单), 禁本处另拼
-    from tools.aipos_cli.audit_derivation import forensic_anchor_ref
-    _forensic_ref = forensic_anchor_ref(repo_root, str(source_task.get("task_id") or ""), source_metadata, task_id_text)
-    _existing_refs = list(audit_metadata.get("governance_refs") or [])
-    audit_metadata["governance_refs"] = _existing_refs + [_forensic_ref]
-    audit_body = "\n".join(
-        [
-            f"Audit task for `{source_task.get('task_id')}`.",
-            "",
-            "Review the returned work evidence and produce an independent verdict.",
-            "",
-        ]
-    )
+    # AIPOS-F335: 与自动派生同一份「怎么判」与取证锚点, 只在正文写一次
+    from tools.aipos_cli.audit_derivation import audit_instructions, render_audit_report_location, zero_gate_report_sentence
+
+    audit_body = (f"Audit task for `{source_task.get('task_id')}`.\n\n"
+                  + audit_instructions(source_rel, f"- **报告落位**:{zero_gate_report_sentence(render_audit_report_location(repo_root, task_id_text))}"))
     # AIPOS-A1 大项C: 手动派审也注入取证锚点段(路径来自注册表, 禁写死)
     from tools.aipos_cli.audit_derivation import build_forensic_anchor_section
     if supplementary:
@@ -7769,6 +7762,9 @@ def close_task(
                     )
         else:
             governance_warnings.append("stage_archive/ directory not found")
+        from tools.aipos_cli.card_requirements import closure_notices
+
+        governance_warnings.extend(closure_notices(resolved_root, resolved_task_id))
 
         # Build the complete mutation (claimed → completed)
         # AIPOS-R6A FIX3: 传入profiles，标记为board_adapter调用，避免被靶②CLI拦截误伤
@@ -9220,6 +9216,12 @@ def amend_task(
 
             validation_errors.extend(candidate_subject_refusals(resolved_root, {**updated_metadata,
                                                                                 "task_id": str(updated_metadata.get("task_id") or task.get("task_id") or "")}))
+
+        if "requirements" in amendments:  # AIPOS-F335: 与起草 / 发卡同一编号与形状判据
+            from tools.aipos_cli.card_requirements import number_card, requirement_problems
+
+            number_card(updated_metadata)
+            validation_errors.extend(requirement_problems(updated_metadata["requirements"]))
 
         # AIPOS-F175 件②: 改卡面 artifacts 同经 link_problems(含产物声明形校验 roadmap.artifact_problems, 与出卡同一判据)
         from tools.aipos_cli.roadmap import artifacts_declaration

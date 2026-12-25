@@ -899,9 +899,9 @@
       "description": "Task description"
     },
     "requirements": {
-      "type": "string",
+      "type": "array",
       "required": false,
-      "description": "Task requirements"
+      "description": "编号要求: 每项 {id, text, source}。text = 要求原文(必填); source = 出处, 可指回 Owner 原话; id 缺 = 起草时自动编号 R1、R2…。交回与审计按编号逐条说明, 产品核对有无遗漏(transitions.schema artifact_ingest.requirement_coverage)。缺本字段 = 不核。"
     },
     "risk_level": {
       "type": "string",
@@ -1125,17 +1125,7 @@
       "resources",
       "requires_capabilities"
     ],
-    "body_sections": [
-      "Goal",
-      "Context",
-      "Acceptance Criteria",
-      "锚点对照表",
-      "依据",
-      "病因实证",
-      "硬约束",
-      "验收",
-      "产品三问"
-    ]
+    "body_sections": ["目标", "背景事实", "边界", "验收", "来源要求"]
   },
   "intent_face": {
     "description": "AIPOS-F78 件①: 卡意图面声明——执行体只看意图面渲染物(`lybra card render`), 账本面=runtime_fields(门写)。harness/lane 的派生与校验规则只声明在此一处, create/publish/regen 三口同读(machine_zone.derive_intent_declarations)。",
@@ -1229,12 +1219,15 @@
       ],
       "acceptance": [
         "Acceptance Criteria",
+        "Acceptance",
         "验收"
       ],
       "prohibitions": [
         "硬约束",
         "禁止域",
-        "Prohibitions"
+        "Prohibitions",
+        "边界",
+        "Boundaries"
       ],
       "milestones": [
         "里程碑",
@@ -1313,5 +1306,19 @@
     "text_suffixes": [".txt", ".log", ".md", ".json", ".out", ".csv"],
     "excerpt_bytes": 2000,
     "invalid": "CARD_ARTIFACTS_INVALID: {reason}。出口: 卡稿 artifacts 每项写 {{\"criterion\": \"<本卡 criteria 里的标准id>\", \"path_glob\": \"<相对产物落点的 glob, 如 home.png>\", \"kind\": \"screenshot|output|report\"}}"
+  },
+  "body_template": {
+    "description": "AIPOS-F335: 任务卡正文模板与长度提醒。模板只有五节(advisor_zone.body_sections 同名同序); 通用纪律由章程与开工材料给出, 不抄进卡。suggested_max_chars = 顾问所写正文(不含机器区节)的建议上限, 超过只提醒不拦(唯一实现 draft_writer.card_length_notice)。",
+    "suggested_max_chars": 3000,
+    "texts": {
+      "zh": {
+        "template": "## 目标\n\n- (要达到的结果)\n\n## 背景事实\n\n- (做这件事必须知道的事实与依据)\n\n## 边界\n\n- (不能动什么)\n\n## 验收\n\n- (怎样算完成)\n\n## 来源要求\n\n- (编号要求写在卡稿 requirements 字段, 附 Owner 原话出处)\n",
+        "length_notice": "卡正文 {chars} 字符, 超过建议的 {limit}: 只留目标、背景事实、边界、验收和来源要求, 做法与通用纪律不用写(仅提醒)"
+      },
+      "en": {
+        "template": "## Goal\n\n- (the result to reach)\n\n## Background facts\n\n- (facts and evidence the work depends on)\n\n## Boundaries\n\n- (what must not be touched)\n\n## Acceptance\n\n- (what counts as done)\n\n## Source requirements\n\n- (put numbered requirements in the draft's requirements field, with a pointer to the Owner's words)\n",
+        "length_notice": "Card body is {chars} characters, over the suggested {limit}: keep only goal, facts, boundaries, acceptance and source requirements; leave out methods and general rules (reminder only)"
+      }
+    }
   }
 }

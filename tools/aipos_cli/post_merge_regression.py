@@ -346,22 +346,6 @@ def baseline_cli_help() -> str:
     return template.format(**baseline_state_labels())
 
 
-def baseline_state_rules(role_class: str) -> str | None:
-    """AIPOS-F212 件④: 章程「按输出三态处理」条(verbs.schema lybra_regression_baseline.charter_state_rules.<角色类>, 标签 = state_labels)。
-    章程渲染键 regression_baseline_states 的唯一产出; 角色类无条目 = None(不入键)。形不合 = SchemaLoadError。"""
-    from tools.schema_loader import SchemaLoadError
-
-    rules = baseline_declaration().get("charter_state_rules")
-    if not isinstance(rules, dict):
-        raise SchemaLoadError(f"verbs.schema.json verbs.{BASELINE_VERB}.charter_state_rules 未声明")
-    template = rules.get(role_class)
-    if template is None:
-        return None
-    if not isinstance(template, str) or not template:
-        raise SchemaLoadError(f"verbs.schema.json verbs.{BASELINE_VERB}.charter_state_rules.{role_class} 须为非空串")
-    return template.format(**baseline_state_labels())
-
-
 def _parse_iso(text: Any) -> Any:
     from datetime import datetime, timezone
 

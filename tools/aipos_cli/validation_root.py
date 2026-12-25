@@ -2299,54 +2299,6 @@ def _sim_values(governance_root: Path, entry: dict[str, Any], run: dict[str, Any
     return sim_values
 
 
-CHARTER_TEXT_KEYS = ("charter_scope", "charter_rules")
-
-
-def charter_section_texts() -> dict[str, Any]:
-    """AIPOS-F206: 章程通用段措辞 = verbs.schema lybra_kickoff.validation_root_texts 的 charter_scope(串)/ charter_rules(串列表)。
-    缺 / 形不合 = SchemaLoadError(fail-closed)。"""
-    from tools.aipos_cli.subagent_kickoff import kickoff_contract
-    from tools.schema_loader import SchemaLoadError
-
-    texts = kickoff_contract().get("validation_root_texts")
-    scope = texts.get("charter_scope") if isinstance(texts, dict) else None
-    rules = texts.get("charter_rules") if isinstance(texts, dict) else None
-    if not isinstance(scope, str) or not scope or not isinstance(rules, list) or not rules \
-            or any(not isinstance(r, str) or not r for r in rules):
-        raise SchemaLoadError(f"verbs.schema.json verbs.lybra_kickoff.validation_root_texts({' / '.join(CHARTER_TEXT_KEYS)})未声明齐")
-    return {"charter_scope": scope, "charter_rules": list(rules)}
-
-
-def render_charter_section_lines(governance_root: str | Path, *, instance: str, role_class: str) -> list[str]:
-    """AIPOS-F206 件①: 章程「跨机临时验证根」节 = 与声明条数无关的通用段(有界长度)。
-
-    本卡的声明 / run / 目录 / 命令只经开工提示(render_section_lines, my-tasks next_card.kickoff 与 lybra kickoff)按本卡渲染;
-    章程只给通用规则 + 指向开工提示。出现条件 = 角色类可声明验证根(roles.schema write_boundary.validation_root.card_kind_by_class)
-    且本项目 project.json validation_roots 有任一声明(无声明 = [], 章程与 F190 前逐字节相同); 内容不随声明条数 / run / 状态变化
-    (章程指纹只在首条声明出现时变一次, 之后声明 / run 变不再触发重渲染)。值只取本实例与声明模板(path_template), 不列任何声明条目。"""
-    gov = Path(governance_root).expanduser().resolve()
-    decl = declaration()
-    kinds = decl.get("card_kind_by_class") or {}
-    if role_class not in kinds or role_class == "description":
-        return []
-    if not project_validation_roots(gov):
-        return []
-    texts, charter_texts = section_texts(), charter_section_texts()
-    gcmd = _gov_cmd(gov)
-    values = {
-        "path_template": _fill(str(decl["path_template"]), {"base": "<声明 base>", "task_id": "<本卡ID>", "run_id": "<活动 run-id>"}),
-        "kickoff_command": f"{gcmd} kickoff --task-id <本卡ID>",
-        "check_command": (f"{gcmd} roles write-boundary --instance {instance} --task-id <本卡ID> --host <主机> "
-                          "--run-id <run-id> --check <目标路径> --level mutate"),
-        "helper_fetch": helper_fetch_command(gov),  # AIPOS-F203 取用命令唯一铸造口(无声明 / run = 通用前缀)
-    }
-    lines = [texts["title"], _fill(texts["relation"], {"relation": decl["relation_to_hard_rules"]}),
-             _fill(charter_texts["charter_scope"], values)]
-    lines.extend(_fill(rule, values) for rule in charter_texts["charter_rules"])
-    lines.extend(_fill(texts["block"], {"text": text}).strip() for text in decl["block_conditions"])
-    return lines
-
-
 def render_list_lines(entries: list[dict[str, Any]]) -> list[str]:
     now = _now()
     if not entries:
