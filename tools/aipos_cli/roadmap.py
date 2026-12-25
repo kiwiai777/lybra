@@ -662,7 +662,6 @@ def artifacts_declaration() -> dict[str, Any]:
 
     decl = load_schema("card").get("card_artifacts")
     ok = (isinstance(decl, dict) and isinstance(decl.get("field"), str) and decl["field"]
-          and isinstance(decl.get("dir"), str) and "{task_id}" in decl["dir"] and "{return_root}" in decl["dir"]
           and isinstance((decl.get("entry_keys") or {}).get("required"), list)
           and isinstance((decl.get("entry_keys") or {}).get("optional"), list)
           and {"criterion", "path_glob", "kind"} <= set(decl["entry_keys"]["required"])
@@ -670,7 +669,7 @@ def artifacts_declaration() -> dict[str, Any]:
           and isinstance(decl.get("excerpt_bytes"), int) and not isinstance(decl.get("excerpt_bytes"), bool) and decl["excerpt_bytes"] > 0
           and isinstance(decl.get("invalid"), str) and decl["invalid"])
     if not ok:
-        raise SchemaLoadError("card.schema.json card_artifacts(field / dir 含 {return_root} {task_id} / entry_keys{required ⊇ "
+        raise SchemaLoadError("card.schema.json card_artifacts(field / entry_keys{required ⊇ "
                               "criterion,path_glob,kind; optional} / kinds / image_suffixes / text_suffixes / excerpt_bytes>0 / invalid)未声明齐")
     from tools.schema_loader import get_card_field_schema
 
@@ -725,13 +724,10 @@ def artifact_problems(metadata: dict[str, Any]) -> list[str]:
 
 
 def card_artifact_dir(governance_root: str | Path, task_id: str) -> Path:
-    """卡产物落点 = card_artifacts.dir(return_root 经唯一读取口 workspace_config.project_paths; 在执行体交回落点内)。"""
-    from tools.aipos_cli.workspace_config import project_paths
+    """卡产物落点 = 本卡证据目录(AIPOS-F334: 唯一推导 file_layout; 在执行体交回落点内)。"""
+    from tools.aipos_cli.file_layout import card_dir, card_file_dir, follows_standard
 
-    root = Path(governance_root)
-    text = artifacts_declaration()["dir"].format(return_root=str(project_paths(root)["return_root"]), task_id=task_id)
-    path = Path(text)
-    return path if path.is_absolute() else root / path
+    return card_file_dir(card_dir(governance_root, task_id), "evidence", standard=follows_standard(governance_root, task_id))
 
 
 def _within(path: Path, base: Path) -> bool:

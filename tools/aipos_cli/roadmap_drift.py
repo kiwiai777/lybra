@@ -27,6 +27,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from tools.aipos_cli.clock import as_utc, card_created_at
+
 #: 信号种类(与 verbs.schema lybra_roadmap.status.signals 键同集; 声明读取处核对)
 SIGNAL_KINDS = ("unlinked_ratio", "stalled", "uncovered", "rework", "overdue", "roadmap_changed")
 #: AIPOS-F175: verification states (keys of verbs.schema lybra_roadmap.status.verification.states; checked where declared)
@@ -95,27 +97,11 @@ def _fmt(template: Any, where: str, **values: Any) -> str:
 # 时刻(卡面 / 门记录 / 运行记录 / 指针的 *_at 值)
 # ---------------------------------------------------------------------------
 
-def _as_utc(value: Any) -> datetime | None:
-    """ISO 时刻 / 日期 / datetime → UTC datetime; 空或解析不了 = None(调用方定口径, 不猜)。"""
-    if isinstance(value, datetime):
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-    if isinstance(value, date):
-        return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-    try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
-
-
 def _latest_at(mapping: Any) -> datetime | None:
     """映射里全部 *_at 键(顶层)的最晚时刻。"""
     if not isinstance(mapping, dict):
         return None
-    stamps = [_as_utc(v) for k, v in mapping.items() if isinstance(k, str) and k.endswith("_at")]
+    stamps = [as_utc(v) for k, v in mapping.items() if isinstance(k, str) and k.endswith("_at")]
     stamps = [s for s in stamps if s is not None]
     return max(stamps) if stamps else None
 
@@ -124,15 +110,6 @@ def _iso(moment: datetime | None) -> str | None:
     from tools.aipos_cli.clock import iso_z
 
     return iso_z(moment) if moment else None
-
-
-def _card_created(meta: dict[str, Any]) -> datetime | None:
-    """出卡时刻: 卡面 created_at → draft_created_at(都无 = None, 不计入游离卡占比窗)。"""
-    for key in ("created_at", "draft_created_at"):
-        moment = _as_utc(meta.get(key))
-        if moment is not None:
-            return moment
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -227,7 +204,7 @@ def card_evidence(root: Path, card: dict[str, Any], truth: dict[str, Any], crite
     out: dict[str, Any] = {
         "task_id": str(card.get("task_id") or ""), "queue_state": card.get("queue_state"),
         "verdict": str(verdict.get("verdict") or "").upper() or None, "verdict_id": verdict.get("verdict_id"),
-        "verdict_at": _iso(_as_utc(verdict.get("verdict_at"))) if verdict.get("verdict_at") else None,
+        "verdict_at": _iso(as_utc(verdict.get("verdict_at"))) if verdict.get("verdict_at") else None,
         "supplementary_verdict": str(supp.get("verdict") or "").upper() or None, "supplementary_verdict_id": supp.get("verdict_id"),
         "unreadable": truth.get("unreadable"), "evidence_required": None, "declaration_problem": None, "report_ref": None,
         "evidence": None, "evidence_problem": None, "artifacts": None, "criterion": criterion,
@@ -373,7 +350,7 @@ def _owner_records(root: Path, task_id: str, criterion: str, results: dict[str, 
 
 def _closed_at(card: dict[str, Any]) -> datetime:
     meta = card.get("metadata") or {}
-    return _as_utc(meta.get("completed_at")) or _card_created(meta) or datetime.min.replace(tzinfo=timezone.utc)
+    return as_utc(meta.get("completed_at")) or card_created_at(meta) or datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _fix_cards(root: Path, latest: dict[str, Any], all_cards: list[dict[str, Any]], basis: dict[str, Any]) -> list[dict[str, Any]]:
@@ -693,7 +670,7 @@ def _roadmap_core(governance_root: str | Path, *, lane: str | None, project: str
         last_editor = next((e["decided_by"] for e in reversed(changes) if e.get("decided_by")), None)
 
         def _advisor(cards: list[dict[str, Any]]) -> str | None:
-            dated = sorted(((_card_created(c.get("metadata") or {}) or datetime.min.replace(tzinfo=timezone.utc), c) for c in cards),
+            dated = sorted(((card_created_at(c.get("metadata") or {}) or datetime.min.replace(tzinfo=timezone.utc), c) for c in cards),
                            key=lambda pair: pair[0])
             for _moment, card in reversed(dated):
                 meta = card.get("metadata") or {}
@@ -755,7 +732,7 @@ def _roadmap_core(governance_root: str | Path, *, lane: str | None, project: str
             who = _advisor(ms_cards)
             base = {"governance_root": root, "advisor": who, "milestone": ms}
             # 逾期: target_date 已过且未 done
-            target = _as_utc(ms.get("target_date"))
+            target = as_utc(ms.get("target_date"))
             if target is not None and status != "done" and today > target.date():
                 days_over = (today - target.date()).days
                 out["signals"].append(_signal(decl, "overdue", anchor=f"{ms_id}|{ms.get('target_date')}",
@@ -793,8 +770,8 @@ def _roadmap_core(governance_root: str | Path, *, lane: str | None, project: str
         out["unlinked"] = [c["task_id"] for c in after if c["state"] == LINK_UNLINKED]
         out["unlinked_before_roadmap"] = sum(1 for c in own if c["state"] == LINK_UNLINKED and not started(c))
         recent = [c for c in after if c["state"] in (LINK_LINKED, LINK_UNLINKED, LINK_INVALID)
-                  and (_card_created(c.get("metadata") or {}) or since) > since]
-        holds_until(moment, *(_card_created(c.get("metadata") or {}) + timedelta(days=window) for c in recent))
+                  and (card_created_at(c.get("metadata") or {}) or since) > since]
+        holds_until(moment, *(card_created_at(c.get("metadata") or {}) + timedelta(days=window) for c in recent))
         free = [c for c in recent if c["state"] == LINK_UNLINKED]
         if recent:
             ratio = len(free) / len(recent)
@@ -805,9 +782,9 @@ def _roadmap_core(governance_root: str | Path, *, lane: str | None, project: str
                     threshold=round(float(thresholds["unlinked_ratio"]) * 100), sample=_sample([str(c["task_id"]) for c in free])))
         # 路线图近期被改(decision_log 指针 Record = 路线图文件)
         change_days = int(thresholds["change_window_days"])
-        recent_changes = [e for e in changes if (_as_utc(e.get("decided_at")) or datetime.min.replace(tzinfo=timezone.utc))
+        recent_changes = [e for e in changes if (as_utc(e.get("decided_at")) or datetime.min.replace(tzinfo=timezone.utc))
                           > moment - timedelta(days=change_days)]
-        holds_until(moment, *(_as_utc(e.get("decided_at")) + timedelta(days=change_days) for e in recent_changes))
+        holds_until(moment, *(as_utc(e.get("decided_at")) + timedelta(days=change_days) for e in recent_changes))
         if recent_changes:
             last_change = recent_changes[-1]
             out["signals"].append(_signal(
@@ -830,19 +807,19 @@ def _roadmap_start(root: Path, roadmap: dict[str, Any], entries: list[dict[str, 
     declared = milestone_declared_at(roadmap, entries)
     by_lane: dict[str, datetime] = {}
     for ms in (roadmap.get("data") or {}).get("milestones") or []:
-        moment = _as_utc(declared["milestones"].get(str(ms.get("id"))))
+        moment = as_utc(declared["milestones"].get(str(ms.get("id"))))
         moment = moment.replace(microsecond=0) if moment is not None else None  # card instants are whole seconds
         lane = str(ms.get("lane") or "")
         if moment is not None and (lane not in by_lane or moment < by_lane[lane]):
             by_lane[lane] = moment
-    first = _as_utc(declared["first_pointer"])
+    first = as_utc(declared["first_pointer"])
     project_start = min(by_lane.values()) if by_lane else (first.replace(microsecond=0) if first is not None else None)
     if project_start is None:
         return lambda card: True
 
     def started(card: dict[str, Any]) -> bool:
         meta = card.get("metadata") or {}
-        created = _card_created(meta)
+        created = card_created_at(meta)
         if created is None:
             return False
         lane = str(lane_of_card(meta, root)["lane"]) if by_lane else ""

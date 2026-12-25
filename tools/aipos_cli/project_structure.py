@@ -421,9 +421,11 @@ def export_project_structure(
         if full_path.is_file():
             governance_files[key] = rel_path
     # Also check for decision_log as directory
-    decision_log_dir = root / "governance" / "decision_log"
+    from tools.aipos_cli.file_layout import governance_dir
+
+    decision_log_dir = governance_dir(root, "decision")
     if decision_log_dir.is_dir():
-        governance_files["decision_log_dir"] = "governance/decision_log/"
+        governance_files["decision_log_dir"] = f"{decision_log_dir.relative_to(root).as_posix()}/"
 
     # Existing document manifest (all .md files, relative paths)
     doc_manifest: list[dict[str, str]] = []

@@ -48,7 +48,7 @@ def declaration() -> dict[str, Any]:
     if not isinstance(decl, dict) or any(k not in decl for k in needed):
         raise SchemaLoadError(f"verbs.schema.json verbs.{VERB} 未声明齐 {list(needed)}")
     record = decl["record"]
-    if any(not record.get(k) for k in ("dir", "record_type", "meta_file", "log_file", "exit_file", "result_file", "name_pattern")):
+    if any(not record.get(k) for k in ("dir_kind", "record_type", "meta_file", "log_file", "exit_file", "result_file", "name_pattern")):
         raise SchemaLoadError(f"verbs.schema.json verbs.{VERB}.record 未声明齐")
     return decl
 
@@ -73,15 +73,11 @@ def _card_frontmatter(governance_root: Path, task_id: str) -> dict[str, Any]:
 
 
 def runs_root(governance_root: Path, task_id: str) -> Path:
-    """<card report dir>/run_long (report dir = next_resolver.card_report_path parent; project declarations only)."""
-    from tools.aipos_cli.next_resolver import card_report_path
+    """The card's evidence-log directory (AIPOS-F334: single derivation file_layout.locate)."""
+    from tools.aipos_cli.file_layout import locate
 
-    decl = declaration()
-    fm = _card_frontmatter(governance_root, task_id)
-    report_dir = card_report_path(Path(governance_root), task_id, fm).parent
-    template = str(decl["record"]["dir"])
-    probe = Path(template.replace("{report_dir}", str(report_dir)).replace("{name}", "__name__"))
-    return probe.parent
+    _card_frontmatter(governance_root, task_id)  # unknown card = refuse
+    return locate(governance_root, str(declaration()["record"]["dir_kind"]), task_id)
 
 
 def run_dir(governance_root: Path, task_id: str, name: str) -> Path:

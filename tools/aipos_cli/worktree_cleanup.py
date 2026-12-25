@@ -152,14 +152,14 @@ def _sha256(path: Path) -> str:
 
 
 def move_product_logs(governance_root: Path, task_id: str, worktree: Path, logs: list[str]) -> list[str]:
-    """把日志移到本卡草稿目录(subagent_kickoff.scratch_dir 唯一推导): 逐个复制 → 落盘 → 内容摘要相同才删原件; 同名异内容 = 另起名,
+    """把日志移到本卡日志目录(subagent_kickoff.card_scratch_dir 唯一推导; 旧卡 = 草稿目录): 逐个复制 → 落盘 → 内容摘要相同才删原件; 同名异内容 = 另起名,
     不覆盖。返回目标路径。任一步失败 = 抛 OSError / ValueError(原件未删或已有等同副本, 调用方不删工作树)。"""
     import os
     import shutil
 
     from tools.aipos_cli.subagent_kickoff import card_scratch_dir
 
-    dest_dir = card_scratch_dir(Path(governance_root), task_id)
+    dest_dir = card_scratch_dir(Path(governance_root), task_id, "work_logs")
     dest_dir.mkdir(parents=True, exist_ok=True)
     moved: list[str] = []
     for rel in logs:

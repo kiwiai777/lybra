@@ -3552,8 +3552,8 @@ def build_parser() -> argparse.ArgumentParser:
     vr_init.add_argument("--id", dest="decl_id", required=True, help="Declaration id")
     vr_init.add_argument("--instance", default=None, help="Refuse unless the declaration belongs to this instance")
     vr_fetch = project_vr_sub.add_parser("evidence-fetch", help="AIPOS-F200: fetch a remote audit run's evidence (files listed by the host-side "
-                                                              "helper evidence-manifest) over the host's declared ssh alias into the audit report "
-                                                              "slot copy <verdict_root>/<audit card>/run_evidence/<run-id>/, verifying every sha256; "
+                                                              "helper evidence-manifest) over the host's declared ssh alias into the audit card's "
+                                                              "evidence directory, verifying every sha256; "
                                                               "read-only on the target host, does not write project.json")
     _vr_common(vr_fetch)
     vr_fetch.add_argument("--id", dest="decl_id", required=True, help="Audit instance's declaration id")
@@ -3617,7 +3617,7 @@ def build_parser() -> argparse.ArgumentParser:
     scratch_register = project_scratch_sub.add_parser("register", help="Register a hand-made temporary directory: what for, and until when")
     _vr_common(scratch_register)
     scratch_register.add_argument("--host", default=None, help=host_help)
-    scratch_register.add_argument("--path", required=True, help="Absolute path inside a declared root")
+    scratch_register.add_argument("--path", default=None, help="An existing directory inside a declared root; omit to have one assigned and created")
     scratch_register.add_argument("--purpose", required=True, help="What it is for (single line)")
     scratch_register.add_argument("--expires-at", required=True, help="Expiry date YYYY-MM-DD (or ISO time)")
     _project_json_two_phase_flags(scratch_register, "scratch register")
@@ -6893,9 +6893,9 @@ def main(argv: list[str] | None = None) -> int:
                 # task_cards
                 if details.get('task_cards', {}).get('exists'):
                     files = details['task_cards'].get('files', [])
-                    print(f"✓ task_cards/{result['task_id']}/ ({len(files)} files)")
+                    print(f"✓ {details['task_cards']['path']}/ ({len(files)} files)")
                 else:
-                    print(f"✗ task_cards/{result['task_id']}/ (missing)")
+                    print(f"✗ {details.get('task_cards', {}).get('path') or result['task_id']}/ (missing)")
                 
                 # decision_log
                 decision = details.get('decision_log', {})

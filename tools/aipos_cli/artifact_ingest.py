@@ -1072,7 +1072,7 @@ def credential_stock_scan(workspace_root: Path) -> dict[str, Any]:
     报告 = 交回 / 裁决文件候选首个命中)与已入门审计报告快照(transitions artifact_ingest.verdict.report_snapshot.location 的目录, records 下)。
     返回 {declared, root, slots: 扫描落点数, files, hits: [{slot, path, line, kind, label}], by_kind}; 不改任何文件、不回显值。"""
     from tools.aipos_cli.board_adapter import report_snapshot_declaration
-    from tools.aipos_cli.next_resolver import _artifact_ingest_declaration, _pick_candidate, _project_paths
+    from tools.aipos_cli.next_resolver import _artifact_ingest_declaration, _pick_candidate
     from tools.aipos_cli.record_writer import records_root
 
     root = Path(workspace_root)
@@ -1083,8 +1083,9 @@ def credential_stock_scan(workspace_root: Path) -> dict[str, Any]:
     ingest = _artifact_ingest_declaration()
     candidates = [str(c) for c in list(ingest["return"].get("return_file_candidates") or [])
                   + list(ingest["verdict"].get("verdict_file_candidates") or [])]
-    paths = _project_paths(root)
-    bases = list(dict.fromkeys(Path(str(paths[k])) for k in ("return_root", "verdict_root") if paths.get(k)))
+    from tools.aipos_cli.file_layout import card_roots
+
+    bases = [base for _key, base in card_roots(root, ("return_root", "verdict_root"))]
     slots: list[tuple[Path, Path | None]] = []
     for base in bases:
         if base.is_dir():
@@ -1726,7 +1727,9 @@ def _programs_outside_slot(workspace_root: Path, task_id: str, hits: list[dict[s
             stranded.append(str(path))
     if not stranded:
         return None
-    return f"治理仓不收代码文件, 请移到 {slot}/artifacts/ 或产品仓: {'; '.join(stranded)}"
+    from tools.aipos_cli.file_layout import locate
+
+    return f"治理仓不收代码文件, 请移到 {locate(root, 'evidence', task_id)}/ 或产品仓: {'; '.join(stranded)}"
 
 
 def _candidate_subject_check(workspace_root: Path, subject_task_id: str, subject_fm: dict[str, Any] | None, report_fm: dict[str, Any],
@@ -3503,7 +3506,15 @@ def ingest_task_artifact(
                 auto_bound_fields = dict(probe.get("auto_bound_fields") or {})
                 preview_overrides = auto_bound_fields
 
+    # AIPOS-F334: 放错位置 = 能归位的归位, 其余提醒, 从不阻塞(归类与文案 = gate_policy)
+    from tools.aipos_cli.file_layout import MISPLACED_CODE, loose_notice, restore_report
+    from tools.aipos_cli.gate_policy import gate_text
+
+    layout = [str(gate_text(key, code=MISPLACED_CODE, reason=line))
+              for key, lines in (("auto_fix", [] if dry_run else restore_report(root, task_id)), ("notice", loose_notice(root, task_id)))
+              for line in lines]
     check = validate_task_artifact(task_id, root, frontmatter_overrides=preview_overrides)
+    check.setdefault("gate_warnings", []).extend(layout)
     result: dict[str, Any] = {
         "task_id": task_id, "kind": check["kind"], "ok": False, "exit_code": check["exit_code"],
         "category": check["category"], "reasons": list(check["reasons"]), "command": "", "path": check["path"],

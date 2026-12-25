@@ -1841,6 +1841,13 @@ def _return_ref_prefix(repo_root: Path, task_id: str) -> str:
     return f"{rel.as_posix()}/"
 
 
+def _evidence_ref(repo_root: Path, task_id: str) -> str:
+    """本卡证据目录的治理根相对路径(AIPOS-F334: 唯一推导 file_layout)。"""
+    from tools.aipos_cli.roadmap import card_artifact_dir
+
+    return card_artifact_dir(repo_root, task_id).resolve().relative_to(Path(repo_root).resolve()).as_posix()
+
+
 def _return_body_rel(repo_root: Path, task_id: str) -> str:
     """门侧 return_body 落盘 / 读取的治理根相对路径 = next_resolver.default_return_file(AIPOS-F89 件① H9, 禁写死)。"""
     from tools.aipos_cli.next_resolver import default_return_file
@@ -1955,7 +1962,7 @@ def _validate_return_artifact_refs(
                 blocking_reasons.append(
                     f"RETURN_ARTIFACT_WRONG_LOCATION: 报告材料 '{ref_stripped}' 不在正确落点。"
                     f"必须在 {expected_prefix} 内 (治理工作区 <project.json paths.return_root>/<task_id>/)。"
-                    f"示例正确路径: {expected_prefix}RETURN.md, {expected_prefix}artifacts/output.txt"
+                    f"示例正确路径: {expected_prefix}RETURN.md, {_evidence_ref(repo_root, task_id)}/output.txt"
                 )
                 continue
             
@@ -2843,13 +2850,14 @@ def _build_return_preview(
         task_id_for_example = str(task.get("task_id") or "TASK-ID")
         try:
             example_prefix = _return_ref_prefix(repo_root, task_id_for_example)
+            example_evidence = _evidence_ref(repo_root, task_id_for_example)
         except (SchemaLoadError, OSError, ValueError) as exc:
-            example_prefix = f"<project.json paths.return_root>/{task_id_for_example}/ (声明读取失败: {exc}) "
+            example_prefix = example_evidence = f"<project.json paths.return_root>/{task_id_for_example}/ (声明读取失败: {exc}) "
         blocking_reasons.append(
             f"UNSAFE_RETURN_REF: return材料路径必须在治理工作区 <project.json paths.return_root>/<task_id>/ 内，"
             f"禁止 /tmp 与仓外路径。非法路径: {unsafe_refs}. "
             f"正确落点示例: {example_prefix}RETURN.md, "
-            f"{example_prefix}artifacts/output.txt"
+            f"{example_evidence}/output.txt"
         )
     
     # AIPOS-R6I 靶①: return材料存在性+落点双校验(杀报告漂移家族)

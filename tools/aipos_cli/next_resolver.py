@@ -309,8 +309,10 @@ def in_round(path: Path | str, floor: tuple[str, int] | None) -> bool:
 
 
 def return_artifact_dir(workspace_root: Path, task_id: str) -> Path:
-    """执行体 Return 落点目录 = <paths.return_root>/<task_id>(声明驱动, lybra 默认 task_cards/<ID>)。"""
-    return Path(_project_paths(workspace_root)["return_root"]) / task_id
+    """执行体 Return 落点目录(AIPOS-F334: 唯一推导 file_layout.card_dir)。"""
+    from tools.aipos_cli.file_layout import card_dir
+
+    return card_dir(workspace_root, task_id)
 
 
 def find_return_artifact(workspace_root: Path, task_id: str) -> Path | None:
@@ -320,7 +322,9 @@ def find_return_artifact(workspace_root: Path, task_id: str) -> Path | None:
         from tools.schema_loader import SchemaLoadError
 
         raise SchemaLoadError("transitions.schema.json artifact_ingest.return.return_file_candidates 未声明")
-    return _pick_candidate(return_artifact_dir(workspace_root, task_id), cands)
+    from tools.aipos_cli.file_layout import misplaced_report  # AIPOS-F334: 写在旧位置的报告照样认(入门时归位)
+
+    return misplaced_report(workspace_root, task_id, "return_root") or _pick_candidate(return_artifact_dir(workspace_root, task_id), cands)
 
 
 def default_return_file(workspace_root: Path, task_id: str) -> Path:
@@ -343,15 +347,27 @@ def _return_artifact_path(workspace_root: Path, task_id: str) -> Path:
     return default_return_file(workspace_root, task_id)
 
 
+def _report_watch(workspace_root: Path, task_id: str, key: str, directory: Path, cands: list[str]) -> tuple[Path, list[str]]:
+    """报告落点 → (watch 根, 相对 glob 列表); 落点在治理根外 = 以落点根为 watch 根。AIPOS-F334: 本卡可能写错到的旧位置一并看着。"""
+    from tools.aipos_cli.file_layout import card_roots
+
+    gov = Path(workspace_root).resolve()
+    try:
+        rels = [directory.resolve().relative_to(gov)]
+    except ValueError:
+        return directory.parent, [f"{directory.name}/{c}" for c in cands]
+    for _key, root in card_roots(workspace_root, (key,)):
+        other = (root / task_id).resolve()
+        if gov in other.parents and other.relative_to(gov) not in rels:
+            rels.append(other.relative_to(gov))
+    return Path(workspace_root), [str(rel / c) for rel in rels for c in cands]
+
+
 def executor_artifact_watch(workspace_root: Path, task_id: str) -> tuple[Path, list[str]]:
     """AIPOS-F78: loop 等待执行体产物的 (watch 根, 相对 glob 列表)——落点读声明; 声明根在治理根外时以落点根为 watch 根。"""
     directory = return_artifact_dir(workspace_root, task_id)
     cands = [str(c) for c in (_artifact_ingest_declaration()["return"].get("return_file_candidates") or [])]
-    try:
-        rel = directory.resolve().relative_to(Path(workspace_root).resolve())
-        return Path(workspace_root), [str(rel / c) for c in cands]
-    except ValueError:
-        return directory.parent, [f"{directory.name}/{c}" for c in cands]
+    return _report_watch(workspace_root, task_id, "return_root", directory, cands)
 
 
 def auditor_artifact_watch(workspace_root: Path, audit_task_id: str) -> tuple[Path, list[str]]:
@@ -364,11 +380,7 @@ def auditor_artifact_watch(workspace_root: Path, audit_task_id: str) -> tuple[Pa
         from tools.schema_loader import SchemaLoadError
 
         raise SchemaLoadError("transitions.schema.json artifact_ingest.verdict.verdict_file_candidates 未声明")
-    try:
-        rel = directory.resolve().relative_to(Path(workspace_root).resolve())
-        return Path(workspace_root), [str(rel / c) for c in cands]
-    except ValueError:
-        return directory.parent, [f"{directory.name}/{c}" for c in cands]
+    return _report_watch(workspace_root, audit_task_id, "verdict_root", directory, cands)
 
 
 def repo_turn_watch(workspace_root: Path, blocker_task_id: str) -> tuple[Path, list[str]]:
@@ -383,8 +395,10 @@ def repo_turn_watch(workspace_root: Path, blocker_task_id: str) -> tuple[Path, l
 
 
 def verdict_artifact_dir(workspace_root: Path, audit_task_id: str) -> Path:
-    """审计报告落点目录 = <paths.verdict_root>/<audit_task_id>(声明驱动, lybra 默认 task_cards/<ID>R)。"""
-    return Path(_project_paths(workspace_root)["verdict_root"]) / audit_task_id
+    """审计报告落点目录(AIPOS-F334: 唯一推导 file_layout.card_dir)。"""
+    from tools.aipos_cli.file_layout import card_dir
+
+    return card_dir(workspace_root, audit_task_id, "verdict_root")
 
 
 def _audit_report_candidates(workspace_root: Path, audit_task_id: str) -> list[Path]:
@@ -959,10 +973,12 @@ def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_
     lane_paths = [str(p).strip() for p in (lane.get("paths") or []) if str(p).strip()] if isinstance(lane.get("paths"), list) else []
     if lane_paths:
         # AIPOS-F317A: distinguish governance/task-card artifact paths from product source code paths.
-        # Governance prefixes: task_cards/, governance/, 5_tasks/ (no project-name hardcoding).
+        # Governance prefixes: the card root, governance/, 5_tasks/ (no project-name hardcoding).
         # A path is governance-only if normalized (strip leading './', '\\' -> '/') it starts with
         # one of these prefixes AND contains no '..' path traversal component.
-        _GOV_PREFIXES = ("task_cards/", "governance/", "5_tasks/")
+        from tools.aipos_cli.file_layout import standard_card_root
+
+        _GOV_PREFIXES = (f"{standard_card_root()}/", "governance/", "5_tasks/")
 
         def _is_governance_only_path(raw: str) -> bool:
             normalized = raw.replace("\\", "/").lstrip("./")
@@ -1501,13 +1517,15 @@ def card_workstation_view(workspace_root: Path, task_id: str, card_frontmatter: 
                            f"docs / governance / config + lane.repo: governance_root), 本卡开工说明见卡渲染物(card render)"),
             }
         else:
+            from tools.aipos_cli.roadmap import card_artifact_dir
+
             slot = str(Path(where).parent)
             view["worktree_refusal"] = {
                 "code": "WORKTREE_NOT_REQUIRED",
                 "reason": (f"本卡只写治理根(不写产品仓, 不建卡工作树/卡分支; 判据 enums.schema task_mode.product_repo_write): "
                            f"产物写治理根报告落点 {where}"),
             }
-            view["outputs_note"] = (f"只写治理根——产物写本卡报告落点目录 {slot}/ 及其子目录(如 {slot}/artifacts/; 写权限边界判定, "
+            view["outputs_note"] = (f"只写治理根——产物写本卡报告落点目录 {slot}/ 及其子目录(如 {card_artifact_dir(workspace_root, task_id)}/; 写权限边界判定, "
                                     f"其余治理根路径与产品仓一律不写); 报告 frontmatter outputs 逐项列出产出文件, 产品逐个计算 sha256 "
                                     f"并核对, 交回后不再改动(判据 enums.schema task_mode.governance_outputs_subject)")
     elif view["worktree_refusal"] is None:
@@ -1672,7 +1690,10 @@ def card_report_contract(workspace_root: Path, task_id: str, card_frontmatter: d
                                            candidate=True)
     if subject["kind"] == governance_outputs_kind():
         if reviewed is None:
-            return report_frontmatter_contract("return", governance=True, report_dir=_report_dir_hint(workspace_root, task_id))
+            from tools.aipos_cli.roadmap import card_artifact_dir
+
+            return report_frontmatter_contract("return", governance=True, report_dir=_dir_hint(workspace_root, return_artifact_dir(workspace_root, task_id)),
+                                               evidence_dir=_dir_hint(workspace_root, card_artifact_dir(workspace_root, task_id)))
         return report_frontmatter_contract("verdict", branch_task_id=reviewed or None, governance=True,
                                            subject={"outputs_digest": str(subject.get("outputs_digest") or "")})
     if reviewed is None:
@@ -1681,9 +1702,8 @@ def card_report_contract(workspace_root: Path, task_id: str, card_frontmatter: d
     return report_frontmatter_contract("verdict", branch_task_id=reviewed or None, subject=values, branch_pattern=branch_pattern)
 
 
-def _report_dir_hint(workspace_root: Path, task_id: str) -> str:
-    """本卡报告落点目录(治理根相对, 带尾 /; 落点根在治理根外 = 绝对路径)——契约提示占位 {report_dir} 的值。"""
-    directory = return_artifact_dir(workspace_root, task_id)
+def _dir_hint(workspace_root: Path, directory: Path) -> str:
+    """本卡目录(治理根相对, 带尾 /; 在治理根外 = 绝对路径)——契约提示占位 {report_dir} / {evidence_dir} 的值。"""
     try:
         return directory.resolve().relative_to(Path(workspace_root).resolve()).as_posix() + "/"
     except ValueError:
@@ -2868,7 +2888,9 @@ def _check_verdict_artifact(workspace_root: Path, task_id: str, card_frontmatter
         if verdict_report_submitted(_read_frontmatter(cand, allow_missing_block=True),
                                     governance=card_report_is_governance(workspace_root, task_id, card_frontmatter)):
             return cand
-    return None
+    from tools.aipos_cli.file_layout import misplaced_report  # AIPOS-F334: 写在旧位置的报告照样认(入门时归位)
+
+    return misplaced_report(workspace_root, task_id, "verdict_root")
 
 
 def _check_audit_card(workspace_root: Path, task_id: str) -> bool:
@@ -3795,7 +3817,8 @@ REPORT_KINDS = ("return", "verdict")
 def report_frontmatter_contract(kind: str, *, branch_task_id: str | None = None,
                                 subject: dict[str, str] | None = None,
                                 branch_pattern: str | None = None, candidate: bool = False,
-                                governance: bool = False, report_dir: str | None = None) -> list[dict[str, Any]]:
+                                governance: bool = False, report_dir: str | None = None,
+                                evidence_dir: str | None = None) -> list[dict[str, Any]]:
     """报告必填 frontmatter 契约(唯一渲染源): [{key, hint, value}], 键序 = 声明 required_frontmatter。
 
     - kind: return(执行卡 Return)/ verdict(审计报告)。
@@ -3824,7 +3847,7 @@ def report_frontmatter_contract(kind: str, *, branch_task_id: str | None = None,
     for key in keys:
         template = str(hints.get(key) or "按声明填写实值")
         hint = (template.replace("{branch}", branch).replace("{allowed_verdict_values}", verdict_values or "裁决值")
-                .replace("{report_dir}", report_dir or "<报告落点>/"))
+                .replace("{evidence_dir}", evidence_dir or "<证据目录>/").replace("{report_dir}", report_dir or "<报告落点>/"))
         value = str(values.get(key) or "").strip() or None
         if value and candidate:
             what = {"commit_sha": f"来源卡 {branch_task_id} 的固定候选", "tree_hash": "固定候选的 tree",

@@ -183,7 +183,7 @@ def main():
     parser = argparse.ArgumentParser(description="Migrate decision_log to directory structure")
     parser.add_argument("source", type=Path, help="Source monthly .md file")
     parser.add_argument("--target-base", type=Path, 
-                        help="Target decision_log base (default: governance/decision_log relative to source)")
+                        help="Target decision_log base (default: the decision log directory of the source's governance root)")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
     
     args = parser.parse_args()
@@ -192,12 +192,11 @@ def main():
     if args.target_base:
         target_base = args.target_base.resolve()
     else:
-        # Default: governance/decision_log/ (new standard naming)
         # Infer governance/ from source path
         if "governance" in source.parts:
-            gov_idx = source.parts.index("governance")
-            gov_path = Path(*source.parts[:gov_idx+1])
-            target_base = gov_path / "decision_log"
+            from tools.aipos_cli.file_layout import governance_dir
+
+            target_base = governance_dir(Path(*source.parts[:source.parts.index("governance")]), "decision")
         else:
             # Fallback: same directory as source
             target_base = source.parent

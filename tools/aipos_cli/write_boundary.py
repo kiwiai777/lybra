@@ -104,8 +104,11 @@ def enrolled_instances(governance_root: Path) -> list[dict[str, Any]]:
 # 可读面
 # ---------------------------------------------------------------------------
 
-def _surface_roots(governance_root: Path, decl: dict[str, Any], *, harness_root: Path | None) -> dict[str, dict[str, Any]]:
-    """把每个面解析为 {name: {roots: [Path...], per_task, per_task_lane, description}}。"""
+def _surface_roots(governance_root: Path, decl: dict[str, Any], *, harness_root: Path | None, task_id: str | None = None,
+                   any_age: bool = False) -> dict[str, dict[str, Any]]:
+    """把每个面解析为 {name: {roots: [Path...], per_task, per_task_lane, description}}。AIPOS-F334: 按卡分目录的面, task_id 给出 = 这张卡
+    实际用的根; any_age = 标准根与采用标准之前的根都算(判访问用: 旧卡在旧位置照常写)。"""
+    from tools.aipos_cli.file_layout import CARD_ROOT_KEYS, card_dir, card_roots
     from tools.aipos_cli.workspace_config import project_paths, project_repos
 
     structure = _governance_structure_paths()
@@ -123,6 +126,10 @@ def _surface_roots(governance_root: Path, decl: dict[str, Any], *, harness_root:
                 if key not in ppaths:
                     raise SchemaLoadError(f"project.json paths.{key} 无声明/缺省(config.schema project_json.paths)")
                 roots = [Path(ppaths[key])]
+                if key in CARD_ROOT_KEYS and any_age:
+                    roots = [base for _key, base in card_roots(governance_root, (key,))]
+                elif key in CARD_ROOT_KEYS and task_id:
+                    roots = [card_dir(governance_root, task_id, key).parent]
             else:
                 roots = [governance_root]
         elif root_kind == "project_repos":
@@ -154,11 +161,12 @@ def build_write_boundary(
     *,
     role: str | None = None,
     harness_root: str | Path | None = None,
+    task_id: str | None = None,
 ) -> dict[str, Any]:
-    """生成可读面(声明 → 具体路径)。role 给定 = 只出该角色行(自定义角色按类展开)。"""
+    """生成可读面(声明 → 具体路径)。role 给定 = 只出该角色行(自定义角色按类展开); task_id 给定 = 报告落点取这张卡实际用的目录。"""
     governance_root = Path(governance_root).expanduser().resolve()
     decl = load_write_boundary_declaration()
-    surfaces = _surface_roots(governance_root, decl, harness_root=Path(harness_root).expanduser() if harness_root else None)
+    surfaces = _surface_roots(governance_root, decl, harness_root=Path(harness_root).expanduser() if harness_root else None, task_id=task_id)
     from tools.aipos_cli.custom_roles import load_custom_roles
     from tools.aipos_cli.workspace_config import read_project_json
 
@@ -336,7 +344,7 @@ def check_access(
         }
     target = Path(raw)
     target = target.resolve() if target.exists() else Path(str(target))
-    surfaces = _surface_roots(governance_root, decl, harness_root=Path(harness_root).expanduser() if harness_root else None)
+    surfaces = _surface_roots(governance_root, decl, harness_root=Path(harness_root).expanduser() if harness_root else None, any_age=True)
 
     # 1. 面匹配: 最深根优先(governance_docs 深于 governance_root); 同根并列时优先「本角色有行」的 per_task 面
     #    (lybra 形 return_root = verdict_root = task_cards 三面同根: executor 走 return_slot, auditor 走 verdict_slot)

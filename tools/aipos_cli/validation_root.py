@@ -1505,7 +1505,7 @@ def run_evidence_declaration() -> dict[str, Any]:
     from tools.schema_loader import SchemaLoadError
 
     decl = declaration().get("run_evidence")
-    needed = ("include_dirs", "copy_subdir", "copy_layout", "max_file_bytes", "max_total_bytes", "max_files", "fetch_timeout_seconds", "log_rule")
+    needed = ("include_dirs", "copy_layout", "max_file_bytes", "max_total_bytes", "max_files", "fetch_timeout_seconds", "log_rule")
     if not isinstance(decl, dict) or any(k not in decl for k in needed):
         raise SchemaLoadError(f"roles.schema.json write_boundary.validation_root.run_evidence({' / '.join(needed)})未声明齐")
     layout = decl["copy_layout"]
@@ -1513,11 +1513,10 @@ def run_evidence_declaration() -> dict[str, Any]:
             or any(not isinstance(d, str) or helper.canonical_problem("/" + d) or d.startswith("/") for d in decl["include_dirs"])
             or not isinstance(layout, dict) or set(layout) != {"manifest", "fetch_record", "files"}
             or any(not isinstance(v, str) or not v or "/" in v for v in layout.values())
-            or not isinstance(decl["copy_subdir"], str) or not decl["copy_subdir"] or "/" in decl["copy_subdir"]
             or any(isinstance(decl[k], bool) or not isinstance(decl[k], int) or decl[k] <= 0
                    for k in ("max_file_bytes", "max_total_bytes", "max_files", "fetch_timeout_seconds"))):
         raise SchemaLoadError("roles.schema.json write_boundary.validation_root.run_evidence 形不合(include_dirs 规范相对路径非空列表 / "
-                              "copy_layout 恰 manifest·fetch_record·files 单段名 / copy_subdir 单段名 / 上限与时限正整数)")
+                              "copy_layout 恰 manifest·fetch_record·files 单段名 / 上限与时限正整数)")
     # AIPOS-F214 件⑤: helper(只用标准库, 不读 schema)run 内证据文件常量与声明逐项对表(有意两份, 不符 = fail-closed)
     files = decl.get("helper_files")
     expect = {"init_run": helper.INIT_EVIDENCE, "src_verify": helper.SRC_EVIDENCE, "evidence_manifest": helper.EVIDENCE_MANIFEST,
@@ -1720,10 +1719,11 @@ def evidence_fetch_command(governance_root: str | Path, entry: dict[str, Any], r
 
 
 def run_evidence_copy_dir(governance_root: str | Path, entry: dict[str, Any], run_id: str) -> Path:
-    """副本落点 = 审计报告落点(next_resolver.verdict_artifact_dir, 声明 paths.verdict_root)/<copy_subdir>/<run_id>。"""
-    from tools.aipos_cli.next_resolver import verdict_artifact_dir
+    """副本落点 = 审计卡目录的取回证据目录(AIPOS-F334: 唯一推导 file_layout)/<run_id>。"""
+    from tools.aipos_cli.file_layout import card_dir, card_file_dir, follows_standard
 
-    return verdict_artifact_dir(Path(governance_root).expanduser().resolve(), entry["task_id"]) / run_evidence_declaration()["copy_subdir"] / run_id
+    gov, task_id = Path(governance_root).expanduser().resolve(), entry["task_id"]
+    return card_file_dir(card_dir(gov, task_id, "verdict_root"), "run_evidence", standard=follows_standard(gov, task_id)) / run_id
 
 
 def evidence_copy_check(governance_root: str | Path, entry: dict[str, Any], run: dict[str, Any], copy_dir: Path) -> dict[str, Any]:
@@ -1844,7 +1844,7 @@ def evidence_log_file(view: dict[str, Any], log_path: str) -> tuple[Path | None,
 def evidence_fetch(governance_root: str | Path, decl_id: str, run_id: str | None = None) -> dict[str, Any]:
     """AIPOS-F200 件②: `validation-root evidence-fetch` 唯一实现。经 project.json validation_roots.hosts 声明的 ssh 别名在目标主机运行
     helper evidence-bundle(只读; helper 经 stdin 送入, 不落目标主机), 解 tar 只收普通文件、规范路径、清单内文件, 落临时目录 → 写取回记录 →
-    evidence_copy_check(与裁决入口同一函数)→ 通过才原子替换副本 <审计报告落点>/<copy_subdir>/<run_id>/。任一不合 = VR_EVIDENCE_REJECTED(副本不动)。
+    evidence_copy_check(与裁决入口同一函数)→ 通过才原子替换副本 <审计卡取回证据目录>/<run_id>/。任一不合 = VR_EVIDENCE_REJECTED(副本不动)。
     返回 {copy_dir, manifest_sha256, files, bytes, skipped, notes}。"""
     import io
     import json

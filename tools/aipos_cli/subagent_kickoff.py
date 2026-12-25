@@ -33,7 +33,7 @@ from typing import Any
 KICKOFF_VERB = "lybra_kickoff"
 _PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
 TEXT_KEYS = ("ratchet_default", "runall_absent", "runall_absent_timeout", "lane_paths_absent", "repo_line_multi", "repo_line_single",
-             "commands_rules_title", "scratch_source_declared", "scratch_source_default", "host_hint_alias",
+             "commands_rules_title", "scratch_source_declared", "scratch_source_default", "work_dirs_standard", "work_dirs_single", "host_hint_alias",
              "host_hint_undeclared", "baseline_state_recorded", "baseline_state_pending", "baseline_state_self_run_required",
              "baseline_state_unavailable", "runall_timing_sync", "runall_timing_run_long", "runall_timing_undeclared",
              "tool_timeout_source", "runall_timing_charter", "run_long_threshold_charter", "run_long_threshold_declared",
@@ -168,39 +168,36 @@ def _refuse(contract: dict[str, Any], refusal_code: str, **values: Any) -> Kicko
 
 
 def scratch_dir(governance_root: Path, project: str, task_id: str, contract: dict[str, Any] | None = None) -> tuple[Path, str]:
-    """草稿目录 = paths.scratch_root/<卡ID 小写>(未声明 = 系统临时目录下 config.schema paths.scratch_root.default_system_temp)。
+    """这张卡的草稿目录(AIPOS-F334: 唯一推导 file_layout.work_dir)。
     返回 (目录, 来源说明)。落在治理根内 = KickoffRefused(KICKOFF_SCRATCH_IN_GOVERNANCE)——草稿永不落治理根。"""
-    from tools.aipos_cli.workspace_config import _project_paths_declaration, project_paths
-    from tools.schema_loader import SchemaLoadError
+    from tools.aipos_cli.file_layout import follows_standard, legacy_scratch_root, work_dir
 
     contract = contract or kickoff_contract()
     texts = contract["texts"]
     gov = Path(governance_root).expanduser().resolve()
-    declared = project_paths(gov).get("scratch_root")
-    if declared is not None:
-        base, source = Path(declared).expanduser(), str(texts["scratch_source_declared"])
+    directory = work_dir(gov, task_id, "scratch")
+    if follows_standard(gov, task_id) or legacy_scratch_root(gov)[1]:
+        source = str(texts["scratch_source_declared"])
     else:
-        template = (_project_paths_declaration().get("scratch_root") or {}).get("default_system_temp")
-        if not isinstance(template, str) or "{project}" not in template:
-            raise SchemaLoadError("config.schema.json project_json.paths.scratch_root.default_system_temp 未声明(须含 {project})")
-        base = Path(tempfile.gettempdir()) / template.replace("{project}", project)
         source = f"{texts['scratch_source_default']} {tempfile.gettempdir()}"
-    directory = base / task_id.lower()
     resolved = directory.resolve()
     if resolved == gov or gov in resolved.parents:
         raise _refuse(contract, "KICKOFF_SCRATCH_IN_GOVERNANCE", scratch_dir=directory, governance_root=gov, project=project)
     return directory, source
 
 
-def card_scratch_dir(governance_root: Path, task_id: str) -> Path:
-    """本项目这张卡的草稿目录(AIPOS-F331: 工作树日志移出 / 认领建目录 / 工位开工提示与 `lybra kickoff` 同一推导 scratch_dir)。"""
+def card_scratch_dir(governance_root: Path, task_id: str, kind: str = "scratch") -> Path:
+    """本项目这张卡的草稿目录(AIPOS-F331: 工作树日志移出 / 认领建目录 / 工位开工提示与 `lybra kickoff` 同一推导 scratch_dir);
+    kind = 其他工作目录(AIPOS-F334: 日志 work_logs / 构建 build; 旧卡同一个目录)。"""
+    from tools.aipos_cli.file_layout import work_dir
     from tools.aipos_cli.workspace_config import read_project_json
 
     gov = Path(governance_root)
     project = str(read_project_json(gov).get("project") or "").strip()
     if not project:
         raise ValueError(f"{gov}/project.json 缺 project 字段")
-    return scratch_dir(gov, project, task_id)[0]
+    scratch = scratch_dir(gov, project, task_id)[0]
+    return scratch if kind == "scratch" else work_dir(gov, task_id, kind)
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -310,6 +307,7 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
     拒 = KickoffRefused(code, 原文); 声明 / 治理根坏 = SchemaLoadError / ValueError / OSError 上抛(fail-closed)。"""
     from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
     from tools.aipos_cli.charter_render import CharterRefused, charter_pull_command, instance_charter, runall_context
+    from tools.aipos_cli.file_layout import locate, work_dir
     from tools.aipos_cli.claim_identity import effective_claim_identity
     from tools.aipos_cli.frontmatter import require_frontmatter
     from tools.aipos_cli.hard_rules_extractor import gate_hard_rules
@@ -417,7 +415,7 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
     else:
         host_hint = texts["host_hint_undeclared"].format(hint=pull["host_hint"].lstrip("; "))
 
-    boundary = build_write_boundary(gov, role=str(charter["role"]), harness_root=charter["harness_root"])
+    boundary = build_write_boundary(gov, role=str(charter["role"]), harness_root=charter["harness_root"], task_id=task_id)
     rows = role_rows(boundary, str(charter["role"]), task_id=task_id)  # AIPOS-F212 件④: 选行 / 落卡与章程表同一实现
     # AIPOS-F215 件③: 禁写行(治理根 / 产品仓只读 / 工位)= 同一选行派生(roles.schema write_boundary.no_write); 子 agent 无工位 = 不出工位行
     no_write = no_write_lines(boundary, str(charter["role"]), task_id=task_id,
@@ -428,7 +426,11 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
                                + [items["commands_rule_line"].format(rule=rule) for rule in gate_rules["rules"]])
 
     scratch, scratch_source = scratch_dir(gov, project, task_id, contract)
-    runall = runall_context(gov, code_repo, log_dir=str(scratch))
+    # AIPOS-F334: 本卡全部可写位置由唯一推导给出(旧卡草稿 / 日志 / 构建同一个目录)
+    logs, build = work_dir(gov, task_id, "work_logs"), work_dir(gov, task_id, "build")
+    work_dirs = str(texts["work_dirs_single" if logs == scratch else "work_dirs_standard"]).format(
+        scratch_dir=scratch, work_logs_dir=logs, build_dir=build, scratch_source=scratch_source)
+    runall = runall_context(gov, code_repo, log_dir=str(logs))
     test_contract = runall["test_contract"]
     long_cmds = charter_commands(gov, task_id=task_id, cwd=str(worktree) if worktree is not None else None)
     report_path = Path(str(view["report_path"]))
@@ -478,7 +480,8 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
         "gate_url": str(charter["gate_url"]),
         "hard_rule_lines": _item_lines(items["hard_rule_line"], boundary["hard_rules"]),
         "commands_rule_lines": commands_rules,
-        "scratch_dir": str(scratch), "scratch_source": scratch_source,
+        "scratch_dir": str(scratch), "scratch_source": scratch_source, "work_dirs": work_dirs,
+        "evidence_dir": str(locate(gov, "evidence", task_id)), "card_logs_dir": str(locate(gov, "logs", task_id)),
         "read_discipline": read_discipline_rule(contract),  # AIPOS-F240 件③: 大文件读法纪律(与章程同一渲染)
         "runall_command": runall["runall_command"] if runall["runall"] else str(texts["runall_absent"]),
         "runall_timing": timing, "harness": harness, "run_long_threshold": run_long_threshold(texts, harness),

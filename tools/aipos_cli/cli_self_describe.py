@@ -56,6 +56,9 @@ def _generate_example(verb_name: str, params: dict[str, Any]) -> str:
     """根据参数定义生成示例。"""
     
     # 预定义的示例值(AIPOS-F101 件④: 身份/信封一律占位, 不写死任何项目的实例名或信封 id; 实值由调用方按项目声明填写)
+    from tools.aipos_cli.file_layout import standard_card_root
+
+    report = f"{standard_card_root()}/<卡ID>/RETURN.md"
     examples = {
         "lybra_queue_return": {
             "task_id": "<卡ID>",
@@ -64,8 +67,8 @@ def _generate_example(verb_name: str, params: dict[str, Any]) -> str:
             "autonomy_mode": "Supervised",
             "owner_policy_ref": "<信封>",
             "result_summary": "任务完成描述",
-            "artifact_refs": '["task_cards/<卡ID>/RETURN.md"]',
-            "completion_report_ref": "task_cards/<卡ID>/RETURN.md",
+            "artifact_refs": f'["{report}"]',
+            "completion_report_ref": report,
         },
         "lybra_finalize": {
             "task_id": "<卡ID>",
