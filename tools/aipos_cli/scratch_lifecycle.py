@@ -16,7 +16,9 @@ import base64
 import fnmatch
 import hashlib
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -83,23 +85,23 @@ def declaration() -> dict[str, Any]:
     return decl
 
 
-def _verb_declaration() -> dict[str, Any]:
+def _verb_declaration(verb: str = VERB) -> dict[str, Any]:
     from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
 
-    decl = (load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(VERB)
+    decl = (load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get(verb)
     if not isinstance(decl, dict) or not isinstance(decl.get("texts"), dict):
-        raise SchemaLoadError(f"verbs.schema.json verbs.{VERB}.texts 未声明")
+        raise SchemaLoadError(f"verbs.schema.json verbs.{verb}.texts 未声明")
     return decl
 
 
-def text(key: str, /, *, lang: str | None = None, **values: Any) -> str:
-    """文案(verbs.schema lybra_project_scratch.texts, 中英双语经 i18n 唯一读取器)按用户语言填好。"""
+def text(key: str, /, *, lang: str | None = None, verb: str = VERB, **values: Any) -> str:
+    """文案(verbs.schema <verb>.texts, 缺省 lybra_project_scratch; 中英双语经 i18n 唯一读取器)按用户语言填好。"""
     from tools.aipos_cli.i18n import fill, resolve_language, surface_texts
     from tools.schema_loader import SchemaLoadError
 
-    where = f"verbs.schema.json verbs.{VERB}.texts"
+    where = f"verbs.schema.json verbs.{verb}.texts"
     lang = lang or resolve_language()
-    node: Any = surface_texts(_verb_declaration()["texts"], lang, where=where)
+    node: Any = surface_texts(_verb_declaration(verb)["texts"], lang, where=where)
     for part in key.split("."):
         node = node.get(part) if isinstance(node, dict) else None
     if not isinstance(node, str):
@@ -107,7 +109,7 @@ def text(key: str, /, *, lang: str | None = None, **values: Any) -> str:
     return fill(node, values, where=f"{where}.{key}", lang=lang)
 
 
-def _line_or_error(key: str, error: str, **values: Any) -> str:
+def _line_or_error(key: str, error: str, /, **values: Any) -> str:
     """失败出声一句; 文案声明自身读不出(正是失败原因时)= 直接给出错误原文——调用方(认领 / 结案)绝不因此失败。"""
     from tools.schema_loader import SchemaLoadError
 
@@ -290,27 +292,32 @@ def _root_of(scope: dict[str, Any], path: str) -> dict[str, Any] | None:
     return max(hits, key=lambda r: len(r["root"])) if hits else None
 
 
+def host_access(governance_root: Path, host: str | None, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """怎么到一台已声明的主机(entries = 本项目全部验证根声明): {host, local, alias, fingerprint}。本机 = 直接执行; 他机须有 ssh 别名与已登记指纹。"""
+    if vr.is_local_host(host):
+        return {"host": vr.local_host_label(), "local": True, "alias": None, "fingerprint": None}
+    hosts = vr.project_validation_hosts(governance_root)
+    label = next((h for h in hosts if h.lower() == str(host).strip().lower()), None)
+    if label is None:
+        raise ScratchRefused("host_undeclared", host=host, hosts=", ".join(sorted(hosts)) or "-")
+    known = [e for e in entries if e["host_fingerprint"] and vr.same_host(e["host"], label)]
+    if not known:
+        raise ScratchRefused("host_no_fingerprint", host=label)
+    return {"host": label, "local": False, "alias": hosts[label]["ssh_alias"],
+            "fingerprint": max(known, key=lambda e: e["declared_at"])["host_fingerprint"]}
+
+
 def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[str, Any]:
     """一台主机上的扫描范围(只认声明): 本机 = paths.scratch_root + 本机 validation_roots 的 base; 他机 = 该主机 validation_roots 的 base。
     他机须在 validation_roots.hosts 声明 ssh 别名且有已登记指纹。返回 {host, local, alias, fingerprint, roots, runs}。"""
     from tools.aipos_cli.subagent_kickoff import KickoffRefused, card_scratch_dir
 
     gov = Path(governance_root).expanduser().resolve()
-    local = vr.is_local_host(host)
-    entries = [e for e in vr.project_validation_roots(gov) if vr.same_host(e["host"], host)]
-    scope: dict[str, Any] = {"governance_root": gov, "local": local, "alias": None, "fingerprint": None, "roots": [], "runs": {}}
-    if local:
-        scope["host"] = vr.local_host_label()
-    else:
-        hosts = vr.project_validation_hosts(gov)
-        label = next((h for h in hosts if h.lower() == str(host).strip().lower()), None)
-        if label is None:
-            raise ScratchRefused("host_undeclared", host=host, hosts=", ".join(sorted(hosts)) or "-")
-        known = [e for e in entries if e["host_fingerprint"]]
-        if not known:
-            raise ScratchRefused("host_no_fingerprint", host=label)
-        scope.update(host=label, alias=hosts[label]["ssh_alias"],
-                     fingerprint=max(known, key=lambda e: e["declared_at"])["host_fingerprint"])
+    declared = vr.project_validation_roots(gov)
+    entries = [e for e in declared if vr.same_host(e["host"], host)]
+    access = host_access(gov, host, declared)
+    local = access["local"]
+    scope: dict[str, Any] = {"governance_root": gov, **access, "roots": [], "runs": {}}
     kinds: dict[str, set[str]] = {}
     if local:
         try:
@@ -350,13 +357,16 @@ def _ancestors(rel: str) -> list[str]:
 # 执行口: 本机直接调 helper, 他机经 ssh 送同一份 helper
 # ---------------------------------------------------------------------------
 
-def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None) -> dict[str, Any]:
-    """跑一个 helper 动作。scan / inspect 返回其结果; delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
+_READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage}
+
+
+def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float = 60.0) -> dict[str, Any]:
+    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒, 到时连同它拉起的子进程一起停掉。scan / inspect / usage 返回其结果; delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
     if scope["local"]:
         if op == "delete":
             helper.scratch_delete(spec, on_row)
             return {"done": True, "error": None}
-        return helper.scratch_scan(spec) if op == "scan" else helper.scratch_inspect(spec)
+        return _READ_OPS[op](spec)
     from tools.aipos_cli.enroll_deliver import ssh_argv
 
     source = vr.helper_source().encode("utf-8")
@@ -367,13 +377,26 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
     finished = False
     failure: BaseException | None = None
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     except OSError as exc:
         raise ScratchRefused("remote_failed", host=scope["host"], error=f"{type(exc).__name__}: {exc}") from exc
     errors: list[bytes] = []
     drain = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
     drain.start()
-    watchdog = threading.Timer(float(spec["seconds"]) + 60, proc.kill)
+    limit = float(spec["seconds"]) + grace
+    expired = threading.Event()
+
+    def stop() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return  # 已经自己结束
+
+    def expire() -> None:
+        expired.set()
+        stop()
+
+    watchdog = threading.Timer(limit, expire)
     watchdog.start()
     try:
         proc.stdin.write(source + json.dumps(spec).encode("utf-8") + b"\n")
@@ -403,13 +426,13 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
             except OSError as exc:
                 noise.append(str(exc))
         try:
-            proc.wait(timeout=30)
+            proc.wait(timeout=min(30.0, limit))
         except subprocess.TimeoutExpired:
-            proc.kill()
+            stop()
             proc.wait()
-        drain.join(timeout=5)
+        drain.join(timeout=min(5.0, limit))
     stderr_lines = [ln for ln in b"".join(errors).decode("utf-8", "replace").splitlines() if ln.strip()]
-    detail = "; ".join([*noise, *stderr_lines[-1:]])[:600]
+    detail = "; ".join([*([text("incomplete.time")] if expired.is_set() else []), *noise, *stderr_lines[-1:]])[:600]
     if op == "delete":
         if isinstance(failure, _RecordFailed):
             raise failure
@@ -424,19 +447,22 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
 # ---------------------------------------------------------------------------
 
 def _cards(governance_root: Path) -> dict[str, Any]:
-    """队列全部卡一次读成 {by_id: {小写卡号: [{task_id, state, fm}]}, unreadable: [在途但卡面读不出的路径], carried: {原卡: 承继卡}}。"""
+    """队列全部卡一次读成 {by_id: {小写卡号: [{task_id, state, fm}]}, unreadable: [在途但卡面读不出的路径],
+    broken: {小写文件名: 卡面读不出的路径, 不论在途与否}, carried: {原卡: 承继卡}}。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
     from tools.aipos_cli.next_resolver import card_carried_from
     from tools.aipos_cli.task_loader import QUEUE_TERMINAL_STATES, iter_queue_task_paths
 
     by_id: dict[str, list[dict[str, Any]]] = {}
     unreadable: list[str] = []
+    broken: dict[str, str] = {}
     carried: dict[str, str] = {}
     for path in iter_queue_task_paths(governance_root):
         state = path.parent.name
         try:
             fm, _body = require_frontmatter(path)
         except (FrontmatterReadError, OSError, UnicodeError):
+            broken[path.stem.lower()] = str(path)
             if state not in QUEUE_TERMINAL_STATES:
                 unreadable.append(str(path))
             continue
@@ -451,7 +477,7 @@ def _cards(governance_root: Path) -> dict[str, Any]:
             continue
         if source:
             carried[str(source["task_id"]).lower()] = tid
-    return {"by_id": by_id, "unreadable": unreadable, "carried": carried, "terminal": QUEUE_TERMINAL_STATES}
+    return {"by_id": by_id, "unreadable": unreadable, "broken": broken, "carried": carried, "terminal": QUEUE_TERMINAL_STATES}
 
 
 def _card_verdict(cards: dict[str, Any], task_id: str, *, retention_days: int, now: datetime) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
@@ -736,7 +762,8 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
     items: dict[str, list[str]] = {}
     for row in live:
         items.setdefault(row["root"], []).append(row["rel"])
-    refs = collect_references(gov, forms, items, {r["root"]: set(r["descend"]) for r in scope["roots"]}, ignore_case=ci, deadline=deadline)
+    names = {r["root"]: r["names"] for r in scan["roots"] if r["root"] in items}  # 认引用用全部条目的名字: 点名与全量得到同一归属
+    refs = collect_references(gov, forms, names, {r["root"]: set(r["descend"]) for r in scope["roots"]}, ignore_case=ci, deadline=deadline)
     if refs.broad:
         out["notes"].append(text("note_broad", count=refs.broad))
     ask: list[dict[str, Any]] = []
@@ -848,15 +875,28 @@ def _token_head(report_scope: dict[str, Any], body: str, paths: list[str], owner
 
 def plan(governance_root: str | Path, host: str | None = None, *, paths: list[str] | None = None, owner_ref: str | None = None,
          now: datetime | None = None) -> dict[str, Any]:
-    """预演(零写入): 要删哪些、摘要是什么。不点名 = 全部可清项; 点名 = 只这些(待确认项须附 Owner 依据; 保留 / 读不出 = 拒, 无强删)。"""
+    """预演(零写入): 要删哪些、摘要是什么。不点名 = 全部可清项; 点名 = 只扫描并只删这些(待确认项须附 Owner 依据; 保留 / 读不出 = 拒, 无强删)。"""
     named = [str(p).strip().rstrip("/") for p in paths or []]
-    report = assess(governance_root, host, now=now)
+    scope = resolve_scope(governance_root, host)
+    report = assess(governance_root, host, now=now, scope=scope, only_keys=_named_keys(scope, named) if named else None)
     chosen = _choose(report, named, owner_ref) if report["complete"] else []
     limit = int(declaration()["defaults"]["max_confirm_items"])
     body = base64.urlsafe_b64encode(b"".join(bytes.fromhex(r["key"]) + _item_digest(report, r) for r in chosen[:limit])).decode("ascii")
     token = f"{_TOKEN_PREFIX}.{_token_head(report['scope'], body, named, owner_ref)}.{body}" if chosen else None
     return {"report": report, "items": chosen[:limit], "more": max(0, len(chosen) - limit), "digest": token,
             "interrupted": interrupted_runs(Path(governance_root), report["host"])}
+
+
+def _named_keys(scope: dict[str, Any], named: list[str]) -> set[str]:
+    """点名路径 → 条目短键(AIPOS-F332 件③: 只遍历点到的目录)。清单里转写显示的非 UTF-8 名字同时按原字节认一次。不在任何根内的 = 无键。"""
+    keys: set[str] = set()
+    for path in named:
+        raw = re.sub(r"\\udc([89a-f][0-9a-f])", lambda m: chr(0xDC00 + int(m.group(1), 16)), path)
+        for form in {path, raw}:
+            root = _root_of(scope, form)
+            if root is not None:
+                keys.add(helper.scratch_key(root["root"], form[len(root["root"]) + 1:]))
+    return keys
 
 
 def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None) -> list[dict[str, Any]]:

@@ -666,14 +666,18 @@ def cleanup_after(governance_root: Path, task_id: str, *, trigger: str, actor: s
     withdraw_task / supersede_task 调用)。trigger 不在声明 triggers = 不清理, 原因进 error(fail-closed)。closing_triggers(结案类)
     一并清卡面 carried_from 所指原卡的树。
     绝不抛: 声明 / git / 记录写入失败只进返回的 line 与 error(调用方照常完成本动作)。有任一树在盘才写清理记录。
-    AIPOS-F331 件⑧: 随后顺带清到期的本机卡草稿目录(scratch_lifecycle.auto_clean, 同样绝不抛), 结果在 scratch, 有事才接在 line 后。
-    返回 {ok, task_id, trigger, line, removed: [路径], kept: [{worktree, action, reason}], record, error, scratch: {line, records, deleted, error}}。"""
+    AIPOS-F332 件①: 接着收口本卡与其审计轮没有进程在用的验证运行(validation_run_finish.auto_finish, 只改登记), 结果在 validation_runs。
+    AIPOS-F331 件⑧: 最后顺带清到期的本机卡草稿目录(scratch_lifecycle.auto_clean), 结果在 scratch。两者同样绝不抛, 有事才接在 line 后。
+    返回 {ok, task_id, trigger, line, removed: [路径], kept: [{worktree, action, reason}], record, error,
+    validation_runs: {line, finished, kept, record, landing, error}, scratch: {line, records, deleted, error}}。"""
     from tools.aipos_cli.scratch_lifecycle import auto_clean
+    from tools.aipos_cli.validation_run_finish import auto_finish
 
     out = _cleanup_worktrees_after(governance_root, task_id, trigger=trigger, actor=actor)
-    out["scratch"] = auto_clean(governance_root, task_id, trigger=trigger, actor=actor)
-    if out["scratch"]["line"]:
-        out["line"] = f"{out['line']}\n{out['scratch']['line']}"
+    for key, step in (("validation_runs", auto_finish), ("scratch", auto_clean)):
+        out[key] = step(governance_root, task_id, trigger=trigger, actor=actor)
+        if out[key]["line"]:
+            out["line"] = f"{out['line']}\n{out[key]['line']}"
     return out
 
 

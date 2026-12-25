@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import time
 from tools.aipos_cli.clock import iso_z
 from pathlib import Path
 from typing import Any, Iterator
@@ -1835,15 +1836,21 @@ class FileLockBusy(RuntimeError):
 
 
 @contextlib.contextmanager
-def exclusive_flock(handle: Any, *, wait: bool = True) -> Iterator[None]:
-    """对已打开文件句柄加排他锁(fcntl.flock LOCK_EX), 退出时解锁。wait=False = 非阻塞: 已被持有即抛 FileLockBusy。"""
+def exclusive_flock(handle: Any, *, wait: bool = True, seconds: float | None = None) -> Iterator[None]:
+    """对已打开文件句柄加排他锁(fcntl.flock LOCK_EX), 退出时解锁。wait=False = 非阻塞: 已被持有即抛 FileLockBusy。
+    seconds(AIPOS-F332)= 最多等这么久, 到时仍被持有 = FileLockBusy; 缺省一直等。"""
     import fcntl
 
-    flags = fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB
-    try:
-        fcntl.flock(handle.fileno(), flags)
-    except BlockingIOError as exc:
-        raise FileLockBusy(f"排他锁已被持有: {getattr(handle, 'name', handle)}") from exc
+    flags = fcntl.LOCK_EX if wait and seconds is None else fcntl.LOCK_EX | fcntl.LOCK_NB
+    deadline = time.monotonic() + (seconds if wait and seconds is not None else 0)
+    while True:
+        try:
+            fcntl.flock(handle.fileno(), flags)
+            break
+        except BlockingIOError as exc:
+            if time.monotonic() >= deadline:
+                raise FileLockBusy(f"排他锁已被持有: {getattr(handle, 'name', handle)}") from exc
+            time.sleep(0.05)
     try:
         yield
     finally:
@@ -1864,8 +1871,9 @@ def update_project_json(
     *,
     verify: Any = None,
     dry_run: bool = False,
+    lock_seconds: float | None = None,
 ) -> dict[str, Any]:
-    """读-改-写 project.json 的唯一实现。mutate(data) 原地修改 JSON 对象(可抛声明错误 = 不写);
+    """读-改-写 project.json 的唯一实现。lock_seconds = 等锁上限(FileLockBusy; 缺省一直等)。mutate(data) 原地修改 JSON 对象(可抛声明错误 = 不写);
     verify = 产品读取口(签名 verify(project_root, *, project=None)): 写前以 project=<将写入的内容> 预检(预演与写入同走,
     抛 = 零写入原样上抛), 写后以盘上文件复核(抛 = 还原原文后上抛)。
 
@@ -1876,7 +1884,7 @@ def update_project_json(
     path = project_json_path(project_root)
     if not path.is_file():
         raise FileNotFoundError(f"{path} 不存在(项目未建; 先 lybra project new)")
-    with open(path, "r+", encoding="utf-8") as handle, exclusive_flock(handle):  # AIPOS-F135: 锁唯一实现
+    with open(path, "r+", encoding="utf-8") as handle, exclusive_flock(handle, seconds=lock_seconds):  # AIPOS-F135: 锁唯一实现
         original = handle.read()
         data = json.loads(original)
         if not isinstance(data, dict):

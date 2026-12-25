@@ -677,11 +677,13 @@
                 "finished_at": "收口时刻 ISO Z(null = 活动 run)",
                 "finished_by": "收口者",
                 "simulator": "AIPOS-F194 可选: 本 run 专用模拟器绑定(键见 simulator_entry_schema)",
-                "helper_sha256": "AIPOS-F203 可选: 本 run 固定的验证 helper 摘要(64 位 hex)"
+                "helper_sha256": "AIPOS-F203 可选: 本 run 固定的验证 helper 摘要(64 位 hex)",
+                "finish_basis": "AIPOS-F332 可选: 不是逐项人工收口时的依据(键见 finish_basis_entry_schema); 逐项 run-finish 不写此键"
               },
               "run_optional_keys": [
                 "simulator",
-                "helper_sha256"
+                "helper_sha256",
+                "finish_basis"
               ],
               "simulator_entry_schema": {
                 "udid": "专用模拟器 UDID(helper sim-create 打印)",
@@ -691,6 +693,12 @@
                 "verified_at": "收口核对删除时刻(未核 = null)",
                 "verified_by": "核对者",
                 "evidence_sha256": "模拟器证据文件 sha256"
+              },
+              "finish_basis_entry_schema": {
+                "mode": "auto = 卡结案 / 撤回 / 撤换时产品自动收口; batch = 顾问核对预演后批量收口",
+                "trigger": "自动收口的触发动作(transitions.schema queue_mutations.worktree_cleanup.triggers 的键); 批量 = null",
+                "task_id": "触发自动收口的卡; 批量 = null",
+                "owner_ref": "逐项点名收口查不到卡的 run 时的 Owner 依据; 其余 = null"
               }
             },
             "hosts": {
@@ -725,6 +733,12 @@
             "VR_HELPER_SNAPSHOT_INVALID": "AIPOS-F203: 本 run 固定的 helper 快照不可用(快照库同名文件内容与摘要不符 / run 记录了摘要但快照缺失或被改); 不下发、不铸命令, 出口: 由顾问收口该 run 后重新 run-start",
             "VR_EVIDENCE_HOST_AMBIGUOUS": "AIPOS-F223 件①: 审计运行证据选不出唯一的验证根 run(本审计卡本实例有多个有效声明而卡面 audit_runtime_evidence 未声明执行主机 host / 声明的 host 无对应有效声明或对应多个); 禁任取, 开工稿 / 派审步骤给拒因一行, 裁决入口同判据拒(唯一实现 validation_root.select_evidence_declaration)",
             "VR_EVIDENCE_HOST_MISMATCH": "AIPOS-F223 件②: 审计报告运行记录的 run 属本审计卡本实例的未选中声明(卡面 audit_runtime_evidence.host 选定的是另一台主机的声明); 拒因点名所选声明与 run 目录"
+          },
+          "run_finish": {
+            "description": "AIPOS-F332: 卡进入终态后自动收口、存量批量收口的时限(唯一读取口 validation_run_finish.declaration)。收口只改登记, 不删文件。auto_seconds = 结案路径上查全部主机的进程占用合计最多几秒(到时没问清的保持未收口); lock_seconds = 等 project.json 写锁最多几秒; batch_host_seconds = 批量预演 / 确认时每台主机最多几秒。",
+            "auto_seconds": 20,
+            "lock_seconds": 10,
+            "batch_host_seconds": 120
           }
         },
         "scratch": {
