@@ -460,6 +460,21 @@ def test_clean_takes_only_what_is_safe(site):
     _show(f"[④]\n{preview}\n{out}")
 
 
+def test_directory_with_a_cited_file_is_clearable_except_that_file(site):
+    """目录里只有个别文件被引用: 与 scratch 清单同判可清, 清理时那个文件原地留下; 只剩被引用的文件才保持原样。"""
+    for name, files in (("lantu-1", ("cited.txt", "rest.txt")), ("lantu-1r", ("cited.txt",))):
+        for f in files:
+            _write(site.drafts / name / f, name)
+    site.put("governance/roadmap.md", f"---\nstatus: live\n---\n见 {site.drafts}/lantu-1/cited.txt 与 {site.drafts}/lantu-1r/cited.txt\n")
+    site.start()
+    work = {Path(p).name: i for p, i in site.list().items() if i["area"] == "work"}
+    judged = {r["rel"]: r for r in sl.assess(site.gov)["items"]}
+    assert (work["lantu-1"]["category"], judged["lantu-1"]["verdict"]) == ("clean", "clearable")
+    assert (work["lantu-1r"]["category"], judged["lantu-1r"]["verdict"]) == ("keep", "keep") and "1 个" in work["lantu-1r"]["reason"]
+    site.do("clean")
+    assert (site.drafts / "lantu-1/cited.txt").is_file() and not (site.drafts / "lantu-1/rest.txt").exists() and (site.drafts / "lantu-1r/cited.txt").is_file()
+
+
 def test_time_limit_leaves_items_undecided_not_clearable(site, monkeypatch):
     _write(site.drafts / "lantu-1" / "out.txt", "x")
     site.start()

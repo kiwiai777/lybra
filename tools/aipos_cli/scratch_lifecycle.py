@@ -723,7 +723,7 @@ def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, An
 
 
 def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadline: float) -> list[dict[str, Any]]:
-    """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小未知): 判为保留的, 遍历后只会更保守, 仍是保留; 其余须再经 assess。"""
+    """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小与文件数未知, 记 0): 判为保留的, 遍历后只会更保守, 仍是保留; 其余须再经 assess。"""
     spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": 60.0, "only_keys": []}
     if not spec["roots"]:
         return []
@@ -856,7 +856,7 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
         elif facts["stat"]:
             row["keep_files"] = sorted(facts["stat"])
             row["reclaim"] = max(0, row["size"] - sum(size for _kind, size in facts["stat"].values()))
-            if row["files"] <= len({helper.path_norm(f, ci) for f in row["keep_files"]}):
+            if 0 < row["files"] <= len({helper.path_norm(f, ci) for f in row["keep_files"]}):
                 row["reasons"].append((KEEP, "only_evidence_left", {"count": row["files"]}))
         if facts["git"]:
             row["reasons"].append((KEEP, f"git_{facts['git']}", {}))
