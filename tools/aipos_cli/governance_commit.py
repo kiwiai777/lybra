@@ -883,7 +883,7 @@ def check_governance_completeness(
             if task_cards_dir.is_dir():
                 details["task_cards"] = {
                     "exists": True,
-                    "path": str(task_cards_dir),
+                    "path": ledger_ref,
                     "files": [f.name for f in task_cards_dir.iterdir()],
                 }
                 
@@ -911,7 +911,7 @@ def check_governance_completeness(
                 }
             else:
                 missing.append(f"{ledger_ref}/ (台账条目不存在)")
-                details["task_cards"] = {"exists": False, "path": str(task_cards_dir)}
+                details["task_cards"] = {"exists": False, "path": ledger_ref}
                 details["archive_files"] = {"exists": False, "files": []}
         except (SchemaLoadError, OSError, ValueError) as exc:
             # AIPOS-R7A2 FIX-2: 移除 fallback,解析失败显式报错

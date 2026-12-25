@@ -480,7 +480,7 @@ def render_kickoff_brief(governance_root: str | Path, task_id: str, *, role: str
         "gate_url": str(charter["gate_url"]),
         "hard_rule_lines": _item_lines(items["hard_rule_line"], boundary["hard_rules"]),
         "commands_rule_lines": commands_rules,
-        "scratch_dir": str(scratch), "scratch_source": scratch_source, "work_dirs": work_dirs,
+        "scratch_dir": str(scratch), "scratch_source": scratch_source, "work_dirs": work_dirs, "work_logs_dir": str(logs), "build_dir": str(build),
         "evidence_dir": str(locate(gov, "evidence", task_id)), "card_logs_dir": str(locate(gov, "logs", task_id)),
         "read_discipline": read_discipline_rule(contract),  # AIPOS-F240 件③: 大文件读法纪律(与章程同一渲染)
         "runall_command": runall["runall_command"] if runall["runall"] else str(texts["runall_absent"]),

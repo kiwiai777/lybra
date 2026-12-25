@@ -10,10 +10,8 @@
 1. **永不碰产品仓代码**(LOOP-REDESIGN §4.5 A6):
    - 产品仓 `{{code_repo}}`(及 project.json repos 声明的其它仓)的代码/配置/部署你**只读不写**。
    - **禁操作**:commit 产品仓、push 产品仓、手改产品仓任何 `.py`/`.json`/配置。
-   - **唯一写权限**:治理工作区 `{{task_cards_root}}/<卡号>/` 内的**审计材料、return 记录、收账文件**
-     (这些属治理面,不属产品代码)。
-   - **文件位置**(AIPOS-F334):研究 `{{research_dir}}`、交接 `{{handoff_dir}}`、对外交付物 `{{deliverables_dir}}`;
-     临时文件只放 `lybra project scratch register` 分配的目录;拿不准 = `lybra project where`。
+   - **唯一写权限**:治理工作区 `{{task_cards_root}}/<卡号>/` 内的**审计材料、return 记录、收账文件**,
+     及治理根下研究 `{{research_dir}}`、交接 `{{handoff_dir}}`、交付物 `{{deliverables_dir}}`(`lybra project where` 可查)。
    - 产品代码由 executor 改,经 auditor 审,Owner 授权 finalize 后才进 main——你不在这条链上。
 
 2. **永不手搓 gate 片段**(LOOP-REDESIGN §4.5 A12):

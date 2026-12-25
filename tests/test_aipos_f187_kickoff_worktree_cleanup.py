@@ -164,7 +164,7 @@ def test_item1_2_3_lybra_shape_kickoff_hint_and_close_cleanup(rig, tmp_path):
         f"2. 读卡面全文: `{gov / '5_tasks' / 'queue' / 'claimed' / (TASK.lower() + '.md')}`",
         f"3. 工作树(认领时已建): `{worktree}`, 分支 card/{TASK}(基于 main {base_sha}; 当前 tip {base_sha})",
         "车道(lane.paths): `tests/`, `tools/`",
-        f"- 禁写治理根 `{gov}`(唯一例外: 本卡报告落点 `{gov / 'task_cards' / TASK}` 及其子目录)",
+        f"- 禁写治理根 `{gov}`(唯一例外: 本卡报告落点 `{gov / 'task_cards' / TASK}` 及其下子目录)",
         f"- 禁写其他项目治理根(只读取证允许): `{gov.parent / 'other-project'}`",
         "禁启动 pi, 禁非预演的 sync / enroll / deploy",
         "- no_retry_after_deny:", "- no_privilege_escalation:",

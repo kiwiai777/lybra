@@ -75,10 +75,11 @@ def apply_to_paths(root: Path, project: dict[str, Any], paths: dict[str, Any]) -
     if since is None:
         return paths
     standard = root / standard_card_root()
+    name = str(project.get("project") or "")
     previous = {key: paths[key] for key in (*CARD_ROOT_KEYS, "scratch_root")}
     registered = as_utc(project.get("registered_at"))
     from_start = registered is not None and as_utc(since) <= registered and not any(paths["declared"].get(key) for key in previous)
-    return {**paths, **{key: standard for key in CARD_ROOT_KEYS}, "scratch_root": work_root(str(project.get("project") or "")),
+    return {**paths, **{key: standard for key in CARD_ROOT_KEYS}, "scratch_root": work_root(name) if name else paths["scratch_root"],
             "adopted_at": since, "adopted_from_start": from_start, "previous": previous}
 
 
@@ -172,7 +173,7 @@ def card_roots(governance_root: str | Path, keys: tuple[str, ...] = CARD_ROOT_KE
 
 
 def layout_values(governance_root: str | Path) -> dict[str, str]:
-    """章程用的本项目具体位置(卡号留占位): 已采用 = 标准, 未采用 = 现行位置。"""
+    """章程用的本项目具体位置(卡号留占位): 已采用 = 标准, 未采用 = 现行位置。治理文档目录相对治理根。"""
     gov = Path(governance_root)
     paths = _paths(gov)
     standard = bool(paths.get("adopted_at"))
@@ -181,8 +182,8 @@ def layout_values(governance_root: str | Path) -> dict[str, str]:
     return {"evidence_dir": str(card_file_dir(own, "evidence", standard=standard)),
             "card_logs_dir": str(card_file_dir(own, "logs", standard=standard)),
             "run_evidence_dir": str(card_file_dir(audit, "run_evidence", standard=standard)),
-            "deliverables_dir": str(governance_dir(gov, "deliverable", "<卡ID>")), "work_root": work,
-            **{f"{kind}_dir": str(governance_dir(gov, kind)) for kind in ("decision", "research", "handoff")}}
+            "deliverables_dir": governance_dir(gov, "deliverable", "<卡ID>").relative_to(gov).as_posix(), "work_root": work,
+            **{f"{kind}_dir": governance_dir(gov, kind).relative_to(gov).as_posix() for kind in ("decision", "research", "handoff")}}
 
 
 def governance_dir(governance_root: str | Path, kind: str, task_id: str | None = None) -> Path:
