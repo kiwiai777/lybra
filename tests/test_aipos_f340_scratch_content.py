@@ -3,7 +3,7 @@
 靶场同 F331(tmp_path 内自建治理仓、草稿根、验证根与假 ssh); 不连真实主机, 不碰真实目录。
 R1 分类: 混放夹具逐类判对, 每条缓存认法少一个标志就不认; 缓存里混进的保留物原地留下。
 R2 引用: 笼统提到整个目录只护其他内容; 点到哪一块哪一块不动; 没结束的卡要用就都不动。
-R3 结案回收: 只动刚结案那张卡自己的目录里的缓存, 即时、落账、可关; 各种不能动与失败只提醒。
+R3 结案回收: 刚结案那张卡自己的目录里只清缓存, 即时、落账、可关; 各种不能动与失败只提醒(别的卡到期的草稿见 test_aipos_f342_expired_drafts)。
 R4 预演 / 确认码 / 占用 / 复核 / 记录照旧; 攻击: 链接、替换、并发、中断、挂载、改名、中文与空格路径。
 """
 from __future__ import annotations
@@ -498,9 +498,9 @@ def _auto(box: Box, task_id: str = "DEMO-1") -> dict:
 
 
 def test_r3_only_this_cards_caches_and_records(box):
-    """刚结案(保留期内)即回收; 草稿与它的本机运行目录都算; 别的卡同样有缓存也不动; 落账写明清了什么、释放多少。"""
+    """刚结案(保留期内)即回收; 草稿与它的本机运行目录都算; 别的卡没到期, 同样有缓存也不动; 落账写明清了什么、释放多少。"""
     box.card("DEMO-1", closed=RECENT)
-    box.card("DEMO-2", closed=OLD)
+    box.card("DEMO-2", closed=RECENT)
     mine, other = _mixed(box.draft("demo-1", marker=True, files=())), _mixed(box.draft("demo-2", marker=True, files=()))
     box.run_decl("DEMO-1", [("run-1", True), ("run-2", False)], host=vr.local_host_label())
     box.run_decl("DEMO-2", [("run-1", True)], host=vr.local_host_label())
@@ -517,9 +517,9 @@ def test_r3_only_this_cards_caches_and_records(box):
     assert _auto(box)["records"] == [], "没有缓存了 = 不出声不写记录(未收口的那次仍会提醒)"
 
 
-def test_r3_whole_directory_is_never_removed(box):
-    """目录里只有缓存且已过保留期: 自动回收也只清缓存, 整目录删除留给人。"""
-    box.card("DEMO-1")
+def test_r3_whole_directory_stays_within_retention(box):
+    """目录里只有缓存、还在保留期内: 自动回收只清缓存, 目录留着。"""
+    box.card("DEMO-1", closed=RECENT)
     path = box.draft("demo-1", marker=True, files=CACHE_FILES)
     assert _auto(box)["deleted"] == [f"{path}/{GRADLE}"] and _files(path) == {helper.SCRATCH_MARKER}
 
@@ -608,7 +608,7 @@ def test_r3_hanging_host_is_cut_off(box, ssh, monkeypatch):
 
 
 def test_r3_real_close_path(qrig):
-    """真实结案路径: 本卡目录里的缓存随结案回收并进 line 与记录; 另一张卡到期的草稿不再顺带删。"""
+    """真实结案路径: 本卡目录里的缓存随结案回收并进 line 与记录; 另一张卡到期的草稿一并清理, 安装包、签名材料、日志与报告留下(AIPOS-F342)。"""
     from tools.aipos_cli import worktree_cleanup as wc
 
     gov, _tree, own = _terminal_tree(qrig, "AIPOS-T9")
@@ -617,11 +617,10 @@ def test_r3_real_close_path(qrig):
     _q_card(gov, "AIPOS-T8", "completed", extra={"completed_at": "2020-01-01T00:00:00Z"})
     sl.ensure_card_draft_dir(gov, "AIPOS-T8", role="exec.x")
     _mixed(old)
-    before = _tree_digest(old)
     out = wc.cleanup_after(gov, "AIPOS-T9", trigger="close", actor="advisor.x")
     _show(f"[结案] {out['line']}")
-    assert set(out["scratch"]["deleted"]) == {f"{own}/{c}" for c in BOTH} and out["scratch"]["line"] in out["line"] and out["scratch"]["records"]
-    assert set(KEPT_FILES) <= _files(own) and _tree_digest(old) == before
+    assert {f"{own}/{c}" for c in BOTH} <= set(out["scratch"]["deleted"]) and out["scratch"]["line"] in out["line"] and out["scratch"]["records"]
+    assert set(KEPT_FILES) <= _files(own) and _files(old) == {name for name, kind in KEPT_FILES.items() if kind in helper.HELD}
 
 
 # ===========================================================================

@@ -1454,6 +1454,7 @@ def _read_scratch_marker(fd: int, st: os.stat_result) -> dict[str, Any] | None:
 REGENERABLE = ("cache", "intermediate")
 PROTECTED = ("signing", "installer", "evidence", "source")
 CONTENT_CLASSES = (*REGENERABLE, *PROTECTED, "other")
+HELD = ("signing", "installer", "evidence")  # 到期草稿也留下的三类(AIPOS-F342)
 
 
 def _path_glob(glob: str) -> str:
@@ -1603,27 +1604,28 @@ class _ScratchWalk:
             self.mtime = st.st_mtime_ns
         if st.st_uid != self.uid:
             self.foreign = True
-        drop = False
+        marks: dict[str, Any] = {}
         if not folder:
             self.files += 1
             if stat.S_ISBLK(mode) or stat.S_ISCHR(mode):
                 self.device = True
             if place is not None and rel != SCRATCH_MARKER:
-                drop = self._classify(st, rel, name, place, blocks if first else 0)
+                marks = self._classify(st, rel, name, place, blocks if first else 0)
         if not self.keep_tree:
             return None
         if not folder:
             self.sizes[rel] = blocks
-        return {"kind": kind, "dev": ident[0], "ino": ident[1], "size": size, "mtime_ns": st.st_mtime_ns, "children": None, "drop": drop}
+        return {"kind": kind, "dev": ident[0], "ino": ident[1], "size": size, "mtime_ns": st.st_mtime_ns, "children": None, **marks}
 
-    def _classify(self, st: os.stat_result, rel: str, name: str, place: _Place, blocks: int) -> bool:
-        """一个文件归哪类; 返回它是不是可再生的。缓存里也先看是不是保留物, 再看是不是该缓存自己会生成的文件。"""
+    def _classify(self, st: os.stat_result, rel: str, name: str, place: _Place, blocks: int) -> dict[str, Any]:
+        """一个文件归哪类: {class, fits: 是所在缓存自己会生成的文件, drop: 可再生(fits 且名字不像保留物)}。"""
         cache, named = place.cache, self.rules.named(name)
-        drop = False
+        drop = fits = False
         if cache is not None:
             rule = cache["rule"]
-            drop = (place.forced is None and (stat.S_ISREG(st.st_mode) or (stat.S_ISLNK(st.st_mode) and bool(rule.get("links")))) and (named is None or (named == "source" and bool(rule.get("code"))))
+            fits = (place.forced is None and (stat.S_ISREG(st.st_mode) or (stat.S_ISLNK(st.st_mode) and bool(rule.get("links"))))
                     and rule["holds_re"].fullmatch(rel[len(cache["rel"]) + 1:]) is not None)
+            drop = fits and (named is None or (named == "source" and bool(rule.get("code"))))
             slot = cache["drop" if drop else "kept"]
             slot[0] += 1
             slot[1] += blocks if st.st_nlink == 1 else 0  # 别处还有硬链接的, 删了也不腾空间
@@ -1631,7 +1633,7 @@ class _ScratchWalk:
         total = self.content.setdefault(kind, [0, 0])
         total[0] += 1
         total[1] += blocks
-        return drop
+        return {"class": kind, "fits": fits, "drop": drop}
 
     def _enter(self, fd: int, name: str, rel: str, names: frozenset[str], place: _Place) -> _Place:
         """走进一个目录: 它是保留物(整个算那一类, 其下不再认缓存)、git 仓、还是一块缓存。"""
@@ -1641,7 +1643,7 @@ class _ScratchWalk:
             code = named == "source" and place.cache["rule"].get("code")
             forced = place.forced or ("source" if repo != place.repo else None if code else named)
             return _Place(forced, place.cache, repo, True)
-        forced = named or place.forced or ("source" if repo is not None else None)
+        forced = place.forced if place.forced in HELD else named or place.forced or ("source" if repo is not None else None)
         sealed = place.sealed or named not in (None, "source")
         if not sealed and rel and repo != rel:
             found = self.rules.cache_at(fd, name, names, place.around)
@@ -1674,6 +1676,8 @@ class _ScratchWalk:
             if ".git" in known or {"HEAD", "objects", "refs"} <= known:
                 self.git.append(rel)
             inner = self._enter(fd, name, rel, known, place) if place is not None else None
+            if node is not None and inner is not None:
+                node["class"] = inner.forced
             prefix = f"{rel}/" if rel else ""
             children: dict[str, Any] = {}
             folders: list[tuple[str, os.stat_result]] = []
@@ -1942,17 +1946,19 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-_GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
+def _git_run(*args: str, timeout: float, feed: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    """只读跑一条 git: 不带调用方的 GIT_* 环境, 不写索引, 不触发钩子与文件监视, 不经任何协议取对象(不联网), 不认替换对象。退出码非 0 = OSError。"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_NO_REPLACE_OBJECTS="1")
+    proc = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+                          capture_output=True, input=feed if feed is not None else b"", env=env, timeout=timeout)
+    if proc.returncode != 0:
+        raise OSError(errno.EIO, (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()[:300] or f"git exit {proc.returncode}")
+    return proc
 
 
 def _git_read(cwd: str, *args: str, timeout: float) -> str:
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
-    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
-    proc = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", cwd, *args],
-                          capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
-    if proc.returncode != 0:
-        raise OSError(errno.EIO, (proc.stderr or proc.stdout).strip()[:300] or f"git exit {proc.returncode}")
-    return proc.stdout
+    return _git_run("-C", cwd, *args, timeout=timeout).stdout.decode("utf-8", "replace")
 
 
 def git_protection(item: str, repo: str, deadline: float) -> str | None:
@@ -1991,9 +1997,253 @@ def git_protection(item: str, repo: str, deadline: float) -> str | None:
         return "unreadable"
 
 
+# ---------------------------------------------------------------------------
+# AIPOS-F342: 到期草稿里删什么、留什么(只读; 真正的删除仍是 scratch_delete)
+# ---------------------------------------------------------------------------
+
+#: git 自己会放在管理目录里的文件; 多出任何别的(钩子、进行中的合并、子模块、工作树登记、自己放进去的文件)= 证明不了
+_GIT_OWN_FILE = re.compile(r"HEAD|config|description|index|packed-refs|shallow|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG|gc\.log|hooks/[^/]+\.sample|info/(exclude|refs)|logs/(HEAD|refs/.+)|refs/.+"
+                           r"|objects/([0-9a-f]{2}/[0-9a-f]{38}|info/(packs|alternates|commit-graph|commit-graphs/.+)|pack/(pack-[0-9a-f]{40}\.[a-z]+|multi-pack-index[^/]*))")
+_LENDER_DEPTH = 3
+
+
+def _flat(node: dict[str, Any], rel: str = "") -> dict[str, dict[str, Any]]:
+    """一棵遍历结果里的全部非目录项: 相对路径 → 节点。"""
+    if node["children"] is None:
+        return {} if stat.S_ISDIR(node["kind"]) else {rel: node}
+    return {k: v for name, child in node["children"].items() for k, v in _flat(child, f"{rel}/{name}" if rel else name).items()}
+
+
+def _weigh(node: dict[str, Any], rel: str, sizes: dict[str, int]) -> None:
+    """每个节点记上其下文件数与占用。"""
+    inner = list((node["children"] or {}).items())
+    for name, child in inner:
+        _weigh(child, f"{rel}/{name}" if rel else name, sizes)
+    node["files"] = sum(c["files"] for _n, c in inner) if inner or stat.S_ISDIR(node["kind"]) else 1
+    node["bytes"] = sum(c["bytes"] for _n, c in inner) if inner else sizes.get(rel, 0)
+
+
+def _alternates(objects: str) -> list[str]:
+    """这个对象目录借用了哪些对象目录(真实路径)。"""
+    try:
+        with open(os.path.join(objects, "info", "alternates"), encoding="utf-8", errors="surrogateescape") as handle:
+            lines = handle.read().splitlines()
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    return [os.path.realpath(os.path.join(objects, line.strip())) for line in lines if line.strip() and not line.startswith("#")]
+
+
+def _lent_by(repos: list[str]) -> set[str]:
+    """这些仓借用着哪些对象目录。"""
+    return {path for repo in repos for objects in (os.path.join(repo, ".git", "objects"), os.path.join(repo, "objects")) for path in _alternates(objects)}
+
+
+def _lent_under(folders: list[str], deadline: float) -> set[str]:
+    """folders 往下 _LENDER_DEPTH 层里找到的仓, 借用着哪些对象目录。"""
+    lent: set[str] = set()
+    level = folders
+    for _depth in range(_LENDER_DEPTH):
+        below: list[str] = []
+        for folder in level:
+            if time.monotonic() > deadline:
+                raise ScratchTimeUp()
+            try:
+                with os.scandir(folder) as entries:
+                    found = [e.path for e in entries if e.is_dir(follow_symlinks=False)]
+            except FileNotFoundError:
+                continue
+            for path in found:
+                admin = next((d for d in (os.path.join(path, ".git"), path) if os.path.isdir(os.path.join(d, "objects"))), None)
+                if admin is None:
+                    below.append(path)
+                else:
+                    lent.update(_alternates(os.path.join(admin, "objects")))
+        level = below
+    return lent
+
+
+class _Official:
+    """一个正式仓的只读视图: 它有哪些对象、分支与标签指着哪些提交。不可用(不在盘 / 落在草稿根里 / 自己借用别人的对象)= usable False。"""
+
+    def __init__(self, path: str, roots: list[str], left: Any) -> None:
+        self.path, self.usable = path, False
+        try:
+            self._load(roots, left)
+        except OSError:
+            self.usable = False  # 读不出的正式仓什么也证明不了
+
+    def _load(self, roots: list[str], left: Any) -> None:
+        path = self.path
+        if not any(os.path.lexists(os.path.join(path, name)) for name in (".git", "HEAD")):
+            return
+        folder = _git_run("-C", path, "rev-parse", "--git-path", "objects", timeout=left()).stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+        objects = os.path.realpath(os.path.join(path, folder))
+        if _alternates(objects) or any(is_within(objects, root) for root in roots):
+            return
+        self.usable = True
+        self.objects = set(_git_run("-C", path, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)", timeout=left()).stdout.split())
+        self.tips = _git_run("-C", path, "rev-list", "--no-walk", "--branches", "--tags", "--remotes", timeout=left()).stdout.split()
+        self.refs = set(_git_run("-C", path, "for-each-ref", "--format=%(objectname)", timeout=left()).stdout.split())
+
+    def covers(self, objects: set[bytes], tips: list[bytes], named: set[bytes], left: Any) -> bool:
+        """这些对象它都有, 这些提交都在它的分支或标签的历史里, 这些标签对象它也有引用指着(只剩悬空对象不算: 会被 git 回收)。"""
+        if not self.usable or not self.tips or objects - self.objects or named - self.refs:
+            return False
+        feed = b"".join([*(t + b"\n" for t in tips), *(b"^" + t + b"\n" for t in self.tips)])
+        return not _git_run("-C", self.path, "rev-list", "-n1", "--stdin", timeout=left(), feed=feed).stdout.strip()
+
+
+def _repo_gap(repo: str, node: dict[str, Any], nested: bool, officials: Any, lent: Any, left: Any) -> str | None:
+    """这处 git 仓为什么不能证明「内容都在正式仓里」(原因码); None = 已证明。文件逐个算校验和与 HEAD 比, 不信索引里的记录, 也就不经过滤器。"""
+    admin = (node["children"] or {}).get(".git")
+    if admin is not None and not stat.S_ISDIR(admin["kind"]):
+        return "git_worktree"
+    own = _flat(admin if admin is not None else node)
+    folder = os.path.join(repo, ".git") if admin is not None else repo
+    for name, seen in own.items():
+        if name.startswith("worktrees/"):
+            return "git_has_worktrees"
+        if name.startswith("modules/"):
+            return "git_nested"
+        if not stat.S_ISREG(seen["kind"]) or not _GIT_OWN_FILE.fullmatch(name) or (admin is None and name == "index"):
+            return "git_extra"
+    if nested:
+        return "git_nested"
+    if os.path.realpath(os.path.join(folder, "objects")) in lent():
+        return "git_borrowed"
+
+    def read(*args: str) -> bytes:
+        done = _git_run("-C", repo, f"--git-dir={folder}", f"--work-tree={repo}", *args, timeout=left())
+        if done.stderr.strip():  # 坏引用、缺对象之类只报警告不报错: 一样当作读不准
+            raise OSError(errno.EIO, done.stderr.decode("utf-8", "replace")[:300])
+        return done.stdout
+
+    tips = read("rev-list", "--no-walk", "--all", "--reflog", "HEAD").split()
+    objects = set(read("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split())
+    named = {line.split()[1] for line in read("for-each-ref", "--format=%(objecttype) %(objectname)").splitlines() if not line.startswith(b"commit ")}
+    if not any(official.covers(objects, tips, named, left) for official in officials()):
+        return "git_unpushed"
+    if admin is None:
+        return None
+    tree: dict[str, tuple[str, str]] = {}
+    for line in read("ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0")[:-1]:
+        meta, _tab, name = line.partition(b"\t")
+        mode, _kind, sha = meta.decode("ascii").split()
+        tree[os.fsdecode(name)] = (mode, sha)
+    staged = {}
+    for line in read("ls-files", "--stage", "-z", "--full-name").split(b"\0")[:-1]:
+        meta, _tab, name = line.partition(b"\t")
+        mode, sha, stage = meta.decode("ascii").split()
+        staged[os.fsdecode(name)] = (mode, sha) if stage == "0" else ("", stage)
+    files = {name: seen for name, seen in _flat(node).items() if not name.startswith(".git/") and name != SCRATCH_MARKER}
+    tracked = {name: want for name, want in tree.items() if want[0] != "160000"}  # 子模块只记一个指针
+    if staged != tree or set(tracked) - set(files):
+        return "git_dirty"
+    stems = {_stem(name) for name in tracked} - {""}
+    for name in set(files) - set(tracked):  # 多出来的只能是可再生缓存; 名字像证据的, 须与某个入库文件同名(由它生成)
+        if not files[name].get("drop") and not (files[name].get("fits") and _stem(name) in stems):
+            return "git_dirty"
+    for name in sorted(tracked, key=lambda n: files[n]["ino"]):
+        if not _same_blob(os.path.join(repo, name), files[name], *tracked[name], left):
+            return "git_dirty"
+    return None
+
+
+def _stem(name: str) -> str:
+    """文件名里第一个点之前的部分。"""
+    return re.match(r"[^.]*", posixpath.basename(name)).group(0)
+
+
+def _same_blob(path: str, seen: dict[str, Any], mode: str, sha: str, left: Any) -> bool:
+    if mode == "120000":
+        return stat.S_ISLNK(seen["kind"]) and _git_object(b"blob", os.fsencode(os.readlink(path))) == sha
+    if not stat.S_ISREG(seen["kind"]):
+        return False
+    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC), "rb") as handle:
+        if mode != ("100755" if os.fstat(handle.fileno()).st_mode & stat.S_IXUSR else "100644"):
+            return False
+        digest = hashlib.sha1(f"blob {seen['size']}\0".encode("ascii"))
+        while chunk := handle.read(1 << 20):
+            left()
+            digest.update(chunk)
+    return digest.hexdigest() == sha
+
+
+def expired_plan(base: str, want: dict[str, Any], deadline: float) -> dict[str, Any]:
+    """一个到期草稿目录里删什么、留什么(只读)。留下: 安装包、签名材料、日志与报告(HELD, 按名字认; 目录命中 = 其下全部), 被引用的文件,
+    证明不了内容都在正式仓里的 git 仓(整个)。其余删除。want = {fp, content, official: [正式仓], roots: [草稿根], pointed: [被引用的文件], memo: 几个目录共用的正式仓与借用情况}。
+    返回 {changed, kept: [[相对路径, 原因码, 文件数, 占用]], removed: [[相对路径, clone | files, 文件数, 占用]], keep: 交给删除的保留清单, whole: 要一口气删完的仓, unfinished: 有仓没来得及查}。"""
+    ci = _is_case_insensitive()
+    parent = open_dir_chain(os.path.dirname(base))
+    try:
+        walk = _ScratchWalk(deadline, keep_tree=True, rules=ContentRules(want["content"]))
+        top = walk.walk(parent, os.path.basename(base), os.fstat(parent).st_dev)
+    finally:
+        os.close(parent)
+    out: dict[str, Any] = {"changed": walk.fingerprint() != want["fp"], "kept": [], "removed": [], "keep": [], "whole": [], "unfinished": False}
+    if out["changed"]:
+        return out
+    _weigh(top, "", walk.sizes)
+    pointed = {path_norm(p, ci) for p in want["pointed"]}
+    found = {rel for rel in walk.git if posixpath.basename(rel) != ".git" or posixpath.dirname(rel) not in walk.git}
+    below = lambda rel, outer: rel != outer and (not outer or rel.startswith(outer + "/"))  # noqa: E731
+    repos = {rel: any(below(other, rel) for other in found) for rel in found if not any(below(rel, other) for other in found)}
+    memo = want["memo"]
+
+    def left() -> float:
+        rest = deadline - time.monotonic()
+        if rest <= 0:
+            raise ScratchTimeUp()
+        return rest
+
+    def officials() -> list[_Official]:
+        if "official" not in memo:
+            memo["official"] = [_Official(path, want["roots"], left) for path in want["official"]]
+        return memo["official"]
+
+    def lent() -> set[str]:
+        if "lent" not in memo:
+            memo["lent"] = _lent_under(want["roots"], deadline) | _lent_by(want["official"])
+        return memo["lent"] | _lent_by([os.path.join(base, rel) for rel in found])
+
+    def gap(rel: str, node: dict[str, Any]) -> str | None:
+        if any(below(p, path_norm(rel, ci)) for p in pointed):
+            return "referenced"
+        try:
+            return _repo_gap(os.path.join(base, rel) if rel else base, node, repos[rel], officials, lent, left)
+        except (ScratchTimeUp, subprocess.TimeoutExpired):
+            out["unfinished"] = True
+            return "time_limit"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return "git_unreadable"
+
+    def visit(node: dict[str, Any], rel: str) -> str:
+        """plain = 整个可删(由上层一并列出); told = 可删, 已列出; kept = 里面有留下的。"""
+        why = "referenced" if path_norm(rel, ci) in pointed else node["class"] if node.get("class") in HELD and node["files"] else gap(rel, node) if rel in repos else None
+        if why is None and rel in repos:
+            out["removed"].append([rel, "clone", node["files"], node["bytes"]])
+            out["whole"].append(rel)
+            return "told"
+        if why:
+            out["kept"].append([rel, why, node["files"], node["bytes"]])
+            return "kept"
+        if node["children"] is None:
+            return "plain"
+        inner = {f"{rel}/{name}" if rel else name: child for name, child in node["children"].items() if rel or name != SCRATCH_MARKER}
+        states = {name: visit(child, name) for name, child in inner.items()}
+        if rel and set(states.values()) <= {"plain"}:
+            return "plain"
+        out["removed"] += [[name, "files", inner[name]["files"], inner[name]["bytes"]] for name, state in states.items() if state == "plain"]
+        return "kept" if "kept" in states.values() else "told"
+
+    visit(top, "")
+    out["keep"] = [name for rel, *_facts in out["kept"] for name in ([rel] if rel else [n for n in top["children"] if n != SCRATCH_MARKER])]
+    return out
+
+
 def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
-    """只读补查。spec = {items: [{root, rel, stat: [条目内相对路径], git: [仓相对目录]}], seconds}。
-    返回 {complete, items: [{root, rel, stat: {路径: [file | dir | missing | other, 占用字节]}, git: 原因 | None}]}。"""
+    """只读补查。spec = {items: [{root, rel, stat: [条目内相对路径], git: [仓相对目录], expired: 见 expired_plan(可缺)}], seconds}。
+    返回 {complete, items: [{root, rel, stat: {路径: [file | dir | missing | other, 占用字节]}, git: 原因 | None, expired: expired_plan 的结果(没问 = 无此键)}]}。"""
     deadline = time.monotonic() + float(spec["seconds"])
     out: dict[str, Any] = {"complete": True, "items": []}
     for want in spec["items"]:
@@ -2024,6 +2274,13 @@ def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
             if problem:
                 break
         out["items"].append({"root": want["root"], "rel": want["rel"], "stat": kinds, "git": problem})
+        if want.get("expired"):
+            try:
+                out["items"][-1]["expired"] = expired_plan(base, want["expired"], deadline)
+            except ScratchTimeUp:
+                out["complete"] = False
+            except (OSError, UnicodeError, ScratchChanged, RecursionError):
+                out["items"][-1]["expired"] = {"changed": True}  # 看的时候正有别人在改
     return out
 
 
@@ -2033,9 +2290,10 @@ def _same_node(st: os.stat_result, node: dict[str, Any]) -> bool:
             and (stat.S_ISDIR(st.st_mode) or st.st_mtime_ns == node["mtime_ns"]))
 
 
-def _remove_seen(parent_fd: int, name: str, node: dict[str, Any], rel: str, keep: set[str], freed: dict[str, int], ci: bool, until: float | None = None) -> bool:
+def _remove_seen(parent_fd: int, name: str, node: dict[str, Any], rel: str, keep: set[str], freed: dict[str, int], ci: bool, until: float | None = None,
+                 stop: tuple[float, set[str]] | None = None) -> bool:
     """只删刚才复核时看见的那些条目(逐级基于目录描述符, 每一步删前再认一次身份)。返回本条目是否已整个删掉(内有保留文件 = False)。
-    until = 只删分类时认定可再生的文件(node["drop"]), 且最迟删到这一刻。"""
+    until = 只删分类时认定可再生的文件(node["drop"]), 且最迟删到这一刻。stop = (最迟开始下一项的时刻, 一口气删完的目录): 半个 git 仓下次就证明不了了, 所以仓一旦开始就删完。"""
     if node.get("gone"):
         return True
     if path_norm(rel, ci) in keep or (until is not None and not stat.S_ISDIR(node["kind"]) and not node.get("drop")):
@@ -2061,7 +2319,9 @@ def _remove_seen(parent_fd: int, name: str, node: dict[str, Any], rel: str, keep
         empty = True
         for child in sorted(node["children"], key=lambda n: (n == SCRATCH_MARKER, n)):  # 归属标记最后删: 删到一半仍认得出
             child_rel = f"{rel}/{child}" if rel else child
-            empty = _remove_seen(fd, child, node["children"][child], child_rel, keep, freed, ci, until) and empty
+            if stop is not None and time.monotonic() > stop[0]:
+                raise ScratchTimeUp()
+            empty = _remove_seen(fd, child, node["children"][child], child_rel, keep, freed, ci, until, None if stop is None or child_rel in stop[1] else stop) and empty
     finally:
         os.close(fd)
     if empty:
@@ -2113,6 +2373,7 @@ def _attach_blocks(node: dict[str, Any], rel: str, sizes: dict[str, int]) -> Non
 def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
     """按计划复核并删除一个条目。want = {root, real, dev, ino, rel, fp, keep: [保留文件]}。任何不符 = 不删。
     want 带 caches(+ content 分类声明)= 只清这几块可再生缓存, 其余原样留下; 清后重看一遍盘上, 该留的一项不能少。
+    want 带 whole(到期草稿)= 到 deadline 就停在两项之间, whole 里的 git 仓不拆开删。
     返回 {root, rel, result: deleted | kept_files | skipped | partial | not_started, reason, detail, bytes, files}。"""
     ci = _is_case_insensitive()
     root, rel = str(want["root"]), str(want["rel"])
@@ -2167,7 +2428,7 @@ def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
                     raise ScratchChanged(", ".join(lost[:3]))
                 whole = False
             else:
-                whole = _remove_seen(parent, parts[-1], node, "", keep, freed, ci)
+                whole = _remove_seen(parent, parts[-1], node, "", keep, freed, ci, stop=(deadline, set(want["whole"])) if want.get("whole") is not None and "" not in want["whole"] else None)
         except (OSError, ScratchChanged, ScratchTimeUp, RecursionError) as exc:
             return {**out, "result": "partial" if freed["files"] else "skipped", "reason": "time_limit" if isinstance(exc, ScratchTimeUp) else "delete_stopped",
                     "detail": f"{type(exc).__name__}: {exc}", **freed}

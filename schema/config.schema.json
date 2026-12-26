@@ -759,7 +759,7 @@
             "retention_days": "结案后保留天数(正整数; 缺省 defaults.retention_days)",
             "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}",
             "archive_root": "AIPOS-F339 可选: 归档放在治理根所在机的哪个目录(绝对路径; 须在一切 git 仓与临时目录根之外; 缺 = 不能归档)",
-            "auto_reclaim": "AIPOS-F340 可选布尔(缺 = true): 卡结案时自动回收该卡自己目录里明确可再生的缓存; false = 关闭(清单与手动清理不受影响)",
+            "auto_reclaim": "AIPOS-F340 可选布尔(缺 = true): 卡结案时自动回收该卡自己目录里明确可再生的缓存, 并清理本机全部过了保留期的卡草稿目录(AIPOS-F342); false = 两样都关(清单与手动清理不受影响)",
             "cache_rules": "AIPOS-F340 可选: 本项目补充的可再生缓存认法, 形同 content.caches 的一条(另加 label 一行说明), 排在产品自带的后面; 只能多认缓存, 不能放宽 content.protected"
           },
           "defaults": {
@@ -1117,6 +1117,7 @@
                 "*.webm",
                 "*evidence*",
                 "*report*",
+                "return.md*",
                 "*screenshot*",
                 "*screencap*",
                 "*screenrecord*",
