@@ -803,7 +803,7 @@ def _review_lines(plan: dict[str, Any], blocks: list[str], head: str) -> list[st
             *([text("notes_title"), *(f"  - {n}" for n in plan["notes"])] if plan["notes"] else [])]
 
 
-def _land(gov: Path, paths: list[str], args: Any, command: str, host: str) -> tuple[Any, bool]:
+def _landed_write(gov: Path, paths: list[str], args: Any, command: str, host: str) -> tuple[Any, bool]:
     from tools.aipos_cli.board_adapter import land_after_write
 
     landing = land_after_write(gov, paths, actor=args.actor, command=command, host=host)
@@ -844,7 +844,7 @@ def archive_cli(args: Any, gov: Path, codes: dict[str, int]) -> int:
     if not done["done"]:
         return _stopped(args, codes, text("stopped", stage=text(f"stages.{done['stage']}"), error=done["error"]))
     record = done["record"]
-    landing, landed = _land(gov, done["paths"], args, "scratch_archive", record["host"])
+    landing, landed = _landed_write(gov, done["paths"], args, "scratch_archive", record["host"])
     _emit(args, {"done": True, "landing": {k: v for k, v in landing.items() if k != "line"}, **{k: v for k, v in record.items() if k != "record_type"}},
           [text("done", archive_id=record["archive_id"], path=record["archive_path"], count=record["entries"], size=sl.size_text(record["archive_bytes"])),
            landing["line"], text("next_reclaim", command=_command(gov, "clean", f"--archive-id {record['archive_id']}"))])
@@ -876,7 +876,7 @@ def reclaim_cli(args: Any, gov: Path, codes: dict[str, int]) -> int:
         done = execute_reclaim(gov, args.archive_id, digest=args.confirm, owner_ref=args.owner_ref or "", actor=args.actor)
     except ArchiveFault as fault:
         return _stopped(args, codes, text("reclaim_stopped", error=fault_text(fault)))
-    landing, landed = _land(gov, done["records"], args, "scratch_clean", done["host"])
+    landing, landed = _landed_write(gov, done["records"], args, "scratch_clean", done["host"])
     _emit(args, {**done, "landing": {k: v for k, v in landing.items() if k != "line"}}, [*sl.render_results(done), landing["line"]])
     if not done["done"]:
         return codes["incomplete"]
