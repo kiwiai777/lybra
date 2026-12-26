@@ -1855,6 +1855,15 @@
         "legacy_filenames": [],
         "note": "AIPOS-F331 件⑥: 确认删除临时目录的记录, 每次两份: 意图(先写, 写后不改)与 <同名>_result(每删一项改写一次, 中断后看得出删到哪)。结案后自动清理用同一形写在 records/events/<卡>/。写入唯一实现 scratch_lifecycle._RunRecord, 读取 scratch_lifecycle.interrupted_runs"
       },
+      "scratch_archives": {
+        "location": "5_tasks/records/scratch_archives/{host}/scratch_archive_{host}_{timestamp}.md",
+        "record_types": [
+          "scratch_archive"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F339: 归档记录, 一份归档一条, 核对通过后写, 写后不改; 原路径 → 归档位置与恢复命令的唯一登记。写入 scratch_archive._write_record, 读取 scratch_archive.archive_records; 原件是否已回收看 scratch_cleanups 里带同一 archive_id 的结果记录"
+      },
       "file_tidies": {
         "location": "5_tasks/records/file_tidies/{host}/file_tidy_{host}_{timestamp}.md",
         "record_types": [

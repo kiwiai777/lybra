@@ -8,6 +8,7 @@
 - 卡状态 / 终态 = 队列与 enums queue_state(worktree_cleanup.cleanup_declaration 投影); 承继 = worktree_cleanup.carry_referrers。
 - 禁区 = roles.schema write_boundary.validation_root.forbidden_bases(validation_root.base_problems); 主机 / ssh 别名 / 指纹 = validation_roots 声明。
 - 列举 / 复核 / 删除 = validation_root_helper.scratch_scan / scratch_inspect / scratch_delete(本机直接调用, 他机按摘要经 ssh 送入同一份)。
+- 归档 / 恢复 / 归档后回收(AIPOS-F339)= scratch_archive; 回收仍走本文件的 execute(同一套记录、续做与落账)。
 - 缺省值与上限 = config.schema project_json.scratch; 文案与出口码 = verbs.schema verbs.lybra_project_scratch; 记录 = record_writer 唯一写入口。
 """
 from __future__ import annotations
@@ -30,7 +31,7 @@ from tools.aipos_cli import validation_root as vr
 from tools.aipos_cli import validation_root_helper as helper
 
 VERB = "lybra_project_scratch"
-WRITE_ACTIONS = ("register", "keep", "release", "set-retention")
+WRITE_ACTIONS = ("register", "keep", "release", "set-retention", "set-archive-root")
 CLEARABLE, KEEP, PENDING, UNREADABLE = "clearable", "keep", "pending", "unreadable"
 VERDICTS = (CLEARABLE, PENDING, KEEP, UNREADABLE)
 _ENTRY_KEYS = ("host", "path", "mode", "purpose", "expires_at", "registered_by", "registered_at")
@@ -71,10 +72,10 @@ def declaration() -> dict[str, Any]:
     if not isinstance(decl, dict):
         raise SchemaLoadError(f"{where} 未声明")
     defaults = decl.get("defaults")
-    keys = ("retention_days", "list_seconds", "clean_seconds", "auto_seconds", "max_confirm_items")
+    keys = ("retention_days", "list_seconds", "clean_seconds", "auto_seconds", "max_confirm_items", "archive_seconds", "archive_segment_mb", "archive_spare_mb")
     if not isinstance(defaults, dict) or any(not isinstance(defaults.get(k), int) or isinstance(defaults[k], bool) or defaults[k] < 1 for k in keys):
         raise SchemaLoadError(f"{where}.defaults 须为 {list(keys)} 各一个正整数")
-    for key in ("closure_time_fields", "reference_excludes"):
+    for key in ("closure_time_fields", "reference_excludes", "retention_words"):
         if not isinstance(decl.get(key), list) or not decl[key] or not all(isinstance(v, str) and v for v in decl[key]):
             raise SchemaLoadError(f"{where}.{key} 须为非空字符串列表")
     return decl
@@ -133,20 +134,23 @@ def size_text(size: int) -> str:
 # ---------------------------------------------------------------------------
 
 def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
-    """project.json scratch 唯一读取口: {retention_days, entries: [...]}(缺段 = 缺省保留期、无登记)。形不合 = ScratchRefused。只读。"""
+    """project.json scratch 唯一读取口: {retention_days, entries: [...], archive_root}(缺段 = 缺省保留期、无登记、没有归档位置)。形不合 = ScratchRefused。只读。"""
     from tools.aipos_cli.workspace_config import read_project_json
 
     data = project if project is not None else read_project_json(governance_root)
     raw = data.get("scratch")
     default = int(declaration()["defaults"]["retention_days"])
     if raw is None:
-        return {"retention_days": default, "entries": []}
+        return {"retention_days": default, "entries": [], "archive_root": None}
 
     def bad(problem: str) -> ScratchRefused:
         return ScratchRefused("declaration_invalid", problem=problem)
 
-    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries"}:
-        raise bad("scratch: {retention_days, entries}")
+    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries", "archive_root"}:
+        raise bad("scratch: {retention_days, entries, archive_root}")
+    archive_root = raw.get("archive_root")
+    if archive_root is not None and (not isinstance(archive_root, str) or helper.canonical_problem(archive_root)):
+        raise bad(f"scratch.archive_root = {archive_root!r}")
     days = raw.get("retention_days", default)
     if not isinstance(days, int) or isinstance(days, bool) or days < 1:
         raise bad(f"scratch.retention_days = {days!r}")
@@ -170,7 +174,7 @@ def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | No
         if key in seen:
             raise bad(f"{at}: {entry['path']}")
         seen.add(key)
-    return {"retention_days": days, "entries": [dict(e) for e in entries]}
+    return {"retention_days": days, "entries": [dict(e) for e in entries], "archive_root": archive_root}
 
 
 def _moment(value: Any) -> datetime | None:
@@ -192,7 +196,7 @@ def _moment(value: Any) -> datetime | None:
 def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, host: str | None = None,
                          path: str | None = None, purpose: str | None = None, expires_at: str | None = None, days: int | None = None,
                          now: datetime | None = None) -> dict[str, Any]:
-    """register / keep / release / set-retention 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
+    """register / keep / release / set-retention / set-archive-root 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
     from tools.aipos_cli.clock import iso_z, utc_now
     from tools.aipos_cli.file_layout import advisor_dir
     from tools.aipos_cli.workspace_config import update_project_json
@@ -207,6 +211,13 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
     if action == "set-retention":
         if not isinstance(days, int) or isinstance(days, bool) or days < 1:
             raise ScratchRefused("declaration_invalid", problem=f"--days {days!r}")
+    elif action == "set-archive-root":
+        from tools.aipos_cli.scratch_archive import archive_root_problem
+
+        clean = str(Path(str(path or "").strip()).expanduser())
+        problem = archive_root_problem(gov, clean)
+        if problem:
+            raise ScratchRefused("declaration_invalid", problem=f"{clean}: {problem}")
     else:
         target = resolve_scope(gov, host)
         clean = str(path or "").strip()
@@ -243,6 +254,8 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
         section = dict(data.get("scratch") or {})
         if action == "set-retention":
             section["retention_days"] = days
+        elif action == "set-archive-root":
+            section["archive_root"] = clean
         else:
             kept = [e for e in section.get("entries") or [] if not (vr.same_host(e["host"], target["host"]) and e["path"] == clean)]
             section["entries"] = kept + ([entry] if entry else [])
@@ -389,6 +402,15 @@ def _ancestors(rel: str) -> list[str]:
 _READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage}
 
 
+def remote_helper(scope: dict[str, Any], op: str) -> tuple[list[str], bytes]:
+    """在他机跑一个 helper 动作的 (命令, 先写进标准输入的 helper 原文); 主机核对摘要与自己的指纹后才执行。"""
+    from tools.aipos_cli.enroll_deliver import ssh_argv
+
+    source = vr.helper_source().encode("utf-8")
+    return ssh_argv(scope["alias"], ["python3", "-c", _BOOT, str(len(source)), hashlib.sha256(source).hexdigest(), f"scratch-{op}",
+                                     "--expect-fingerprint", scope["fingerprint"]]), source
+
+
 def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float = 60.0) -> dict[str, Any]:
     """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒, 到时即停。scan / inspect / usage 返回其结果;
     delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
@@ -397,11 +419,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
             helper.scratch_delete(spec, on_row)
             return {"done": True, "error": None}
         return _READ_OPS[op](spec)
-    from tools.aipos_cli.enroll_deliver import ssh_argv
-
-    source = vr.helper_source().encode("utf-8")
-    argv = ssh_argv(scope["alias"], ["python3", "-c", _BOOT, str(len(source)), hashlib.sha256(source).hexdigest(), f"scratch-{op}",
-                                     "--expect-fingerprint", scope["fingerprint"]])
+    argv, source = remote_helper(scope, op)
     rows: list[dict[str, Any]] = []
     noise: list[str] = []
     finished = False
@@ -988,9 +1006,10 @@ def _owner_basis(value: str | None) -> str:
 
 def execute(governance_root: str | Path, host: str | None = None, *, digest: str, actor: str, paths: list[str] | None = None,
             owner_ref: str | None = None, now: datetime | None = None, trigger: str = "manual", record_key: str | None = None,
-            prepared: dict[str, Any] | None = None, seconds: float | None = None) -> dict[str, Any]:
+            prepared: dict[str, Any] | None = None, seconds: float | None = None, extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """按预演摘要逐项重判并删除。摘要不符 / 主机 helper 已变 = ScratchRefused(零删除); 单项有变 = 只跳过该项。
-    先落意图记录, 写不成即拒; 每删一项把结果落进结果记录, 写不成即停。prepared = 自动清理已判好的 {report, items}(同一执行路径)。"""
+    先落意图记录, 写不成即拒; 每删一项把结果落进结果记录, 写不成即停。prepared = 别处已判好的 {report, items}
+    (自动清理 / 归档后回收; 同一执行路径; 条目带 rows = 只按这份清单逐文件删)。extra = 一并写进记录的键。"""
     gov = Path(governance_root).expanduser().resolve()
     named = [str(p).strip().rstrip("/") for p in paths or []]
     skipped: list[dict[str, Any]] = []
@@ -1018,7 +1037,7 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     else:
         report, items = prepared["report"], prepared["items"]
     record = _RunRecord(gov, report["host"], actor=actor, digest=digest, owner_ref=_owner_basis(owner_ref), trigger=trigger, key=record_key,
-                        planned=items, skipped=skipped)
+                        planned=items, skipped=skipped, **(extra or {}))
     if pinned and pinned["written"]:
         record.paths.append(str(Path(pinned["path"]).resolve().relative_to(gov)))
     out = {"host": report["host"], "results": record.results, "records": record.paths, "done": True, "error": None}
@@ -1029,7 +1048,7 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     todo = {(r["root"], r["rel"]): r for r in items}
     spec = {"seconds": float(seconds if seconds is not None else declaration()["defaults"]["clean_seconds"]), "items": [
         {"root": r["root"], "rel": r["rel"], "fp": r["fp"], "keep": r["keep_files"],
-         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}} for r in items]}
+         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **({"rows": r["rows"]} if "rows" in r else {})} for r in items]}
     try:
         done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"])), row))
         out.update(done=done["done"] and not todo, error=done["error"])
@@ -1258,8 +1277,8 @@ def render_results(outcome: dict[str, Any]) -> list[str]:
 
 
 def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
-    """`lybra project scratch list|clean|register|keep|release|set-retention`。target = 目标项目解析结果。
-    list / clean / 被拒 = 退出码; 写 project.json 的四个动作 = 交给两阶段输出包装的参数 {outcome, extra, details}(由 aipos_cli 薄壳落账与出声)。"""
+    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root`。target = 目标项目解析结果。
+    list / clean / 被拒 = 退出码; 写 project.json 的动作 = 交给两阶段输出包装的参数 {outcome, extra, details}(由 aipos_cli 薄壳落账与出声)。"""
     from tools.aipos_cli.verb_contract import declared_exit_codes
     from tools.schema_loader import SchemaLoadError
 
@@ -1277,7 +1296,15 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
                 print("\n".join(render_list(report, workspace=str(root))))
             return codes["ok"] if report["complete"] else codes["incomplete"]
         if args.scratch_command == "clean":
+            if args.archive_id:  # AIPOS-F339: 已归档的原件
+                from tools.aipos_cli.scratch_archive import reclaim_cli
+
+                return reclaim_cli(args, root, codes)
             return _clean_cli(args, root, codes, as_json)
+        if args.scratch_command in ("archive", "restore"):
+            from tools.aipos_cli.scratch_archive import archive_cli, restore_cli
+
+            return (archive_cli if args.scratch_command == "archive" else restore_cli)(args, root, codes)
         outcome = apply_scratch_change(root, args.scratch_command, dry_run=not args.confirm, actor=args.actor, host=getattr(args, "host", None),
                                        path=getattr(args, "path", None), purpose=getattr(args, "purpose", None) or getattr(args, "reason", None),
                                        expires_at=getattr(args, "expires_at", None), days=getattr(args, "days", None))

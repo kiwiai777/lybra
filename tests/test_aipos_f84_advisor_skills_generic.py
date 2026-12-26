@@ -66,6 +66,9 @@ PLACEHOLDER_VALUES = {
     "<到期日>": "2027-01-31",
     "<保留天数>": "30",
     "<Owner依据>": "OWNER-REF",
+    # AIPOS-F339: 旧验证环境归档(lybra project scratch archive)占位
+    "<目录>": "/tmp/f84-scratch/proj-1",
+    "<归档号>": "arc_0123456789abcdef",
     # AIPOS-F337: 旧文件整理(lybra project tidy)占位
     "<子项目>": "web",
     "<名字>": "2026-01-01-note",

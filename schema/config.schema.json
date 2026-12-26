@@ -754,19 +754,23 @@
           "type": "object",
           "required": false,
           "default": null,
-          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
+          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention|set-archive-root`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
           "schema": {
             "retention_days": "结案后保留天数(正整数; 缺省 defaults.retention_days)",
-            "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}"
+            "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}",
+            "archive_root": "AIPOS-F339 可选: 归档放在治理根所在机的哪个目录(绝对路径; 须在一切 git 仓与临时目录根之外; 缺 = 不能归档)"
           },
           "defaults": {
             "retention_days": 14,
             "list_seconds": 900,
             "clean_seconds": 3600,
             "auto_seconds": 45,
-            "max_confirm_items": 200
+            "max_confirm_items": 200,
+            "archive_seconds": 14400,
+            "archive_segment_mb": 32,
+            "archive_spare_mb": 1024
           },
-          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做)",
+          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做); archive_seconds = 归档 / 恢复每一步的时限(到时停下, 重跑接着做); archive_segment_mb = 传输一段的大小(续传以段为单位, 也是内存占用上限); archive_spare_mb = 归档前除归档与核对副本外还要留出的空间",
           "closure_time_fields": [
             "closed_at",
             "completed_at",
@@ -780,11 +784,21 @@
             "**/project.json",
             "**/*.log",
             "**/records/scratch_cleanups/**",
+            "**/records/scratch_archives/**",
             "**/records/file_tidies/**",
             "**/records/events/**/scratch_cleanup_*.md",
             "**/records/events/**/worktree_cleanup_*.md"
           ],
-          "reference_excludes_description": "查「治理仓文本是否提到该路径」时不算引用的产品自写文件(git pathspec glob, 相对治理仓根): 登记本身、机器日志(另加 file_layout.machine_log_globs 推导的卡日志目录)(机器输出, 几乎每条都带草稿目录路径)、清理记录自身。其余全部文本(卡、交回、审计报告、裁决、决策、交接、研究)都算"
+          "reference_excludes_description": "查「治理仓文本是否提到该路径」时不算引用的产品自写文件(git pathspec glob, 相对治理仓根): 登记本身、机器日志(另加 file_layout.machine_log_globs 推导的卡日志目录)(机器输出, 几乎每条都带草稿目录路径)、清理记录自身。其余全部文本(卡、交回、审计报告、裁决、决策、交接、研究)都算",
+          "retention_words": [
+            "保留",
+            "留存",
+            "不得删",
+            "retain",
+            "preserve",
+            "do not delete"
+          ],
+          "retention_words_description": "AIPOS-F339: 归档预演时, 原卡里含这些字样的行照原话列出, 供人判断历史证据的保留要求"
         },
         "release_targets": {
           "type": "object",
