@@ -9696,7 +9696,6 @@
             "mount": "里面出现了挂载点",
             "in_use": "有进程正在使用",
             "in_use_unknown": "看不到进程列表",
-            "busy": "另一次清理正在处理它",
             "delete_stopped": "删除中途出错, 已停在当前位置",
             "time_limit": "到时限, 下次再做",
             "no_answer": "没有收到主机的回报, 不知道删了没有; 重新预演即可看到现状"
@@ -9940,7 +9939,6 @@
             "mount": "a mount point appeared inside",
             "in_use": "in use by a running process",
             "in_use_unknown": "the process list is not visible",
-            "busy": "another cleanup is working on it",
             "delete_stopped": "deletion failed part-way and stopped there",
             "time_limit": "time limit reached; left for next time",
             "no_answer": "the host did not report back, so it is unknown whether this was deleted; preview again to see the current state"

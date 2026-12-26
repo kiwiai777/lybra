@@ -2131,7 +2131,6 @@ def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
         return skip("root_changed")
     parts = rel.split("/")
     parent = -1
-    lock: int | None = None
     try:
         base = open_dir_chain(real)
         try:
@@ -2141,9 +2140,6 @@ def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
             parent = open_dir_chain("/".join(parts[:-1]), base)
         finally:
             os.close(base)
-        lock = _lock_item(parent, parts[-1])
-        if lock is None:
-            return skip("busy")
         walk = _ScratchWalk(deadline, keep_tree=True, rules=ContentRules(want["content"]) if want.get("caches") else None)
         node = walk.walk(parent, parts[-1], want["dev"])
         if walk.fingerprint() != want["fp"]:
@@ -2182,27 +2178,8 @@ def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
         gone = isinstance(exc, FileNotFoundError)
         return skip("gone" if gone else "changed", f"{type(exc).__name__}: {exc}")
     finally:
-        for fd in (lock, parent):
-            if fd is not None and fd >= 0:
-                os.close(fd)
-
-
-def _lock_item(parent_fd: int, name: str) -> int | None:
-    """给条目自己加排他锁(目录 / 文件的描述符, 不建锁文件; 关闭即释放): 同一条目同时只有一次清理在做。已被占 = None; 锁不了的类型 = -1(后面的复核会拒)。"""
-    import fcntl
-
-    try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent_fd)
-    except FileNotFoundError:
-        raise
-    except OSError:
-        return -1
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
-        os.close(fd)
-        return None if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else -1
-    return fd
+        if parent >= 0:
+            os.close(parent)
 
 
 def scratch_delete(spec: dict[str, Any], emit: Any) -> int:

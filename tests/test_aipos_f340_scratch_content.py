@@ -447,27 +447,20 @@ def test_r4_recheck_reports_a_kept_file_lost_meanwhile(box, monkeypatch):
 
 
 def test_r4_two_cleanups_at_once(box):
-    """同一确认码同时确认两次: 该留的都在, 缓存清掉, 没有一次把别人清的算成自己的; 正被占着 = 跳过。"""
+    """同一确认码同时确认三次: 该留的都在; 每个文件只算在真正删掉它的那一次头上, 发现别人在删就如实停下, 不说清完; 剩下的再清一次即可。"""
     box.card("DEMO-1")
     path = _mixed(box.draft("demo-1", files=()))
-    digest = box.plan()["digest"]
-    fd = os.open(path, os.O_RDONLY)
-    import fcntl
-
-    fcntl.flock(fd, fcntl.LOCK_EX)
-    try:
-        assert box.confirm(digest)["results"][0]["reason"] == sl.text("results.busy") and set(CACHE_FILES) <= _files(path)
-    finally:
-        os.close(fd)
+    digest, reclaim = box.plan()["digest"], box.row("demo-1")["reclaim"]
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from datetime import datetime; from tools.aipos_cli import scratch_lifecycle as sl; import json\n"
             "r = sl.execute(sys.argv[2], digest=sys.argv[3], actor='a', now=datetime.fromisoformat(sys.argv[4])); print(json.dumps(r['results']))")
     procs = [subprocess.Popen([sys.executable, "-c", code, str(REPO_ROOT), str(box.gov), digest, NOW.isoformat()], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
              for _ in range(3)]
     outs = [p.communicate(timeout=120) for p in procs]
-    results = [json.loads(o)[0]["result"] for o, _e in outs]
-    _show(f"[并发] {results}")
-    assert results.count("kept_files") <= 1 and set(results) <= {"kept_files", "skipped"} and set(KEPT_FILES) <= _files(path)
-    if "kept_files" not in results:  # 都看见对方在用 = 都让开
+    rows = [json.loads(o)[0] for o, _e in outs]
+    _show(f"[并发] {[(r['result'], r['bytes']) for r in rows]}")
+    assert {r["result"] for r in rows} <= {"kept_files", "partial", "skipped"} and set(KEPT_FILES) <= _files(path)
+    assert sum(r["bytes"] for r in rows) <= reclaim
+    if _files(path) != set(KEPT_FILES):  # 几次都看见对方在删 = 都停下
         assert box.confirm(box.plan()["digest"])["done"]
     assert _files(path) == set(KEPT_FILES)
 
