@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import os
 from contextlib import contextmanager
@@ -53,9 +55,9 @@ from tools.aipos_cli.autonomy_policy import (
     trace_envelope,
 )
 from tools.aipos_cli.agent_profiles import load_agent_profiles, registry_available, resolve_instance_id
-from tools.aipos_cli.controlled_execute import get_dry_run
+from tools.aipos_cli.controlled_execute import get_dry_run, land_once, landing_state
 from tools.aipos_cli.records import find_records_for_task, load_records
-from tools.aipos_cli.task_loader import find_repo_root
+from tools.aipos_cli.task_loader import find_repo_root, one_card_scope
 from tools.aipos_cli.workspace_config import _project_candidates, has_workspace_queue, resolve_home_root
 from tools.schema_loader import get_enum_values, get_role_scopes, load_schema
 from tools.schema_constants import RecordType, Verdict
@@ -1617,6 +1619,18 @@ def _map_owner_decision_dry_run_error(response: dict[str, Any]) -> dict[str, Any
     )
 
 
+def _queue_card(repo_root: Path, task_id: str, request_id: str) -> dict[str, Any]:
+    """AIPOS-F338: lybra_queue_list for one card (reads that card only): its state and claimer and, with a request id, what became of that
+    request (controlled_execute.landing_state)."""
+    with one_card_scope():
+        snapshot = load_task_snapshot(repo_root, task_id=task_id)
+    data: dict[str, Any] = {"tasks": [{"task_id": snapshot["task_id"], "queue_state": snapshot["queue_state"],
+                                       "metadata": {"claimed_by": snapshot["claimed_by"]}}] if snapshot else []}
+    if request_id:
+        data["action"] = landing_state(repo_root, task_id, request_id)
+    return _tool_result({"ok": True, "operation": "get_queue", "data": data})
+
+
 def lybra_queue_list(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """List queue tasks with project and instance scope filtering.
     
@@ -1667,6 +1681,9 @@ def lybra_queue_list(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
                             f"or 'default_project' in token. Cannot infer project scope."
                         )
     
+    if str(args.get("task_id") or "").strip():
+        return _queue_card(repo_root, str(args["task_id"]).strip(), str(args.get("request_id") or "").strip())
+
     # Instance scope用于held检查(在classify时使用)
     instance_scope = str(agent_instance) if agent_instance else None
     
@@ -2869,7 +2886,7 @@ def _match_envelope_for_identities(
     snapshot: dict[str, Any],
     task_id: str,
     identities: list[tuple[str, str, str | None]],
-    released_count: int,
+    released_count: int | None,
     audit_subject_rule: bool = True,
     card_released: bool = False,
 ) -> tuple[bool, str, str | None]:
@@ -2949,8 +2966,8 @@ def _match_driver_envelope(
     bound = str(cap.get("agent_instance") or "").strip()
     role_name = str(cap.get("role") or "").strip()
     # AIPOS-F192: 用量 = 已放行根业务卡数; 本卡链已由本信封放行 = 后续步骤(交回 / 派审 / 裁决 / 合入 / 结案)不受额度拦截
-    quota = envelope_quota_state(repo_root, policy_ref, str(snapshot.get("task_id") or task_id or ""))
-    released = int(quota["used"])
+    quota = envelope_quota_state(repo_root, policy_ref, str(snapshot.get("task_id") or task_id or ""), count=False)
+    released = quota["used"]
     # 身份集合 = {token 绑定实例(缺则角色类), 角色类, 角色名}——信封 agent_or_role 写其一即覆盖驱动方
     # AIPOS-F134 件①: 集合唯一构造 autonomy_policy.driver_envelope_identities(loop find_envelope 同用); 件③: 判定对象 + lane 经 envelope_subject
     matched, reason, error_code = _match_envelope_for_identities(
@@ -3260,6 +3277,58 @@ def _preauthorized_claim_autorelease(
     return _tool_result(executed, is_error=False)
 
 
+def _landing_task_id(repo_root: Path, args: dict[str, Any], task_id_arg: str) -> str:
+    """The card a write is about: the declared argument, the previewed card of a confirm, or the card named by path; "" = not known
+    (the handler refuses such a request itself)."""
+    named = str(args.get(task_id_arg) or "").strip()
+    if not named and args.get("dry_run_token"):
+        token = get_dry_run(str(args["dry_run_token"]).strip())
+        data = token.plan.get("data") if token is not None and isinstance(token.plan, dict) else None
+        named = str((data or {}).get(task_id_arg) or "").strip()
+    if not named and args.get("task_path"):
+        named = str((load_task_snapshot(repo_root, path=str(args["task_path"])) or {}).get("task_id") or "").strip()
+    return named
+
+
+def _one_record(verb: str) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., dict[str, Any]]]:
+    """AIPOS-F338: run the write phase of a gate verb through controlled_execute.land_once (the card's lock + request id), so a request
+    that is resent or arrives twice leaves one formal record. What gets recorded where = verbs.schema <verb>.stage_contract.landing.
+    A Supervised preview writes nothing and passes straight through."""
+    def wrap(handler: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+        @functools.wraps(handler)
+        def guarded(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+            args = dict(arguments or {})
+            request_id = str(args.pop("request_id", None) or "").strip() or None
+            decl = _verb_declaration(verb)
+            writes = decl.get("phase") == "confirm" or str(args.get("autonomy_mode") or "").strip() == AUTONOMY_MODE_PREAUTHORIZED
+            if not writes or not _verb_scope_allowed(verb, args=args):
+                return handler(args)
+            repo_root = _resolve_queue_workspace(args)
+            with one_card_scope():
+                return once(args, request_id, repo_root, decl)
+
+        def once(args: dict[str, Any], request_id: str | None, repo_root: Path, decl: dict[str, Any]) -> dict[str, Any]:
+            landing = decl["stage_contract"]["landing"]
+            task_id = _landing_task_id(repo_root, args, str(landing["task_id_arg"]))
+            if not task_id or load_task_snapshot(repo_root, task_id=task_id) is None:
+                return handler(args)
+            token = _capability_token()
+            fingerprint = hashlib.sha256(json.dumps([args, token.get("token_ref") or token.get("token_id"), token.get("role")],
+                                                    sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+            answered: list[dict[str, Any]] = []
+
+            def run() -> dict[str, Any]:
+                answered.append(handler(args))
+                return dict(answered[0].get("structuredContent") or {"ok": False})
+
+            payload = land_once(repo_root, verb=verb, task_id=task_id, record_kind=str(landing["record_kind"]), request_id=request_id,
+                                fingerprint=fingerprint, run=run)
+            return answered[0] if answered else _tool_result(payload, is_error=not bool(payload.get("ok")))
+        return guarded
+    return wrap
+
+
+@_one_record("lybra_queue_claim_dry_run")
 def lybra_queue_claim_dry_run(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if not _verb_scope_allowed("lybra_queue_claim_dry_run"):
         return _verb_scope_denied("lybra_queue_claim_dry_run", "supervised queue claim tools")
@@ -3389,6 +3458,7 @@ def lybra_queue_claim_dry_run(arguments: dict[str, Any] | None = None) -> dict[s
     return _tool_result(decorated, is_error=not bool(decorated.get("ok", False)))
 
 
+@_one_record("lybra_queue_claim_confirm")
 def lybra_queue_claim_confirm(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if not _verb_scope_allowed("lybra_queue_claim_confirm"):
         return _verb_scope_denied("lybra_queue_claim_confirm", "supervised queue claim tools")
@@ -3585,6 +3655,7 @@ def lybra_queue_adopt_dry_run(arguments: dict[str, Any] | None = None) -> dict[s
     return _tool_result(result, is_error=not wrote)
 
 
+@_one_record("lybra_queue_return_dry_run")
 def lybra_queue_return_dry_run(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     args = arguments or {}
     # AIPOS-F78B 件③: 驱动方一阶段——autonomy_mode=PreAuthorized 时 Owner 签的信封即授权(不索 queue_return scope / owner_confirm);
@@ -3738,6 +3809,7 @@ def lybra_queue_return_dry_run(arguments: dict[str, Any] | None = None) -> dict[
     return _tool_result(decorated, is_error=not bool(decorated.get("ok", False)))
 
 
+@_one_record("lybra_queue_return_confirm")
 def lybra_queue_return_confirm(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if not _verb_scope_allowed("lybra_queue_return_confirm"):
         return _verb_scope_denied("lybra_queue_return_confirm", "supervised queue return tools")
@@ -4002,6 +4074,7 @@ def lybra_audit_dispatch_confirm(arguments: dict[str, Any] | None = None) -> dic
     return _tool_result(response, is_error=False)
 
 
+@_one_record("lybra_audit_verdict_dry_run")
 def lybra_audit_verdict_dry_run(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     args = arguments or {}
     # AIPOS-F78B 件③: 驱动方一阶段(PreAuthorized + 信封覆盖驱动方与被审卡) 不索 audit_verdict scope / owner_confirm
@@ -4075,6 +4148,7 @@ def lybra_audit_verdict_dry_run(arguments: dict[str, Any] | None = None) -> dict
     return _tool_result(decorated, is_error=False)
 
 
+@_one_record("lybra_audit_verdict_confirm")
 def lybra_audit_verdict_confirm(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     if not _verb_scope_allowed("lybra_audit_verdict_confirm"):
         return _verb_scope_denied("lybra_audit_verdict_confirm", "supervised audit verdict tools")
@@ -4370,6 +4444,7 @@ def _queue_close_error(error_code: str, message: str, suggested_next_action: str
     )
 
 
+@_one_record("lybra_queue_close_dry_run")
 def lybra_queue_close_dry_run(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-283: dry-run preview for closing a claimed task (claimed/ -> completed/).
 
@@ -4433,6 +4508,7 @@ def lybra_queue_close_dry_run(arguments: dict[str, Any] | None = None) -> dict[s
     return _tool_result(response, is_error=not bool(response.get("ok", False)))
 
 
+@_one_record("lybra_queue_close_confirm")
 def lybra_queue_close_confirm(arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-283: confirm close — execute the close (move card + write closure record).
 
@@ -6169,7 +6245,7 @@ READ_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "description": "List Lybra task queue state using existing read-only backend semantics.",
         "inputSchema": {
             "type": "object",
-            "properties": {},
+            "properties": {"task_id": {"type": "string"}, "request_id": {"type": "string"}},
             "additionalProperties": False,
         },
     },
@@ -6504,6 +6580,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "task_id": {"type": "string"},
                 "task_path": {"type": "string"},
                 "actor": {"type": "string"},
@@ -6534,6 +6611,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "dry_run_token": {"type": "string"},
                 "actor": {"type": "string"},
                 "agent_instance": {"type": "string"},
@@ -6582,6 +6660,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "task_id": {"type": "string"},
                 "task_path": {"type": "string"},
                 "actor": {"type": "string"},
@@ -6633,6 +6712,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "dry_run_token": {"type": "string"},
                 "actor": {"type": "string"},
                 "agent_instance": {"type": "string"},
@@ -6707,6 +6787,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "audit_task_id": {"type": "string"},
                 "audit_task_path": {"type": "string"},
                 "task_path": {"type": "string"},
@@ -6755,6 +6836,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "dry_run_token": {"type": "string"},
                 "actor": {"type": "string"},
                 "agent_instance": {"type": "string"},
@@ -6880,6 +6962,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "task_id": {"type": "string"},
                 "actor": {"type": "string"},
                 "closure_evidence": {
@@ -6909,6 +6992,7 @@ WRITE_TOOL_DESCRIPTORS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "request_id": {"type": "string"},
                 "task_id": {"type": "string"},
                 "actor": {"type": "string"},
                 "closure_evidence": {

@@ -352,6 +352,90 @@
         "dry_run": "Preview the roadmap change (validated whole-file diff + decision_log pointer name) without writing (default)",
         "confirm": "Write the roadmap file, generate the decision_log pointer and land both via the governance-commit path (lybra governance-commit --paths), pushing like N6 landing"
       }
+    },
+    "gate_landing": {
+      "description": "AIPOS-F338: 门应答超时不等于被拒。门侧: 认领、交回、裁决、结案四类写动作(各动词 stage_contract.landing 登记)按「治理根 + 卡」取跨进程排他锁, 每次请求带 request_id, 起止记入 journal_dir(运行状态, 不入库); 同一 request_id 再到 = 交回第一次的结果, 不再执行; 锁被占 = 答 busy_code, 不排队。客户端(two_phase_shell_factory): 超时或连接中断后先经 timeout_readback 回读, 再决定继续、续等或用同一 request_id 重试。读取口 controlled_execute.gate_landing_declaration。",
+      "total_seconds": 480,
+      "poll_seconds": 5,
+      "reconnect_seconds": 30,
+      "lock_wait_seconds": 1,
+      "max_retries": 3,
+      "limits_rule": "一条命令(含预演与确认两次请求、全部续等与重试)共用 total_seconds, 不因重试重新计时; reconnect_seconds = 请求还没送到门之前最多等门恢复多久; max_retries = 核实没有完成后最多重发几次。total_seconds 加一次回读须小于 lybra_loop.step_timeout_seconds。",
+      "unsettled_exit_code": 75,
+      "unsettled_code": "GATE_UNSETTLED",
+      "busy_code": "ACTION_IN_PROGRESS",
+      "reused_code": "REQUEST_ID_REUSED",
+      "journal_dir": ".lybra/local/gate_actions",
+      "states": {
+        "landed": "已完成: 门记下本次请求已执行完且正式记录已落",
+        "refused": "门已给出拒绝: 重发同一请求取回拒因原文, 按门拒处理",
+        "processing": "仍在处理: 本次请求已开始, 锁仍被持有",
+        "interrupted": "没有完成: 本次请求开始过, 门进程已退出, 正式记录未新增",
+        "absent": "没有完成: 门没有收到过本次请求",
+        "unknown": "不确定: 门不提供本次请求的状态, 不重试"
+      },
+      "texts": {
+        "zh": {
+          "action": {
+            "claim": "认领",
+            "return": "交回",
+            "verdict": "裁决",
+            "dispatch": "派审",
+            "close": "结案",
+            "finalize": "合入发布",
+            "other": "写入"
+          },
+          "checking": "门还没有答复这次{action}({cause}), 正在核实是否已经完成, 不当作门拒",
+          "landed": "等门应答超时后回读确认门侧已落, 不重复提交",
+          "retrying": "核实结果: 这次{action}没有完成, 用同一请求号重发(第 {retry}/{max_retries} 次)",
+          "unsettled": "{code}: {action}没有得到门的明确答复: {waiting_for}。已等 {waited} 秒(上限 {limit} 秒), 发送 {sends} 次, 其中重试 {retries} 次。这不是门拒, 不计返工。\n最后一次核实: {detail}\n下一步: 运行 lybra next --task-id {task_id} 看记录是否已落, 门恢复后用原命令重跑 loop; 重跑会先按已落的记录推导, 已完成的步骤不会再做。",
+          "waiting_for": {
+            "processing": "门仍在处理这张卡的动作",
+            "unreachable": "门连不上, 等它恢复",
+            "interrupted": "门处理到一半退出, 重试后仍没有完成",
+            "absent": "门没有收到请求, 重试后仍没有完成",
+            "unknown": "无法确认门是否已经完成, 所以没有重试",
+            "refused": "门已有结论, 但没能取回原文"
+          },
+          "local_timeout": "{code}: {action}运行超过 {waited} 秒被停下, 结果无法确认, 所以没有重试。这不是门拒, 不计返工。\n下一步: 运行 lybra next --task-id {task_id} 核对记录、合入和发布的实际状态, 再决定是否用原命令重跑 loop。",
+          "local_retry": "{action}运行超过 {waited} 秒被停下, 记录没有新增; 该动作可以安全重做, 重新推导后再试(第 {retry}/{max_retries} 次)",
+          "running": "门仍在处理这张卡更早的一个动作, 等它结束后重新推导",
+          "busy": "这张卡还有一个动作正在处理, 本次请求没有执行。",
+          "busy_next": "等它结束后再发; 用同一 request_id 重发不会写第二份记录。",
+          "reused": "request_id 已用于另一份内容不同的请求, 本次没有执行。",
+          "reused_next": "每个动作用新的 request_id。"
+        },
+        "en": {
+          "action": {
+            "claim": "claim",
+            "return": "return",
+            "verdict": "verdict",
+            "dispatch": "audit dispatch",
+            "close": "close",
+            "finalize": "finalize",
+            "other": "write"
+          },
+          "checking": "The gate has not answered this {action} yet ({cause}). Checking whether it already completed; this is not a gate refusal",
+          "landed": "the gate did not answer in time, but a read-back confirms it landed; not submitted again",
+          "retrying": "Checked: this {action} did not complete. Sending it again with the same request id (retry {retry}/{max_retries})",
+          "unsettled": "{code}: no clear answer from the gate for this {action}: {waiting_for}. Waited {waited}s (limit {limit}s), sent {sends} time(s), {retries} of them retries. This is not a gate refusal and does not count as rework.\nLast check: {detail}\nNext: run lybra next --task-id {task_id} to see whether the record landed. Once the gate is back, rerun the loop with the same command; it derives from the landed records first, so finished steps are not repeated.",
+          "waiting_for": {
+            "processing": "the gate is still working on this card",
+            "unreachable": "the gate cannot be reached; waiting for it to come back",
+            "interrupted": "the gate exited halfway and the retries did not complete",
+            "absent": "the gate never received the request and the retries did not complete",
+            "unknown": "it cannot be confirmed whether the gate completed it, so it was not retried",
+            "refused": "the gate has decided, but its answer could not be fetched"
+          },
+          "local_timeout": "{code}: this {action} ran for more than {waited}s and was stopped. Its result cannot be confirmed, so it was not retried. This is not a gate refusal and does not count as rework.\nNext: run lybra next --task-id {task_id} to check the records, the merge and the release, then decide whether to rerun the loop with the same command.",
+          "local_retry": "This {action} ran for more than {waited}s and was stopped, and no record was added. It is safe to redo; deriving again and retrying ({retry}/{max_retries})",
+          "running": "The gate is still working on an earlier action of this card; deriving again once it has finished",
+          "busy": "Another action on this card is still being processed; this request was not executed.",
+          "busy_next": "Send it again once that one has finished. Resending with the same request_id never writes a second record.",
+          "reused": "This request_id was already used for a request with different content; this request was not executed.",
+          "reused_next": "Use a new request_id for each action."
+        }
+      }
     }
   },
   "warn_behavior": {
@@ -1076,7 +1160,16 @@
       },
       "parameters": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "AIPOS-F338: only this card (id, queue state, claimer); reads no other card"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: with task_id, also report what became of this request (data.action, states in two_phase_protocol.gate_landing.states)"
+          }
+        },
         "required": [],
         "additionalProperties": false
       }
@@ -1238,7 +1331,11 @@
           "landed_queue_state": "claimed",
           "claimer_field": "claimed_by",
           "claimer_arg": "agent_instance",
-          "rule": "AIPOS-F90 件①(缺陷③): 等门应答超时不得直接报失败——经门只读动词回读该卡: queue_state==landed_queue_state 且 metadata.<claimer_field>==请求的 <claimer_arg> = 门侧已落(幂等: 已由本实例认领 = 成功, 不重复提交); 否则未落/未知 = 出声失败带出口(lybra next 重推导核实)。dry_run 与 confirm 两阶段同读此判据(two_phase_shell_factory.readback_after_timeout 唯一实现)。"
+          "rule": "等门应答超时不得直接报失败, 经门只读动词回读(two_phase_shell_factory.readback_after_timeout 唯一实现, 四态见 two_phase_protocol.gate_landing.states)。门没有本次请求的记录时, 认领另看卡面: queue_state==landed_queue_state 且 metadata.<claimer_field>==请求的 <claimer_arg> = 已由本实例认领, 按已完成。dry_run 与 confirm 同读此判据。"
+        },
+        "landing": {
+          "record_kind": "claims",
+          "task_id_arg": "task_id"
         }
       },
       "parameters": {
@@ -1296,6 +1393,10 @@
           "reported_tokens": {
             "type": "integer",
             "description": "Self-reported token usage"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -1326,7 +1427,11 @@
           "executor_with_owner_confirmed_literal"
         ],
         "owner_confirmation_required_in_response": false,
-        "client_timeout_ms": 180000
+        "client_timeout_ms": 180000,
+        "landing": {
+          "record_kind": "claims",
+          "task_id_arg": "task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -1347,6 +1452,10 @@
           "owner_confirmation_token": {
             "type": "string",
             "description": "Owner confirmation literal (AIPOS-328: 'OWNER_CONFIRMED')"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -1449,7 +1558,15 @@
         "self_confirm_mechanism": "AIPOS-328: executor passes owner_confirmation_token='OWNER_CONFIRMED' literal",
         "owner_confirmation_required_in_response": false,
         "client_hint_template": "AIPOS-328: executor自行confirm。使用 lybra_queue_return_confirm 带上 dry_run_token 与 owner_confirmation_token='OWNER_CONFIRMED'(字面常量,非秘密)。Owner不需参与此步骤。",
-        "client_timeout_ms": 120000
+        "client_timeout_ms": 120000,
+        "landing": {
+          "record_kind": "returns",
+          "task_id_arg": "task_id"
+        },
+        "timeout_readback": {
+          "read_verb": "lybra_queue_list",
+          "task_id_arg": "task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -1552,6 +1669,10 @@
               }
             },
             "additionalProperties": false
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -1580,7 +1701,11 @@
         "self_confirm_allowed": [
           "executor_with_owner_confirmed_literal"
         ],
-        "owner_confirmation_required_in_response": false
+        "owner_confirmation_required_in_response": false,
+        "landing": {
+          "record_kind": "returns",
+          "task_id_arg": "task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -1599,6 +1724,10 @@
           },
           "owner_confirmation_token": {
             "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -1639,7 +1768,15 @@
         ],
         "self_confirm_mechanism": "Executor with queue_close scope can close directly; no owner_confirmation_token needed",
         "owner_confirmation_required_in_response": false,
-        "client_hint_template": "Executor可直接close(queue_close scope)。使用 lybra queue close --task-id <ID> --actor <ACTOR> --closure-evidence '<JSON>'。无需owner确认。"
+        "client_hint_template": "Executor可直接close(queue_close scope)。使用 lybra queue close --task-id <ID> --actor <ACTOR> --closure-evidence '<JSON>'。无需owner确认。",
+        "landing": {
+          "record_kind": "closures",
+          "task_id_arg": "task_id"
+        },
+        "timeout_readback": {
+          "read_verb": "lybra_queue_list",
+          "task_id_arg": "task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -1674,6 +1811,10 @@
           "owner_policy_ref": {
             "type": "string",
             "description": "PreAuthorized 时必填: 覆盖驱动方的信封 policy_id"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -1704,7 +1845,11 @@
         "self_confirm_allowed": [
           "executor_with_queue_close_scope"
         ],
-        "owner_confirmation_required_in_response": false
+        "owner_confirmation_required_in_response": false,
+        "landing": {
+          "record_kind": "closures",
+          "task_id_arg": "task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -1739,6 +1884,10 @@
           "owner_policy_ref": {
             "type": "string",
             "description": "PreAuthorized 时必填: 覆盖驱动方的信封 policy_id"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -2480,7 +2629,15 @@
         "self_confirm_mechanism": "AIPOS-328: auditor passes owner_confirmation_token='OWNER_CONFIRMED' literal",
         "owner_confirmation_required_in_response": false,
         "client_hint_template": "AIPOS-328: auditor自行confirm。使用 lybra_audit_verdict_confirm 带上 dry_run_token 与 owner_confirmation_token='OWNER_CONFIRMED'(字面常量,非秘密)。Owner不需参与此步骤。",
-        "client_timeout_ms": 120000
+        "client_timeout_ms": 120000,
+        "landing": {
+          "record_kind": "audit_verdicts",
+          "task_id_arg": "reviewed_task_id"
+        },
+        "timeout_readback": {
+          "read_verb": "lybra_queue_list",
+          "task_id_arg": "reviewed_task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -2600,6 +2757,10 @@
             "type": "string",
             "$enum": "autonomy_mode",
             "description": "Supervised (AIPOS-F22B) | PreAuthorized(AIPOS-F78B 件③: 驱动方 token + owner_autonomy_policy 信封一阶段落记录, 不索 owner_confirm)"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -2630,7 +2791,11 @@
         "self_confirm_allowed": [
           "auditor_with_owner_confirmed_literal"
         ],
-        "owner_confirmation_required_in_response": false
+        "owner_confirmation_required_in_response": false,
+        "landing": {
+          "record_kind": "audit_verdicts",
+          "task_id_arg": "reviewed_task_id"
+        }
       },
       "parameters": {
         "type": "object",
@@ -2654,6 +2819,10 @@
             "type": "string",
             "$enum": "autonomy_mode",
             "description": "Supervised (AIPOS-F22B) | PreAuthorized(AIPOS-F78B 件③: 驱动方 token + owner_autonomy_policy 信封一阶段落记录, 不索 owner_confirm)"
+          },
+          "request_id": {
+            "type": "string",
+            "description": "AIPOS-F338: id of this one action; resend with the same id to get the first result instead of a second record (two_phase_protocol.gate_landing)"
           }
         },
         "required": [
@@ -3039,7 +3208,7 @@
           "reason_idle": "进程存活但距最近事件 {idle:g}s > {window:g}s 且本卡无在跑的 run-long{run_long_note}"
         }
       },
-      "step_timeout_note": "AIPOS-F90 件①(缺陷③): loop/next --run 执行派生命令子进程的硬上限(next_resolver.loop_step_timeout_seconds 唯一读取口, 原写死 120s); 不变量: ≥ 门 initialize(config.schema timeouts.gate_mcp_request_ms) + 两阶段最大 client_timeout_ms×2 + 超时回读一次, 夹具核。",
+      "step_timeout_note": "AIPOS-F90 件①(缺陷③): loop/next --run 执行派生命令子进程的硬上限(next_resolver.loop_step_timeout_seconds 唯一读取口, 原写死 120s); 不变量(AIPOS-F338): ≥ two_phase_protocol.gate_landing.total_seconds(两阶段与重试共用)+ 超时回读一次, 且 ≥ 单次最大 client_timeout_ms, 夹具核。",
       "deploy_consistency": {
         "description": "AIPOS-F152 件①(gap #127: F148 长驻 loop 启动于 F147 部署前, 部署后读到新格式声明而内存是旧代码 → 崩): loop 启动时记下本进程运行的部署快照提交(运行代码根 = <部署目录>/releases/<名> 时取其 VERSION git_commit; 判定唯一实现 tools/aipos_cli/deploy_runtime.DeployGuard, VERSION 解析唯一口 gate_drift.read_version_commit), 每步推导前比对 <部署目录>/current 的提交; 变了(含 current 不在 / 不可读)= 以 end_reason deploy_changed、exit_codes.deploy_changed 干净结束, 运行记录 deploy 段写明 from / to 提交, 结束原文第一行即「部署已更新 … 用原命令重跑 loop 从断点续做」。手工模式等待(未拉起 harness)期间也每轮比对(经唯一等待原语 agent_watch_fs.run_fs_watch 的 deploy_guard), 部署一变即醒来结束; 拉起 harness 的等待期间不打断(打断 = 终止进程组, 执行体白干), 等待结束后的下一步前照常比对。非部署快照运行(卡工作树测试 / python -m / lybra --dev-tree 开发开关)= 不适用, 运行记录 deploy.deploy_check=not_applicable 如实标明。同一判定也用于 `lybra agent watch`(lybra_agent_watch.exit_codes.deploy_changed)与 `lybra loop status --wait`(lybra_loop_status.exit_codes.deploy_changed)。",
         "end_reason": "deploy_changed",
@@ -3143,7 +3312,7 @@
         },
         "wait_timeout": {
           "code": 3,
-          "meaning": "等待产物超时/停滞(输出等的是哪份产物), 或 --max-steps 用尽"
+          "meaning": "等待产物超时/停滞(输出等的是哪份产物), 等门明确答复用尽(gate_unsettled), 或 --max-steps 用尽"
         },
         "not_derivable": {
           "code": 4,
@@ -3809,7 +3978,8 @@
           "launch_context_overflow": "AIPOS-F231 件④: 拉起的 pi 以 stopReason=length 早退 = 开局上下文超出模型窗口(不续接; 结束原文附输入 token 数; exit_codes.wait_timeout)",
           "run_context_overflow": "AIPOS-F240: 拉起的 pi 以 stopReason=length 早退且首轮输入正常 = 运行中上下文累积超出模型窗口, 同会话续接(会话已压缩)/ 新会话附上次运行摘要重拉(无压缩)用尽仍超(launch.early_exit.run_overflow); 结束原文附首轮 / 末轮输入、读入最大的工具结果与出口全集(续跑 loop / 拆卡 / 换模型); exit_codes.wait_timeout",
           "launch_context_too_large": "AIPOS-F231 件⑤: 拉起 pi 前开局上下文估算超所用模型窗口安全上限, 精简(大节给路径不内联)后仍超, 未拉起(launch.context_budget; exit_codes.not_derivable)",
-          "return_blocked": "AIPOS-F252 件②: 执行体交回声明 outcome=blocked, 推导核已派生 block 转移(卡进 blocked + needs_owner, Owner 收件箱「卡待 Owner」事项); 结束原文附续跑出口(补齐前置后 reopen 开新一轮再 loop); exit_codes.not_derivable"
+          "return_blocked": "AIPOS-F252 件②: 执行体交回声明 outcome=blocked, 推导核已派生 block 转移(卡进 blocked + needs_owner, Owner 收件箱「卡待 Owner」事项); 结束原文附续跑出口(补齐前置后 reopen 开新一轮再 loop); exit_codes.not_derivable",
+          "gate_unsettled": "AIPOS-F338: 写动作没有得到门的明确答复, 续等与重试用尽或无法确认(exit_codes.wait_timeout); 不是门拒, 不落交回拒收记录, 不计返工(见 two_phase_protocol.gate_landing)"
         },
         "resource_lock": "AIPOS-F179 件②: 卡声明了独占资源的运行另落 resource_lock {resources, card, state(waiting | held), requested_at, held_at, holder(排队时的占用者: run_id / task_id / pid / host / state)}; 无资源声明的运行不出现本键(存量记录形不变)。lybra loop status 运行行显示「独占资源」行; 判定见 lybra_loop.resource_lock。 AIPOS-F231 件③: 运行结束时 held / waiting 改记 state = released(released_at = 结束时刻), lybra loop status 显示「已随运行结束释放」(存量记录 state 仍为 held 的已结束运行同样显示释放, 判定 judge_run); 停线未清干净 = residual(仍算占用)。",
         "stop": "AIPOS-F231 件②: 停线处理后运行记录另落 stop {requested_at, requested_by, reason, owner_words, relayed_by, timeout, saved(各拉起: card / harness / session_id / pid / pgid / remote_pgid / process_fingerprint / started_at / returncode(仍在跑 = unknown) / last_activity / stderr_tail / log_path; 当前步), cleaned(已清理: pid / 归属依据 / 处置), residual(未清理项: 种类 / 说明 / 安全处置), outcome(stopped | incomplete), finished_at, rechecked_at}; 无停线的运行不出现本键。",
@@ -4249,7 +4419,8 @@
           "launch_context_overflow": "advisor_fix",
           "launch_context_too_large": "advisor_fix",
           "run_context_overflow": "advisor_fix",
-          "return_blocked": "owner_needed"
+          "return_blocked": "owner_needed",
+          "gate_unsettled": "advisor_fix"
         },
         "by_execution_mode": {
           "description": "AIPOS-F156 件①(gap #139): 按本卡执行方式分流的覆盖表(唯一声明, 与 by_end_reason 同节; 判定唯一实现 loop_run_record.next_action)。执行方式 = 运行最后一次等待的卡即本卡(执行体等待; 等审计 / 外部 FINALIZE / 同仓先合入卡的等待不适用)时, 经 workspace_config.card_execution_mode(只读 F143 执行方式声明唯一读取口 workspace_config.project_execution)判出; AIPOS-F157 件③(gap #125): 等待目标实例为无工位的子 agent 执行者(enrollment.instance_enrollment governance_root_mode, 与 lybra_loop.launch.manual_hint.subagent 同一判定 loop_driver.wait_instance_is_subagent)= subagent(未声明 execution 亦然, 等交回超时不再出工位 /go 口径); 未声明 execution 且非子 agent 执行者 / 判不出 = 不覆盖(行为不变)。modes 键 ⊆ config.schema project_json.execution.default_mode 值域。by_end_reason = 该执行方式下覆盖 by_end_reason 的结束原因映射(判为 advisor_fix 的须在 routine_rejections.end_reasons 有修法, 连续计数与其他例行结束原因同一实现); kickoff_detail = 手工等待(reason=manual_kickoff)时顾问下一动作 detail 的前缀(占位 {hint} = 运行记录里的开工提示)。pi 执行工位 / 手工工位(card_execution_mode = pi 或未声明)= 原口径(owner_needed / 向 Owner 说开工提示)。",
@@ -4634,6 +4805,15 @@
                 "不改卡结论: 结束原文给出估算明细(开工稿 / 章程 / 必读件 / 开销 各多少 token)、模型窗口与安全上限",
                 "精简最大的那部分(章程体积 / 卡面正文 / 开工稿各节), 或 Owner 同意时声明窗口更大的模型(project.json execution.pi_models)",
                 "用原命令续跑 loop(本修法末行命令)"
+              ]
+            },
+            "gate_unsettled": {
+              "why_routine": "AIPOS-F338: 门没有给出明确答复(仍在处理 / 连不上 / 处理到一半退出 / 无法确认), 不是门拒; 修法固定 = 先核对记录是否已落与门是否正常, 再用原命令重跑, 不涉设计判断",
+              "fix": [
+                "不改卡、不改产物、不问 Owner: 读结束原文里在等什么、等了多久、最后一次核实的结果",
+                "核对这一步是否已落: lybra next --task-id {task_id} --workspace-root {governance_root}(只读); 停在合入发布一步的, 另核对产品仓主线与发布状态",
+                "门连不上或一直没有答复 = 先查门服务是否正常, 不要手工补写记录",
+                "顾问用原命令重跑 loop(本修法末行命令): 按已落的记录推导, 已完成的步骤不会再做"
               ]
             }
           },

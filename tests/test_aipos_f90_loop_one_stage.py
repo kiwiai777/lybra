@@ -400,17 +400,16 @@ def test_item1_defect3_false_failure_readback_landed_is_success_no_repeat(rig):
     assert (rig.gov / "5_tasks" / "queue" / "claimed" / f"{TASK.lower()}.md").is_file()
 
 
-def test_item1_defect3_timeout_not_landed_fails_loudly_and_loop_never_repeats(rig):
-    """未到门即超时(真失败)→ 回读 = 门侧未落 → 薄壳出声失败带出口(lybra next 核实, 禁重复提交); loop exit 2 不重试。"""
+def test_item1_defect3_timeout_not_landed_is_resent_once_and_loop_continues(rig):
+    """未到门即超时 → 回读核实门没有收到 → 同一请求号重发一次即完成, 认领记录只有一份(AIPOS-F338 改规则: 原为停下等人工重跑)。"""
     _card(rig.gov, TASK, "pending")
     InProcessGate.drop["lybra_queue_claim_dry_run"] = 1
     out = io.StringIO()
     res = run_loop(TASK, rig.gov, actor=DRIVER, policy_id=POLICY, out=out, watch=lambda args, expect_ready: 3, interval=0.05, max_wait=0.2)
     _show(out.getvalue())
-    assert res.exit_code == exit_code_for(load_loop_contract(), "gate_rejected")
-    assert "门侧未落" in res.message and "lybra next --task-id" in res.message and "禁直接重复提交" in res.message, res.message
-    assert [n for n, _a in InProcessGate.log].count("lybra_queue_claim_dry_run") == 0
-    assert (rig.gov / "5_tasks" / "queue" / "pending" / f"{TASK.lower()}.md").is_file()
+    assert res.steps[0].action_type == "claim" and res.steps[0].ok, res.steps[0]
+    assert [n for n, _a in InProcessGate.log].count("lybra_queue_claim_dry_run") == 1  # 丢掉的那次没有到门
+    assert len(_records(rig.gov, "claims", TASK)) == 1
 
 
 def test_item1_loop_readback_record_landed_despite_client_failure_continues_once(rig):

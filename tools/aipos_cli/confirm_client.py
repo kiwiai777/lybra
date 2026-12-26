@@ -20,7 +20,9 @@ all of that stays server-side in the gate. The client only reads, previews, and 
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import http.client
 import json
 import os
 import socket
@@ -30,6 +32,7 @@ from tools.aipos_cli.clock import utc_now
 from pathlib import Path
 from typing import Any
 from urllib import request as _request
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 
 from tools.schema_constants import RecordType
@@ -236,6 +239,14 @@ class GateTimeout(GateError):
     """AIPOS-F90 件①(缺陷③): 等门应答超时——门侧可能已处理完毕(假失败), 调用方须回读真相判定, 不得直接报失败。"""
 
 
+class GateUnreachable(GateError):
+    """AIPOS-F338: the connection was never made, so the gate did not receive this request (sending it again is safe)."""
+
+
+class GateInterrupted(GateError):
+    """AIPOS-F338: the request was sent and the connection broke before a whole answer arrived; the gate may have processed it."""
+
+
 def default_gate_timeout_seconds() -> float:
     """AIPOS-F90 件①(缺陷③): 门请求缺省超时 = config.schema timeouts.gate_mcp_request_ms(「所有超时缺省的单一源」), 禁写死。
     缺声明 = SchemaLoadError(fail-closed)。"""
@@ -252,6 +263,22 @@ def _is_timeout(exc: BaseException) -> bool:
         return True
     reason = getattr(exc, "reason", None)
     return isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(exc).lower()
+
+
+_NEVER_CONNECTED = frozenset({errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH})
+_PROXY_NO_ANSWER = frozenset({502, 503, 504})
+
+
+def _connection_error_class(exc: BaseException) -> type[GateError]:
+    """AIPOS-F338: which kind of broken connection this is. An HTTP answer of the gate itself (401, 500 ...) stays a plain GateError;
+    502 / 503 / 504 come from a proxy in front of a gate that did not answer."""
+    if isinstance(exc, HTTPError):
+        return GateInterrupted if exc.code in _PROXY_NO_ANSWER else GateError
+    reason = getattr(exc, "reason", None)
+    cause = reason if isinstance(reason, BaseException) else exc
+    if isinstance(cause, socket.gaierror) or getattr(cause, "errno", None) in _NEVER_CONNECTED:
+        return GateUnreachable
+    return GateInterrupted if isinstance(cause, (ConnectionError, http.client.HTTPException)) else GateError
 
 
 def _diagnose_connection_failure(base_url: str, error: Exception) -> str:
@@ -372,13 +399,13 @@ class GateClient:
                 else:
                     # application/json 路径（原有逻辑）
                     payload = json.loads(raw)
-        except (_request.URLError, OSError, ConnectionError, TimeoutError) as exc:
+        except (_request.URLError, OSError, ConnectionError, TimeoutError, http.client.HTTPException) as exc:
             if _is_timeout(exc):
                 # AIPOS-F90 件①(缺陷③): 请求已发出、等应答超时 ≠ 门拒——门侧可能已落(调用方回读判定), 不做连接诊断
                 raise GateTimeout(f"gate did not answer within {timeout if timeout is not None else self._timeout:g}s ({method}): {exc}") from exc
             # 连接层失败: 启动双路诊断
             diagnosis = _diagnose_connection_failure(self._base_url, exc)
-            raise GateError(f"Failed to connect to gate: {exc}{diagnosis}") from exc
+            raise _connection_error_class(exc)(f"Failed to connect to gate: {exc}{diagnosis}") from exc
         
         if isinstance(payload, dict) and payload.get("error"):
             raise GateError(str(payload["error"].get("message") or payload["error"]))

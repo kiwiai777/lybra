@@ -62,7 +62,7 @@ from tools.aipos_cli.record_writer import (
     session_record_path,
 )
 from tools.schema_loader import SchemaLoadError
-from tools.aipos_cli.records import expected_closure_record_path, load_records
+from tools.aipos_cli.records import check_task_record_refs, expected_closure_record_path, load_records
 from tools.aipos_cli.task_loader import (
     find_repo_context,
     find_repo_root,
@@ -216,15 +216,21 @@ def _select_task_input(
     return task_id, normalized_path
 
 
+_CARD_RECORD_GROUPS = ("sessions", "publishes", "claims", "returns", "audit_dispatches", "audit_verdicts", "owner_verifications", "closures")
+
+
 def _load_validated_task(
     *,
     repo_root: Path,
     task_id: str | None,
     path: str | None,
     actor: str | None = None,
+    own_records: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], dict[str, Any], dict[str, Any]]:
-    tasks = load_all_tasks(repo_root)
-    records = load_records(repo_root)
+    """own_records=True (AIPOS-F338, the return step) = same checks, reading this card and its own records only; the duplicate-id check is
+    the lookup's. A record reference that does not resolve there is checked against all records, as before."""
+    tasks = [] if own_records else load_all_tasks(repo_root)
+    records = {} if own_records else load_records(repo_root)
     profiles = load_agent_profiles(repo_root)
     if task_id:
         selected, matches = find_task_by_id(task_id, repo_root)
@@ -248,6 +254,12 @@ def _load_validated_task(
             claim_identity = str(effective_claim_identity(repo_root, task_id, task.get("metadata"))["instance"] or "").strip() or None
         except (FrontmatterReadError, ValueError, OSError):
             claim_identity = None  # 记录读不出: 本处不判(下游账务动词 _claimer_instance 同源 fail-closed)
+    if own_records:
+        own_id = str(task.get("task_id") or task_id or "")
+        tasks = find_task_by_id(own_id, repo_root)[1]
+        records = load_records(repo_root, groups=_CARD_RECORD_GROUPS, task_id=own_id)
+        if any(check["level"] != "info" for check in check_task_record_refs(task, records)["checks"]):
+            records = load_records(repo_root)
     validated = validate_single_task(task, tasks=tasks, current_actor=actor, records=records, profiles=profiles, claim_identity=claim_identity)
     return validated, tasks, records, profiles, task
 
@@ -2798,6 +2810,7 @@ def _build_return_preview(
         task_id=selected_task_id,
         path=selected_path,
         actor=actor,
+        own_records=True,
     )
     source_rel = str(task.get("path") or "")
     source_path = repo_root / source_rel
@@ -6619,6 +6632,7 @@ def load_task_snapshot(
         "task_mode": task.get("task_mode") or metadata.get("task_mode"),
         "project": metadata.get("project"),
         "queue_state": task.get("queue_state"),
+        "claimed_by": metadata.get("claimed_by"),
         "reviewed_task_id": metadata.get("reviewed_task_id"),  # AIPOS-F90 件①: 审计卡信封判定对象 = 被审卡(autonomy_policy.envelope_subject)
         "lane": metadata.get("lane") if isinstance(metadata.get("lane"), dict) else None,  # AIPOS-F134 件③: 信封 lane 选择器判定对象
     }

@@ -461,7 +461,7 @@ def _claim_roots_cached(repo_root: Path) -> dict[str, dict[str, Any]]:
 def _preauthorized_claim_roots(repo_root: Path) -> dict[str, dict[str, Any]]:
     """已落盘 PreAuthorized 认领记录按 owner_policy_ref 归组, 认领卡归到根卡(envelope_root_task_id): {roots: {pid: {根卡: [卡]}},
     records: {pid: 认领记录条数}}。认领记录无 task_id(形不合)= 以记录相对路径自成一根(只多不少)。整根只遍历一趟(队列索引共用一个只读作用域)。"""
-    from tools.aipos_cli.task_loader import task_card_lookup_scope
+    from tools.aipos_cli.task_loader import all_cards_scope, task_card_lookup_scope
 
     claims_root = (repo_root / record_root("claims")).resolve()
     pairs: list[tuple[str, str]] = []
@@ -482,7 +482,7 @@ def _preauthorized_claim_roots(repo_root: Path) -> dict[str, dict[str, Any]]:
                 pairs.append((ref, str(metadata.get("task_id") or "").strip() or f"<claim {path.relative_to(claims_root).as_posix()}>"))
     roots: dict[str, dict[str, list[str]]] = {}
     records: dict[str, int] = {}
-    with task_card_lookup_scope(repo_root):
+    with all_cards_scope(), task_card_lookup_scope(repo_root):
         for ref, task_id in pairs:
             records[ref] = records.get(ref, 0) + 1
             root = envelope_root_task_id(repo_root, task_id) if not task_id.startswith("<claim ") else task_id
@@ -591,21 +591,51 @@ def envelope_root_task_id(governance_root: Path | str, task_id: str) -> str:
         return result
 
 
+def _count_text(released_count: int | None) -> str:
+    return "(not counted)" if released_count is None else str(released_count)
+
+
 def card_released_by_envelope(repo_root: Path | str, policy_id: str, task_id: str) -> bool:
     """AIPOS-F192: 「卡已在本信封放行」唯一判据——该卡的根业务卡 ∈ 本信封已放行根卡集(本卡或其根卡 / 同链派生卡曾经本信封 PreAuthorized 认领)。
     是 = 该卡后续步骤不受额度拦截(match_claim_envelope card_released=True; 时间窗 / 撤销 / 身份 / 选择器照判)。"""
     return envelope_quota_state(repo_root, policy_id, task_id)["card_released"]
 
 
-def envelope_quota_state(repo_root: Path | str, policy_id: str, task_id: str | None) -> dict[str, Any]:
-    """AIPOS-F192: 一次读出 {used(本信封已放行根业务卡数), card_released(本卡链已由本信封放行), root(本卡根卡)}——门逐请求核验与
+def _released_by_own_claim(root: Path, policy_id: str, card_ids: set[str]) -> bool:
+    """AIPOS-F338: 本卡或其根卡自己的认领记录已表明经本信封(或授权承接的旧信封)放行。只读这几张卡的认领记录; 否 = 未必没放行(同链派生卡
+    也算), 由调用方回到整根计数。"""
+    refs = {policy_id}
+    if is_authorization_id(root, policy_id):
+        refs.update(str(old) for old in (load_authorization(root, policy_id) or {}).get("supersedes_policies") or [])
+    for card in card_ids:
+        folder = root / record_root("claims") / card
+        for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            try:
+                metadata, _body, _warn, _fence = read_markdown_frontmatter(path)
+            except OSError:
+                continue
+            if (isinstance(metadata, dict) and str(metadata.get("task_id") or "").strip() == card
+                    and str(metadata.get("autonomy_mode") or "").strip() == AUTONOMY_MODE_PREAUTHORIZED
+                    and str(metadata.get("owner_policy_ref") or "").strip() in refs):
+                return True
+    return False
+
+
+def envelope_quota_state(repo_root: Path | str, policy_id: str, task_id: str | None, *, count: bool = True) -> dict[str, Any]:
+    """count=False(AIPOS-F338: 只为一张卡的后续步骤核验)= 本卡自己的认领记录已足以判定放行时不再遍历全部认领记录, used = None(未数);
+    判不出时照旧整根计数, 放行结论与 count=True 相同。
+    AIPOS-F192: 一次读出 {used(本信封已放行根业务卡数), card_released(本卡链已由本信封放行), root(本卡根卡)}——门逐请求核验与
     select_envelope 同读; 一个只读作用域内共用一趟队列索引与认领记录遍历。task_id 空 = card_released False。"""
     from tools.aipos_cli.task_loader import task_card_lookup_scope
 
     root = Path(repo_root)
+    tid = str(task_id or "").strip()
+    if not count and tid:
+        card_root = envelope_root_task_id(root, tid)
+        if _released_by_own_claim(root, str(policy_id or "").strip(), {tid, card_root}):
+            return {"used": None, "card_released": True, "root": card_root}
     with task_card_lookup_scope(root):
         cards = released_business_cards(root, policy_id)
-        tid = str(task_id or "").strip()
         card_root = envelope_root_task_id(root, tid) if tid else ""
         # AIPOS-F224: 项目授权承接其迁入旧信封已放行的根卡(本卡链后续步骤不受授权额度拦截, 也不扣授权额度)
         released = bool(card_root) and (card_root in cards or card_root in _carried_roots(root, str(policy_id or "").strip()))
@@ -688,7 +718,7 @@ def match_claim_envelope(
     agent_instance: str,
     actor: str,
     now: datetime,
-    released_count: int,
+    released_count: int | None,
     claiming_role: str | None = None,
     lane: dict[str, Any] | None = None,
     card_released: bool = False,
@@ -822,12 +852,12 @@ def match_claim_envelope(
     elif max_tasks <= 0:
         reason = "policy max_tasks is not a positive bound"
         error_code = None  # invalid max_tasks (config error)
-    elif released_count >= max_tasks and not card_released:
+    elif not card_released and released_count >= max_tasks:
         reason = f"policy count bound reached ({released_count}/{max_tasks} business cards)"
         error_code = ENVELOPE_ERROR_QUOTA_EXHAUSTED
     elif card_released:
         reason = (f"matched policy {policy.get('policy_id')} (card chain already released by this envelope; "
-                  f"later steps not quota-bound; released {released_count}/{max_tasks} business cards)")
+                  f"later steps not quota-bound; released {_count_text(released_count)}/{max_tasks} business cards)")
         error_code = None  # success, no error
     else:
         reason = f"matched policy {policy.get('policy_id')} (released {released_count}/{max_tasks})"
@@ -926,7 +956,7 @@ def select_envelope(
         return None, [f"{shown} 下没有任何信封"]
     from tools.aipos_cli.task_loader import task_card_lookup_scope
 
-    loaded: list[tuple[str, dict[str, Any], int]] = []
+    loaded: list[tuple[str, dict[str, Any], int | None]] = []
     reasons: list[str] = list(auth_reasons)
     released_card: dict[str, bool] = {}  # AIPOS-F192: 本卡链已由该信封放行 = 额度不拦(唯一判据 envelope_quota_state)
     task_key = str((task or {}).get("task_id") or "").strip()
@@ -936,8 +966,9 @@ def select_envelope(
             if policy is None:
                 reasons.append(f"{pid}: 信封文件缺失或格式不合规(owner_autonomy_policy)")
                 continue
-            quota = envelope_quota_state(root, pid, task_key or None)
-            loaded.append((pid, policy, int(quota["used"])))
+            # the count decides whether an envelope was superseded; with one named envelope only this card's release matters
+            quota = envelope_quota_state(root, pid, task_key or None, count=not policy_id)
+            loaded.append((pid, policy, quota["used"]))
             released_card[pid] = bool(quota["card_released"])
     successors: dict[str, str | None] = {}
     if not policy_id:
@@ -1811,7 +1842,7 @@ def judge_project_authorization(
     lane: dict[str, Any] | None,
     identities: set[str],
     now: datetime,
-    released_count: int,
+    released_count: int | None,
     card_released: bool = False,
     driver: str = "",
     card_fm: dict[str, Any] | None = None,
@@ -1920,12 +1951,12 @@ def judge_project_authorization(
     max_tasks = int(auth.get("max_tasks") or 0)
     if quota_mode == QUOTA_MODE_OBSERVE:
         threshold_note = f", soft observation threshold {max_tasks}" if max_tasks > 0 else ", usage observation only"
-        return verdict(None, f"matched project grant {aid} r{rev} (quota_mode=observe; released {released_count} business cards{threshold_note})")
-    if max_tasks <= 0 or (released_count >= max_tasks and not card_released):
+        return verdict(None, f"matched project grant {aid} r{rev} (quota_mode=observe; released {_count_text(released_count)} business cards{threshold_note})")
+    if max_tasks <= 0 or (not card_released and released_count >= max_tasks):
         return verdict("quota", f"grant count bound reached ({released_count}/{max_tasks} business cards)")
     if card_released:
         return verdict(None, f"matched project grant {aid} r{rev} (card chain already released; later steps not quota-bound; "
-                             f"released {released_count}/{max_tasks} business cards)")
+                             f"released {_count_text(released_count)}/{max_tasks} business cards)")
     return verdict(None, f"matched project grant {aid} r{rev} (released {released_count}/{max_tasks})")
 
 
@@ -1969,18 +2000,18 @@ def judge_authorizations(
                                  "reason": f"{aid}: 项目授权最新修订缺失或格式不合规",
                                  "error_code": ENVELOPE_ERROR_POLICY_NOT_FOUND, "facts": {}})
                 continue
-            quota = envelope_quota_state(root, aid, task_key or None)
+            quota = envelope_quota_state(root, aid, task_key or None, count=False)
             best: dict[str, Any] | None = None
             for agent_instance, actor, role in triples:
                 identities = {x for x in (agent_instance, actor, role) if x}
                 if subject is not None:
                     sid, smode, sproj, slane = subject
                     judged = judge_project_authorization(auth, task_id=sid, task_mode=smode, project=sproj, lane=slane, identities=identities,
-                                                         now=now, released_count=int(quota["used"]), card_released=bool(quota["card_released"]),
+                                                         now=now, released_count=quota["used"], card_released=bool(quota["card_released"]),
                                                          driver=agent_instance or actor)
                 else:
                     judged = judge_project_authorization(auth, task_id="", task_mode="", project="", lane=None, identities=identities, now=now,
-                                                         released_count=int(quota["used"]), driver=agent_instance or actor)
+                                                         released_count=quota["used"], driver=agent_instance or actor)
                 trace_envelope({"phase": "judge_project_authorization", "authorization_id": aid, "revision": auth.get("revision"),
                                 "task_id": task_key, "identities": sorted(identities), "matched": judged["matched"],
                                 "dimension": judged["dimension"], "reason": judged["reason"]})
@@ -1990,7 +2021,7 @@ def judge_authorizations(
                 if best is None or depth > (order.index(best["dimension"]) if best["dimension"] in order else -1):
                     best = judged
             if best is not None:
-                failures.append({**best, "auth": auth, "used": int(quota["used"])})
+                failures.append({**best, "auth": auth, "used": envelope_quota_state(root, aid, task_key or None)["used"]})
     return None, failures
 
 
