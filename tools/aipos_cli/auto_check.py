@@ -269,6 +269,7 @@ def _render(found: dict[str, Any], fm: dict[str, Any], work_dir: str) -> list[st
 def _check_here(gov: Path, task_id: str, fm: dict[str, Any], found: dict[str, Any], stamp: str, checks: list[dict[str, Any]]) -> None:
     """Run the commands in a clean detached worktree of the returned commit; the worktree is removed afterwards."""
     from tools.aipos_cli.next_resolver import _exclude_worktree_root, card_worktree_location
+    from tools.aipos_cli.worktree_cleanup import remove_worktree
 
     decl = _declaration("auto_check")
     repo, card_tree = card_worktree_location(gov, task_id, fm)
@@ -283,7 +284,9 @@ def _check_here(gov: Path, task_id: str, fm: dict[str, Any], found: dict[str, An
             raise CheckRefused("error", detail=f"git {' '.join(argv[:2])}: {done.stderr.strip()[:300]}")
 
     if tree.exists():  # left by an interrupted check
-        git("worktree", "remove", "--force", str(tree))
+        problem = remove_worktree(repo, tree, force=True)
+        if problem:
+            raise CheckRefused("error", detail=problem[:300])
     tree.parent.mkdir(parents=True, exist_ok=True)
     git("worktree", "add", "--detach", str(tree), found["commit"])
     deadline = time.monotonic() + float(decl["max_seconds"])
@@ -293,10 +296,9 @@ def _check_here(gov: Path, task_id: str, fm: dict[str, Any], found: dict[str, An
             checks.append(_entry(command, int(view["exit_code"]), view))
             _judge(index, checks[-1], bool(view.get("timed_out")))
     finally:
-        try:
-            git("worktree", "remove", "--force", str(tree))
-        except (CheckRefused, OSError, subprocess.SubprocessError) as exc:
-            print(f"AIPOS-F336: could not remove {tree}: {exc}", file=sys.stderr)
+        problem = remove_worktree(repo, tree, force=True)
+        if problem:
+            print(f"AIPOS-F336: could not remove {tree}: {problem}", file=sys.stderr)
 
 
 def _check_there(gov: Path, task_id: str, fm: dict[str, Any], found: dict[str, Any], stamp: str, checks: list[dict[str, Any]],
@@ -518,7 +520,7 @@ def full_audit_state(governance_root: Path) -> dict[str, Any]:
                 audited.append((max(low), Verdict.FAIL not in own))
     clean = 0
     for at, ok in sorted(audited):
-        if at > failed[0] and clean < need:
+        if at >= failed[0] and clean < need:  # record times are whole seconds
             clean = clean + 1 if ok else 0
     return {"active": bool(failed[0]) and clean < need, "task_id": failed[1], "since": failed[0], "clean": clean, "need": need}
 

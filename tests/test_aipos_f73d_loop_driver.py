@@ -235,7 +235,8 @@ def test_f73d_item2_exit_codes_declared_in_verbs_schema_single_place():
     assert props["max_steps"]["default"] == 20
     assert props["max_wait"]["default"] == 1800
     # AIPOS-F94: N6 落账步独立授权; AIPOS-F252 件②: block = 交回 outcome=blocked 的 block 转移
-    assert set(loop["envelope"]["allowed_verbs"]) == {"claim", "return", "dispatch", "verdict", "finalize", "close", "governance_commit", "block"}
+    assert set(loop["envelope"]["allowed_verbs"]) == {"claim", "return", "dispatch", "verdict", "finalize", "close", "governance_commit", "block",
+                                                     "auto_check", "spot_check"}  # AIPOS-F336: 低档改动的自动检查与合入后抽签
     contract = load_loop_contract()
     assert {k: exit_code_for(contract, k) for k in codes} == codes
     # 代码里不写死退出码: loop_driver 只经 exit_code_for 取码

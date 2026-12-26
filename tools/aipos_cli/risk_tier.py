@@ -330,7 +330,7 @@ def change_tier_declaration(governance_root: Path | str | None = None) -> dict[s
     if not isinstance(decl, dict):
         raise SchemaLoadError(f"verbs.schema.json verbs.{RISK_TIER_VERB}.change_tier is missing")
     lists = ("high_paths", "high_paths_any_kind", "docs", "tests", "page_text", "page_markup", "page_script", "never_low")
-    single = ("page_behaviour", "test_assertion", "test_weakening")
+    single = ("page_behaviour", "test_assertion", "test_weakening", "device_file")
     try:
         out: dict[str, Any] = {k: [re.compile(p, re.I) for p in decl[k]] for k in lists}
         out.update({k: re.compile(decl[k], re.I) for k in single})
@@ -509,6 +509,12 @@ def classify_change(repo: Path | str, base: str, commit: str, *, declared: Any =
             why_high, why_mid = _file_reasons(item, _file_kind(item["path"], decl), decl)
             highs += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_high)]
             mids += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_mid)]
+        for item in [] if highs else changed:  # code that talks to a device: any line of that file may change what it does to it
+            path = item["path"]
+            if _file_kind(path, decl) == "code" and not item["binary"] and not item["mode_changed"]:
+                whole = _git_bytes(repo, "cat-file", "blob", f"{base if item['status'] == 'D' else commit}:{path}")
+                if decl["device_file"].search(whole.decode("utf-8", "replace")):
+                    highs.append({"path": path, "why": "high_content:device"})
         tree = _git_bytes(repo, "ls-tree", "--name-only", commit, "--", *decl["always_audited_repo_files"])
         if tree.strip():
             mids.append({"path": tree.decode("utf-8", "replace").split("\n")[0], "why": "always_audited_repo"})

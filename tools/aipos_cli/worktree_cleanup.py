@@ -527,10 +527,11 @@ def _remove_judged_tree(governance_root: Path, item: dict[str, Any], repo_path: 
     item.update({"action": "failed", "error": error} if error else {"action": "removed"})
 
 
-def remove_worktree(code_repo: Path, worktree: Path) -> str | None:
-    """`git worktree remove <树>`(不加 --force; 分支保留)。成功 = None, 失败 = 原因原文。"""
+def remove_worktree(code_repo: Path, worktree: Path, *, force: bool = False) -> str | None:
+    """`git worktree remove <树>`(分支保留)。force 只给产品自己临时建的树(AIPOS-F336 自动检查), 卡工作树永不加。成功 = None, 失败 = 原因原文。"""
     try:
-        proc = subprocess.run(["git", "-C", str(code_repo), "worktree", "remove", str(worktree)], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(["git", "-C", str(code_repo), "worktree", "remove", *(["--force"] if force else []), str(worktree)],
+                              capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
         return f"{type(exc).__name__}: {exc}"
     if proc.returncode != 0:

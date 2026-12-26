@@ -12497,7 +12497,7 @@
             "project_high_content": "本项目补充的高风险内容",
             "data": "数据写入或结构",
             "permission": "权限",
-            "credential": "凭据",
+            "sign_in": "凭据",
             "device": "设备控制",
             "production": "生产环境",
             "audit": "审计或拦截规则",
@@ -12571,7 +12571,7 @@
             "project_high_content": "content this project marks high-risk",
             "data": "data writes or schema",
             "permission": "permissions",
-            "credential": "credentials",
+            "sign_in": "credentials",
             "device": "device control",
             "production": "production",
             "audit": "audit or guard rules",
@@ -12594,7 +12594,7 @@
         }
       },
       "change_tier": {
-        "description": "AIPOS-F336: 按实际改动判审计档(唯一实现 risk_tier.classify_change)。只看交回提交相对基线改了哪些文件、改了什么, 不看卡面标签; 卡面 risk_tier 与项目补充只能调高。high = 每张完整独立审计; 改动全部落在 docs / tests / page 且没有下列特征 = low; 其余与判不出的 = 中档。式样都是正则, 不分大小写; 路径对整条相对路径匹配, 内容对增删的行匹配。",
+        "description": "AIPOS-F336: 按实际改动判审计档(唯一实现 risk_tier.classify_change)。只看交回提交相对基线改了哪些文件、改了什么, 不看卡面标签; 卡面 risk_tier 与项目补充只能调高。high = 每张完整独立审计; 改动全部落在 docs / tests / page 且没有下列特征 = low; 其余与判不出的 = 中档。式样都是正则, 不分大小写; 路径对整条相对路径匹配, 内容对增删的行匹配; device_file 对改到的代码文件全文匹配(直接和设备通信的文件, 改哪一行都算设备控制)。",
         "always_audited_repo_files": [
           "tools/aipos_cli/aipos_cli.py",
           "tools/aipos_cli/risk_tier.py"
@@ -12621,11 +12621,12 @@
         "high_content": {
           "data": "\\b(insert\\s+into|delete\\s+from|update\\s+[\\w.`\\\"]+\\s+set|merge\\s+into|truncate\\s+table|(drop|alter|create)\\s+(table|column|index|database|view|trigger|unique))\\b|@(Insert|Update|Delete)\\b|</?(insert|update|delete)\\b",
           "permission": "@(Requires\\w+|PreAuthorize|PostAuthorize|Secured|RolesAllowed)|shiro|\\bhas(Any)?(Permissions?|Roles?)\\b|permission|authori[sz]er\\b|\\bauthori[sz]e\\w*\\s*\\(|access_?control|\\bcsrf\\b|\\bgrant\\w*\\s*\\(|\\brevoke\\b|\\bsudo\\b|\\bchmod\\b",
-          "credential": "passwo?r?d|\\bsecrets?\\b|secret_?key|api[-_]?key|access[-_]?key|private[-_]?key|credential|key_?store|signingConfig|keychain|access_?token|refresh_?token|auth_?token|bearer",
+          "sign_in": "passwo?r?d|\\bsecrets?\\b|secret_?key|api[-_]?key|access[-_]?key|private[-_]?key|credential|key_?store|signingConfig|keychain|access_?token|refresh_?token|auth_?token|bearer",
           "device": "\\bunlock|firmware_?(up|down|write|flash|image|package|file|bin)|flash_?firmware|\\bota\\b|\\brelays?\\b|actuator|set_?point|write_?(characteristic|register|coil)|open_?(gate|door|lock|valve)|(open|close|trip)_?breaker|breaker_?(open|close|control)|remote_?control|device_?(control|command)|send_?command",
           "production": "\\b(systemctl|kubectl|scp|rsync|docker\\s+(run|push|exec))\\b|\\bssh\\b|\\brm\\s+-rf\\b|\\bprod(uction)?[-_. /](host|server|db|database|env|deploy|profile|cluster|url|site)|spring\\.profiles",
           "audit": "\\baudit_?(log|record|trail|event)|\\baudit(or|s|ed|ing)?\\b|allow_?list|white_?list|deny_?list|black_?list|\\bguardrail"
         },
+        "device_file": "BluetoothGatt|CoreBluetooth|CBPeripheral|write_?characteristic|MqttClient|mqttv[35]|\\bpaho\\b|modbus|SerialPort|pyserial|\\bGPIO\\b|write_?(register|coil)",
         "docs": [
           "\\.(md|markdown|rst|adoc)$",
           "(^|/)docs?/.*\\.(txt|png|jpe?g|gif|webp|svg|pdf|drawio|puml)$",

@@ -441,9 +441,11 @@ _POST_MERGE_ROOTS: tuple[str, ...] = (
 # 实现; finalize 合并后本进程只调这三个(标准库 + 已预载的 record_writer / workspace_config / git_exclude), 不展开其懒导入(展开 = loop 全链)
 # AIPOS-F167 件②: deploy_runtime = 部署目录布局常量与产品仓推导唯一实现; advisor_updates 合并后只用其布局常量(标准库), 不展开其懒导入
 # (launch 入口懒导入整个 CLI)
+# AIPOS-F336: auto_check = 合并后本进程只问「这张卡是不是按自动检查合入」(record_writer / 已预载的 next_resolver), 不跑检查、不派审; risk_tier 只取其双语文案
+# (i18n / schema_loader 已预载), 不展开其判档命令入口(懒导入整个 CLI)
 _POST_MERGE_NO_DESCEND = frozenset({"tools.aipos_cli.next_resolver", "tools.aipos_cli.governance_commit",
                                    "tools.aipos_cli.two_phase_shell_factory", "tools.aipos_cli.loop_run_record",
-                                   "tools.aipos_cli.deploy_runtime"})
+                                   "tools.aipos_cli.deploy_runtime", "tools.aipos_cli.auto_check", "tools.aipos_cli.risk_tier"})
 
 
 def _is_product_module(name: str) -> bool:

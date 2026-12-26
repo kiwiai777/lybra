@@ -182,7 +182,8 @@ def _executor_work(rig: SimpleNamespace, task_id: str = TASK) -> None:
     code_repo, worktree = nr.card_worktree_location(rig.gov, task_id)
     assert worktree.is_dir(), f"门认领应已建卡工作树 {worktree}"
     _write(worktree / "tests" / f"test_{task_id.lower().replace('-', '_')}.py", "def test_ok():\n    assert True\n")
-    _git(worktree, "add", "-A", "tests")
+    _write(worktree / "tools" / "aipos_cli" / f"{task_id.lower().replace('-', '_')}.py", "VALUE = 1\n")  # AIPOS-F336: 只改测试的卡不再派审, 夹具卡改到代码
+    _git(worktree, "add", "-A", "tests", "tools")
     _git(worktree, "commit", "-q", "-m", f"{task_id}: work")
     sha, tree = _git(worktree, "rev-parse", "HEAD"), _git(worktree, "rev-parse", "HEAD^{tree}")
     ret = rig.gov / "task_cards" / task_id / "RETURN.md"

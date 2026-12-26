@@ -531,6 +531,7 @@ TESTS = "def test_a():\n    assert f() == 1\n\n\ndef test_b():\n    assert f() =
     ({"src/A.java": "class A { int x = 2; }\n"}, MID),
     ({"docs/a.md": "b\n", "src/A.java": "class A { int x = 2; }\n"}, MID),                             # 混合 = 取高
     ({"deploy/release.sh": "echo go\n"}, HIGH),
+    ({"src/Session.java": "import android.bluetooth.BluetoothGatt;\nclass Session { int wait = 3; }\n"}, HIGH),             # 和设备通信的文件
     ({"src/A.java": "class A { void f() { jdbc.update(\"DELETE FROM meter\"); } }\n"}, HIGH),
 ])
 def test_tier_follows_the_actual_change(repo, files, tier):
