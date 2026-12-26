@@ -68,6 +68,8 @@ tools/aipos_cli/validation_root.py 直接 import 本模块的同名函数(声明
   scratch-scan | scratch-inspect | scratch-usage | scratch-delete --expect-fingerprint <hfp1:…>
       scan / inspect / usage(AIPOS-F332: 只问哪些进程在用给定目录)只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
       看见的条目; 任何不符 = 跳过。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
+  scratch-manifest | scratch-pack | scratch-restore --expect-fingerprint <hfp1:…>
+      AIPOS-F339 归档与恢复: manifest / pack 只读(逐项清单 / 分段打包, 可从任一段接着打); restore 只写进空目录, 复核一致才改名到位。
 
 判定(全部 fail-closed):
   1. 本机指纹 = --expect-fingerprint, 否则 HOST_FINGERPRINT_MISMATCH(跨机调用核对);
@@ -89,6 +91,7 @@ import argparse
 import calendar
 import errno
 import fnmatch
+import gzip
 import hashlib
 import json
 import os
@@ -96,13 +99,16 @@ import platform
 import plistlib
 import posixpath
 import re
+import shutil
 import signal
 import socket
 import stat
 import subprocess
 import sys
+import tarfile
 import time
 import unicodedata
+import zlib
 from typing import Any
 
 FINGERPRINT_SCHEME = "hfp1"
@@ -1900,9 +1906,561 @@ def scratch_delete(spec: dict[str, Any], emit: Any) -> int:
     """逐项执行删除计划, 每项完成即 emit(结果)(emit 抛或返回 False = 立即停, 后面的不删)。返回处理项数。"""
     deadline = time.monotonic() + float(spec["seconds"])
     for count, want in enumerate(spec["items"], start=1):
-        if emit(scratch_delete_one(want, deadline)) is False:
+        one = scratch_reclaim_one if want.get("rows") is not None else scratch_delete_one  # AIPOS-F339: 已归档的按归档清单逐文件删
+        if emit(one(want, deadline)) is False:
             return count
     return len(spec["items"])
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F339: 归档 / 恢复 / 按归档清单回收(计划由治理根侧 scratch_archive 产出)。全部用标准库逐块读写, 不调 tar / stat / shasum / zstd:
+# 两端系统自带命令的差异(GNU 与 BSD)与是否装了 zstd 都不影响结果。归档 = 分段 gzip 的标准 tar(稀疏文件用 GNU 稀疏格式 1.0), 可用系统 tar 解开。
+# ---------------------------------------------------------------------------
+
+_ARCHIVE_READ = 1 << 20
+_ARCHIVE_BLOCK = 4096
+_ZEROS = bytes(_ARCHIVE_READ)
+_KEPT_SHOWN = 20
+_DIR_FLAGS = 0o700
+
+
+class ArchiveFault(Exception):
+    """归档 / 恢复 / 核对停下的原因; code ∈ verbs.schema lybra_project_scratch.texts.*.archive.faults。"""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code, self.detail = code, detail.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def archive_fault(exc: BaseException) -> ArchiveFault:
+    """读写中的错误归成一个停下原因。"""
+    if isinstance(exc, ArchiveFault):
+        return exc
+    if isinstance(exc, ScratchTimeUp):
+        return ArchiveFault("time_limit")
+    if isinstance(exc, (ScratchChanged, FileNotFoundError)):
+        return ArchiveFault("source_changed", str(exc))
+    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return ArchiveFault("no_space", str(exc))
+    return ArchiveFault("io_error", f"{type(exc).__name__}: {exc}")
+
+
+ARCHIVE_ERRORS = (ArchiveFault, ScratchTimeUp, ScratchChanged, OSError, UnicodeError, RecursionError)
+
+
+def _open_target(spec: dict[str, Any]) -> int:
+    """spec = {root, real, dev, ino, rel}: 核对根还是同一个, 再逐级不跟符号链接打开目标目录。"""
+    root, rel = str(spec["root"]), str(spec["rel"])
+    if not rel or canonical_problem(root) or canonical_problem(f"{root}/{rel}"):
+        raise ArchiveFault("path_refused", f"{root}/{rel}")
+    real = os.path.realpath(root)
+    base = open_dir_chain(real)
+    try:
+        st = os.fstat(base)
+        if real != spec["real"] or (st.st_dev, st.st_ino) != (spec["dev"], spec["ino"]):
+            raise ArchiveFault("root_changed", root)
+        return open_dir_chain(rel, base)
+    except OSError as exc:
+        raise ArchiveFault("target_missing" if isinstance(exc, FileNotFoundError) else "path_refused", f"{root}/{rel}") from exc
+    finally:
+        os.close(base)
+
+
+def _data_runs(chunk: bytes, pos: int) -> Any:
+    """chunk(在文件里起于 pos)中有内容的各段 (偏移, 字节); 整块为零的 4 KiB 跳过(稀疏文件的空洞, 打包与恢复都不写出)。"""
+    size = len(chunk)
+    if chunk == (_ZEROS if size == _ARCHIVE_READ else _ZEROS[:size]):
+        return
+    start = -1
+    for at in range(0, size, _ARCHIVE_BLOCK):
+        block = chunk[at:at + _ARCHIVE_BLOCK]
+        if block == _ZEROS[:len(block)]:
+            if start >= 0:
+                yield pos + start, chunk[start:at]
+            start = -1
+        elif start < 0:
+            start = at
+    if start >= 0:
+        yield pos + start, chunk[start:]
+
+
+class _Manifest:
+    """一个目录的逐项清单(只读, 全程基于目录描述符, 不跟符号链接)。"""
+
+    def __init__(self, dev: int, spec: dict[str, Any]) -> None:
+        self.dev, self.uid = dev, os.getuid()
+        self.hash = bool(spec.get("hash"))
+        self.deadline = time.monotonic() + float(spec["seconds"])
+        self.known = {row["path"]: row for row in spec.get("known") or []}
+        self.links: dict[tuple[int, int], dict[str, Any]] = {}
+        self.faults: list[list[str]] = []
+        self.skipped: list[str] = []
+        self.git: list[str] = []
+
+    def row(self, st: os.stat_result, path: str, kind: str) -> dict[str, Any]:
+        if time.monotonic() > self.deadline:
+            raise ScratchTimeUp()
+        return {"path": path, "type": kind, "mode": 0o777 if kind == "link" else stat.S_IMODE(st.st_mode), "size": st.st_size if kind == "file" else 0,
+                "mtime_ns": st.st_mtime_ns, "node": [st.st_dev, st.st_ino, st.st_ctime_ns, st.st_nlink if kind == "file" else 1],
+                "blocks": getattr(st, "st_blocks", 0) * 512}
+
+    def walk(self, fd: int, path: str) -> Any:
+        yield self.row(os.fstat(fd), path, "dir")
+        names = sorted(os.listdir(fd))
+        if ".git" in names or {"HEAD", "objects", "refs"} <= set(names):
+            self.git.append(path)
+        for name in names:
+            child = f"{path}/{name}" if path else name
+            try:
+                name.encode("utf-8")
+                st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if st.st_dev != self.dev or st.st_uid != self.uid:
+                    self.faults.append(["mount" if st.st_dev != self.dev else "foreign_owner", child])
+                elif stat.S_ISDIR(st.st_mode):
+                    inner = _open_dir(name, dir_fd=fd)
+                    try:
+                        yield from self.walk(inner, child)
+                    finally:
+                        os.close(inner)
+                elif stat.S_ISLNK(st.st_mode):
+                    link = os.readlink(name, dir_fd=fd)
+                    link.encode("utf-8")
+                    yield {**self.row(st, child, "link"), "link": link}
+                elif stat.S_ISREG(st.st_mode):
+                    yield self.file(fd, name, st, child)
+                else:
+                    self.skipped.append(child)
+            except (UnicodeError, PermissionError):
+                self.faults.append(["unreadable", child.encode("utf-8", "backslashreplace").decode("utf-8")])
+
+    def file(self, fd: int, name: str, st: os.stat_result, path: str) -> dict[str, Any]:
+        row = self.row(st, path, "file")
+        first = self.links.setdefault((st.st_dev, st.st_ino), row) if st.st_nlink > 1 else row
+        if first is not row:
+            row["hardlink_to"] = first["path"]
+        if not self.hash:
+            if not os.access(name, os.R_OK, dir_fd=fd):
+                raise PermissionError(errno.EACCES, "not readable")
+            return row
+        old = self.known.get(path)
+        if first is not row:
+            row.update(sha256=first["sha256"], extents=[])
+        elif old and "sha256" in old and all(old[k] == row[k] for k in ("node", "size", "mtime_ns")):  # 上次中断前已算过, 之后没动过
+            row.update(sha256=old["sha256"], extents=old["extents"])
+        else:
+            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+            try:
+                _same_file(handle, row)
+                digest, extents, pos = hashlib.sha256(), [], 0
+                while True:
+                    chunk = os.read(handle, _ARCHIVE_READ)
+                    if not chunk:
+                        break
+                    if time.monotonic() > self.deadline:
+                        raise ScratchTimeUp()
+                    digest.update(chunk)
+                    for at, data in _data_runs(chunk, pos):
+                        if extents and sum(extents[-1]) == at:
+                            extents[-1][1] += len(data)
+                        else:
+                            extents.append([at, len(data)])
+                    pos += len(chunk)
+                _same_file(handle, row)
+                if pos != row["size"]:
+                    raise ScratchChanged(path)
+            finally:
+                os.close(handle)
+            row.update(sha256=digest.hexdigest(), extents=extents)
+        return row
+
+
+def _same_file(handle: int, row: dict[str, Any]) -> None:
+    st = os.fstat(handle)
+    if [st.st_dev, st.st_ino, st.st_ctime_ns, st.st_nlink] != row["node"] or (st.st_size, st.st_mtime_ns) != (row["size"], row["mtime_ns"]):
+        raise ScratchChanged(row["path"])
+
+
+def scratch_manifest(spec: dict[str, Any], _payload: Any = None) -> Any:
+    """只读: 逐项列出一个目录。spec = {root, real, dev, ino, rel, seconds, hash, known, context}。
+    逐行 {path("" = 目录本身), type: dir | file | link, mode, size, mtime_ns, node, blocks[, link][, hardlink_to][, sha256, extents]};
+    末行 {summary: {faults: [[原因, 路径]], skipped: [套接字 / 管道 / 设备, 不归档], git, pids, processes_visible}}(后三项只在 context 时查)。"""
+    fd = _open_target(spec)
+    try:
+        listing = _Manifest(os.fstat(fd).st_dev, spec)
+        for row in listing.walk(fd, ""):
+            yield row, b""
+    finally:
+        os.close(fd)
+    summary: dict[str, Any] = {"faults": listing.faults, "skipped": listing.skipped, "git": None, "pids": [], "processes_visible": True}
+    if spec.get("context"):
+        target = f"{spec['real']}/{spec['rel']}"
+        summary["faults"] += [["mount", m] for m in _mount_points() if is_within(m, target)]
+        for repo in listing.git:
+            summary["git"] = summary["git"] or git_protection(target, os.path.join(target, repo) if repo else target, listing.deadline)
+        used = scratch_usage({"roots": [spec["root"]], "paths": [f"{spec['root']}/{spec['rel']}"], "seconds": max(1.0, listing.deadline - time.monotonic())})
+        summary.update(processes_visible=used["processes_visible"], pids=next(iter(used["pids"].values())))
+    yield {"summary": summary}, b""
+
+
+def _tar_header(row: dict[str, Any]) -> bytes:
+    """一项的 tar 头(稀疏文件连同空洞表)。只由清单决定, 与主机、时刻无关: 断线后能从任一段接着打。"""
+    info = tarfile.TarInfo(row["path"] or ".")
+    info.mode, info.mtime = row["mode"], row["mtime_ns"] // 10**9
+    if row["mtime_ns"] % 10**9:
+        info.pax_headers["mtime"] = f"{row['mtime_ns'] // 10**9}.{row['mtime_ns'] % 10**9:09d}"
+    table = b""
+    if row["type"] == "dir":
+        info.type = tarfile.DIRTYPE
+    elif row["type"] == "link":
+        info.type, info.linkname = tarfile.SYMTYPE, row["link"]
+    elif row.get("hardlink_to"):
+        info.type, info.linkname = tarfile.LNKTYPE, row["hardlink_to"]
+    else:
+        info.size = sum(size for _at, size in row["extents"])
+        if info.size != row["size"]:
+            runs = row["extents"] + ([] if row["extents"] and sum(row["extents"][-1]) == row["size"] else [[row["size"], 0]])
+            table = "".join(f"{n}\n" for n in [len(runs), *(n for run in runs for n in run)]).encode("ascii")
+            table += bytes(-len(table) % tarfile.BLOCKSIZE)
+            info.pax_headers.update({"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.name": row["path"], "GNU.sparse.realsize": str(row["size"])})
+            info.name, info.size = "GNUSparseFile.0", info.size + len(table)
+    return info.tobuf(tarfile.PAX_FORMAT, "utf-8", "surrogateescape") + table
+
+
+def _tar_pieces(base_fd: int, rows: list[dict[str, Any]], skip: int) -> Any:
+    """整个 tar 字节流里 skip 之后的部分, 逐块给出。"""
+    pos = 0
+    for row in rows:
+        head = _tar_header(row)
+        if pos + len(head) > skip:
+            yield head[max(0, skip - pos):]
+        pos += len(head)
+        size = sum(n for _at, n in row.get("extents") or [])
+        if not size:
+            continue
+        pad = -size % tarfile.BLOCKSIZE
+        if pos + size + pad > skip:
+            yield from _file_pieces(base_fd, row, max(0, skip - pos), pad)
+        pos += size + pad
+    yield bytes(2 * tarfile.BLOCKSIZE)[max(0, skip - pos):]
+
+
+def _file_pieces(base_fd: int, row: dict[str, Any], skip: int, pad: int) -> Any:
+    parent, name = posixpath.split(row["path"])
+    folder = open_dir_chain(parent, base_fd)
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
+    finally:
+        os.close(folder)
+    try:
+        _same_file(handle, row)
+        for at, size in row["extents"]:
+            done = min(skip, size)
+            skip -= done
+            while done < size:
+                piece = os.pread(handle, min(_ARCHIVE_READ, size - done), at + done)
+                if not piece:
+                    raise ScratchChanged(row["path"])
+                yield piece
+                done += len(piece)
+        _same_file(handle, row)
+    finally:
+        os.close(handle)
+    yield bytes(pad)[skip:]
+
+
+def scratch_pack(spec: dict[str, Any], _payload: Any = None) -> Any:
+    """按清单打包, 从第 segment 段起逐段给出({segment, bytes, sha256}, gzip 字节); 每段是独立的 gzip 成员, 依次相接即一个完整的 .tar.gz。
+    spec = {root, real, dev, ino, rel, rows, segment, segment_bytes, seconds}; 末行 {segments: 总段数}。源文件与清单不符 = 停。"""
+    deadline = time.monotonic() + float(spec["seconds"])
+    index, size = int(spec["segment"]), int(spec["segment_bytes"])
+
+    def packed(data: bytes) -> Any:
+        blob = gzip.compress(data, 1, mtime=0)
+        return {"segment": index, "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()}, blob
+
+    fd = _open_target(spec)
+    try:
+        held = bytearray()
+        for piece in _tar_pieces(fd, spec["rows"], index * size):
+            held += piece
+            while len(held) >= size:
+                if time.monotonic() > deadline:
+                    raise ScratchTimeUp()
+                yield packed(bytes(held[:size]))
+                del held[:size]
+                index += 1
+        if held:
+            yield packed(bytes(held))
+            index += 1
+    finally:
+        os.close(fd)
+    yield {"segments": index}, b""
+
+
+def read_archive(stream: Any, rows: list[dict[str, Any]], sink: Any = None, deadline: float | None = None) -> None:
+    """完整读一遍归档, 与清单逐项核对(顺序 / 路径 / 类型 / 权限 / 链接 / 大小 / SHA-256); 多一项少一项或任何不符 = ArchiveFault。
+    sink = 边核对边写出(恢复)。大文件逐块读。"""
+    expected = iter(rows)
+    try:
+        with gzip.GzipFile(fileobj=stream, mode="rb") as raw:
+            with tarfile.open(fileobj=raw, mode="r:", encoding="utf-8", errors="surrogateescape") as tar:
+                while True:
+                    info = tar.next()
+                    if info is None:
+                        break
+                    tar.members.clear()
+                    _check_member(tar, info, next(expected, None), sink, deadline)
+            while raw.read(_ARCHIVE_READ):
+                continue
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as exc:
+        raise ArchiveFault("archive_damaged", f"{type(exc).__name__}: {exc}") from exc
+    left = next(expected, None)
+    if left is not None:
+        raise ArchiveFault("archive_damaged", left["path"])
+
+
+def _check_member(tar: Any, info: Any, row: dict[str, Any] | None, sink: Any, deadline: float | None) -> None:
+    kind = ("dir" if info.isdir() else "link" if info.issym() else "file" if info.isreg() or info.islnk() else "other")
+    link = info.linkname if info.issym() or info.islnk() else ""
+    if (row is None or (info.name, kind, info.mode, link) != (row["path"] or ".", row["type"], row["mode"], row.get("link") or row.get("hardlink_to") or "")
+            or (info.isreg() and info.size != row["size"])):
+        raise ArchiveFault("archive_damaged", info.name)
+    if not info.isreg():
+        if sink:
+            sink.entry(row)
+        return
+    digest, pos = hashlib.sha256(), 0
+    source = tar.extractfile(info)
+    out = sink.open(row) if sink else -1
+    try:
+        while True:
+            chunk = source.read(_ARCHIVE_READ)
+            if not chunk:
+                break
+            if deadline is not None and time.monotonic() > deadline:
+                raise ScratchTimeUp()
+            digest.update(chunk)
+            for at, data in _data_runs(chunk, pos) if sink else ():
+                while data:
+                    written = os.pwrite(out, data, at)
+                    data, at = data[written:], at + written
+            pos += len(chunk)
+        if pos != row["size"] or digest.hexdigest() != row["sha256"]:
+            raise ArchiveFault("archive_damaged", row["path"])
+        if sink:
+            sink.close(out, row)
+    finally:
+        if out >= 0:
+            os.close(out)
+
+
+class _Restorer:
+    """往一个刚建的空目录里写出归档内容。符号链接最后建, 目录权限最后设: 写文件时路径上没有链接。"""
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.dirs: list[dict[str, Any]] = []
+        self.links: list[dict[str, Any]] = []
+
+    def path(self, rel: str) -> str:
+        if rel and (rel.startswith("/") or any(p in ("", ".", "..") for p in rel.split("/"))):
+            raise ArchiveFault("path_refused", rel)
+        return f"{self.base}/{rel}" if rel else self.base
+
+    def entry(self, row: dict[str, Any]) -> None:
+        target = self.path(row["path"])
+        if row["type"] == "dir":
+            self.dirs.append(row)
+            if row["path"]:
+                os.mkdir(target, _DIR_FLAGS)
+        elif row["type"] == "link":
+            self.links.append(row)
+        else:
+            os.link(self.path(row["hardlink_to"]), target)
+
+    def open(self, row: dict[str, Any]) -> int:
+        return os.open(self.path(row["path"]), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+
+    def close(self, handle: int, row: dict[str, Any]) -> None:
+        os.ftruncate(handle, row["size"])
+        os.fchmod(handle, row["mode"])
+        os.utime(handle, ns=(row["mtime_ns"], row["mtime_ns"]))
+
+    def finish(self) -> None:
+        for row in self.links:
+            os.symlink(row["link"], self.path(row["path"]))
+        for row in reversed(self.dirs):
+            os.utime(self.path(row["path"]), ns=(row["mtime_ns"], row["mtime_ns"]))
+            os.chmod(self.path(row["path"]), row["mode"])
+
+
+def remove_own_tree(path: str) -> None:
+    """删掉归档 / 恢复自己建的临时目录(先补回目录写权限; 不跟符号链接)。不用于源目录。"""
+    if not os.path.lexists(path):
+        return
+    os.chmod(path, _DIR_FLAGS)
+    for base, names, _files in os.walk(path):
+        for name in names:
+            if not os.path.islink(os.path.join(base, name)):
+                os.chmod(os.path.join(base, name), _DIR_FLAGS)
+    shutil.rmtree(path)
+
+
+def manifest_diff(want: list[dict[str, Any]], have: list[dict[str, Any]], *, restored: bool = False) -> dict[str, list[str]]:
+    """两份清单逐项比对 → {changed, missing, extra}(路径)。文件: 大小 / SHA-256 / 权限 / 修改时刻; 链接: 目标; 目录: 仍是目录。
+    restored = 与恢复出来的副本比: 目录另比权限, 时刻容 1 微秒(有的文件系统只存到微秒)。"""
+    found = {row["path"]: row for row in have}
+    changed, missing = [], []
+    for row in want:
+        got = found.pop(row["path"], None)
+        if got is None:
+            missing.append(row["path"])
+            continue
+        same = got["type"] == row["type"] and got.get("link") == row.get("link")
+        if same and row["type"] == "file":
+            same = (got["size"], got["sha256"], got["mode"]) == (row["size"], row["sha256"], row["mode"])
+            same = same and abs(got["mtime_ns"] - row["mtime_ns"]) < (1000 if restored else 1)
+        elif same and restored and row["type"] == "dir":
+            same = got["mode"] == row["mode"]
+        if not same:
+            changed.append(row["path"])
+    return {"changed": changed, "missing": missing, "extra": list(found)}
+
+
+def scratch_restore(spec: dict[str, Any], payload: Any = None) -> Any:
+    """恢复到一个不存在或为空的目录: 先写到同级临时目录, 逐项复核一致后一次改名到位; 已有内容 = 拒, 不覆盖。
+    spec = {root, real, dev, ino, rel, rows, bytes, tag, seconds, check_only}; payload = 归档字节流。末行 {restored: 项数, blocks: 实际占用}。"""
+    parent, name = posixpath.split(str(spec["rel"]))
+    deadline = time.monotonic() + float(spec["seconds"])
+    if not name or canonical_problem(f"{spec['root']}/{spec['rel']}"):
+        raise ArchiveFault("path_refused", f"{spec['root']}/{spec['rel']}")
+    home = str(spec["real"])
+    if parent:
+        os.close(_open_target({**spec, "rel": parent}))
+        home = f"{home}/{parent}"
+    dest = f"{home}/{name}"
+    if os.path.lexists(dest) and (os.path.islink(dest) or not os.path.isdir(dest) or os.listdir(dest)):
+        raise ArchiveFault("restore_not_empty", dest)
+    space = os.statvfs(home)
+    if space.f_bavail * space.f_frsize < int(spec["bytes"]):
+        raise ArchiveFault("no_space", home)
+    if spec.get("check_only"):
+        yield {"ready": True}, b""
+        return
+    temp = f"{home}/.lybra-restore-{spec['tag']}"
+    remove_own_tree(temp)
+    os.mkdir(temp, _DIR_FLAGS)
+    try:
+        sink = _Restorer(temp)
+        read_archive(payload, spec["rows"], sink, deadline)
+        sink.finish()
+        st = os.stat(home)
+        have = [row for row, _ in scratch_manifest({"root": home, "real": home, "dev": st.st_dev, "ino": st.st_ino, "rel": posixpath.basename(temp),
+                                                    "hash": True, "seconds": max(1.0, deadline - time.monotonic())}) if "summary" not in row]
+        diff = manifest_diff(spec["rows"], have, restored=True)
+        wrong = [path for paths in diff.values() for path in paths]
+        if wrong:
+            raise ArchiveFault("restore_mismatch", ", ".join(p or "." for p in wrong[:5]))
+        try:
+            os.rename(temp, dest)
+        except OSError as exc:
+            raise ArchiveFault("restore_not_empty", dest) from exc
+    except BaseException:
+        remove_own_tree(temp)
+        raise
+    yield {"restored": len(have), "blocks": sum(row["blocks"] for row in have if not row.get("hardlink_to"))}, b""
+
+
+ARCHIVE_OPS = {"manifest": scratch_manifest, "pack": scratch_pack, "restore": scratch_restore}
+
+
+def scratch_reclaim_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
+    """按归档清单逐文件删(rows = 刚核对过与归档一致的现状行); 目录只在空了以后 rmdir, 清单之外的一律不碰并报出来。
+    返回形同 scratch_delete_one。任何一项与刚才核对的不一样 = 立即停。"""
+    out: dict[str, Any] = {"root": want["root"], "rel": want["rel"], "result": "skipped", "reason": "", "detail": "", "bytes": 0, "files": 0}
+    target = f"{want['real']}/{want['rel']}"
+    listed = {row["path"] for row in want["rows"]}
+    try:
+        base = _open_target(want)
+    except ArchiveFault as exc:
+        return {**out, "reason": "gone" if exc.code == "target_missing" else exc.code, "detail": exc.detail}
+    stop = ("", "")
+    try:
+        used = scratch_usage({"roots": [want["root"]], "paths": [f"{want['root']}/{want['rel']}"], "seconds": 60})
+        pids = next(iter(used["pids"].values()))
+        if pids or not used["processes_visible"]:
+            return {**out, "reason": "in_use" if pids else "in_use_unknown", "detail": ", ".join(map(str, pids))}
+        if any(is_within(m, target) for m in _mount_points()):
+            return {**out, "reason": "mount"}
+        try:
+            for row in (r for r in want["rows"] if r["type"] != "dir"):
+                if time.monotonic() > deadline:
+                    stop = ("time_limit", "")
+                    break
+                if not _unlink_listed(base, row, out):
+                    stop = ("changed", row["path"])
+                    break
+            for row in reversed([r for r in want["rows"] if r["type"] == "dir"]) if not stop[0] else ():
+                _rmdir_listed(want, base, row["path"])
+        except OSError as exc:
+            stop = ("delete_stopped", f"{type(exc).__name__}: {exc}")
+    finally:
+        os.close(base)
+    extra, left = [], []  # 删后复核: 重新看一遍盘上还剩什么
+    for folder, names, files in os.walk(target):
+        rel = os.path.relpath(folder, target)
+        for name in files + names:
+            path = name if rel == "." else f"{rel}/{name}"
+            if path not in listed:
+                extra.append(path)
+            elif name in files or os.path.islink(os.path.join(folder, name)):
+                left.append(path)
+    if left and not stop[0]:
+        stop = ("delete_stopped", left[0])
+    kept = ", ".join(extra[:_KEPT_SHOWN]) + (f" (+{len(extra) - _KEPT_SHOWN})" if len(extra) > _KEPT_SHOWN else "")
+    result = ("partial" if out["files"] else "skipped") if stop[0] else "kept_files" if os.path.lexists(target) else "deleted"
+    return {**out, "result": result, "reason": stop[0], "detail": (stop[1] or kept).encode("utf-8", "backslashreplace").decode("utf-8")}
+
+
+def _rmdir_listed(want: dict[str, Any], base: int, path: str) -> None:
+    """目录只在空了以后删; 里面还有清单之外的东西 = 留着(删后复核会报出来)。"""
+    parent, name = posixpath.split(path or str(want["rel"]))
+    folder = -1
+    try:
+        folder = open_dir_chain(parent, base) if path else open_dir_chain(f"{want['real']}/{parent}")
+        mode = stat.S_IMODE(os.fstat(folder).st_mode)
+        if path and mode & _DIR_FLAGS != _DIR_FLAGS:
+            os.fchmod(folder, mode | _DIR_FLAGS)
+        os.rmdir(name, dir_fd=folder)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+            raise
+    finally:
+        if folder >= 0:
+            os.close(folder)
+
+
+def _unlink_listed(base: int, row: dict[str, Any], out: dict[str, Any]) -> bool:
+    """删清单里的一个文件: 从目标目录起逐级不跟链接打开, 删前再认一次身份。已不在 = 当作已删; 不一样 = False。"""
+    parent, name = posixpath.split(row["path"])
+    folder = open_dir_chain(parent, base)
+    try:
+        st = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        dev, ino, ctime, nlink = row["node"]
+        same = (st.st_dev, st.st_ino, st.st_mtime_ns) == (dev, ino, row["mtime_ns"]) and (nlink > 1 or st.st_ctime_ns == ctime)
+        if not same or stat.S_ISLNK(st.st_mode) != (row["type"] == "link") or (row["type"] == "file" and st.st_size != row["size"]):
+            return False
+        mode = stat.S_IMODE(os.fstat(folder).st_mode)
+        if mode & _DIR_FLAGS != _DIR_FLAGS:
+            os.fchmod(folder, mode | _DIR_FLAGS)
+        os.unlink(name, dir_fd=folder)
+        out["files"] += 1
+        out["bytes"] += st.st_blocks * 512 if st.st_nlink == 1 else 0
+    except FileNotFoundError:
+        return True
+    finally:
+        os.close(folder)
+    return True
 
 
 def _scratch_cli(args: argparse.Namespace) -> int:
@@ -1921,7 +2479,18 @@ def _scratch_cli(args: argparse.Namespace) -> int:
         emit(row)
         return sys.stdin.buffer.readline().strip() == b"next"
 
-    if args.command == "scratch-delete":
+    stream = ARCHIVE_OPS.get(args.command[len("scratch-"):])
+    if stream:  # AIPOS-F339: 行后可带 row["bytes"] 个原始字节; 停下 = 末行 {"fault": 原因, "detail"}
+        try:
+            for row, blob in stream(spec, sys.stdin.buffer):
+                sys.stdout.buffer.write(json.dumps(row).encode("ascii") + b"\n" + blob)
+                sys.stdout.buffer.flush()
+        except ARCHIVE_ERRORS as exc:
+            fault = archive_fault(exc)
+            emit({"fault": fault.code, "detail": fault.detail})
+            return EXIT_DENY
+        count = 1
+    elif args.command == "scratch-delete":
         count = scratch_delete(spec, emit_and_wait)
     else:
         emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage}[args.command](spec))
@@ -2021,7 +2590,10 @@ def _parser() -> argparse.ArgumentParser:
     for name, text in (("scratch-scan", "AIPOS-F331: list temporary directories under declared roots (read-only)"),
                        ("scratch-inspect", "AIPOS-F331: look up referenced files and git state inside listed items (read-only)"),
                        ("scratch-usage", "AIPOS-F332: tell which processes use the given directories, without walking them (read-only)"),
-                       ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items")):
+                       ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items"),
+                       ("scratch-manifest", "AIPOS-F339: list one directory entry by entry, optionally with SHA-256 (read-only)"),
+                       ("scratch-pack", "AIPOS-F339: stream one directory as gzip segments of a tar archive (read-only)"),
+                       ("scratch-restore", "AIPOS-F339: restore an archive read from stdin into an empty directory")):
         scratch = sub.add_parser(name, help=text + "; the plan is JSON on stdin, sent by the product")
         scratch.add_argument("--expect-fingerprint", required=True)
     return parser
@@ -2137,7 +2709,7 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"ERROR [HOST_IO_FAILED] {type(exc).__name__}: {exc}", file=sys.stderr)
             return EXIT_ERROR
-    if args.command in ("scratch-scan", "scratch-inspect", "scratch-usage", "scratch-delete"):  # AIPOS-F331
+    if args.command.startswith("scratch-"):  # AIPOS-F331 / F339
         problem = _own_fingerprint_problem(args.expect_fingerprint)
         if problem:
             print(f"DENY {problem}")

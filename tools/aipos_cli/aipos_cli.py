@@ -2038,7 +2038,7 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
 
 
 def _project_where_cli(args: argparse.Namespace, home: Path | None) -> int:
-    """AIPOS-F334: `lybra project where` 薄壳(只读)。逻辑全在 file_layout。"""
+    """AIPOS-F334: `lybra project where` 薄壳(只读)。逻辑全在 file_layout; 归档过的旧路径 = scratch_archive(AIPOS-F339)。"""
     from tools.aipos_cli.file_layout import where_lines
     from tools.aipos_cli.verb_contract import declared_exit_codes
     from tools.schema_loader import SchemaLoadError
@@ -2049,6 +2049,10 @@ def _project_where_cli(args: argparse.Namespace, home: Path | None) -> int:
         return codes["refused"]
     try:
         view, lines = where_lines(target["project_root"], task_id=args.task_id, kind=args.kind, path=args.path)
+        if args.path:
+            from tools.aipos_cli.scratch_archive import with_archives
+
+            view, lines = with_archives(target["project_root"], args.path, view, lines)
     except (SchemaLoadError, OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return codes["refused"]
@@ -2057,7 +2061,7 @@ def _project_where_cli(args: argparse.Namespace, home: Path | None) -> int:
 
 
 def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
-    """AIPOS-F331: `lybra project scratch …` 薄壳。逻辑全在 scratch_lifecycle; 写 project.json 的四个动作经同一两阶段输出包装落账。"""
+    """AIPOS-F331: `lybra project scratch …` 薄壳。逻辑全在 scratch_lifecycle(归档与恢复 = scratch_archive); 写 project.json 的动作经同一两阶段输出包装落账。"""
     from tools.aipos_cli.scratch_lifecycle import run_scratch_cli
 
     target = _project_write_target(args, home, args.name)
@@ -2074,6 +2078,8 @@ def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
         return _project_json_two_phase_emit("scratch keep", target, outcome, actor=args.actor, **common)
     if args.scratch_command == "release":
         return _project_json_two_phase_emit("scratch release", target, outcome, actor=args.actor, **common)
+    if args.scratch_command == "set-archive-root":
+        return _project_json_two_phase_emit("scratch set-archive-root", target, outcome, actor=args.actor, **common)
     return _project_json_two_phase_emit("scratch set-retention", target, outcome, actor=args.actor, **common)
 
 
@@ -3722,8 +3728,26 @@ def build_parser() -> argparse.ArgumentParser:
                                                                             "required for items without a known owner")
     scratch_clean.add_argument("--owner-ref", default=None, help="Owner approval reference (single line, no credentials); required for items "
                                                                 "without a known owner")
+    scratch_clean.add_argument("--archive-id", default=None, help="AIPOS-F339: instead of listed items, reclaim the original of this verified and "
+                                                                  "pushed archive (own preview and digest; --owner-ref required)")
     scratch_clean.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
     scratch_clean.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the cleanup record")
+    scratch_archive = project_scratch_sub.add_parser(
+        "archive", help="AIPOS-F339: preview archiving one directory (or a part of it) to the declared archive root (default, writes nothing); "
+                        "--confirm <digest> transfers, restores a copy to verify it, and records it. The original is never touched")
+    _vr_common(scratch_archive)
+    scratch_archive.add_argument("--host", default=None, help=host_help)
+    scratch_archive.add_argument("--path", required=True, help="Directory to archive: a listed item or any directory inside one")
+    scratch_archive.add_argument("--owner-ref", default=None, help="Owner approval reference (single line, no credentials); needed for a digest")
+    scratch_archive.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
+    scratch_archive.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the archive record")
+    scratch_restore = project_scratch_sub.add_parser(
+        "restore", help="AIPOS-F339: preview restoring an archive into a missing or empty directory (default); --confirm <digest> does it")
+    _vr_common(scratch_restore)
+    scratch_restore.add_argument("--archive-id", required=True, help="Archive id (see `lybra project where --path <original path>`)")
+    scratch_restore.add_argument("--to", required=True, help="Missing or empty directory inside a declared root; nothing is overwritten")
+    scratch_restore.add_argument("--host", default=None, help=host_help)
+    scratch_restore.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same options")
     scratch_register = project_scratch_sub.add_parser("register", help="Register a hand-made temporary directory: what for, and until when")
     _vr_common(scratch_register)
     scratch_register.add_argument("--host", default=None, help=host_help)
@@ -3746,6 +3770,11 @@ def build_parser() -> argparse.ArgumentParser:
     _vr_common(scratch_retention)
     scratch_retention.add_argument("--days", type=int, required=True, help="Positive number of days")
     _project_json_two_phase_flags(scratch_retention, "scratch set-retention")
+    scratch_archive_root = project_scratch_sub.add_parser(
+        "set-archive-root", help="AIPOS-F339: declare where archives are kept (absolute directory on this host, outside every git repository and temporary root)")
+    _vr_common(scratch_archive_root)
+    scratch_archive_root.add_argument("--path", required=True, help="Absolute directory; created on first use, readable only by you")
+    _project_json_two_phase_flags(scratch_archive_root, "scratch set-archive-root")
     # AIPOS-F252 件①: 项目卡号形状声明(card_policy task_id_pattern; 唯一实现 card_policy_loader.apply_task_id_pattern / task_id_pattern_view)
     project_cp_parser = project_subparsers.add_parser(
         "card-policy",

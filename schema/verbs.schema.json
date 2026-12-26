@@ -46,6 +46,7 @@
         "scratch keep",
         "scratch release",
         "scratch set-retention",
+        "scratch set-archive-root",
         "release-target declare",
         "release-target revoke",
         "set-gate-profile",
@@ -8924,8 +8925,13 @@
           },
           "scratch_clean": {
             "cli": "lybra project scratch clean --confirm <摘要>",
-            "scope": "AIPOS-F331 件⑥: 本次清理的意图与结果记录(records scratch_cleanups/<主机>/, 两份)+ 他机清理时本次新留底的 helper 原文快照(validation_helper_root)",
+            "scope": "AIPOS-F331 件⑥: 本次清理的意图与结果记录(records scratch_cleanups/<主机>/, 两份)+ 他机清理时本次新留底的 helper 原文快照(validation_helper_root); AIPOS-F339: 归档后回收同此",
             "message_template": "chore(governance): 临时目录清理 {host}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project scratch clean --confirm"
+          },
+          "scratch_archive": {
+            "cli": "lybra project scratch archive --confirm <确认码>",
+            "scope": "AIPOS-F339: 本次归档记录(records scratch_archives/<主机>/, 一份)+ 他机归档时本次新留底的 helper 原文快照(validation_helper_root)",
+            "message_template": "chore(governance): 临时目录归档 {host}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project scratch archive --confirm"
           },
           "project_tidy_move": {
             "cli": "lybra project tidy move --confirm <摘要>",
@@ -8998,6 +9004,7 @@
               "scratch keep",
               "scratch release",
               "scratch set-retention",
+              "scratch set-archive-root",
               "release-target declare",
               "release-target revoke",
               "set-gate-profile",
@@ -9530,17 +9537,17 @@
       }
     },
     "lybra_project_scratch": {
-      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|register|keep|release|set-retention` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。结案 / 撤回 / 撤换后自动清理 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用)。缺省值 config.schema project_json.scratch。",
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。结案 / 撤回 / 撤换后自动清理 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用)。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
       "phase": "two_phase",
       "surface": [
         "cli"
       ],
       "cli_command": "lybra project scratch",
-      "single_implementation": "tools/aipos_cli/scratch_lifecycle.py(判定 assess; 删除 execute; 写 apply_scratch_change)",
+      "single_implementation": "tools/aipos_cli/scratch_lifecycle.py(判定 assess; 删除 execute; 写 apply_scratch_change; 归档 / 恢复 / 归档后回收 scratch_archive)",
       "exit_codes": {
         "ok": {
           "code": 0,
-          "meaning": "清单完整 / 预演完成 / 已按计划清理并落账"
+          "meaning": "清单完整 / 预演完成 / 已按计划清理、归档或恢复并落账"
         },
         "refused": {
           "code": 1,
@@ -9556,7 +9563,7 @@
         },
         "incomplete": {
           "code": 4,
-          "meaning": "清单不完整(不得用于删除)或清理中途停下(输出与记录写明停在哪)"
+          "meaning": "清单不完整(不得用于删除), 或清理 / 归档 / 恢复中途停下(输出写明停在哪, 重跑接着做)"
         }
       },
       "texts": {
@@ -9643,7 +9650,7 @@
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "已删除",
-            "kept_files": "已清理, 留下被引用的文件",
+            "kept_files": "已清理, 留下清单之外或被引用的文件",
             "skipped": "跳过",
             "partial": "只删了一部分",
             "not_started": "没有开始",
@@ -9671,9 +9678,105 @@
             "register": "登记 {path}: {why}, {until} 到期",
             "keep": "长期保留 {path}: {why}",
             "release": "取消登记 {path}",
-            "set_retention": "结案后保留天数改为 {days}"
+            "set_retention": "结案后保留天数改为 {days}",
+            "set_archive_root": "归档位置改为 {path}"
           },
-          "make_dir": "在 {host} 上建目录: mkdir -p {path}"
+          "make_dir": "在 {host} 上建目录: mkdir -p {path}",
+          "archive": {
+            "empty_dir": "<空目录>",
+            "refusals": {
+              "root_undeclared": "本项目还没有声明归档放在哪里; 先 `lybra project scratch set-archive-root --workspace-root {workspace} --path <归档目录> --confirm`",
+              "root_invalid": "声明的归档位置 {path} 不能用: {problem}",
+              "busy": "{path} 正有另一次归档、回收或恢复在进行; 等它结束再重跑",
+              "blocked": "条件不满足, 原件没有动: {why}",
+              "archive_unknown": "没有归档 {archive_id} 的记录; 用 `lybra project where --path <原路径>` 查归档号",
+              "archive_id_alone": "--archive-id 只能单独用, 不与 --path / --host 同时给",
+              "other_host": "主机 {host} 的指纹与归档时登记的不同, 不能确认是同一台机器",
+              "source_missing": "原件 {path} 已经不在了, 没有要回收的; 归档在 {archive}"
+            },
+            "root_problems": {
+              "symlink": "路径经过符号链接, 实际是 {real}",
+              "in_git": "在 git 仓 {repo} 里面; 归档不进 Git",
+              "overlaps": "与临时目录根 {root} 互相包含; 归档要放在外面",
+              "not_own_directory": "已有同名的东西, 但不是当前用户的目录"
+            },
+            "faults": {
+              "path_refused": "路径不合规或经过符号链接: {detail}",
+              "root_changed": "声明的根目录不是预演时那一个: {detail}",
+              "target_missing": "目录不在了: {detail}",
+              "source_changed": "原件在这期间有变化 {detail}; 重新预演",
+              "archive_damaged": "归档损坏或被改过: {detail}",
+              "restore_not_empty": "{detail} 已有内容; 只恢复到不存在或为空的目录",
+              "restore_mismatch": "恢复出来的与清单不一致: {detail}",
+              "no_space": "空间不够: {detail}",
+              "time_limit": "到时限了",
+              "connection": "与源机的连接断了或没有正常应答: {detail}",
+              "io_error": "读写出错: {detail}"
+            },
+            "stages": {
+              "manifest": "计算原件的校验值",
+              "transfer": "传输",
+              "verify": "恢复一份并核对",
+              "recheck": "再次确认原件没变",
+              "record": "写归档记录"
+            },
+            "mentions": {
+              "named": "未结案的卡 {task_id}({state})写明要用 {path}; 等它了结, 或在那张卡里改用别处",
+              "unclear": "未结案的卡 {task_id}({state})提到 {owner}, 但没写用它目录里的哪一部分; 在那张卡里写明所用子目录的完整路径, 或先了结那张卡",
+              "other_part": "未结案的卡 {task_id}({state})用的是同目录的其他部分, 不受影响"
+            },
+            "blocks": {
+              "space": "{path} 空间不够: 归档加恢复核对最多要 {need}, 现有 {free}",
+              "source_changed": "归档之后原件有 {count} 处变化: {names}; 要回收先重新归档一次",
+              "not_landed": "归档记录还没有提交并推送({reason}); 先补上: {command}",
+              "no_remote": "治理仓没有配置远端, 证明不了已推送"
+            },
+            "notes": {
+              "skipped": "套接字、管道或设备 {count} 个不归档, 回收时原地留下: {names}",
+              "sparse": "有 {count} 个稀疏文件, 只存有内容的部分, 恢复后占用不变大",
+              "documents": "治理仓有 {count} 份文字提到这一部分, 归档后仍可按旧路径查到: {names}",
+              "retention": "原卡 {task_id} 写到保留要求: 「{line}」"
+            },
+            "record": {
+              "source": "原位置: {host} 的 {path}",
+              "archive": "归档: {path}({size})",
+              "verified": "已实际恢复一份, {count} 项的大小、权限、链接与 SHA-256 全部一致",
+              "restore": "恢复: {command}",
+              "manual": "不用 lybra 也能恢复: {command}"
+            },
+            "plan_title": "归档预演(什么都没写): {host} 的 {path}",
+            "plan_size": "{files} 个文件, 内容大小 {logical}, 实际占用 {occupied}",
+            "plan_target": "归档位置: {path}(可用空间 {free})",
+            "plan_attributes": "保存内容、权限、修改时间和链接; 不保存扩展属性与访问控制列表",
+            "blocked_title": "{title}:",
+            "cannot_archive": "现在不能归档",
+            "cannot_reclaim": "现在不能回收",
+            "blocked_later": "可以归档; 以后回收原件前要先解决:",
+            "notes_title": "说明:",
+            "partial": "上次传了 {count} 段没有做完, 这次接着传",
+            "already": "这份内容已经归档({archive_id}, 记录 {record}); 再确认一次 = 重新核对归档并补落账",
+            "next_reclaim": "原件仍在。要回收, 先预演: {command}",
+            "plan_confirm": "确认归档(不动原件): {command}",
+            "needs_owner": "检查都通过。请 Owner 同意后加 --owner-ref <Owner依据> 再预演一次, 才给确认码",
+            "unreadable_plan": "没有查完, 什么都没动: {error}",
+            "damaged_aside": "原有归档核对不过, 已改名留在 {path}, 用原件重做: {error}",
+            "stopped": "归档停在「{stage}」: {error}。原件没有动; 处理后重跑同一条命令会接着做",
+            "done": "已归档 {archive_id}: {path}({size}); 已恢复一份核对, {count} 项全部一致",
+            "reclaim_title": "回收预演(没有删除任何东西): 按归档 {archive_id} 删除 {host} 的 {path}, 释放约 {size}",
+            "reclaim_reason": "已归档 {archive_id}",
+            "reclaim_confirm": "确认删除原件: {command}",
+            "reclaim_stopped": "没有回收, 原件没有动: {error}",
+            "already_gone": "其中 {count} 项原件已经不在",
+            "extra": "归档清单之外的 {count} 项会原地留下: {names}",
+            "restore_title": "恢复预演(什么都没写): 归档 {archive_id}(原 {source})→ {host} 的 {path}, 约 {size}",
+            "restore_confirm": "确认恢复: {command}",
+            "restore_stopped": "没有恢复, 目标目录没有动: {error}",
+            "restored": "已恢复 {count} 项到 {host} 的 {path}, 占用 {size}, 与归档清单逐项一致",
+            "where": "{host} 的 {path} 已于 {at} 归档({archive_id}, {state}): {archive}",
+            "where_gone": "原件已回收",
+            "where_present": "原件没有回收记录",
+            "where_restore": "恢复: {command}"
+          }
         },
         "en": {
           "refused": "Not done: {error}",
@@ -9758,7 +9861,7 @@
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "deleted",
-            "kept_files": "cleaned, referenced files kept",
+            "kept_files": "cleaned; files that are referenced or not on the list were kept",
             "skipped": "skipped",
             "partial": "partly deleted",
             "not_started": "not started",
@@ -9786,9 +9889,105 @@
             "register": "Register {path}: {why}, until {until}",
             "keep": "Keep {path} long-term: {why}",
             "release": "Remove the registration of {path}",
-            "set_retention": "Retention after closing set to {days} days"
+            "set_retention": "Retention after closing set to {days} days",
+            "set_archive_root": "Archive root set to {path}"
           },
-          "make_dir": "Create it on {host}: mkdir -p {path}"
+          "make_dir": "Create it on {host}: mkdir -p {path}",
+          "archive": {
+            "empty_dir": "<empty-directory>",
+            "refusals": {
+              "root_undeclared": "this project has not declared where archives are kept; first run `lybra project scratch set-archive-root --workspace-root {workspace} --path <directory> --confirm`",
+              "root_invalid": "the declared archive root {path} cannot be used: {problem}",
+              "busy": "another archive, reclaim or restore is running in {path}; run this again when it ends",
+              "blocked": "conditions not met, the original was not touched: {why}",
+              "archive_unknown": "there is no record of archive {archive_id}; find the id with `lybra project where --path <original path>`",
+              "archive_id_alone": "--archive-id cannot be combined with --path or --host",
+              "other_host": "the fingerprint of host {host} differs from the one recorded with the archive, so it may be another machine",
+              "source_missing": "the original {path} is already gone, nothing to reclaim; the archive is {archive}"
+            },
+            "root_problems": {
+              "symlink": "the path goes through a symbolic link, the real one is {real}",
+              "in_git": "inside the git repository {repo}; archives never go into Git",
+              "overlaps": "it contains or lies in the temporary root {root}; archives must be kept outside",
+              "not_own_directory": "something with this name exists that is not a directory of the current user"
+            },
+            "faults": {
+              "path_refused": "the path is not acceptable or goes through a symbolic link: {detail}",
+              "root_changed": "the declared root is not the one seen in the preview: {detail}",
+              "target_missing": "the directory is gone: {detail}",
+              "source_changed": "the original changed meanwhile {detail}; preview again",
+              "archive_damaged": "the archive is damaged or was altered: {detail}",
+              "restore_not_empty": "{detail} is not empty; restoring only goes into a missing or empty directory",
+              "restore_mismatch": "the restored copy differs from the manifest: {detail}",
+              "no_space": "not enough space: {detail}",
+              "time_limit": "the time limit was reached",
+              "connection": "the connection to the source host broke or gave no proper answer: {detail}",
+              "io_error": "read or write failed: {detail}"
+            },
+            "stages": {
+              "manifest": "computing checksums of the original",
+              "transfer": "transfer",
+              "verify": "restoring a copy to verify",
+              "recheck": "checking the original again",
+              "record": "writing the archive record"
+            },
+            "mentions": {
+              "named": "unfinished card {task_id} ({state}) says it uses {path}; wait until it is finished, or point that card elsewhere",
+              "unclear": "unfinished card {task_id} ({state}) mentions {owner} without saying which part of its directory it uses; write the full path of that part in the card, or finish the card first",
+              "other_part": "unfinished card {task_id} ({state}) uses another part of the same directory and is not affected"
+            },
+            "blocks": {
+              "space": "not enough space in {path}: the archive plus a verification copy may need {need}, {free} is free",
+              "source_changed": "{count} entries of the original changed after archiving: {names}; archive it again before reclaiming",
+              "not_landed": "the archive record is not committed and pushed yet ({reason}); do that first: {command}",
+              "no_remote": "the governance repository has no remote, so a push cannot be proven"
+            },
+            "notes": {
+              "skipped": "{count} sockets, pipes or devices are not archived and stay in place: {names}",
+              "sparse": "{count} sparse files are stored without their holes and restore to the same disk usage",
+              "documents": "{count} governance texts mention this part; the old path can still be looked up after archiving: {names}",
+              "retention": "the original card {task_id} states a retention requirement: \"{line}\""
+            },
+            "record": {
+              "source": "Original: {path} on {host}",
+              "archive": "Archive: {path} ({size})",
+              "verified": "A copy was restored and compared: size, permissions, links and SHA-256 of all {count} entries match",
+              "restore": "Restore: {command}",
+              "manual": "Restore without lybra: {command}"
+            },
+            "plan_title": "Archive preview (nothing written): {path} on {host}",
+            "plan_size": "{files} files, {logical} of content, {occupied} on disk",
+            "plan_target": "Archive location: {path} ({free} free)",
+            "plan_attributes": "Content, permissions, modification times and links are kept; extended attributes and access control lists are not",
+            "blocked_title": "{title}:",
+            "cannot_archive": "Cannot be archived now",
+            "cannot_reclaim": "Cannot be reclaimed now",
+            "blocked_later": "It can be archived; before the original can be reclaimed, resolve:",
+            "notes_title": "Notes:",
+            "partial": "{count} segments from an unfinished transfer are kept and will be continued",
+            "already": "This content is already archived ({archive_id}, record {record}); confirming again re-checks the archive and lands the record",
+            "next_reclaim": "The original is still there. To reclaim it, preview first: {command}",
+            "plan_confirm": "To archive (the original is not touched): {command}",
+            "needs_owner": "All checks passed. With the Owner's approval, preview again with --owner-ref <reference> to get the digest",
+            "unreadable_plan": "The check did not finish and nothing was touched: {error}",
+            "damaged_aside": "The existing archive failed its check, was renamed to {path} and is rebuilt from the original: {error}",
+            "stopped": "Archiving stopped at \"{stage}\": {error}. The original was not touched; run the same command again to continue",
+            "done": "Archived {archive_id}: {path} ({size}); a restored copy matches in all {count} entries",
+            "reclaim_title": "Reclaim preview (nothing deleted): {path} on {host} would be deleted according to archive {archive_id}, freeing about {size}",
+            "reclaim_reason": "archived as {archive_id}",
+            "reclaim_confirm": "To delete the original: {command}",
+            "reclaim_stopped": "Not reclaimed, the original was not touched: {error}",
+            "already_gone": "{count} of the original entries are already gone",
+            "extra": "{count} entries outside the archive manifest stay in place: {names}",
+            "restore_title": "Restore preview (nothing written): archive {archive_id} (from {source}) to {path} on {host}, about {size}",
+            "restore_confirm": "To restore: {command}",
+            "restore_stopped": "Not restored, the target directory was not touched: {error}",
+            "restored": "Restored {count} entries to {path} on {host}, using {size}; every entry matches the archive manifest",
+            "where": "{path} on {host} was archived on {at} ({archive_id}, {state}): {archive}",
+            "where_gone": "original reclaimed",
+            "where_present": "no record of the original being reclaimed",
+            "where_restore": "Restore: {command}"
+          }
         }
       }
     },
@@ -10146,7 +10345,7 @@
       }
     },
     "lybra_project_where": {
-      "description": "AIPOS-F334: `lybra project where [--task-id][--kind][--path]` 只读。给卡号 = 该卡各类文件的位置; 不给 = 本项目决策 / 研究 / 交接的位置; --path = 认出是哪张卡的哪类文件、在不在标准位置。标准与文案 config.schema governance_structure.file_layout。",
+      "description": "AIPOS-F334: `lybra project where [--task-id][--kind][--path]` 只读。给卡号 = 该卡各类文件的位置; 不给 = 本项目决策 / 研究 / 交接的位置; --path = 认出是哪张卡的哪类文件、在不在标准位置; 归位或归档过的旧路径给出现在的位置(AIPOS-F339: 归档另给恢复命令)。标准与文案 config.schema governance_structure.file_layout。",
       "phase": "render",
       "surface": [
         "cli"
