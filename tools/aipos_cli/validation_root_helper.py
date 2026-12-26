@@ -2083,10 +2083,11 @@ class _Official:
         self.usable = True
         self.objects = set(_git_run("-C", path, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)", timeout=left()).stdout.split())
         self.tips = _git_run("-C", path, "rev-list", "--no-walk", "--branches", "--tags", "--remotes", timeout=left()).stdout.split()
+        self.refs = set(_git_run("-C", path, "for-each-ref", "--format=%(objectname)", timeout=left()).stdout.split())
 
-    def covers(self, objects: set[bytes], tips: list[bytes], left: Any) -> bool:
-        """这些对象它都有, 且这些提交都在它的分支或标签的历史里(只剩悬空对象不算: 会被 git 回收)。"""
-        if not self.usable or not self.tips or objects - self.objects:
+    def covers(self, objects: set[bytes], tips: list[bytes], named: set[bytes], left: Any) -> bool:
+        """这些对象它都有, 这些提交都在它的分支或标签的历史里, 这些标签对象它也有引用指着(只剩悬空对象不算: 会被 git 回收)。"""
+        if not self.usable or not self.tips or objects - self.objects or named - self.refs:
             return False
         feed = b"".join([*(t + b"\n" for t in tips), *(b"^" + t + b"\n" for t in self.tips)])
         return not _git_run("-C", self.path, "rev-list", "-n1", "--stdin", timeout=left(), feed=feed).stdout.strip()
@@ -2119,7 +2120,8 @@ def _repo_gap(repo: str, node: dict[str, Any], nested: bool, officials: Any, len
 
     tips = read("rev-list", "--no-walk", "--all", "--reflog", "HEAD").split()
     objects = set(read("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split())
-    if not any(official.covers(objects, tips, left) for official in officials()):
+    named = {line.split()[1] for line in read("for-each-ref", "--format=%(objecttype) %(objectname)").splitlines() if not line.startswith(b"commit ")}
+    if not any(official.covers(objects, tips, named, left) for official in officials()):
         return "git_unpushed"
     if admin is None:
         return None
@@ -2277,6 +2279,8 @@ def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
                 out["items"][-1]["expired"] = expired_plan(base, want["expired"], deadline)
             except ScratchTimeUp:
                 out["complete"] = False
+            except (OSError, UnicodeError, ScratchChanged, RecursionError):
+                out["items"][-1]["expired"] = {"changed": True}  # 看的时候正有别人在改
     return out
 
 

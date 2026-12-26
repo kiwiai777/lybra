@@ -317,6 +317,12 @@ def _official_forgot(yard, repo):
     _git(yard.official, "branch", "-q", "-D", "gone")
 
 
+def _official_dropped_tag(yard, repo):
+    _git(yard.official, *ID, "tag", "-a", "v1", "-m", "说明")
+    _git(repo, "fetch", "-q", "--tags")
+    _git(yard.official, "tag", "-d", "v1")
+
+
 def _missing_object(yard, repo):
     for path in (repo / ".git/objects").glob("[0-9a-f][0-9a-f]/*"):
         path.unlink()
@@ -345,6 +351,7 @@ GAPS = {
     "tag": ("git_unpushed", lambda y, r: _git(r, *ID, "tag", "-a", "mine", "-m", "只在本地的说明")),
     "note": ("git_unpushed", lambda y, r: _git(r, *ID, "notes", "add", "-m", "备注")),
     "official_forgot": ("git_unpushed", _official_forgot),
+    "official_dropped_tag": ("git_unpushed", _official_dropped_tag),
     "official_undeclared": ("git_unpushed", _no_official),
     "official_missing": ("git_unpushed", lambda y, r: y.official.rename(y.tmp / "moved")),
     "official_borrows_back": ("git_borrowed", _official_borrows_back),
@@ -412,7 +419,13 @@ def test_other_repository_shapes_stay(yard, kind, why):
     assert _tree_digest(path) == {k: v for k, v in before.items() if k not in ("a.py", helper.SCRATCH_MARKER)}
 
 
+def _tagged(yard, path):
+    _git(yard.official, *ID, "tag", "-a", "v1", "-m", "说明")
+    yard.clone(path)
+
+
 PROVEN = {
+    "annotated_tag": _tagged,
     "plain": lambda y, p: y.clone(p),
     "bare": lambda y, p: y.clone(p, "--bare"),
     "shallow": lambda y, p: _git(y.tmp, "clone", "-q", "--depth", "1", f"file://{y.official}", str(p)),
@@ -614,6 +627,13 @@ def test_changed_after_judging_is_skipped(yard, monkeypatch):
     monkeypatch.setattr(sl, "execute", late)
     out = yard.auto()
     assert out["deleted"] == [] and _files(path) == {"a.py", "b.py", "run.log", helper.SCRATCH_MARKER} and yard.result(out)["result"] == "skipped"
+
+
+@pytest.mark.parametrize("error", [helper.ScratchChanged("x"), FileNotFoundError("x"), RecursionError()])
+def test_changing_while_judged_is_left_alone(yard, monkeypatch, error):
+    path = yard.expired("a.py")
+    monkeypatch.setattr(helper, "expired_plan", lambda *a, **k: (_ for _ in ()).throw(error))
+    assert yard.auto() == SILENT and (path / "a.py").is_file()
 
 
 def test_two_closings_at_once_do_not_collide(yard):
