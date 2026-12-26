@@ -676,7 +676,8 @@ def _key(row: dict[str, Any], gov: Path) -> str:
 
 
 def _digest(row: dict[str, Any]) -> bytes:
-    body = json.dumps([row["area"], row["path"], row["target"], row["category"], sorted({c for c, _v in row["codes"]}), row.get("fp"), row.get("keep_files")])
+    body = json.dumps([row["area"], row["path"], row["target"], row["category"], sorted({c for c, _v in row["codes"]}), row.get("fp"), row.get("keep_files"),
+                       [c["rel"] for c in row.get("clear") or []]])
     return hashlib.sha256(body.encode("utf-8", "surrogateescape")).digest()[:_HASH_BYTES]
 
 

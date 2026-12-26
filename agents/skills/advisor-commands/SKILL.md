@@ -110,6 +110,7 @@ role: advisor
 | 写决策、研究、交接文档 | `lybra governance add decision` / `lybra governance add doc` |
 | 旧文件散乱 | `lybra project tidy list` |
 | 临时目录占地方, 或要申请一个 | `lybra project scratch list` / `lybra project scratch register` |
+| 清单里写「只清其中可再生的缓存」 | `lybra project scratch clean`(预演, 安装包、签名材料、日志报告、源码不动); 本项目特有的缓存用 `lybra project scratch set-cache-rule` 补充 |
 | 旧验证环境占地方, 但证据要留 | `lybra project scratch archive --path <目录>`, 归档落账后再 `lybra project scratch clean --archive-id <归档号>`; 旧路径查归档用 `lybra project where` |
 | 结案后留下工作树 | `lybra project cleanup-worktrees` |
 | 手改了治理文档 | `lybra governance-commit --paths <路径>`, 不敲 git |

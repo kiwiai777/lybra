@@ -47,6 +47,8 @@
         "scratch release",
         "scratch set-retention",
         "scratch set-archive-root",
+        "scratch set-auto-reclaim",
+        "scratch set-cache-rule",
         "release-target declare",
         "release-target revoke",
         "set-gate-profile",
@@ -9005,6 +9007,8 @@
               "scratch release",
               "scratch set-retention",
               "scratch set-archive-root",
+              "scratch set-auto-reclaim",
+              "scratch set-cache-rule",
               "release-target declare",
               "release-target revoke",
               "set-gate-profile",
@@ -9537,7 +9541,7 @@
       }
     },
     "lybra_project_scratch": {
-      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。结案 / 撤回 / 撤换后自动清理 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用)。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); set-cache-rule 补充本项目的缓存认法。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
       "phase": "two_phase",
       "surface": [
         "cli"
@@ -9611,6 +9615,30 @@
           "item_line": "{path}  {size}, {files} 个文件, 最近修改 {modified}, 归属 {owner}",
           "keep_files_suffix": "; 其中 {count} 个被引用的文件原地留下",
           "keep_file_line": "留下 {path}",
+          "content": {
+            "cache": "构建缓存",
+            "intermediate": "编译中间产物",
+            "signing": "签名材料",
+            "installer": "安装包",
+            "evidence": "日志与报告",
+            "source": "源码",
+            "other": "其他未识别内容"
+          },
+          "content_part": "{kind} {size}({files} 个)",
+          "content_line": "内容: {parts}",
+          "cache_rules": {
+            "gradle_user_home": "Gradle 依赖与转换缓存",
+            "gradle_project_cache": "Gradle 项目缓存",
+            "android_intermediates": "Android 编译中间产物",
+            "maven_classes": "Maven 编译结果",
+            "cargo_target": "Cargo 编译中间产物",
+            "xcode_derived_data": "Xcode 编译中间产物与索引",
+            "npm_packages": "npm 依赖包",
+            "python_bytecode": "Python 字节码",
+            "python_tool_cache": "Python 工具缓存"
+          },
+          "cache_line": "清 {path}({label}, {size}, {files} 个文件; 其中 {kept} 个留下)",
+          "cache_more": "另有 {count} 块缓存, 共 {size}",
           "reasons": {
             "closed": "卡 {task_id} 已于 {closed} 结案, 已过 {days} 天保留期",
             "retention": "卡 {task_id} 于 {closed} 结案, 保留 {days} 天, {due} 之后可清",
@@ -9635,6 +9663,9 @@
             "unreadable": "读不出: {error}",
             "referenced": "治理仓的 {source} 引用了它",
             "only_evidence_left": "只剩 {count} 个被引用的文件",
+            "needed_by": "没结束的卡 {task_id}({state})要用它, 或提到了它所属的卡",
+            "content_kept": "已可放手, 但里面有{kinds}; 先归档再回收, 或由 Owner 确认后点名删除",
+            "cache_only": "只清其中可再生的缓存, 其余留下: {why}",
             "git_worktree": "里面有别处 git 仓登记的工作树",
             "git_has_worktrees": "里面的 git 仓在别处还有工作树",
             "git_dirty": "里面的 git 仓有未提交内容",
@@ -9650,7 +9681,7 @@
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "已删除",
-            "kept_files": "已清理, 留下清单之外或被引用的文件",
+            "kept_files": "已清理, 该留下的原地未动",
             "skipped": "跳过",
             "partial": "只删了一部分",
             "not_started": "没有开始",
@@ -9672,14 +9703,19 @@
           "stopped": "清理没有走完: {error}",
           "record_failed": "记录写不成, 已停止, 后面的没有删: {error}",
           "draft_dir_failed": "卡 {task_id} 的草稿目录 {path} 没有建好(不影响认领): {error}",
-          "auto_line": "到期临时目录自动清理: 删除 {count} 项, 释放 {size}; {rest} 项留到下次",
-          "auto_failed": "到期临时目录自动清理没有完成(不影响结案): {error}",
+          "auto_line": "结案回收缓存({host}): {count} 处目录, 释放 {size}; {rest} 处没有做完",
+          "auto_kept": "{path} 里有 {size} 可再生缓存没有自动回收: {reason}",
+          "auto_failed": "结案回收缓存没有完成(不影响结案, 之后可用 `lybra project scratch clean` 手动清): {error}",
           "changed": {
             "register": "登记 {path}: {why}, {until} 到期",
             "keep": "长期保留 {path}: {why}",
             "release": "取消登记 {path}",
             "set_retention": "结案后保留天数改为 {days}",
-            "set_archive_root": "归档位置改为 {path}"
+            "set_archive_root": "归档位置改为 {path}",
+            "set_auto_reclaim_on": "结案后自动回收缓存: 开",
+            "set_auto_reclaim_off": "结案后自动回收缓存: 关",
+            "set_cache_rule": "缓存认法 {id} 已写入",
+            "remove_cache_rule": "缓存认法 {id} 已删除"
           },
           "make_dir": "在 {host} 上建目录: mkdir -p {path}",
           "archive": {
@@ -9822,6 +9858,30 @@
           "item_line": "{path}  {size}, {files} files, last changed {modified}, owner {owner}",
           "keep_files_suffix": "; {count} referenced files in it stay in place",
           "keep_file_line": "stays: {path}",
+          "content": {
+            "cache": "build caches",
+            "intermediate": "build intermediates",
+            "signing": "signing material",
+            "installer": "installers",
+            "evidence": "logs and reports",
+            "source": "source code",
+            "other": "unrecognized files"
+          },
+          "content_part": "{kind} {size} ({files})",
+          "content_line": "Contents: {parts}",
+          "cache_rules": {
+            "gradle_user_home": "Gradle dependency and transform caches",
+            "gradle_project_cache": "Gradle project cache",
+            "android_intermediates": "Android build intermediates",
+            "maven_classes": "Maven compiled classes",
+            "cargo_target": "Cargo build intermediates",
+            "xcode_derived_data": "Xcode intermediates and index",
+            "npm_packages": "npm packages",
+            "python_bytecode": "Python bytecode",
+            "python_tool_cache": "Python tool cache"
+          },
+          "cache_line": "Clear {path} ({label}, {size}, {files} files; {kept} stay)",
+          "cache_more": "{count} more caches, {size} in total",
           "reasons": {
             "closed": "card {task_id} closed on {closed}, past the {days}-day retention",
             "retention": "card {task_id} closed on {closed}; kept for {days} days, can be freed after {due}",
@@ -9846,6 +9906,9 @@
             "unreadable": "cannot be read: {error}",
             "referenced": "referenced by {source} in the governance repository",
             "only_evidence_left": "only {count} referenced files are left",
+            "needed_by": "unfinished card {task_id} ({state}) uses it or mentions the card it belongs to",
+            "content_kept": "free to go, but it holds {kinds}; archive it before reclaiming, or name it with the Owner's approval",
+            "cache_only": "only the rebuildable caches inside are cleared, the rest stays: {why}",
             "git_worktree": "contains a worktree registered in a git repository elsewhere",
             "git_has_worktrees": "a git repository inside has worktrees elsewhere",
             "git_dirty": "a git repository inside has uncommitted changes",
@@ -9861,7 +9924,7 @@
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "deleted",
-            "kept_files": "cleaned; files that are referenced or not on the list were kept",
+            "kept_files": "cleaned; what had to stay was left in place",
             "skipped": "skipped",
             "partial": "partly deleted",
             "not_started": "not started",
@@ -9883,14 +9946,19 @@
           "stopped": "The cleanup did not finish: {error}",
           "record_failed": "the record could not be written; stopped, and the remaining items were not deleted: {error}",
           "draft_dir_failed": "The draft directory {path} of card {task_id} was not created (the claim is unaffected): {error}",
-          "auto_line": "Expired temporary directories: {count} deleted, {size} freed; {rest} left for next time",
-          "auto_failed": "Automatic cleanup of expired temporary directories did not finish (closing is unaffected): {error}",
+          "auto_line": "Caches reclaimed after closing ({host}): {count} directories, {size} freed; {rest} not completed",
+          "auto_kept": "{path} holds {size} of rebuildable caches that were not reclaimed: {reason}",
+          "auto_failed": "Reclaiming caches after closing did not finish (closing is not affected; use `lybra project scratch clean` later): {error}",
           "changed": {
             "register": "Register {path}: {why}, until {until}",
             "keep": "Keep {path} long-term: {why}",
             "release": "Remove the registration of {path}",
             "set_retention": "Retention after closing set to {days} days",
-            "set_archive_root": "Archive root set to {path}"
+            "set_archive_root": "Archive root set to {path}",
+            "set_auto_reclaim_on": "Reclaim caches after closing: on",
+            "set_auto_reclaim_off": "Reclaim caches after closing: off",
+            "set_cache_rule": "Cache rule {id} saved",
+            "remove_cache_rule": "Cache rule {id} removed"
           },
           "make_dir": "Create it on {host}: mkdir -p {path}",
           "archive": {

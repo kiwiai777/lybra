@@ -172,12 +172,12 @@ def test_item1_runs_before_scratch_auto_clean(qrig, tmp_path, monkeypatch):
 
 
 def test_item1_finished_run_follows_retention_in_scratch_list(box):
-    """收口前清单判「保留(运行未收口)」, 收口后按保留期判定。"""
+    """收口前清单判「保留(运行未收口)」, 收口后按保留期与内容判定(AIPOS-F340: 过了保留期但只有日志 = 待确认)。"""
     box.card("DEMO-1")
     _declare(box.gov, box.base, "DEMO-1", ["run-1"])
     assert box.codes("DEMO-1/run-1")[0] == "keep" and "run_open" in box.codes("DEMO-1/run-1")[1]
     assert _auto(box.gov, "DEMO-1")["finished"] == ["vr-demo-1/run-1"]
-    assert box.codes("DEMO-1/run-1") == ("clearable", ["closed"]), box.row("DEMO-1/run-1")
+    assert box.codes("DEMO-1/run-1") == ("pending", ["content_kept", "closed"]), box.row("DEMO-1/run-1")
 
 
 def test_item1_silent_without_open_runs(box):

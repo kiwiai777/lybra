@@ -691,7 +691,8 @@ def test_archive_record_is_not_a_reference_that_blocks_cleaning(linux):
     assert linux.reclaim(archive_id)["done"]
     linux.push()
     row = next(r for r in sl.assess(linux.gov)["items"] if r["rel"] == "demo-1")
-    assert row["verdict"] == sl.CLEARABLE, row["reasons"]
+    # AIPOS-F340: 目录里还有没归档的内容 = 待确认, 不是「被引用」
+    assert [code for _v, code, _x in row["reasons"]] == ["content_kept", "closed"], row["reasons"]
 
 
 # ===========================================================================
