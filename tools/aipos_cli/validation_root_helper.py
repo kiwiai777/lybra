@@ -2149,7 +2149,7 @@ def _repo_gap(repo: str, node: dict[str, Any], nested: bool, officials: Any, len
 
 def _stem(name: str) -> str:
     """文件名里第一个点之前的部分。"""
-    return posixpath.basename(name).partition(".")[0]
+    return re.match(r"[^.]*", posixpath.basename(name)).group(0)
 
 
 def _same_blob(path: str, seen: dict[str, Any], mode: str, sha: str, left: Any) -> bool:
