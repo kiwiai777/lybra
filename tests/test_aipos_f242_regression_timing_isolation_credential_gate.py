@@ -236,7 +236,8 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess:
 
 
 def _last_call(verb: str) -> dict:
-    return next(dict(a) for n, a in reversed(f90.InProcessGate.log) if n == verb)
+    """该动词最近一次的参数, 去掉 request_id: 用例拿它改内容再直调 = 另一次请求(AIPOS-F338: 同一请求号只认同一份内容)。"""
+    return next({k: v for k, v in a.items() if k != "request_id"} for n, a in reversed(f90.InProcessGate.log) if n == verb)
 
 
 def test_item3_return_via_mcp_direct_and_cli_rejected_without_value(rig):  # noqa: F811

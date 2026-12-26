@@ -57,7 +57,7 @@ from tools.aipos_cli.autonomy_policy import (
 from tools.aipos_cli.agent_profiles import load_agent_profiles, registry_available, resolve_instance_id
 from tools.aipos_cli.controlled_execute import get_dry_run, land_once, landing_state
 from tools.aipos_cli.records import find_records_for_task, load_records
-from tools.aipos_cli.task_loader import find_repo_root, one_card_scope
+from tools.aipos_cli.task_loader import find_repo_root, find_task_by_id, one_card_scope
 from tools.aipos_cli.workspace_config import _project_candidates, has_workspace_queue, resolve_home_root
 from tools.schema_loader import get_enum_values, get_role_scopes, load_schema
 from tools.schema_constants import RecordType, Verdict
@@ -1622,10 +1622,14 @@ def _map_owner_decision_dry_run_error(response: dict[str, Any]) -> dict[str, Any
 def _queue_card(repo_root: Path, task_id: str, request_id: str) -> dict[str, Any]:
     """AIPOS-F338: lybra_queue_list for one card (reads that card only): its state and claimer and, with a request id, what became of that
     request (controlled_execute.landing_state)."""
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+
+    data: dict[str, Any] = {"tasks": []}
     with one_card_scope():
-        snapshot = load_task_snapshot(repo_root, task_id=task_id)
-    data: dict[str, Any] = {"tasks": [{"task_id": snapshot["task_id"], "queue_state": snapshot["queue_state"],
-                                       "metadata": {"claimed_by": snapshot["claimed_by"]}}] if snapshot else []}
+        card = find_task_by_id(task_id, repo_root)[0]
+        if card is not None:
+            claimer = effective_claim_identity(repo_root, task_id, card["metadata"], allow_card_fallback=True)["instance"]
+            data["tasks"].append({"task_id": task_id, "queue_state": card["queue_state"], "metadata": {"claimed_by": claimer}})
     if request_id:
         data["action"] = landing_state(repo_root, task_id, request_id)
     return _tool_result({"ok": True, "operation": "get_queue", "data": data})
