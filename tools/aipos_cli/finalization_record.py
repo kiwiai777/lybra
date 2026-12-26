@@ -82,6 +82,10 @@ def build_finalization_record(
         "deploy_status": deploy_status,
     }
     
+    if authorization_type == "auto_check":  # AIPOS-F336: low-risk change merged on the card's checks
+        from tools.aipos_cli.risk_tier import tier_text
+
+        record.update(independent_audit=False, basis=tier_text("not_audited"))
     if deploy_status_reason:
         record["deploy_status_reason"] = str(deploy_status_reason).strip()
     if push_status is not None:
@@ -155,7 +159,7 @@ def render_record_markdown(frontmatter: dict[str, Any]) -> str:
 - **deployed**: {frontmatter['deployed']}
 - **deploy_status**: {frontmatter['deploy_status']}
 """
-    for extra in ("deploy_status_reason", "push_status", "push_status_reason"):
+    for extra in ("basis", "deploy_status_reason", "push_status", "push_status_reason"):
         if frontmatter.get(extra):
             body += f"- **{extra}**: {frontmatter[extra]}\n"
 

@@ -309,6 +309,251 @@ def classify_task_risk(
     }
 
 
+# ---------------------------------------------------------------------------
+# AIPOS-F336: tier of the actual change (declared patterns: verbs.lybra_risk_tier.change_tier)
+# ---------------------------------------------------------------------------
+
+_GIT_TIMEOUT = 120
+_ASSET_VERSION_RE = re.compile(r"(\.(?:js|css|png|svg))(?:\?[\w.=&-]*|\(v='[^']*'\))")
+_COMMENT_RE = re.compile(r"<!--.*?-->|/\*.*?\*/|(?:^|(?<=\s))//.*$")
+_NON_ASCII_TEXT_RE = re.compile(r"[^\x00-\x7f]+(?:[ \w,.:%-]*[^\x00-\x7f]+)*")
+_QUOTED_RE = re.compile(r"""(["'`])((?:(?!\1)[^\\]|\\.)+)\1""")
+_PLAIN_WORDS_RE = re.compile(r"[A-Za-z][A-Za-z0-9,.!?:' -]* [A-Za-z0-9,.!?:' -]*")
+_TAG_TEXT_RE = re.compile(r">[^<>{}$]*[A-Za-z][^<>{}$]*<")
+
+
+def change_tier_declaration(governance_root: Path | str | None = None) -> dict[str, Any]:
+    """Compiled `change_tier` patterns, plus the project's own high-risk additions (project.json `audit_risk`, raise only)."""
+    from tools.schema_loader import SchemaLoadError
+
+    decl = risk_tier_declaration().get("change_tier")
+    if not isinstance(decl, dict):
+        raise SchemaLoadError(f"verbs.schema.json verbs.{RISK_TIER_VERB}.change_tier is missing")
+    lists = ("high_paths", "high_paths_any_kind", "docs", "tests", "page_text", "page_markup", "page_script", "never_low")
+    single = ("page_behaviour", "test_assertion", "test_weakening", "device_file")
+    try:
+        out: dict[str, Any] = {k: [re.compile(p, re.I) for p in decl[k]] for k in lists}
+        out.update({k: re.compile(decl[k], re.I) for k in single})
+        out["high_content"] = {name: re.compile(p, re.I) for name, p in decl["high_content"].items()}
+        out["always_audited_repo_files"] = [str(p) for p in decl["always_audited_repo_files"]]
+        out["max_diff_bytes"] = int(decl["max_diff_bytes"])
+        out["project_field"] = str(decl["project_field"])
+    except (KeyError, TypeError, AttributeError, re.error) as exc:
+        raise SchemaLoadError(f"verbs.schema.json verbs.{RISK_TIER_VERB}.change_tier invalid: {type(exc).__name__}: {exc}") from exc
+    extra = project_audit_risk(governance_root, field=out["project_field"]) if governance_root is not None else {}
+    out["high_paths_any_kind"] = out["high_paths_any_kind"] + [re.compile(p, re.I) for p in extra.get("high_paths") or []]
+    out["project_high_content"] = [re.compile(p, re.I) for p in extra.get("high_content") or []]
+    return out
+
+
+def project_audit_risk(governance_root: Path | str, *, field: str = "audit_risk", project: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The project's own high-risk patterns `{high_paths, high_content}` (single reader; absent = {}; bad shape = ValueError)."""
+    from tools.aipos_cli.workspace_config import read_project_json
+
+    raw = (project if project is not None else read_project_json(governance_root)).get(field)
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - {"high_paths", "high_content", "owner_ref"}:
+        raise ValueError(f"project.json {field}: only high_paths / high_content / owner_ref are allowed")
+    for key in ("high_paths", "high_content"):
+        values = raw.get(key) or []
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+            raise ValueError(f"project.json {field}.{key}: must be a list of non-empty patterns")
+        for value in values:
+            try:
+                re.compile(value)
+            except re.error as exc:
+                raise ValueError(f"project.json {field}.{key}: {value!r} is not a valid pattern ({exc})") from exc
+    return dict(raw)
+
+
+def set_project_audit_risk(project_root: Path | str, *, high_paths: list[str], high_content: list[str], owner_ref: str,
+                           dry_run: bool = True) -> dict[str, Any]:
+    """`lybra project set-audit-risk`: replace the project's own high-risk patterns (they only raise a tier); ValueError = nothing written."""
+    from tools.aipos_cli.workspace_config import project_json_path, update_project_json
+
+    if not owner_ref.strip() or "\n" in owner_ref:
+        raise ValueError("--owner-ref must be a non-empty single line")
+    value = {"high_paths": list(high_paths), "high_content": list(high_content), "owner_ref": owner_ref.strip()}
+    field = str(risk_tier_declaration()["change_tier"]["project_field"])
+    outcome = update_project_json(project_root, lambda data: data.__setitem__(field, value), dry_run=dry_run,
+                                  verify=lambda root, *, project=None: project_audit_risk(root, field=field, project=project))
+    return {**outcome, "project_json": str(project_json_path(project_root)), field: value}
+
+
+def _git_bytes(repo: Path, *argv: str) -> bytes:
+    import subprocess
+
+    done = subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, timeout=_GIT_TIMEOUT)
+    if done.returncode != 0:
+        raise RuntimeError(f"git {argv[0]}: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return done.stdout
+
+
+def _changed_files(repo: Path, base: str, commit: str, max_bytes: int) -> list[dict[str, Any]]:
+    """[{path, status, mode_changed, binary, hunks: [(removed, added)]}] of `base..commit` (no rename folding, no filters)."""
+    common = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+    raw = _git_bytes(repo, *common, "--raw", "-z", "--no-abbrev", base, commit).decode("utf-8", "surrogateescape").split("\0")
+    files: list[dict[str, Any]] = []
+    for meta, path in zip(raw[0::2], raw[1::2]):
+        old_mode, new_mode, _old, _new, status = meta.lstrip(":").split(" ")
+        plain = {"100644", "100755"} if status == "A" else {old_mode, "000000"}
+        files.append({"path": path, "status": status, "hunks": [], "binary": False,
+                      "mode_changed": new_mode not in plain or old_mode in ("120000", "160000")})
+    patch = _git_bytes(repo, *common, "-U0", base, commit)
+    if len(patch) > max_bytes:
+        raise RuntimeError(f"diff larger than {max_bytes} bytes")
+    index, in_hunk = -1, False
+    for line in patch.decode("utf-8", "replace").split("\n"):
+        if line.startswith("diff --git "):  # same order as --raw; hunk lines never start with "d"
+            index, in_hunk = index + 1, False
+        elif line.startswith("@@"):
+            files[index]["hunks"].append(([], []))
+            in_hunk = True
+        elif not in_hunk:
+            files[index]["binary"] = files[index]["binary"] or line.startswith(("Binary files ", "GIT binary patch"))
+        elif line.startswith(("-", "+")):
+            files[index]["hunks"][-1][line[0] == "+"].append(line[1:])
+    if index + 1 != len(files):
+        raise RuntimeError(f"diff lists {index + 1} files, expected {len(files)}")
+    return files
+
+
+def _skeleton(line: str, *, markup: bool, risky: Any) -> str:
+    """The line without what a reader sees: wording, comments and asset version suffixes are blanked, code stays."""
+    line = _ASSET_VERSION_RE.sub(r"\1", _COMMENT_RE.sub("", line))
+    line = _NON_ASCII_TEXT_RE.sub("~", line)
+    line = _QUOTED_RE.sub(lambda m: f"{m.group(1)}~{m.group(1)}"
+                          if m.group(2) == "~" or (_PLAIN_WORDS_RE.fullmatch(m.group(2)) and not risky(m.group(2))) else m.group(0), line)
+    if markup:
+        line = _TAG_TEXT_RE.sub(lambda m: m.group(0) if risky(m.group(0)) else ">~<", line)
+    return line.strip()
+
+
+def _file_kind(path: str, decl: dict[str, Any]) -> str:
+    if any(p.search(path) for p in decl["never_low"]):
+        return "code"
+    return next((kind for kind in ("tests", "docs", "page_text", "page_markup", "page_script")
+                 if any(p.search(path) for p in decl[kind])), "code")
+
+
+def _file_reasons(item: dict[str, Any], kind: str, decl: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """(high reasons, not-low reasons) of one changed file."""
+    path = item["path"]
+    high = ["high_path"] if any(p.search(path) for p in decl["high_paths_any_kind"]) else []
+    mid: list[str] = []
+    removed = [ln for r, _a in item["hunks"] for ln in r]
+    added = [ln for _r, a in item["hunks"] for ln in a]
+    if any(p.search(ln) for p in decl["project_high_content"] for ln in removed + added):
+        high.append("project_high_content")
+    if item["mode_changed"]:
+        mid.append("file_mode")
+
+    def risky(text: str) -> bool:
+        return any(p.search(text) for p in decl["high_content"].values())
+
+    if kind == "tests":
+        if item["status"] == "D":
+            mid.append("test_removed")
+        elif removed:
+            from collections import Counter
+
+            before, after = (Counter(_QUOTED_RE.sub("'~'", ln).strip() for ln in side if decl["test_assertion"].search(ln))
+                             for side in (removed, added))
+            if before - after:  # a removed check must come back as the same check, only its expected wording may differ
+                mid.append("test_rewritten")
+        if any(decl["test_weakening"].search(ln) for ln in added):
+            mid.append("test_weakened")
+        return high, mid
+    if kind == "docs":
+        return high, mid
+    if any(p.search(path) for p in decl["high_paths"]):
+        high.append("high_path")
+    if kind == "code":
+        high += [f"high_content:{name}" for name, p in decl["high_content"].items() if any(p.search(ln) for ln in removed + added)]
+        return high, mid + ["code"]
+    if kind == "page_text":
+        return high, mid
+    if item["binary"]:
+        return high, mid + ["binary"]
+    markup = kind == "page_markup"
+    hunks = [([s for s in (_skeleton(ln, markup=markup, risky=risky) for ln in r) if s],
+              [s for s in (_skeleton(ln, markup=markup, risky=risky) for ln in a) if s]) for r, a in item["hunks"]]
+    logic = [ln for r, a in hunks if r != a for ln in (*r, *a)]
+    high += [f"high_content:{name}" for name, p in decl["high_content"].items() if any(p.search(ln) for ln in logic)]
+    if any(decl["page_behaviour"].search(ln) for ln in logic):
+        mid.append("page_behaviour")
+    if logic and kind == "page_script":  # wording and styles only: any other script line can change what the page does or shows
+        mid.append("page_behaviour")
+    return high, mid
+
+
+def classify_change(repo: Path | str, base: str, commit: str, *, declared: Any = None,
+                    governance_root: Path | str | None = None) -> dict[str, Any]:
+    """AIPOS-F336: tier of what `base..commit` really changes (single implementation; read-only git).
+
+    Card labels are not consulted; `declared` (card `risk_tier`) can only raise. Anything that cannot be judged is the
+    standard tier (independent audit). Returns {tier, reasons: [{path, why}], files, undetermined}."""
+    ranks, (low, standard, high) = risk_tier_ranks(), risk_tier_order()
+    undetermined = {"tier": standard, "files": 0}
+    try:
+        decl = change_tier_declaration(governance_root)
+        repo = Path(repo)
+        changed = _changed_files(repo, base, commit, decl["max_diff_bytes"])
+        if not changed:
+            return {**undetermined, "reasons": [{"path": "", "why": "no_change"}], "undetermined": "no_change"}
+
+        highs: list[dict[str, str]] = []
+        mids: list[dict[str, str]] = []
+        for item in changed:
+            why_high, why_mid = _file_reasons(item, _file_kind(item["path"], decl), decl)
+            highs += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_high)]
+            mids += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_mid)]
+        for item in [] if highs else changed:  # code that talks to a device: any line of that file may change what it does to it
+            path = item["path"]
+            if _file_kind(path, decl) == "code" and not item["binary"] and not item["mode_changed"]:
+                whole = _git_bytes(repo, "cat-file", "blob", f"{base if item['status'] == 'D' else commit}:{path}")
+                if decl["device_file"].search(whole.decode("utf-8", "replace")):
+                    highs.append({"path": path, "why": "high_content:device"})
+        tree = _git_bytes(repo, "ls-tree", "--name-only", commit, "--", *decl["always_audited_repo_files"])
+        if tree.strip():
+            mids.append({"path": tree.decode("utf-8", "replace").split("\n")[0], "why": "always_audited_repo"})
+    except Exception as exc:  # any failure to judge = independent audit, never a direct merge
+        detail = f"{type(exc).__name__}: {exc}"[:300]
+        return {**undetermined, "reasons": [{"path": "", "why": "undetermined"}], "undetermined": detail}
+    tier, reasons = (high, highs) if highs else (standard, mids) if mids else (low, [])
+    if declared not in (None, ""):
+        value = str(declared).strip()
+        if value not in ranks:
+            tier, reasons = max(tier, standard, key=ranks.__getitem__), [*reasons, {"path": "", "why": "declared"}]
+        elif ranks[value] > ranks[tier]:
+            tier, reasons = value, [*reasons, {"path": "", "why": "declared"}]
+    return {"tier": tier, "files": len(changed), "reasons": reasons, "undetermined": ""}
+
+
+def tier_text(key: str, /, lang: str | None = None, **values: Any) -> str:
+    """One bilingual sentence of `verbs.lybra_risk_tier.texts` (lang omitted = the user's language)."""
+    from tools.aipos_cli.i18n import resolve_language
+
+    return str(_risk_tier_texts(lang or resolve_language())[key]).format(**values)
+
+
+def describe_reasons(reasons: list[dict[str, str]], lang: str | None = None) -> str:
+    """Readable one-liner of classify_change reasons: what was hit and in which files (at most three named)."""
+    from tools.aipos_cli.i18n import resolve_language
+
+    labels = _risk_tier_texts(lang or resolve_language())["labels"]
+    hits: dict[str, list[str]] = {}
+    for item in reasons:
+        hits.setdefault(str(item["why"]).split(":")[-1], []).append(str(item["path"]).rsplit("/", 1)[-1])
+    parts = []
+    for why, names in hits.items():
+        shown = [n for n in dict.fromkeys(names) if n]
+        more = [labels["more"].format(count=len(names))] if len(shown) > 3 else []
+        parts.append(labels[why] + (f" ({', '.join(shown[:3] + more)})" if shown else ""))
+    return "; ".join(parts)
+
+
 def triage_defect(defect_code: str, *, detail: str | None = None, lang: str = "en") -> dict[str, Any]:
     """Classify a defect code into `non_blocking_parallel` or `blocking_substantive`.
 

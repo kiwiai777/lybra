@@ -207,8 +207,12 @@ def card_evidence(root: Path, card: dict[str, Any], truth: dict[str, Any], crite
         "verdict_at": _iso(as_utc(verdict.get("verdict_at"))) if verdict.get("verdict_at") else None,
         "supplementary_verdict": str(supp.get("verdict") or "").upper() or None, "supplementary_verdict_id": supp.get("verdict_id"),
         "unreadable": truth.get("unreadable"), "evidence_required": None, "declaration_problem": None, "report_ref": None,
-        "evidence": None, "evidence_problem": None, "artifacts": None, "criterion": criterion,
+        "evidence": None, "evidence_problem": None, "artifacts": None, "criterion": criterion, "auto_check_ref": "",
     }
+    if not out["verdict"] and not truth.get("unreadable"):
+        from tools.aipos_cli.auto_check import merged_on_auto_check
+
+        out["auto_check_ref"] = merged_on_auto_check(root, out["task_id"])  # AIPOS-F336: merged without an audit
     from tools.aipos_cli.moved_files import resolve
 
     if criterion is not None:
@@ -280,10 +284,16 @@ def _verify_card(root: Path, card: dict[str, Any], truth: dict[str, Any], verify
     ev = evidence if evidence is not None else card_evidence(root, card, truth)
     value = ev["verdict"] or ""
     by_conclusion = False
-    if value not in _PASS_VERDICTS:
+    if value not in _PASS_VERDICTS and ev["auto_check_ref"] and (  # AIPOS-F336: enough unless the criterion itself asks for an audit
+            verify not in decl["verification"]["independent_audit"] or (ev["supplementary_verdict"] or "") in _PASS_VERDICTS):
+        by_conclusion = True
+    elif value not in _PASS_VERDICTS:
         view = (closure or {}).get("conclusion") if (closure or {}).get("kind") == "conclusion" else None
         if view is None:
-            return False, _fmt(reasons["no_pass"], "unmet_reasons.no_pass", task_id=task_id, verdict=value or "无裁决记录")
+            from tools.aipos_cli.auto_check import needs_audit_line
+
+            return False, _fmt(reasons["no_pass"], "unmet_reasons.no_pass", task_id=task_id,
+                               verdict=value or (needs_audit_line(root, task_id) if ev["auto_check_ref"] else "无裁决记录"))
         if not view["satisfies"]:
             return False, _fmt(reasons["conclusion_block"], "unmet_reasons.conclusion_block", task_id=task_id, outcome=view["outcome"],
                                source=view["source"])
@@ -423,6 +433,11 @@ def _criterion_verification(root: Path, crit: dict[str, Any], crit_cards: list[d
         qualified.append(card)
         files = [f["rel"] for e in ((ev.get("artifacts") or {}).get("entries") or []) for f in e["files"]]
         artifact_part = (_fmt(basis_t["artifact_part"], "verification.basis.artifact_part", files=", ".join(files)) if files else "")
+        if ev.get("auto_check_ref"):  # AIPOS-F336: never shown as an audit pass
+            from tools.aipos_cli.risk_tier import tier_text
+
+            passed.append(f"{tid}: {tier_text('not_audited')} ({ev['auto_check_ref']})" + artifact_part)
+            continue
         if (ev.get("verdict") or "") not in _pass_verdicts():  # AIPOS-F209: 经顾问复核结案(结论 pass)满足
             view = (closure or {}).get("conclusion") or {}
             passed.append(_fmt(basis_t["conclusion_passed"], "verification.basis.conclusion_passed", task_id=tid,

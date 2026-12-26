@@ -3033,6 +3033,17 @@ def build_parser() -> argparse.ArgumentParser:
                                      help="User language for bilingual output (same as global --lang: zh | en)")
     audit_triage_parser.add_argument("--json", action="store_true", help="Output JSON")
 
+    # AIPOS-F336: automatic check of a low-risk return / spot-check draw after its merge (run by next and loop)
+    for verb, text in (("auto-check", "AIPOS-F336: run the card's check commands on the returned commit of a low-risk change; passed = merge "
+                                      "without an audit card, anything else = independent audit"),
+                       ("spot-check", "AIPOS-F336: decide once whether a card merged on automatic checks is audited afterwards")):
+        audit_step_parser = audit_subparsers.add_parser(verb, help=text)
+        audit_step_parser.add_argument("--task-id", required=True, help="Card ID")
+        audit_step_parser.add_argument("--actor", required=True, help="Driver (advisor instance)")
+        audit_step_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
+                                       help="User language for bilingual output (same as global --lang: zh | en)")
+        audit_step_parser.add_argument("--json", action="store_true", help="Output JSON")
+
     # AIPOS-F325: Unified post-hoc audit log (lybra audit log)
     audit_log_parser = audit_subparsers.add_parser(
         "log",
@@ -3505,6 +3516,16 @@ def build_parser() -> argparse.ArgumentParser:
     project_settc_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
     project_settc_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(project_settc_parser, "set-test-contract")  # 缺省预演 / --confirm 才写(同一包装, 写后落账)
+    # AIPOS-F336: the project's own high-risk patterns (they only raise a change's tier)
+    project_setrisk_parser = project_subparsers.add_parser("set-audit-risk", help="AIPOS-F336: declare which paths or content are high risk in this project (project.json audit_risk); a change that touches them always gets a full independent audit. Replaces the previous patterns; --dry-run (default) shows the diff, --confirm writes")
+    project_setrisk_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
+    project_setrisk_parser.add_argument("--high-path", action="append", dest="risk_high_paths", default=[], metavar="REGEX", help="Repository path pattern (repeatable)")
+    project_setrisk_parser.add_argument("--high-content", action="append", dest="risk_high_content", default=[], metavar="REGEX", help="Pattern of added or removed lines (repeatable)")
+    project_setrisk_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this change follows (single line)")
+    project_setrisk_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
+    project_setrisk_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
+    project_setrisk_parser.add_argument("--json", action="store_true", help="Output JSON")
+    _project_json_two_phase_flags(project_setrisk_parser, "set-audit-risk")
     # AIPOS-F148 件②: Return 摘要来源声明写入口(project.json return_summary_source; 声明 config.schema project_json.return_summary_source;
     # 缺省 transitions artifact_ingest.return.summary_source; 唯一实现 workspace_config.set_return_summary_source)
     project_setsummary_parser = project_subparsers.add_parser("set-return-summary", help="AIPOS-F148: declare where this project's Return carries its one-line summary (project.json return_summary_source: Return frontmatter keys and/or body section markers; unset keys fall back to transitions.schema artifact_ingest.return.summary_source, default = the 一句话结论 section); --dry-run (default) shows the diff, --confirm writes")
@@ -6471,6 +6492,22 @@ def main(argv: list[str] | None = None) -> int:
                     details=[f"test_contract.post_merge_regression.{k} = {outcome['given'][k]!r}" for k in PMR_KEYS if k in outcome["given"]]
                     + [f"test_contract.owner_ref = {outcome['owner_ref']}"]
                     + [tc_decl["derivation_line"].format(when=labels[w], basis=outcome[w]["basis"]) for w in ("before", "after")])
+            if args.project_command == "set-audit-risk":  # AIPOS-F336
+                from tools.aipos_cli.risk_tier import set_project_audit_risk
+
+                target = _project_write_target(args, home, args.name)
+                if target is None:
+                    return 1
+                try:
+                    outcome = set_project_audit_risk(target["project_root"], high_paths=args.risk_high_paths,
+                                                     high_content=args.risk_high_content, owner_ref=args.owner_ref, dry_run=not args.confirm)
+                except ValueError as exc:
+                    print(f"Error: {exc}(project.json 未改动)", file=sys.stderr)
+                    return 1
+                return _project_json_two_phase_emit(
+                    "set-audit-risk", target, {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
+                    actor=args.actor, json_out=getattr(args, "json", False), extra={"audit_risk": outcome["audit_risk"]},
+                    details=[f"audit_risk.{k} = {v!r}" for k, v in outcome["audit_risk"].items()])
             if args.project_command == "set-return-summary":
                 # AIPOS-F148 件②: 唯一实现 workspace_config.set_return_summary_source(声明校验 + update_project_json 唯一写路径)
                 from tools.aipos_cli.workspace_config import ReturnSummarySourceError, set_return_summary_source
@@ -7634,6 +7671,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.audit_command == "classify":
             return run_audit_classify_cli(args)
         return run_audit_triage_defect_cli(args)
+
+    if args.command == "audit" and getattr(args, "audit_command", None) in ("auto-check", "spot-check"):  # AIPOS-F336
+        from tools.aipos_cli.auto_check import run_cli
+
+        return run_cli(args)
 
     if args.command == "artifact":
         subcmd = getattr(args, "artifact_command", None)

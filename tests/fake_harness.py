@@ -242,7 +242,10 @@ def do_work(task_id: str, kickoff: str, sha: str | None = None) -> None:
         Path(worktree, rel).parent.mkdir(parents=True, exist_ok=True)
         Path(worktree, rel).write_text("def test_ok():\n    assert True\n", encoding="utf-8")
         emit({"type": "tool_execution_start", "toolCallId": "t2", "toolName": "bash", "args": {"command": f"git -C {worktree} commit -m work\nsecond line"}})
-        git(worktree, "add", rel)
+        code = Path(worktree) / "tools" / "aipos_cli" / f"{task_id.lower().replace('-', '_')}.py"  # AIPOS-F336: a tests-only card is not audited
+        code.parent.mkdir(parents=True, exist_ok=True)
+        code.write_text("VALUE = 1\n", encoding="utf-8")
+        git(worktree, "add", rel, str(code))
         git(worktree, "commit", "-q", "-m", f"{task_id}: work (fake harness)")
         sha, tree = git(worktree, "rev-parse", "HEAD"), git(worktree, "rev-parse", "HEAD^{tree}")
         report.parent.mkdir(parents=True, exist_ok=True)

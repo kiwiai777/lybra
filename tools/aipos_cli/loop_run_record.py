@@ -684,6 +684,14 @@ class LoopRunRecorder:
         self._dirty = True
         self.flush(force=True)
 
+    def resource_released(self) -> None:
+        """AIPOS-F336: give the resource back before the run ends (the card is closed, only its spot check is left)."""
+        lock = self.meta.get("resource_lock") or {}
+        lock.update({"state": "released", "holder": None})
+        self.meta["resource_lock"] = lock
+        self._dirty = True
+        self.flush(force=True)
+
     # -- AIPOS-F231 件②: 协作式停线(verbs.schema lybra_loop.stop; run_record.stop) --
     def stop_request(self) -> dict[str, Any] | None:
         """本运行的停线请求(<run_id> + request_suffix; 每次只 stat, 出现后读一次并缓存)。请求读不出 = 仍按请求处理(停线优先, 原因记 note)。"""

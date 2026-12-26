@@ -96,6 +96,7 @@ import platform
 import plistlib
 import posixpath
 import re
+import signal
 import socket
 import stat
 import subprocess
@@ -749,6 +750,10 @@ RUN_CMD_ENTRY_KEYS = ("command", "run_id", "run_dir", "exit_code", "log_path", "
 _RUN_CMD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+#: AIPOS-F336: exit code recorded when --max-seconds stopped the command (same value as run-long's timeout_exit_code)
+RUN_CMD_TIMEOUT_EXIT = 124
+
+
 def _run_cmd_cli(args: argparse.Namespace) -> int:
     """run-cmd: cwd = 本 run 目录, `/bin/sh -c <命令>` 原样执行(stdin = /dev/null), stdout + stderr 写 <run>/logs/<名>.log; 退出码 / 日志 sha256 /
     起止时刻追加 <run>/.lybra-vr/evidence-commands.jsonl; 末两行 `CMD_DONE …` 与 `CMD_ENTRY <报告条目 JSON>`。命令自身失败照记(退出码如实),
@@ -769,8 +774,14 @@ def _run_cmd_cli(args: argparse.Namespace) -> int:
     os.makedirs(posixpath.dirname(log_path), mode=0o700, exist_ok=True)
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with open(log_path, "wb") as handle:
-        code = subprocess.run(["/bin/sh", "-c", args.command_text], cwd=args.run_dir, stdin=subprocess.DEVNULL, stdout=handle,
-                              stderr=subprocess.STDOUT, check=False).returncode
+        child = subprocess.Popen(["/bin/sh", "-c", args.command_text], cwd=args.run_dir, stdin=subprocess.DEVNULL, stdout=handle,
+                                 stderr=subprocess.STDOUT, start_new_session=args.max_seconds is not None)
+        try:
+            code = child.wait(timeout=args.max_seconds)
+        except subprocess.TimeoutExpired:  # AIPOS-F336: only this command's own process group is stopped
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            code = RUN_CMD_TIMEOUT_EXIT
     with open(log_path, "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
     entry = dict(zip(RUN_CMD_ENTRY_KEYS, (args.command_text, posixpath.basename(args.run_dir), args.run_dir, code, log_path, digest)))
@@ -1988,6 +1999,7 @@ def _parser() -> argparse.ArgumentParser:
     runc.add_argument("--expect-fingerprint", required=True)
     runc.add_argument("--name", required=True, help="Log name (cmd-<n>); log = <run>/logs/<name>.log")
     runc.add_argument("--command", dest="command_text", required=True, help="The declared command, rendered (placeholders filled), verbatim")
+    runc.add_argument("--max-seconds", type=float, default=None, help="AIPOS-F336: stop the command after this many seconds (recorded exit 124)")
     dig = sub.add_parser("deliverable-digest", help="AIPOS-F291: executor side; digest one deliverable inside this run (file = sha256 of bytes; "
                                                     "directory = sha256 of its sorted entry list), append to <run>/.lybra-vr/deliverables.jsonl; "
                                                     "last line DELIVERABLE_ENTRY = return report entry JSON")

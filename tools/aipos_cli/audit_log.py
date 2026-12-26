@@ -15,7 +15,7 @@ from tools.aipos_cli.record_writer import record_dir
 
 
 # Record subdirectories to scan (under 5_tasks/records/)
-_RECORD_KINDS = ("returns", "audit_verdicts", "finalizations", "closures", "events", "handoffs")
+_RECORD_KINDS = ("returns", "audit_verdicts", "finalizations", "closures", "events", "handoffs", "auto_checks", "spot_checks")
 
 
 def _records_root(workspace_root: Path) -> Path:
@@ -160,7 +160,7 @@ def aggregate_audit_log(
                 "path": e["path"],
                 "timestamp": ts,
                 "commit_sha": str(fm.get("commit_sha") or ""),
-                "verdict": str(fm.get("verdict") or fm.get("outcome") or ""),
+                "verdict": str(fm.get("verdict") or fm.get("basis") or fm.get("outcome") or ""),
                 "gate_profile": _extract_gate_profile(fm),
                 "warnings": w,
             })

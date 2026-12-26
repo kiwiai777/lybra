@@ -58,7 +58,10 @@ role: advisor
 | 已交回、审计还没开始, 要补一点 | `lybra mark-concluded --outcome same_round` |
 | 已通过但不单独合入(由续卡承接) | `lybra mark-concluded --conclusion-note <说明>` |
 | 已结案卡的审计结论有争议 | `lybra audit dispatch --supplementary` |
+| 本项目还有别的目录或内容算高风险 | `lybra project set-audit-risk` |
 | 写产品仓的非代码卡, 由你裁决 | `lybra audit-verdict`(不能审自己做的) |
+
+审到多深按实际改动定: 碰到生产、数据、权限、凭据、设备控制或审计规则的完整审; 其余只核验收与受影响的部分; 只有文案、展示、文档、测试的, 卡面检查命令全过就直接合入, 之后抽查两成。这类卡会写明「未经独立审计，依据为自动检查」, 不要说成审计通过。
 
 ## 找 Owner
 
