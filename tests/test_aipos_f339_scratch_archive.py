@@ -521,12 +521,13 @@ def test_altered_archive_is_never_reclaimed_from(linux, damage):
         packed.symlink_to(linux.tmp / "elsewhere")
     else:
         packed.unlink()
-    with pytest.raises((helper.ArchiveFault, OSError)) as caught:
+    with pytest.raises(helper.ArchiveFault) as caught:
         linux.reclaim(archive_id, digest)
+    assert caught.value.code == "archive_damaged"
     _show(f"[归档被改 {damage}] {caught.value}")
     assert _snapshot(linux.target) == before and not linux.cleanups()
     rc, out, err = linux.cli("clean", "--archive-id", archive_id, "--owner-ref", OWNER, "--confirm", digest)
-    assert rc in (1, 4) and _snapshot(linux.target) == before and err
+    assert rc == 4 and _snapshot(linux.target) == before and "重新归档一次" in err
 
     done = linux.run()  # 原件还在: 坏的改名留着, 重做一份
     assert done["done"] and len(list(linux.root.glob("*.damaged-*"))) == 1

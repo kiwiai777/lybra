@@ -689,8 +689,8 @@ def plan_reclaim(governance_root: str | Path, archive_id: str, *, owner_ref: str
         raise ArchiveRefused("source_missing", path=record["source_path"], archive=record["archive_path"]) from exc
     plan = {**survey, "gov": gov, "scope": scope, "record": record, "final": final, "archive_id": archive_id}
     blocks = plan["blocks_reclaim"]
-    raw = _bytes_of(final / MANIFEST_FILE)
-    if hashlib.sha256(raw).hexdigest() != record["manifest_sha256"] or (final / ARCHIVE_FILE).stat().st_size != record["archive_bytes"]:
+    raw, packed = _bytes_of(final / MANIFEST_FILE), final / ARCHIVE_FILE
+    if hashlib.sha256(raw).hexdigest() != record["manifest_sha256"] or not packed.is_file() or packed.stat().st_size != record["archive_bytes"]:
         raise ArchiveFault("archive_damaged", str(final))
     plan["archived"] = [json.loads(line) for line in raw.decode("utf-8").splitlines()]
     known = {r["path"]: r.get("sha256") for r in plan["archived"]}
