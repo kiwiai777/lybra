@@ -30,7 +30,7 @@ from tools.aipos_cli.frontmatter import require_frontmatter  # noqa: E402
 
 SILENT = {"line": "", "records": [], "deleted": [], "error": None}
 ID = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
-KEEPABLE = {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs/src/run.txt": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence"}
+KEEPABLE = {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs/src/run.txt": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence"}
 LOOSE = ("probe.py", "notes.dat", "work/src/Main.java", "work/a.patch", ".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids")
 
 
@@ -110,8 +110,8 @@ def test_expired_draft_full_chain(yard):
     item = yard.result(out)
     removed, kept = ({e[0]: e[1] for e in item[k]} for k in ("removed", "kept"))
     assert removed == {"clones/clean": "clone", "probe.py": "files", "notes.dat": "files", "work/src/Main.java": "files", "work/a.patch": "files", ".pytest_cache": "files"}
-    assert kept == {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "clones/changed": "git_dirty"}
-    assert (item["removed_total"], item["kept_total"], item["result"]) == (6, 7, "kept_files") and item["bytes"] > 0
+    assert kept == {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence", "clones/changed": "git_dirty"}
+    assert (item["removed_total"], item["kept_total"], item["result"]) == (6, 8, "kept_files") and item["bytes"] > 0
     meta, body = require_frontmatter(yard.gov / out["records"][-1])
     assert meta["status"] == "finished" and meta["trigger"] == "close" and meta["freed_bytes"] == item["bytes"]
     for line in (sl.text("expired_what.clone"), sl.text("expired_what.git_dirty"), sl.text("expired_what.installer"), "clones/clean", "最终报告.md"):

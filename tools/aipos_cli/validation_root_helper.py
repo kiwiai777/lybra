@@ -2137,14 +2137,19 @@ def _repo_gap(repo: str, node: dict[str, Any], nested: bool, officials: Any, len
     tracked = {name: want for name, want in tree.items() if want[0] != "160000"}  # 子模块只记一个指针
     if staged != tree or set(tracked) - set(files):
         return "git_dirty"
-    stems = {posixpath.basename(name).split(".")[0] for name in tracked}
+    stems = {_stem(name) for name in tracked} - {""}
     for name in set(files) - set(tracked):  # 多出来的只能是可再生缓存; 名字像证据的, 须与某个入库文件同名(由它生成)
-        if not files[name].get("drop") and not (files[name].get("fits") and posixpath.basename(name).split(".")[0] in stems):
+        if not files[name].get("drop") and not (files[name].get("fits") and _stem(name) in stems):
             return "git_dirty"
     for name in sorted(tracked, key=lambda n: files[n]["ino"]):
         if not _same_blob(os.path.join(repo, name), files[name], *tracked[name], left):
             return "git_dirty"
     return None
+
+
+def _stem(name: str) -> str:
+    """文件名里第一个点之前的部分。"""
+    return posixpath.basename(name).partition(".")[0]
 
 
 def _same_blob(path: str, seen: dict[str, Any], mode: str, sha: str, left: Any) -> bool:
