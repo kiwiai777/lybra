@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -27,6 +28,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from tools.aipos_cli import validation_root as vr
@@ -759,11 +761,21 @@ def _match_reference(refs: _References, root: str, tail: str, index: dict[str, s
 # 件⑤ 清单与判定
 # ---------------------------------------------------------------------------
 
+def _once(shared: dict[str, Any] | None, key: str, make: Any) -> Any:
+    """几次判定共用的一份事实: 有 shared 就只算一遍。"""
+    if shared is None:
+        return make()
+    if key not in shared:
+        shared[key] = make()
+    return shared[key]
+
+
 def assess(governance_root: str | Path, host: str | None = None, *, now: datetime | None = None, seconds: float | None = None,
-           only_keys: set[str] | None = None, scope: dict[str, Any] | None = None) -> dict[str, Any]:
+           only_keys: set[str] | None = None, scope: dict[str, Any] | None = None, shared: dict[str, Any] | None = None, expired: bool = False) -> dict[str, Any]:
     """列一台主机上全部(或 only_keys 点名的)临时目录并逐项判定(只读, 唯一判据)。
     返回 {host, scope, complete, problems: [清单不完整的原因], notes, items: [条目 + verdict / reasons / keep_files / reclaim / owner / clear], retention_days}。
-    clear = 只清这几块可再生缓存(空 = 判为可清 / 待确认时删整个条目); content = 各类内容的 [文件数, 占用]。"""
+    clear = 只清这几块可再生缓存(空 = 判为可清 / 待确认时删整个条目); content = 各类内容的 [文件数, 占用]。
+    shared = 同一次自动清理里几次判定共用的卡与引用(只读一遍)。expired = 只问到期草稿的自动清理(AIPOS-F342): 可清的条目按 helper.expired_plan 分出删与留, 写进 row["expired"]。"""
     from tools.aipos_cli.clock import utc_now
 
     gov = Path(governance_root).expanduser().resolve()
@@ -782,7 +794,7 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     if not scan["complete"]:
         broken = [f"{r['root']}: {r['error']}" for r in scan["roots"] if r["error"]]
         out["problems"].append("; ".join(broken) if broken else text("incomplete.time"))
-    cards = _cards(gov)
+    cards = _once(shared, "cards", lambda: _cards(gov))
     if cards["unreadable"]:
         out["problems"].append(text("incomplete.cards", paths=", ".join(cards["unreadable"][:5])))
     ci = bool(scan["case_insensitive"])
@@ -790,10 +802,10 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING) or _only_cache_open(r)]
     if live and not out["problems"]:
         try:
-            _judge_references(gov, scope, scan, out, live, cards, ci=ci, deadline=deadline)
+            _judge_references(gov, scope, scan, out, live, cards, ci=ci, deadline=deadline, shared=shared, expired=expired)
         except (OSError, subprocess.SubprocessError) as exc:
             out["problems"].append(text("incomplete.references", error=str(exc)))
-    for row in live:
+    for row in live if not expired else []:
         _judge_content(row, checked=not out["problems"])
     out["complete"] = not out["problems"]
     out["items"].sort(key=lambda r: (-r["reclaim"] if r["verdict"] in (CLEARABLE, PENDING) else 0, -r["size"], r["path"]))
@@ -816,9 +828,9 @@ def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, An
     return rows
 
 
-def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadline: float) -> list[dict[str, Any]]:
+def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadline: float, shared: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小与文件数未知, 记 0): 判为保留的, 遍历后至多多出几块可单独清的缓存(要看就列临时目录清单), 目录本身仍是保留; 其余须再经 assess。"""
-    spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": 60.0, "only_keys": []}
+    spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": max(1.0, min(60.0, deadline - time.monotonic())), "only_keys": []}
     if not spec["roots"]:
         return []
     scan = _run_op(scope, "scan", spec)
@@ -828,11 +840,11 @@ def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadli
                 continue  # 别人刚清掉
             root["items"].append({"rel": name, "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False, "mount": False,
                                   "device": False, "error": root["error"], "pids": [], "content": {}, "caches": [], "type": helper.node_type(f"{root['root']}/{name}")})
-    cards = _cards(governance_root)
+    cards = _once(shared, "cards", lambda: _cards(governance_root))
     rows = _judge_scan(scope, scan, cards, project_scratch(governance_root), now=now)
     live = [r for r in rows if r["verdict"] in (CLEARABLE, PENDING)]
     if live:
-        _judge_references(governance_root, scope, scan, {"notes": []}, live, cards, ci=bool(scan["case_insensitive"]), deadline=deadline)
+        _judge_references(governance_root, scope, scan, {"notes": []}, live, cards, ci=bool(scan["case_insensitive"]), deadline=deadline, shared=shared)
     return rows
 
 
@@ -918,19 +930,17 @@ def _only_cache_open(row: dict[str, Any]) -> bool:
 
 
 def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[str, Any], live: list[dict[str, Any]], cards: dict[str, Any], *,
-                      ci: bool, deadline: float) -> None:
+                      ci: bool, deadline: float, shared: dict[str, Any] | None = None, expired: bool = False) -> None:
     """对仍可能删的条目查引用、在途卡与 git 仓。整个目录: 被引用 / 引用落不到具体文件 = 保留, 只引用到个别文件 = 那几个文件原地留下。
     其中的可再生缓存(row["clear"]): 引用点到的那一块不动, 其余仍可清; 没结束的卡要用这个目录、或只写了原卡号没说用哪部分 = 都不动。"""
     darwin = scan["platform"] == "Darwin"
     forms = {r["root"]: _path_forms(r["root"], r["scan"]["real"], str(scan["home"]), darwin) for r in scope["roots"]}
-    items: dict[str, list[str]] = {}
-    for row in live:
-        items.setdefault(row["root"], []).append(row["rel"])
-    names = {r["root"]: r["names"] for r in scan["roots"] if r["root"] in items}  # 认引用用全部条目的名字: 点名与全量得到同一归属
-    refs = collect_references(gov, forms, names, {r["root"]: set(r["descend"]) for r in scope["roots"]}, ignore_case=ci, deadline=deadline)
+    used = {row["root"] for row in live}
+    names = {r["root"]: r["names"] for r in scan["roots"] if shared is not None or r["root"] in used}  # 认引用用全部条目的名字: 点名与全量得到同一归属
+    refs, unfinished = _once(shared, "references", lambda: (
+        collect_references(gov, forms, names, {r["root"]: set(r["descend"]) for r in scope["roots"]}, ignore_case=ci, deadline=deadline), _open_cards(gov, cards)))
     if refs.broad:
         out["notes"].append(text("note_broad", count=refs.broad))
-    unfinished = _open_cards(gov, cards)
     ask: list[dict[str, Any]] = []
     for row in live:
         key = (row["root"], row["rel"])
@@ -944,7 +954,11 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
             row["reasons"].append((KEEP, "referenced", {"source": found.get(None) or found.get("") or next(iter(found.values()))}))
         _settle(row)
         files = sorted(s for s in found if s) if row["verdict"] in (CLEARABLE, PENDING) else []
-        if files or (row["git"] and (row["clear"] or row["verdict"] in (CLEARABLE, PENDING))):
+        if expired and row["verdict"] == CLEARABLE:
+            ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": [], "expired": {
+                "fp": row["fp"], "content": scope["content"], "official": _official_repos(gov), "roots": [r["scan"]["real"] for r in scope["roots"]], "pointed": files,
+                "memo": _once(shared, "repositories", dict)}})
+        elif not expired and (files or (row["git"] and (row["clear"] or row["verdict"] in (CLEARABLE, PENDING)))):
             ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": row["git"]})
     if not ask:
         return
@@ -969,7 +983,16 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
         if facts["git"]:
             row["reasons"].append((KEEP, f"git_{facts['git']}", {}))
             row["clear"] = [c for c in row["clear"] if c["repo"] is None]
+        row["expired"] = facts.get("expired")
         _settle(row)
+
+
+def _official_repos(gov: Path) -> list[str]:
+    """项目声明的正式仓(真实路径)。"""
+    from tools.aipos_cli.workspace_config import project_repos
+
+    repos = project_repos(gov)
+    return sorted({os.path.realpath(p) for p in (repos["code_repo"], *repos["items"].values()) if p})
 
 
 def _open_cards(gov: Path, cards: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1020,7 +1043,7 @@ def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
     if code == "content_kept":
         values = {"kinds": ", ".join(text(f"content.{k}", lang=lang) for k in values["kinds"])}
     line = text(f"reasons.{code}", lang=lang, **values)
-    if row["keep_files"] and row["verdict"] in (CLEARABLE, PENDING):
+    if row["keep_files"] and not row.get("expired") and row["verdict"] in (CLEARABLE, PENDING):
         line += text("keep_files_suffix", lang=lang, count=len(row["keep_files"]))
     return line
 
@@ -1199,7 +1222,7 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     spec = {"seconds": float(seconds if seconds is not None else declaration()["defaults"]["clean_seconds"]), "items": [
         {"root": r["root"], "rel": r["rel"], "fp": r["fp"], "keep": r["keep_files"],
          **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **({"rows": r["rows"]} if "rows" in r else {}),
-         **({"caches": [c["rel"] for c in r["clear"]]} if r.get("clear") else {})} for r in items], "content": report["scope"].get("content")}
+         **({"caches": [c["rel"] for c in r["clear"]]} if r.get("clear") else {}), **({"whole": r["expired"]["whole"]} if r.get("expired") else {})} for r in items], "content": report["scope"].get("content")}
     try:
         done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"])), row))
         out.update(done=done["done"] and not todo, error=done["error"])
@@ -1257,7 +1280,7 @@ class _RunRecord:
         self._flush("running", None)
 
     def _planned(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": row["keep_files"], **_cleared(row)}
+        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": [_shown(name) for name in row["keep_files"][:_SUB_LIMIT]], **_cleared(row)}
 
     def _directory(self) -> Path:
         from tools.aipos_cli.record_writer import record_dir
@@ -1272,7 +1295,7 @@ class _RunRecord:
         metadata: dict[str, Any] = {"record_type": RecordType.TASK_PROGRESS_EVENT if self.key else kind,
                                     "event_type": self.prefix, **({"task_id": self.key} if self.key else {}), **meta,
                                     "items": [json.dumps(i, ensure_ascii=False, sort_keys=True) for i in items]}
-        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']}{' → ' + i['target'] if i.get('target') else ''} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}" for i in items), ""])
+        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']}{' → ' + i['target'] if i.get('target') else ''} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}{_expired_lines(i)}" for i in items), ""])
         try:
             written = write_records_atomic(self.root, [("event" if self.key else kind, record_id,
                                                         render_markdown(metadata, body, list(metadata)), self.key or self.host)])
@@ -1290,7 +1313,7 @@ class _RunRecord:
     def add(self, row: dict[str, Any], outcome: dict[str, Any]) -> None:
         reason = reason_text(row) if outcome["result"] in ("deleted", "kept_files") else text(f"results.{outcome['reason']}")
         self.results.append({"path": row["path"], "size": row["size"], "reason": reason, "result": outcome["result"], "bytes": outcome["bytes"],
-                             "detail": outcome.get("detail") or "", "keep_files": row["keep_files"], **_cleared(row)})
+                             "detail": outcome.get("detail") or "", "keep_files": [_shown(name) for name in row["keep_files"][:_SUB_LIMIT]], **_cleared(row)})
         self._flush("running", None)
 
     def finish(self, error: str | None) -> None:
@@ -1298,11 +1321,20 @@ class _RunRecord:
 
 
 def _cleared(row: dict[str, Any]) -> dict[str, Any]:
-    """只清缓存的条目在记录里写明清哪几块(太多时按大小取前面的, 其余只记块数)。"""
+    """只清缓存的条目在记录里写明清哪几块, 到期草稿写明删什么、留什么(太多时按大小取前面的, 其余只记块数)。"""
+    if row.get("expired"):
+        return {k: v for key in ("removed", "kept") for k, v in (
+            (key, [[_shown(rel), *facts] for rel, *facts in sorted(row["expired"][key], key=lambda e: -e[3])[:_SUB_LIMIT]]), (f"{key}_total", len(row["expired"][key])))}
     if not row.get("clear"):
         return {}
     shown = sorted(row["clear"], key=lambda c: -c["size"])[:_SUB_LIMIT]
     return {"caches": [[c["rel"], c["rule"], c["size"], c["files"]] for c in shown], "caches_total": len(row["clear"])}
+
+
+def _expired_lines(item: dict[str, Any]) -> str:
+    """到期草稿在记录正文里逐条列出删什么、留什么。"""
+    return "".join(f"\n  - {text(f'expired_{key}', path=rel or '.', what=text(f'expired_what.{why}'), files=files, size=size_text(size))}"
+                   for key in ("removed", "kept") for rel, why, files, size in item.get(key) or [])
 
 
 def interrupted_runs(governance_root: Path, host: str, kind: str = "scratch_cleanups") -> list[dict[str, Any]]:
@@ -1333,15 +1365,15 @@ def interrupted_runs(governance_root: Path, host: str, kind: str = "scratch_clea
 
 
 # ---------------------------------------------------------------------------
-# 结案 / 撤回 / 撤换后自动回收可再生缓存(AIPOS-F340; 取代 F331 件⑧ 的到期草稿自动删)
+# 结案 / 撤回 / 撤换后的自动清理: 本卡目录里的可再生缓存(AIPOS-F340), 接着是全项目到期的本机草稿目录(F331 件⑧, 判据见 AIPOS-F342)
 # ---------------------------------------------------------------------------
 
 _AUTO_ERRORS = (vr.ValidationRootError, OSError, ValueError, RuntimeError, subprocess.SubprocessError)
 
 
 def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor: str, now: datetime | None = None) -> dict[str, Any]:
-    """刚结束的这张卡自己的目录(工作 / 草稿目录 + 它登记的验证运行目录, 不论哪台机)里, 明确可再生的缓存立即清掉, 其余一概不碰(worktree_cleanup.cleanup_after 调用)。
-    不看别的卡的目录; 判定与删除就是手动清理那一套。绝不抛; 没有缓存 = 不出声不写记录; 不能清 / 出错 / 超时 / 连不上 = 只提醒一句, 之后手动清理仍可做。
+    """刚结束的这张卡自己的目录(工作 / 草稿目录 + 它登记的验证运行目录, 不论哪台机)里, 明确可再生的缓存立即清掉, 其余一概不碰; 接着清本机全部到期的草稿目录(_clean_expired; worktree_cleanup.cleanup_after 调用)。
+    判定与删除就是手动清理那一套。绝不抛; 没有可清的 = 不出声不写记录; 不能清 / 出错 / 超时 / 连不上 = 只提醒一句, 之后手动清理仍可做。
     project.json scratch.auto_reclaim = false 即关闭。总时限 defaults.auto_seconds。返回 {line, records, deleted, error}。"""
     from tools.schema_loader import SchemaLoadError
 
@@ -1354,10 +1386,11 @@ def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor
             return out
         deadline = time.monotonic() + float(declaration()["defaults"]["auto_seconds"])
         hosts = [None, *sorted({e["host"] for e in vr.project_validation_roots(gov) if e["task_id"].lower() == task_id.lower() and e["runs"] and not vr.is_local_host(e["host"])})]
-        for host in hosts:
+        shared: dict[str, Any] = {}
+        for step, host in (*((_reclaim_on, host) for host in hosts), (_clean_expired, None)):
             try:
-                lines += _reclaim_on(gov, host, task_id, trigger=trigger, actor=actor, now=now, deadline=deadline, out=out)
-            except (SchemaLoadError, *_AUTO_ERRORS) as exc:  # 一台不成不耽误别的
+                lines += step(gov, host, task_id, trigger=trigger, actor=actor, now=now, deadline=deadline, out=out, shared=shared if host is None else {})
+            except (SchemaLoadError, *_AUTO_ERRORS) as exc:  # 一处不成不耽误别的
                 errors.append(f"{host or vr.local_host_label()}: {type(exc).__name__}: {exc}")
     except (SchemaLoadError, *_AUTO_ERRORS) as exc:
         errors.append(f"{type(exc).__name__}: {exc}")
@@ -1368,7 +1401,8 @@ def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor
     return out
 
 
-def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, actor: str, now: datetime | None, deadline: float, out: dict[str, Any]) -> list[str]:
+def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, actor: str, now: datetime | None, deadline: float, out: dict[str, Any],
+                shared: dict[str, Any]) -> list[str]:
     """一台主机上的自动回收; 返回要说的话。回收即落账(records/events/<卡>/), 中途停下也留着记录。"""
     scope = resolve_scope(gov, host)
     keys = _own_keys(gov, scope, task_id)
@@ -1378,7 +1412,7 @@ def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, acto
     if deadline - time.monotonic() <= 1:
         raise ValueError(text("incomplete.time"))
     try:
-        report = assess(gov, host, now=now, seconds=deadline - time.monotonic(), only_keys=keys, scope=scope)
+        report = assess(gov, host, now=now, seconds=deadline - time.monotonic(), only_keys=keys, scope=scope, shared=shared)
         found = [r for r in report["items"] if r["caches"]]
         if not found:
             return []
@@ -1395,9 +1429,7 @@ def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, acto
     except _RecordFailed:
         raise
     except _AUTO_ERRORS as exc:
-        record = _RunRecord(gov, scope["host"], actor=actor, digest="auto", owner_ref="", trigger=trigger, key=task_id, planned=[], skipped=[])
-        record.finish(f"{type(exc).__name__}: {exc}")
-        out["records"] += record.paths
+        _record_failure(gov, scope["host"], task_id, exc, trigger=trigger, actor=actor, out=out)
         raise
     gone = [r for r in done["results"] if r["result"] in ("deleted", "kept_files")]
     out["records"] += done["records"]
@@ -1408,6 +1440,107 @@ def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, acto
     if done["error"]:
         raise ValueError("\n".join([*lines, done["error"]]))
     return lines
+
+
+def _record_failure(gov: Path, host: str, task_id: str, exc: BaseException, *, trigger: str, actor: str, out: dict[str, Any]) -> None:
+    """自动清理没做成也留一份记录。"""
+    record = _RunRecord(gov, host, actor=actor, digest="auto", owner_ref="", trigger=trigger, key=task_id, planned=[], skipped=[])
+    record.finish(f"{type(exc).__name__}: {exc}")
+    out["records"] += record.paths
+
+
+_JUDGE_SHARE = 0.6  # 剩余时间里最多拿这么多来判定, 其余留给删除
+
+
+def _clean_expired(gov: Path, host: str | None, task_id: str, *, trigger: str, actor: str, now: datetime | None, deadline: float, out: dict[str, Any],
+                   shared: dict[str, Any]) -> list[str]:
+    """本项目本机全部到期的卡草稿目录(AIPOS-F342): 删掉临时脚本、缓存和能证明内容都在正式仓里的 git 仓, 留下安装包、签名材料、日志与报告和证明不了的仓。
+    一处一处判, 到时限就停, 剩下的下次继续(每次换个顺序, 一处特别大的不会一直挡着别的)。清完一处即摘掉它的归属标记: 留下的东西由人决定, 以后不再反复遍历。"""
+    from tools.aipos_cli.clock import utc_now
+    from tools.aipos_cli.workspace_config import FileLockBusy, exclusive_flock
+
+    now = now or utc_now()
+    scope = resolve_scope(gov, host)
+    keys = _expired_keys(gov, scope, now=now, shared=shared)
+    if not keys:
+        return []
+    if deadline - time.monotonic() <= 1:
+        return [text("expired_later", count=len(keys))]
+    with contextlib.ExitStack() as stack:
+        lock = os.open(gov, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        stack.callback(os.close, lock)
+        try:
+            stack.enter_context(exclusive_flock(SimpleNamespace(fileno=lambda: lock, name=str(gov)), wait=False))
+        except FileLockBusy:
+            return []  # 另一次结案正在清
+        try:
+            report, items, later = _judge_expired(gov, scope, keys, task_id, now=now, until=time.monotonic() + _JUDGE_SHARE * (deadline - time.monotonic()), shared=shared)
+            if not items:
+                return [text("expired_later", count=later)] if later else []
+            done = execute(gov, host, digest="auto", actor=actor, trigger=trigger, record_key=task_id, prepared={"report": report, "items": items},
+                           seconds=max(1.0, deadline - time.monotonic()))
+        except _RecordFailed:
+            raise
+        except _AUTO_ERRORS as exc:
+            _record_failure(gov, scope["host"], task_id, exc, trigger=trigger, actor=actor, out=out)
+            raise
+    gone = {r["path"]: r["result"] for r in done["results"] if r["result"] in ("deleted", "kept_files")}
+    out["records"] += done["records"]
+    out["deleted"] += [p for i in items if i["path"] in gone for p in ([i["path"]] if gone[i["path"]] == "deleted" else [f"{i['path']}/{_shown(e[0])}" for e in i["expired"]["removed"]])]
+    lines = [text("expired_line", count=len(gone), size=size_text(sum(r["bytes"] for r in done["results"])), kept=sum(r == "kept_files" for r in gone.values()),
+                  rest=later + len(items) - len(gone))]
+    if done["error"]:
+        raise ValueError("\n".join([*lines, done["error"]]))
+    return lines
+
+
+def _expired_keys(gov: Path, scope: dict[str, Any], *, now: datetime, shared: dict[str, Any]) -> set[str]:
+    """廉价预筛(没有到期的就到此为止, 不查引用也不遍历): 草稿根下带产品标记、以一张已结束且过了保留期的卡命名的目录。
+    验证运行目录、与手工登记的路径有重叠的目录不在此列。之后仍走完整判定。"""
+    settings = project_scratch(gov)
+    entries = [e["path"] for e in settings["entries"] if vr.same_host(e["host"], scope["host"])]
+    found = []
+    for root in scope["roots"]:
+        if root["forbidden"] or not {"draft", "work"} & set(root["kinds"]) or not os.path.isdir(root["root"]):
+            continue
+        for name in os.listdir(root["root"]):
+            path = f"{root['root']}/{name}"
+            if os.path.isfile(f"{path}/{helper.SCRATCH_MARKER}") and not os.path.islink(path) and (root["root"], name) not in scope["runs"] and not any(
+                    helper.is_within(e, path) or helper.is_within(path, e) for e in entries):
+                found.append((root, name))
+    if not found:
+        return set()
+    cards = _once(shared, "cards", lambda: _cards(gov))
+    return {helper.scratch_key(root["root"], name) for root, name in found
+            if _names_card(cards, name, root["kinds"]) and _card_verdict(cards, name, retention_days=settings["retention_days"], now=now)[0] == CLEARABLE}
+
+
+def _judge_expired(gov: Path, scope: dict[str, Any], keys: set[str], task_id: str, *, now: datetime, until: float,
+                   shared: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict[str, Any]], int]:
+    """到期目录逐处判定(只读), 最迟到 until: (一份清单报告, 可以清的条目, 没轮到的处数)。先只凭归属与引用筛一遍, 被引用或有卡要用的不遍历。"""
+    rows = owned(gov, scope, now=now, deadline=until, shared=shared)
+    todo = sorted((r["key"] for r in rows if r["key"] in keys and r["verdict"] == CLEARABLE), key=lambda k: hashlib.sha256(f"{task_id}{k}".encode()).digest())
+    report, items, later = None, [], 0
+    for index, key in enumerate(todo):
+        if time.monotonic() >= until:
+            return report, items, later + len(todo) - index
+        one = assess(gov, scope["host"], now=now, seconds=until - time.monotonic(), only_keys={key}, scope=scope, shared=shared, expired=True)
+        if not one["complete"]:
+            if time.monotonic() >= until:
+                return report, items, later + len(todo) - index
+            raise ValueError(text("incomplete.line", why="; ".join(one["problems"])))
+        report = one
+        for row in one["items"]:
+            split = row.get("expired")
+            if row["verdict"] != CLEARABLE or not row["auto"] or not split or split["changed"]:
+                continue
+            if split["unfinished"] and not split["removed"]:
+                later += 1
+                continue
+            row["keep_files"] = [*split["keep"], *([helper.SCRATCH_MARKER] if split["unfinished"] else [])]
+            row.update(clear=[], reclaim=sum(e[3] for e in split["removed"]))  # 删与留已按整个目录分好, 不再单独清缓存
+            items.append(row)
+    return report, items, later
 
 
 def _own_keys(gov: Path, scope: dict[str, Any], task_id: str) -> set[str]:

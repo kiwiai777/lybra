@@ -910,13 +910,14 @@ def test_item7_case_insensitive_and_private_prefix_forms():
 
 # --- 件⑧ 自动清理 -------------------------------------------------------------
 
-def test_item8_auto_clean_never_touches_other_cards(box):
-    """AIPOS-F340 改了规则: 自动清理只看刚结案那张卡自己的目录, 只清其中的缓存; 别的卡到期、近期、无标记、被引用的草稿, 登记到期的目录与运行目录一概不动。"""
+def test_item8_auto_clean_own_caches_and_expired_marked_local_drafts(box):
+    """刚结案的卡只清自己目录里的缓存(AIPOS-F340); 别的卡只清到期、带标记的草稿(AIPOS-F342 恢复件⑧): 近期、无标记、被引用的草稿, 登记到期的目录与运行目录一概不动。"""
     for n, closed in ((1, OLD), (2, RECENT), (3, OLD), (4, OLD), (9, RECENT)):
         box.card(f"DEMO-{n}", closed=closed)
     own = box.draft("demo-9", marker=True, files=(*DRAFT_FILES, "run.log"))
-    others = [box.draft("demo-1", marker=True), box.draft("demo-2", marker=True), box.draft("demo-3"), box.draft("demo-4", marker=True), box.draft("trial")]
-    _write(box.gov / "x.md", f"见 {others[3]}\n")
+    expired = box.draft("demo-1", marker=True)
+    others = [box.draft("demo-2", marker=True), box.draft("demo-3"), box.draft("demo-4", marker=True), box.draft("trial")]
+    _write(box.gov / "x.md", f"见 {others[2]}\n")
     box.run_decl("DEMO-1", [("run-1", True)], host=vr.local_host_label())
     _write(box.base / "DEMO-1" / "run-1" / DRAFT_FILES[0], "x")
     sl.apply_scratch_change(box.gov, "register", dry_run=False, actor="a", path=str(others[-1]), purpose="p", expires_at="2030-06-02",
@@ -924,9 +925,10 @@ def test_item8_auto_clean_never_touches_other_cards(box):
     before = [_tree_digest(p) for p in (*others, box.base)]
     out = sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW)
     _show(f"[件⑧] {out}")
-    assert out["deleted"] == [f"{own}/.pytest_cache"] and out["error"] is None and "1" in out["line"] and (own / "run.log").is_file()
+    assert out["deleted"] == [f"{own}/.pytest_cache", str(expired)] and out["error"] is None and "1" in out["line"] and (own / "run.log").is_file()
+    assert not expired.exists()
     assert [_tree_digest(p) for p in (*others, box.base)] == before
-    assert all("/events/DEMO-9/" in p for p in out["records"]) and len(out["records"]) == 2
+    assert all("/events/DEMO-9/" in p for p in out["records"]) and len(out["records"]) == 4
     assert sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW) == {"line": "", "records": [], "deleted": [], "error": None}
 
 
@@ -940,7 +942,7 @@ def test_item8_failure_and_time_cap_speak_and_never_raise(box, monkeypatch):
 
 
 def test_item8_close_hook_triggers_auto_clean(qrig):
-    """真实结案路径(cleanup_after): 本卡自己草稿里的缓存随手清掉(AIPOS-F340), 结果进 line 与 scratch; 别的卡到期的草稿不动。"""
+    """真实结案路径(cleanup_after): 本卡自己草稿里的缓存(AIPOS-F340)与别的卡到期的草稿(AIPOS-F342)随手清掉, 结果进 line 与 scratch。"""
     from tools.aipos_cli import worktree_cleanup as wc
 
     gov, _tree, own = _terminal_tree(qrig, "AIPOS-T9")
@@ -952,8 +954,8 @@ def test_item8_close_hook_triggers_auto_clean(qrig):
         _write(old / name, "x")
     out = wc.cleanup_after(gov, "AIPOS-T9", trigger="close", actor="advisor.x")
     _show(f"[件⑧ 结案] {out['line']}")
-    assert out["scratch"]["deleted"] == [str(own / ".pytest_cache")] and out["scratch"]["line"] in out["line"]
-    assert own.is_dir() and not (own / ".pytest_cache").exists() and all((old / name).is_file() for name in DRAFT_FILES)
+    assert out["scratch"]["deleted"] == [str(own / ".pytest_cache"), str(old)] and out["scratch"]["line"] in out["line"]
+    assert own.is_dir() and not (own / ".pytest_cache").exists() and not old.exists()
 
 
 # --- 命令与文案 ---------------------------------------------------------------
