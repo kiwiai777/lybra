@@ -48,7 +48,8 @@
         "scratch set-retention",
         "release-target declare",
         "release-target revoke",
-        "set-gate-profile"
+        "set-gate-profile",
+        "set-audit-risk"
       ],
       "default_phase": "dry_run",
       "flags": {
@@ -440,6 +441,8 @@
       "evidence admit",
       "audit classify",
       "audit triage-defect",
+      "audit spot-check",
+      "audit auto-check",
       "overview",
       "owner delegate rebind"
     ],
@@ -3226,10 +3229,12 @@
           "finalize",
           "close",
           "governance_commit",
-          "block"
+          "block",
+          "auto_check",
+          "spot_check"
         ],
         "subject_rule": "AIPOS-F90 件①: 信封 task_selector(task_mode/project/task_ids)的判定对象——审计卡(task_mode=audit 且声明 reviewed_task_id)= 被审卡, 其余 = 本卡; 驱动方(loop_driver.find_envelope)与门(_match_claim_envelope)同读唯一实现 autonomy_policy.envelope_subject。AIPOS-F192: 审计卡认领归属被审卡(根业务卡), 不另扣额度(见 quota)。",
-        "allowed_verbs_note": "AIPOS-F252 件②: block = 交回声明 outcome=blocked 时推导核派生的既有 block 转移(transitions artifact_ingest.return.outcome.blocked; lybra queue block 本进程经 CLI 入口执行, 非门动词, 写后经 queue_writers 落账), 覆盖驱动方与本卡的有效信封 / 项目授权即授权。loop 只执行 action_type 在此集合内的派生命令; 集合外(含 manual)=exit 5/4。集合唯一声明在此。AIPOS-F78B 件③: 门侧驱动方一阶段放行(queue return/audit-verdict/queue close 的 autonomy_mode=PreAuthorized)也读此集合判 verb 是否在信封授权内(claim 经 _match_claim_envelope, 其余经 _match_driver_envelope, 同一 matcher autonomy_policy.match_claim_envelope)。 AIPOS-F94: governance_commit = N6 落账步(transitions nodes.N6.landing), 独立列入本集合(非门动词, 门侧 _match_driver_envelope 不会收到它); 覆盖驱动方与本卡的有效信封即授权落账。 AIPOS-F123: 收编(lybra_queue_adopt_dry_run, verb_family=claim)按 claim 判授权——门侧经 _match_driver_envelope(verb=声明的 verb_family), 不另列动词。",
+        "allowed_verbs_note": "AIPOS-F252 件②: block = 交回声明 outcome=blocked 时推导核派生的既有 block 转移(transitions artifact_ingest.return.outcome.blocked; lybra queue block 本进程经 CLI 入口执行, 非门动词, 写后经 queue_writers 落账), 覆盖驱动方与本卡的有效信封 / 项目授权即授权。loop 只执行 action_type 在此集合内的派生命令; 集合外(含 manual)=exit 5/4。集合唯一声明在此。AIPOS-F78B 件③: 门侧驱动方一阶段放行(queue return/audit-verdict/queue close 的 autonomy_mode=PreAuthorized)也读此集合判 verb 是否在信封授权内(claim 经 _match_claim_envelope, 其余经 _match_driver_envelope, 同一 matcher autonomy_policy.match_claim_envelope)。 AIPOS-F94: governance_commit = N6 落账步(transitions nodes.N6.landing), 独立列入本集合(非门动词, 门侧 _match_driver_envelope 不会收到它); 覆盖驱动方与本卡的有效信封即授权落账。 AIPOS-F123: 收编(lybra_queue_adopt_dry_run, verb_family=claim)按 claim 判授权——门侧经 _match_driver_envelope(verb=声明的 verb_family), 不另列动词。 AIPOS-F336: auto_check(低档改动重跑卡面检查命令)与 spot_check(合入后抽查)同为本进程经 CLI 入口执行的产品步, 非门动词。",
         "one_stage_release": "驱动方 token(roles.schema driver.role_class 或其 role_class 自定义角色) + autonomy_mode=PreAuthorized + owner_policy_ref 命名的信封(agent_or_role 覆盖驱动方实例/角色类, task_selector 覆盖本卡, 有效/时间窗/额度) → 门在 dry_run 一跳内落记录(preauthorized_release=true), 不索 owner_confirm; 不匹配 = BLOCK + envelope_guards 出口, CLI 薄壳 exit 5(无信封)。",
         "launch_harnesses": "AIPOS-F95 件②(b): 信封字段 launch_harnesses(harness 值列表, 取值 ⊆ enums.schema harness 中 launch 非 null 者; 缺省 [] = 不授权拉起, 只手工 /go)。`lybra envelope mint --launch-harness <harness>`(可重复)经 --confirm 由 Owner 签, 门 owner_decision_record 同一路径落盘。loop 判授权 = autonomy_policy.envelope_authorizes_launch(同一信封族唯一实现, 禁第二实现)。",
         "boundary_template": "This artifact records a bounded, revocable Owner pre-authorization (PreAuthorized envelope). Within its time bound, count bound and task_selector it authorizes the covered driver (`lybra loop`, one-stage gate release) to run only these verbs: {allowed_verbs} (declared in verbs.schema lybra_loop.envelope.allowed_verbs). Harness launch authorized: {launch_harnesses} (the loop may start a declared enums.schema harness.launch template once per card at the enrolled local workstation; otherwise the workstation starts work by hand with /go). It does not authorize publish, credential access, or any verb outside this list. Reaching the time or count bound, or status revoked/expired, drops matching actions back to Supervised (per-task owner_confirm).",
@@ -3575,7 +3580,7 @@
               "then": ""
             },
             "finalize": {
-              "rejected": "已审计通过, 但在 finalize 步(把卡分支合入基线)被门拒",
+              "rejected": "已通过审计或自动检查, 但在 finalize 步(把卡分支合入基线)被门拒",
               "after": "loop 见交回报告按上述字段更新即重推导——裁决覆盖的 tip 已变, 走既有 verdict_stale 重交回 → 下一轮审计(不直接重试 finalize, 不绕过重审)",
               "say": "finalize 被门拒",
               "where": "finalize 步",
@@ -8253,7 +8258,7 @@
         "dir": "cache/history",
         "file_template": "{project}-{root_digest}.json",
         "root_digest_chars": 12,
-        "format_version": 1
+        "format_version": 2
       },
       "texts": {
         "header": "历史与审计 · 关键字「{keywords}」(与) · {scope} · 找到 {total} 条, 显示 {shown} 条 · 耗时 {ms} ms",
@@ -8287,7 +8292,8 @@
           "other": "审计 {verdict}",
           "none": "无审计裁决",
           "conclusion": "顾问复核结案",
-          "legacy": "人工期结案(无门记录)"
+          "legacy": "人工期结案(无门记录)",
+          "auto_check": "未经独立审计，依据为自动检查"
         }
       },
       "exit_codes": {
@@ -8814,7 +8820,8 @@
               "scratch set-retention",
               "release-target declare",
               "release-target revoke",
-              "set-gate-profile"
+              "set-gate-profile",
+              "set-audit-risk"
             ],
             "scope": "AIPOS-F159 件①(gap #144): 写 project.json 的 project 族命令 --confirm 成功后的写出文件(治理根相对): two_phase_protocol.project_json_writers 各命令 = project.json(--confirm 即落, 无改动亦经同一提交口核一次: 范围已落账 = PASS no-op, 前次写后未落账者随之补落); freeze-legacy = 本次追加的清单条目 + 本次补声明 legacy_baseline 时的 project.json(本批无卡可冻 = 无写出, 不落); dispatch-mode set = project.json + 切换留痕文件。AIPOS-F161: relocate-workstation = 本项目 enrollment_log(追加的 relocate 位置事件; 唯一写出, 工位目录在治理仓外不入)。AIPOS-F176: upgrade = `lybra project upgrade --confirm` 配置缺省补齐步写出的 project.json(其余步骤各经自身声明的落账命令: migrate_record_type / migrate_decision_log_pointers; 工位章程在治理仓外不入)。提交身份 = 该命令 --actor(dispatch-mode set 为 --by; 未给 = $USER 或 owner, 与 set-repo / project new 同一缺省)。--dry-run 零写入、不落账。唯一落账点: 写 project.json 的两阶段命令经输出包装 aipos_cli._project_json_two_phase_emit, freeze-legacy / dispatch-mode set 经同一薄壳 aipos_cli._land_project_writes(→ land_written_paths)。不含 project new / import(建治理根本身, 治理根此时可能尚未入治理仓; 向导第 1 步照旧给 governance-commit 与 home git-init)。 AIPOS-F203 件①: validation-root run-start = project.json + 本次新存的验证 helper 快照(paths.validation_helper_root/<摘要>.py.txt; 同摘要已在 = 无新文件)。AIPOS-F325: set-gate-profile = project.json(gate_profile 段写入)。",
             "message_template": "chore(governance): 项目配置落账 {subcommand} {project}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project {subcommand} --confirm"
@@ -12274,7 +12281,7 @@
       }
     },
     "lybra_risk_tier": {
-      "description": "AIPOS-F302 (P2-4, P0-A): `lybra audit {classify|triage-defect}` —— 单源风险分级审计(L1_LOW / L2_STANDARD / L3_HIGH, 可升级不可降级)与形式修补/实质阻断分流引擎。`classify` 按卡面与车道/变更路径确定性推导底线风险级 `floor_tier`, 拦截非法值(`RISK_TIER_INVALID`)与低于底线的降级(`RISK_TIER_DOWNGRADE_FORBIDDEN`), 缺省 `risk_tier` 的存量卡自动落 `floor_tier`, L2 标记可复用 `evidence_ledger` 有效 PASS 证据, L3 标记必须全量独立核验; `triage-defect` 按声明码表区分 `non_blocking_parallel` 非阻断形式修补与 `blocking_substantive` 实质阻断, 任何未登记未知缺陷码一律 fail-closed 归入 `blocking_substantive`。",
+      "description": "AIPOS-F302 (P2-4, P0-A): `lybra audit {classify|triage-defect}` —— 单源风险分级审计(L1_LOW / L2_STANDARD / L3_HIGH, 可升级不可降级)与形式修补/实质阻断分流引擎。`classify` 按卡面与车道/变更路径确定性推导底线风险级 `floor_tier`, 拦截非法值(`RISK_TIER_INVALID`)与低于底线的降级(`RISK_TIER_DOWNGRADE_FORBIDDEN`), 缺省 `risk_tier` 的存量卡自动落 `floor_tier`, L2 标记可复用 `evidence_ledger` 有效 PASS 证据, L3 标记必须全量独立核验; `triage-defect` 按声明码表区分 `non_blocking_parallel` 非阻断形式修补与 `blocking_substantive` 实质阻断, 任何未登记未知缺陷码一律 fail-closed 归入 `blocking_substantive`。 AIPOS-F336: `lybra audit {auto-check|spot-check}` —— 按实际改动判档(change_tier, 唯一实现 risk_tier.classify_change): 低档改动由产品在被交回的提交上重跑卡面写明的检查命令(auto_check), 全过即合入并写明未经独立审计; 合入后按 spot_check.percent 抽查(补充审计); 抽查发现缺陷 = 本项目低档恢复逐张审计, 连续 full_audit.clean_cards 张无缺陷后放回。两动词由 next / loop 推进, 唯一实现 auto_check.py。",
       "phase": "driver",
       "surface": [
         "cli"
@@ -12378,7 +12385,7 @@
         "properties": {
           "task_id": {
             "type": "string",
-            "description": "目标任务卡 ID (audit classify)"
+            "description": "目标任务卡 ID (audit classify / auto-check / spot-check)"
           },
           "changed_path": {
             "type": "array",
@@ -12403,6 +12410,10 @@
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
+          },
+          "actor": {
+            "type": "string",
+            "description": "推进方(顾问实例; audit auto-check / spot-check)"
           }
         },
         "additionalProperties": false
@@ -12429,7 +12440,7 @@
         },
         "rejected": {
           "code": 4,
-          "meaning": "risk_tier 非法(RISK_TIER_INVALID)或试图降级(RISK_TIER_DOWNGRADE_FORBIDDEN)"
+          "meaning": "risk_tier 非法(RISK_TIER_INVALID)或试图降级(RISK_TIER_DOWNGRADE_FORBIDDEN); 或本卡没有待做的自动检查 / 抽查"
         }
       },
       "texts": {
@@ -12450,7 +12461,62 @@
           "err_task_not_found": "未在队列中找到任务卡 {task_id}",
           "err_risk_tier_invalid": "非法 risk_tier={declared!r} (仅允许 {allowed})",
           "err_risk_tier_downgrade": "严禁降级: 卡面声明 risk_tier={declared} 低于确定性底线 floor_tier={floor} (依据: {reasons})",
-          "err_defect_code_required": "缺少必填参数 --defect-code"
+          "err_defect_code_required": "缺少必填参数 --defect-code",
+          "tier_high": "- **审计档位**: 高档, 完整独立审计。改动碰到: {reasons}",
+          "tier_standard": "- **审计档位**: 中档, 只核项目验收与受影响的部分; 已有的有效 PASS 证据可经 `lybra evidence query` 复用",
+          "tier_low": "- **审计档位**: 低档改动转独立审计({why}); 只核项目验收与受影响的部分, 已有的有效 PASS 证据可经 `lybra evidence query` 复用",
+          "not_audited": "未经独立审计，依据为自动检查",
+          "why_checks_passed": "卡面 {count} 条检查命令全部通过",
+          "why_not_low": "改动不属于低档: {reasons}",
+          "why_no_commands": "卡面没有写检查命令",
+          "why_deliverable_checks": "卡面要求核对交付物",
+          "why_external_finalize": "本项目的合入在外部进行",
+          "why_deploy_repo": "该产品仓由 finalize 部署, 部署只认独立审计",
+          "why_full_audit": "抽查发现过缺陷, 本项目低档暂按逐张审计({clean}/{need} 张无缺陷)",
+          "why_no_subject": "交回记录没有提交或基线, 无法核对改动",
+          "why_check_failed": "第 {index} 条检查命令退出码 {code}",
+          "why_check_timeout": "检查没有在 {seconds} 秒内跑完",
+          "why_host_unreachable": "检查主机 {host} 用不了: {detail}",
+          "why_error": "自动检查自身出错: {detail}",
+          "step_auto_check": "低档改动, 跑卡面检查命令; 通过即合入, 不通过转独立审计",
+          "step_finalize": "低档改动已通过自动检查, 合入({statement})",
+          "step_spot_check": "低档卡已合入, 决定是否抽查",
+          "result_merge": "{task_id}: {statement}; {why}",
+          "result_audit": "{task_id}: 转独立审计; {why}",
+          "result_already": "{task_id}: 本次交回已有自动检查结果: {result}",
+          "result_not_due": "{task_id}: 现在没有可做的自动检查或抽查",
+          "spot_selected": "{task_id}: 抽中(抽签值 {value} < {percent}), 已派补充审计 {audit_task_id}",
+          "spot_skipped": "{task_id}: 未抽中(抽签值 {value} ≥ {percent})",
+          "spot_undispatched": "{task_id}: 已抽中, 补充审计还没派出({detail}); 重试: {command}",
+          "spot_reason": "低档卡合入后抽查: 本卡未经独立审计, 按自动检查合入",
+          "full_audit_on": "抽查在 {task_id} 发现缺陷, 本项目低档改为逐张审计, 再有 {left} 张无缺陷后自动放回",
+          "record_title": "自动检查记录",
+          "spot_title": "抽查记录",
+          "labels": {
+            "high_path": "高风险目录或文件",
+            "project_high_content": "本项目补充的高风险内容",
+            "data": "数据写入或结构",
+            "permission": "权限",
+            "credential": "凭据",
+            "device": "设备控制",
+            "production": "生产环境",
+            "audit": "审计或拦截规则",
+            "file_mode": "文件属性变化",
+            "test_removed": "删除测试",
+            "test_rewritten": "改写已有测试",
+            "test_weakened": "跳过或放宽测试",
+            "code": "代码或配置",
+            "binary": "二进制文件",
+            "page_behaviour": "页面行为",
+            "always_audited_repo": "Lybra 自身的改动",
+            "no_change": "没有可判的改动",
+            "undetermined": "判断不出",
+            "declared": "卡面调高",
+            "more": "等 {count} 个文件"
+          },
+          "branch_moved": "交回后卡分支又有新提交(交回 {returned}, 现在 {tip}), 须重新交回",
+          "step_return_again": "按卡分支现在的提交重新交回, 再重新判档",
+          "criterion_needs_audit": "{statement}; 这条标准要求独立审计, 可派补充审计: {command}"
         },
         "en": {
           "header_classify": "Risk tier classification {task_id}: effective={effective_tier} (floor={floor_tier}, declared={declared_tier})",
@@ -12469,8 +12535,147 @@
           "err_task_not_found": "task card not found in queue: {task_id}",
           "err_risk_tier_invalid": "invalid risk_tier={declared!r} (allowed: {allowed})",
           "err_risk_tier_downgrade": "downgrade forbidden: declared risk_tier={declared} is below deterministic floor_tier={floor} (reasons: {reasons})",
-          "err_defect_code_required": "missing required parameter --defect-code"
+          "err_defect_code_required": "missing required parameter --defect-code",
+          "tier_high": "- **Audit tier**: high, full independent audit. The change touches: {reasons}",
+          "tier_standard": "- **Audit tier**: standard, check only the project acceptance and the affected parts; valid PASS evidence may be reused via `lybra evidence query`",
+          "tier_low": "- **Audit tier**: low, sent to an independent audit ({why}); check only the project acceptance and the affected parts, valid PASS evidence may be reused via `lybra evidence query`",
+          "not_audited": "Not independently audited; accepted on automatic checks",
+          "why_checks_passed": "all {count} check commands on the card passed",
+          "why_not_low": "the change is not low risk: {reasons}",
+          "why_no_commands": "the card has no check commands",
+          "why_deliverable_checks": "the card asks for deliverable checks",
+          "why_external_finalize": "this project merges outside Lybra",
+          "why_deploy_repo": "finalize deploys this repository, and deployment needs an independent audit",
+          "why_full_audit": "a spot check found a defect, so low-risk cards are audited one by one for now ({clean}/{need} clean)",
+          "why_no_subject": "the return record has no commit or base, so the change cannot be checked",
+          "why_check_failed": "check command {index} exited with {code}",
+          "why_check_timeout": "the checks did not finish within {seconds} seconds",
+          "why_host_unreachable": "check host {host} cannot be used: {detail}",
+          "why_error": "the automatic check itself failed: {detail}",
+          "step_auto_check": "Low-risk change: run the card's check commands; pass = merge, otherwise independent audit",
+          "step_finalize": "Low-risk change passed the automatic checks, merge it ({statement})",
+          "step_spot_check": "Low-risk card merged: decide whether to spot-check it",
+          "result_merge": "{task_id}: {statement}; {why}",
+          "result_audit": "{task_id}: goes to an independent audit; {why}",
+          "result_already": "{task_id}: this return already has an automatic check result: {result}",
+          "result_not_due": "{task_id}: no automatic check or spot check is due now",
+          "spot_selected": "{task_id}: selected (draw {value} < {percent}), supplementary audit {audit_task_id} dispatched",
+          "spot_skipped": "{task_id}: not selected (draw {value} >= {percent})",
+          "spot_undispatched": "{task_id}: selected, but the supplementary audit is not dispatched yet ({detail}); retry: {command}",
+          "spot_reason": "Spot check after merge: this low-risk card was not independently audited, it was accepted on automatic checks",
+          "full_audit_on": "The spot check found a defect in {task_id}; low-risk cards of this project are audited one by one until {left} more pass cleanly",
+          "record_title": "Automatic check record",
+          "spot_title": "Spot check record",
+          "labels": {
+            "high_path": "high-risk path",
+            "project_high_content": "content this project marks high-risk",
+            "data": "data writes or schema",
+            "permission": "permissions",
+            "credential": "credentials",
+            "device": "device control",
+            "production": "production",
+            "audit": "audit or guard rules",
+            "file_mode": "file mode change",
+            "test_removed": "deleted tests",
+            "test_rewritten": "rewritten tests",
+            "test_weakened": "skipped or weakened tests",
+            "code": "code or configuration",
+            "binary": "binary file",
+            "page_behaviour": "page behaviour",
+            "always_audited_repo": "a change to Lybra itself",
+            "no_change": "no change to judge",
+            "undetermined": "cannot be judged",
+            "declared": "raised on the card",
+            "more": "and more, {count} files"
+          },
+          "branch_moved": "the card branch moved after the return (returned {returned}, now {tip}); it must be returned again",
+          "step_return_again": "Return the branch as it is now; it is judged and checked again",
+          "criterion_needs_audit": "{statement}; this criterion needs an independent audit, dispatch a supplementary one: {command}"
         }
+      },
+      "change_tier": {
+        "description": "AIPOS-F336: 按实际改动判审计档(唯一实现 risk_tier.classify_change)。只看交回提交相对基线改了哪些文件、改了什么, 不看卡面标签; 卡面 risk_tier 与项目补充只能调高。high = 每张完整独立审计; 改动全部落在 docs / tests / page 且没有下列特征 = low; 其余与判不出的 = 中档。式样都是正则, 不分大小写; 路径对整条相对路径匹配, 内容对增删的行匹配。",
+        "always_audited_repo_files": [
+          "tools/aipos_cli/aipos_cli.py",
+          "tools/aipos_cli/risk_tier.py"
+        ],
+        "high_paths": [
+          "(^|/)(migrations?|flyway|liquibase)/",
+          "\\.sql$",
+          "(^|/)(auth|authz|authn|oauth|security|permissions?|shiro|acl)(/|[._-])",
+          "(^|[/._-])(permission|credential|secret|keystore|password|certificate)s?",
+          "\\.(pem|key|p12|pfx|jks|keystore|mobileprovision|cer|crt)$",
+          "(^|/)\\.env",
+          "(^|/)(deploy|deployment|release|ops|production|prod|k8s|helm|terraform|ansible)(/|[._-])",
+          "(^|/|[._-])(release|deploy|sign(ing)?|publish)[-_][^/]*\\.(py|sh|rb|js|ts)$",
+          "(^|/)(Dockerfile|Jenkinsfile|docker-compose[^/]*|Makefile|Fastfile)$",
+          "(^|/)\\.(github|gitlab|circleci)(/|-ci)",
+          "(^|/)(firmware|ota|device[-_]?control|actuators?)(/|[._-])",
+          "(^|/)(audit|gate|guard|autonomy_policy|write_boundary|credential_guard)[^/]*\\.(py|js|ts|json|ya?ml)$"
+        ],
+        "high_paths_any_kind": [
+          "(^|/)(AGENTS|CLAUDE|SKILL|GEMINI)\\.md$",
+          "(^|/)\\.(claude|agents|codex|pi|lybra)/",
+          "(^|/)(CODEOWNERS|\\.gitattributes|\\.gitmodules)$"
+        ],
+        "high_content": {
+          "data": "\\b(insert\\s+into|delete\\s+from|update\\s+[\\w.`\\\"]+\\s+set|merge\\s+into|truncate\\s+table|(drop|alter|create)\\s+(table|column|index|database|view|trigger|unique))\\b|@(Insert|Update|Delete)\\b|</?(insert|update|delete)\\b",
+          "permission": "@(Requires\\w+|PreAuthorize|PostAuthorize|Secured|RolesAllowed)|shiro|\\bhas(Any)?(Permissions?|Roles?)\\b|permission|authori[sz]er\\b|\\bauthori[sz]e\\w*\\s*\\(|access_?control|\\bcsrf\\b|\\bgrant\\w*\\s*\\(|\\brevoke\\b|\\bsudo\\b|\\bchmod\\b",
+          "credential": "passwo?r?d|\\bsecrets?\\b|secret_?key|api[-_]?key|access[-_]?key|private[-_]?key|credential|key_?store|signingConfig|keychain|access_?token|refresh_?token|auth_?token|bearer",
+          "device": "\\bunlock|firmware_?(up|down|write|flash|image|package|file|bin)|flash_?firmware|\\bota\\b|\\brelays?\\b|actuator|set_?point|write_?(characteristic|register|coil)|open_?(gate|door|lock|valve)|(open|close|trip)_?breaker|breaker_?(open|close|control)|remote_?control|device_?(control|command)|send_?command",
+          "production": "\\b(systemctl|kubectl|scp|rsync|docker\\s+(run|push|exec))\\b|\\bssh\\b|\\brm\\s+-rf\\b|\\bprod(uction)?[-_. /](host|server|db|database|env|deploy|profile|cluster|url|site)|spring\\.profiles",
+          "audit": "\\baudit_?(log|record|trail|event)|\\baudit(or|s|ed|ing)?\\b|allow_?list|white_?list|deny_?list|black_?list|\\bguardrail"
+        },
+        "docs": [
+          "\\.(md|markdown|rst|adoc)$",
+          "(^|/)docs?/.*\\.(txt|png|jpe?g|gif|webp|svg|pdf|drawio|puml)$",
+          "(^|/)(LICENSE|NOTICE|CHANGELOG|AUTHORS)(\\.txt)?$"
+        ],
+        "tests": [
+          "(^|/)(tests?|__tests__|androidTest|testFixtures)/",
+          "(^|/)[^/]*Tests/",
+          "(^|/)tests?[-_][^/]+\\.(py|js|ts|sh|rb)$",
+          "_test\\.(py|go|js|ts|rb)$",
+          "\\.(test|spec)\\.[jt]sx?$",
+          "Tests?\\.(java|kt|swift|m|cs)$",
+          "(^|/)verify[^/]*\\.(py|sh|js)$"
+        ],
+        "page_text": [
+          "\\.(css|scss|less|png|jpe?g|gif|webp|ico|svg)$",
+          "\\.(strings|stringsdict|xcstrings)$",
+          "(^|/)res/(values[^/]*/strings[^/]*\\.xml|drawable[^/]*/.+|mipmap[^/]*/.+)$",
+          "(^|/)(i18n|locales?|lang)/.+\\.(json|properties|ya?ml|po)$"
+        ],
+        "page_markup": [
+          "\\.(html?|xhtml|ftl|jsp)$",
+          "(^|/)res/layout[^/]*/.+\\.xml$"
+        ],
+        "page_script": [
+          "(^|/)(static|public|templates|pages|views|webapp|web)/.*\\.(js|mjs|jsx|tsx|vue)$"
+        ],
+        "never_low": [
+          "\\.min\\.(js|css)$",
+          "(^|/)(vendor|third[-_]?party|node_modules|lib|libs|plugins)/"
+        ],
+        "page_behaviour": "\\bfetch\\b|ajax|XMLHttpRequest|axios|WebSocket|EventSource|sendBeacon|\\$\\.(post|get|getJSON)\\b|\\.?submit\\b|<form\\b|\\baction\\s*=|\\bmethod\\s*[:=]|<script\\b|<iframe\\b|\\bon(click|change|submit|load|input|blur)\\s*=|th:(if|unless|action|onclick|object|each|insert|replace|include)|localStorage|sessionStorage|\\bcookies?\\b|\\blocation\\b|window\\.open|\\beval\\b|new\\s+Function|innerHTML|outerHTML|insertAdjacentHTML|document\\.write|\\bimport\\b|\\brequire\\b|\\bexport\\b|\\bdisabled\\b|\\breadonly\\b|\\brequired\\b|\\bpattern\\s*=|\\b(max|min)(length)?\\s*=",
+        "test_assertion": "\\bassert|\\bexpect\\b|\\bshould\\b|\\bfail\\s*\\(|XCT\\w+|\\bverify\\s*\\(|\\bcheck\\s*\\(|\\braise\\b|\\bthrow\\b|\\bsys\\.exit\\b|\\bdef test|\\bfunc test|@Test\\b|\\b(test|it|describe)\\s*\\(",
+        "test_weakening": "\\b(skip(If|Unless|Test)?|xfail|xit|xdescribe|importorskip|fdescribe|fit)\\b|\\.(only|todo)\\b|@(Ignore|Disabled)\\b|XCTSkip|\\bassume(True|False|That)?\\b|\\bexit\\s*\\(?\\s*0\\b|\\breturn\\s*;?\\s*$|\\|\\|\\s*true\\b",
+        "max_diff_bytes": 4000000,
+        "project_field": "audit_risk"
+      },
+      "auto_check": {
+        "description": "AIPOS-F336: 低档改动的自动检查(唯一实现 auto_check.run_auto_check; `lybra audit auto-check`)。在被交回提交的干净工作树上重跑卡面 audit_runtime_evidence.commands, 全部退出 0 = 凭自动检查直接合入; 没写命令、不通过、跑不完、主机连不上或自身出错 = 转独立审计继续走。他机命令经验证根 helper 运行(主机与指纹读 project.json validation_roots 已有声明)。每次写一条 auto_checks 记录。",
+        "max_seconds": 3600,
+        "worktree_suffix": "-autocheck",
+        "remote_run_hours": 24
+      },
+      "spot_check": {
+        "description": "AIPOS-F336: 低档卡合入结案后抽查(唯一实现 auto_check.draw_spot_check; `lybra audit spot-check`)。合入后才生成随机串, 抽签值 = sha256(随机串|卡号|合并提交) 前 8 位十六进制对 100 取模, 小于 percent = 抽中; 随机串与结果写 spot_checks 记录, 任何人可重算。抽中 = 派一张补充审计卡(transitions supplementary_audit)。一张卡只抽一次。",
+        "percent": 20
+      },
+      "full_audit": {
+        "description": "AIPOS-F336: 抽查(补充审计)判 FAIL 后, 该项目低档改为逐张独立审计; 此后连续 clean_cards 张低档卡一次审计通过即自动放回, 中间有 FAIL 重新计。状态由记录推出, 不另存。唯一实现 auto_check.full_audit_state。",
+        "clean_cards": 5
       }
     },
     "lybra_owner_delegation": {

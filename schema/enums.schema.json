@@ -195,6 +195,14 @@
           "description": "AIPOS-F21: token-entry removal record (fingerprints only, never plaintext)"
         },
         {
+          "value": "auto_check_record",
+          "description": "AIPOS-F336: automatic check result of a low-risk change (records/auto_checks/<ID>/); not an audit verdict"
+        },
+        {
+          "value": "spot_check_record",
+          "description": "AIPOS-F336: spot-check draw after a low-risk card is merged (records/spot_checks/<ID>/)"
+        },
+        {
           "value": "finalization_record",
           "description": "AIPOS-F147 件②(gap #99): finalize 记录(records/finalizations/<ID>/; 写入 finalization_record.build_finalization_record)"
         },

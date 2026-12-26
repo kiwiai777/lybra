@@ -271,6 +271,10 @@ def unmet_dependencies(metadata: dict[str, Any], governance_root: "Path | None")
                 if is_gate_born_verdict_metadata(vfm) and _lower(vfm.get("verdict")) in AUDIT_PASS_VALUES:
                     satisfied = True
                     break
+        if not satisfied and spec.get("requires_pass_verdict") is True:
+            from tools.aipos_cli.auto_check import merged_on_auto_check
+
+            satisfied = bool(merged_on_auto_check(root, dep))  # AIPOS-F336: low-risk card merged without an audit
         if not satisfied:
             detail = f"; 读不出: {problems}" if problems else ""
             unmet.append(

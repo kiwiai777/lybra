@@ -193,6 +193,9 @@ def build_state_recovery_preview(
     task, selection_warnings = _resolve_task(repo_root, task_id=task_id, path=path)
     metadata = task.get("metadata") if isinstance(task.get("metadata"), dict) else {}
     task_id_value = str(task.get("task_id") or metadata.get("task_id") or "")
+    from tools.aipos_cli.auto_check import merged_on_auto_check
+
+    auto_merged = bool(task_id_value and merged_on_auto_check(repo_root, task_id_value))  # AIPOS-F336: no audit is pending on such a card
     records_report = records if records is not None else None
     if records_report is None:
         from tools.aipos_cli.records import load_records
@@ -318,7 +321,7 @@ def build_state_recovery_preview(
                     "source_refs": [_source_ref(task.get("path"))],
                 }
             )
-        if metadata.get("dependency_audit_status") != Verdict.PASS:
+        if metadata.get("dependency_audit_status") != Verdict.PASS and not auto_merged:
             warnings.append("audit_readiness is ready but audit PASS is still pending")
             staleness.append(
                 {
@@ -455,7 +458,7 @@ def build_state_recovery_preview(
         "blocking_reasons": blocking,
         "needs_owner_reasons": needs_owner,
         "source_refs": source_refs,
-        "recommended_next_action": _recommended_action(verdict, completeness, metadata, effective_truth),
+        "recommended_next_action": _recommended_action(verdict, completeness, metadata, effective_truth, auto_merged),
         "derived_at": iso_z(),
         "writes_enabled": False,
         "execute_allowed": False,
@@ -463,14 +466,14 @@ def build_state_recovery_preview(
     }
 
 
-def _recommended_action(verdict: str, completeness: str, metadata: dict[str, Any], effective_truth: bool = True) -> str:
+def _recommended_action(verdict: str, completeness: str, metadata: dict[str, Any], effective_truth: bool = True, auto_merged: bool = False) -> str:
     if not effective_truth:
         return "Treat this file as non-effective truth until Owner reviews authority provenance; do not use it to drive mutation."
     if verdict == Verdict.BLOCK:
         return "Resolve contradictory durable state before any mutation or recovery action."
     if verdict == Verdict.NEEDS_OWNER:
         return "Route conflicting provenance to Owner review before continuing."
-    if metadata.get("audit_readiness") == "ready" and metadata.get("dependency_audit_status") != Verdict.PASS:
+    if metadata.get("audit_readiness") == "ready" and metadata.get("dependency_audit_status") != Verdict.PASS and not auto_merged:
         return "Create or run the separately gated independent audit path; do not finalize from audit readiness alone."
     if completeness in {"partial", "missing"}:
         return "Treat missing provenance as a gap; use separate Owner-gated records or recovery writers if durable repair is needed."

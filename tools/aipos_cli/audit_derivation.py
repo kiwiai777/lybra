@@ -151,7 +151,8 @@ def build_forensic_anchor_section(
         reuse_line = f"- **运行证据复用**: {reuse}\n" if reuse else ""
     from tools.aipos_cli.risk_tier import render_risk_tier_anchor_line
 
-    risk_tier_line = render_risk_tier_anchor_line(repo_root, source_metadata)
+    # AIPOS-F336: the tier of the returned change; the card-face estimate only when there is no returned commit to judge
+    risk_tier_line = _change_tier_line(repo_root, source_task_id, source_metadata) or render_risk_tier_anchor_line(repo_root, source_metadata)
     gap_line = _missing_requirements_line(repo_root, source_task_id, source_metadata)
     return (
         "\n## 取证锚点\n\n"
@@ -165,6 +166,13 @@ def build_forensic_anchor_section(
         "- 说某样东西不存在时, 附上所在目录、命令和输出\n"
     ) + _runtime_evidence_section(audit_metadata, source_metadata, repo_root=repo_root, source_task_id=source_task_id,
                                   audit_task_id=audit_task_id or derive_audit_task_id(source_task_id, repo_root=None))
+
+
+def _change_tier_line(repo_root: Path | None, source_task_id: str, source_metadata: dict[str, Any] | None) -> str:
+    """AIPOS-F336: how deep to audit, judged on the returned change ("" = no returned commit to judge)."""
+    from tools.aipos_cli.auto_check import audit_scope_line
+
+    return "" if repo_root is None else audit_scope_line(Path(repo_root), source_task_id, source_metadata or {})
 
 
 def _missing_requirements_line(repo_root: Path | None, source_task_id: str, source_metadata: dict[str, Any] | None) -> str:
@@ -1007,7 +1015,13 @@ def derive_audit_task_on_return(
         if branch_id == "noncode_bench_audit":
             return {"derived": False, "reason": "non-code branch uses bench audit path (no independent R card)"}
         return {"derived": False, "reason": "audit already dispatched (idempotency)"}
-    
+    if reaudit is None:  # AIPOS-F336: a low-risk change first runs the card's own checks; the next step decides merge or audit
+        from tools.aipos_cli.auto_check import hold_audit_at_return
+
+        held = hold_audit_at_return(repo_root, source_task_id, source_metadata, "gate_derivation")
+        if held:
+            return {"derived": False, "reason": held}
+
     # Build audit task
     audit_spec = build_derived_audit_task(
         source_task_id=source_task_id,

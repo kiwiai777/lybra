@@ -2269,6 +2269,8 @@ def _drive(
         result.missing_records = [msg]
         return result
     resources_held = False
+    from tools.aipos_cli.auto_check import after_merge_line, merged_on_auto_check, spot_check_due
+    from tools.aipos_cli.risk_tier import tier_text
 
     for index in range(1, max_steps + 1):
         recorder.sync_steps(steps)  # AIPOS-F131 件①: 上一轮落定的步立即进运行记录
@@ -2304,13 +2306,16 @@ def _drive(
         # AIPOS-F209: 结案口径唯一判定 task_complexity.closure_state(kind: closure = 门生 closure 记录; conclusion = 顾问复核结案
         # mark-concluded, F207); 原 _has_closure / _closure_kind 私判删除
         closed_kind = closure_state(governance_root, task_id)["kind"]
-        if closed_kind and not _supplementary_in_flight(governance_root, task_id):
+        if closed_kind and not _supplementary_in_flight(governance_root, task_id) and not spot_check_due(governance_root, task_id):
             landing = _landing(governance_root, task_id)
             if landing is not None and landing.get("landed"):
                 how = "closure 记录存在" if closed_kind == "closure" else "顾问复核结案 mark-concluded"
                 steps.append(LoopStep(index, "done", "close", "completed", task_id, message=f"{how}, 治理已落账"))
                 result.message = (f"{task_id} 已结案({how}), 治理已落账(已提交并推送到 {landing.get('upstream')}), "
                                   f"共 {index} 轮")
+                if merged_on_auto_check(governance_root, task_id):  # AIPOS-F336
+                    result.message = "; ".join(x for x in (result.message, tier_text("not_audited"),
+                                                           after_merge_line(governance_root, task_id)) if x)
                 # AIPOS-F187 件③: 结案时 close_task 已清理工作树; 仍保留的(脏 / 承继引用等)报路径与改动计数并进运行记录
                 from tools.aipos_cli.worktree_cleanup import residual_line
 
@@ -2689,6 +2694,14 @@ def _drive(
                 continue
         if action_type == "claim" and target_card == task_id:  # AIPOS-F188 件③: 起跑认领前提示同仓车道重叠(只提示不拒)
             _lane_overlap_before_claim(index, task_id, governance_root, task_fm, say=say, recorder=recorder)
+        if action_type == "auto_check" and resources and not resources_held:  # AIPOS-F336: the checks may use the card's device or simulator
+            if _acquire_resources(index, target_card, governance_root, result, resources=resources, contract=contract, node=node,
+                                  state=state, say=say, recorder=recorder, watch=watch, guard=guard, max_wait=max_wait, interval=interval):
+                return result
+            resources_held = True
+        if action_type == "spot_check" and resources_held:  # the card is closed: other cards need not wait for its spot check
+            recorder.resource_released()
+            resources_held = False
         recorder.step_started(index, "execute", node, state, target_card, action=action_type)
         say(f"[{index}] run {action_type} @ {node}/{state} ({target_card}): {command}")
         before = _landed_record(governance_root, action_type, target_card)

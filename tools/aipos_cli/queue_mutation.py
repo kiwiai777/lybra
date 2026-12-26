@@ -1253,8 +1253,10 @@ def mutate_queue_task(
         audit_requirement = str(source_metadata.get("audit") or "").strip().lower()
         if audit_requirement == "required":
             resolved_task_id = str(source_metadata.get("task_id") or "")
+            from tools.aipos_cli.auto_check import merged_on_auto_check
+
             has_pass_verdict = _check_for_pass_audit_verdict(repo_root, resolved_task_id)
-            if not has_pass_verdict:
+            if not has_pass_verdict and not merged_on_auto_check(repo_root, resolved_task_id):  # AIPOS-F336
                 result["blocking_reasons"].append(
                     f"Task {resolved_task_id} has audit: required but no PASS audit verdict found. "
                     f"Cannot complete without a passing audit. "

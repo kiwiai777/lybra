@@ -3366,35 +3366,9 @@ def return_task(
         source_metadata = data.get("updated_frontmatter") if isinstance(data.get("updated_frontmatter"), dict) else {}
         return_record_ref = str(source_metadata.get("return_record_ref") or "")
         if return_record_ref:
-            derivation_result = derive_audit_task_on_return(
-                repo_root=resolved_root,
-                source_task_id=str(data.get("task_id") or ""),
-                source_metadata=source_metadata,
-                source_path=str(data.get("source_path") or ""),
-                return_record_ref=return_record_ref,
-                artifact_refs=list(source_metadata.get("artifact_refs", [])),
-            )
-            if derivation_result.get("derived"):
-                audit_derivation_writes = list(derivation_result.get("performed_writes", []))
-                # AIPOS-256 F-253-1: Write back related_audit_task_ref to source task
-                # AIPOS-256F2 F-256R-1: Read body from file to preserve content
-                audit_task_id = derivation_result.get("audit_task_id")
-                if audit_task_id:
-                    # Read current task card content (just written at line 2080)
-                    current_source_content = target.read_text(encoding="utf-8")
-                    _, source_body, _ = parse_markdown_frontmatter(current_source_content)
-                    updated_source_metadata = dict(source_metadata)
-                    updated_source_metadata["related_audit_task_ref"] = audit_task_id
-                    updated_source_markdown = render_task_markdown(updated_source_metadata, source_body)
-                    target.write_text(updated_source_markdown, encoding="utf-8")
-                    audit_derivation_writes.append({
-                        "path": str(data.get("source_path") or ""),
-                        "kind": "update",
-                        "type": "source_task_backref",
-                        "field": "related_audit_task_ref",
-                        "value": audit_task_id,
-                    })
-        
+            audit_derivation_writes = derive_audit_after_return(
+                resolved_root, str(data.get("task_id") or ""), target, source_metadata, str(data.get("source_path") or ""), return_record_ref)
+
         response["dry_run"] = False
         response["data"]["wrote"] = True
         _mark_record_write_report_performed(response["data"])
@@ -3404,6 +3378,35 @@ def return_task(
         return response
     except Exception as exc:
         return _normalize_exception("queue_return", exc, dry_run=dry_run, actor=_actor_payload(actor))
+
+
+def derive_audit_after_return(root: Path, task_id: str, card: Path, source_metadata: dict[str, Any], source_path: str,
+                              return_record_ref: str) -> list[dict[str, Any]]:
+    """AIPOS-253 / F336: derive the audit card of a returned card and link it on the card face; returns the writes ([] = none derived).
+    Called at the return and, for a low-risk change held for its automatic checks, when those checks did not pass."""
+    derivation_result = derive_audit_task_on_return(
+        repo_root=root,
+        source_task_id=task_id,
+        source_metadata=source_metadata,
+        source_path=source_path,
+        return_record_ref=return_record_ref,
+        artifact_refs=list(source_metadata.get("artifact_refs", [])),
+    )
+    writes = list(derivation_result.get("performed_writes", [])) if derivation_result.get("derived") else []
+    # AIPOS-256 F-253-1: Write back related_audit_task_ref to source task
+    # AIPOS-256F2 F-256R-1: Read body from file to preserve content
+    audit_task_id = derivation_result.get("audit_task_id") if writes else None
+    if audit_task_id:
+        _, source_body, _ = parse_markdown_frontmatter(card.read_text(encoding="utf-8"))
+        card.write_text(render_task_markdown({**source_metadata, "related_audit_task_ref": audit_task_id}, source_body), encoding="utf-8")
+        writes.append({
+            "path": source_path,
+            "kind": "update",
+            "type": "source_task_backref",
+            "field": "related_audit_task_ref",
+            "value": audit_task_id,
+        })
+    return writes
 
 
 def _dispatch_owner_reasons() -> list[str]:

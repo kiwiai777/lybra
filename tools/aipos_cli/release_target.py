@@ -872,7 +872,8 @@ def plan_release(governance_root: str | Path, *, task_id: str, target_id: str, c
     coverage = commit_pass_coverage(repo, gov, commit, schema_root=code_repo_schema_root())  # 源仓可为任何项目的仓(无 schema/)
     if not coverage.get("covered"):
         raise _err("RELEASE_COMMIT_NOT_AUDITED", f"源提交 {commit} 未被门生 PASS 裁决覆盖: {coverage.get('reason')}",
-                   "出口: 只发布已审计并合入的固定提交(卡面给出完整 commit 与预期 tree)")
+                   "出口: 只发布已审计并合入的固定提交(卡面给出完整 commit 与预期 tree); 按自动检查合入、未经独立审计的卡, 先派补充审计 "
+                   "`lybra audit dispatch --supplementary --task-id <卡> --actor <顾问实例> --reason <摘要> --confirm`, 通过后再发布")
     manifest = source_manifest(repo, commit, list(entry["allowlist"]), only=paths)
     p = _release_paths(entry)
     decl = declaration()

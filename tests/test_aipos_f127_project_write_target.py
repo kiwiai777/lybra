@@ -231,7 +231,7 @@ def test_item1_resolver_is_single_implementation_and_cli_has_no_active_project_w
     # AIPOS-F198: + project workstation-plan(同一目标解析); AIPOS-F224: + project grant(同一目标解析)
     # AIPOS-F237: + project set-test-contract(同一目标解析); AIPOS-F251: + project release-target(同一目标解析)
     # AIPOS-F252: + project card-policy(同一目标解析); AIPOS-F325: + project set-gate-profile(同一目标解析)
-    assert len(calls) == 24  # AIPOS-F331: + `project scratch`; AIPOS-F334: + `project where`(只读, 同一解析); AIPOS-F337: + `project tidy`
+    assert len(calls) == 25  # AIPOS-F336: + `project set-audit-risk`; AIPOS-F331: + `project scratch`; AIPOS-F334: + `project where`(只读, 同一解析); AIPOS-F337: + `project tidy`
     wc_src = (REPO_ROOT / "tools/aipos_cli/workspace_config.py").read_text(encoding="utf-8")
     fn = next(n for n in ast.parse(wc_src).body if isinstance(n, ast.FunctionDef) and n.name == "resolve_project_write_target")
     names = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
@@ -264,6 +264,8 @@ def test_item2_first_line_names_target_and_absolute_project_json_for_every_write
         "set-test-contract": ["--timeout-seconds", "900", "--owner-ref", "Owner 指示(夹具)"],
         # AIPOS-F325: 项目级门禁挡位写入口(同一两阶段包装)
         "set-gate-profile": ["--profile", "lean", "--owner-ref", "Owner 指示(夹具)"],
+        # AIPOS-F336: 项目自己的高档特征写入口(同一两阶段包装)
+        "set-audit-risk": ["--high-path", "^billing/", "--owner-ref", "Owner 指示(夹具)"],
     }
     from tools.aipos_cli.enrollment import _trail_line, _write_trail_line, enrollment_trail_path, subagent_land_detail
     from test_aipos_f169_pi_model_declaration import install_fake_pi

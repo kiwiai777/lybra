@@ -384,9 +384,11 @@ def _render_template(template: str, **values: Any) -> str:
 def audit_card_ids(governance_root: Path, task_id: str) -> list[str]:
     """本卡的全部审计轮卡号(AIPOS-F112: 首轮 <ID>R 及复审轮 R2/R3…, audit_derivation.audit_round_ids 唯一实现;
     一张都没有 = [首轮号])。原 audit_card_id 写死 <ID>R, 复审轮的队列文件/记录/报告不入落账范围。"""
-    from tools.aipos_cli.audit_derivation import audit_round_ids, current_audit_task_id
+    from tools.aipos_cli.audit_derivation import audit_round_ids, current_audit_task_id, supplementary_audit_cards
 
-    return audit_round_ids(task_id, Path(governance_root)) or [current_audit_task_id(task_id, Path(governance_root))]
+    root = Path(governance_root)
+    rounds = audit_round_ids(task_id, root) or [current_audit_task_id(task_id, root)]
+    return rounds + [str(card["audit_task_id"]) for card in supplementary_audit_cards(root, task_id)]  # AIPOS-F336: declared in supplementary_audit.landing
 
 
 def governance_commit_command(task_id: str, actor: str, governance_root: Path | str) -> str:

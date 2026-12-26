@@ -339,6 +339,7 @@ def _ensure_finalization_record(
 
     try:
         from tools.aipos_cli.clock import iso_z
+        from tools.aipos_cli.auto_check import is_auto_check_ref
         from tools.aipos_cli.finalization_record import write_finalization_record
 
         record_kwargs = dict(
@@ -347,7 +348,7 @@ def _ensure_finalization_record(
             task_id=task_id,
             actor=actor,
             commit=commit_hash,
-            authorization_type="verdict_ref",
+            authorization_type="auto_check" if is_auto_check_ref(verdict_id) else "verdict_ref",
             authorization_ref=verdict_id or "unknown",
             deployed=deployed,
             deployment_record_ref=deployment_record_ref,
@@ -1067,6 +1068,18 @@ def check_task_can_finalize(task_id: str, governance_root: Path, commit_sha: str
     # AIPOS-F70: 传递 commit_sha 进行精确核对
     verdict_check = find_gate_pass_verdict_for_task(task_id, governance_root, required_commit_sha=commit_sha)
     
+    if not verdict_check["found"]:
+        # AIPOS-F336: a low-risk change that passed the card's checks merges on them; never reported as an audit PASS
+        from tools.aipos_cli.auto_check import merge_basis
+        from tools.aipos_cli.risk_tier import tier_text
+
+        basis = merge_basis(governance_root, task_id, commit_sha)
+        if basis:
+            return {"can_finalize": True, "task_id": task_id, "verdict": tier_text("not_audited"), "verdict_record_path": None,
+                    "verdict_id": basis["record_id"], "is_legacy_verdict": False,
+                    "artifact_subject": {"commit_sha": basis["commit_sha"], "tree_hash": basis["tree_hash"]},
+                    "reason": f"{tier_text('not_audited')}: {basis['record_id']}"}
+    
     return {
         "can_finalize": verdict_check["found"],
         "task_id": task_id,
@@ -1505,6 +1518,11 @@ def _integrate_card_branch(
 
     # 合并信息 (声明格式保证归属: 含卡号 + 裁决号)
     summary = _task_title_summary(governance_root, task_id)
+    from tools.aipos_cli.auto_check import is_auto_check_ref
+    from tools.aipos_cli.risk_tier import tier_text
+
+    if is_auto_check_ref(verdict_id):  # AIPOS-F336: the merge commit itself says that no independent audit was done
+        verdict_id = f"{verdict_id}; {tier_text('not_audited')}"
     merge_message = (
         message_format
         .replace("{branch}", branch_name)
@@ -2997,7 +3015,8 @@ def _finalize_task_impl(
         }
     
     # Commit changes
-    commit_msg = f"feat({task_id}): finalize PASS task\n\nActor: {actor}\nAudit: {finalize_check['verdict']}"
+    subject_word = "auto-checked" if finalize_check["verdict_record_path"] is None else "PASS"  # AIPOS-F336
+    commit_msg = f"feat({task_id}): finalize {subject_word} task\n\nActor: {actor}\nAudit: {finalize_check['verdict']}"
     
     try:
         # AIPOS-R8B 大项A: Stage changes with pathspec限定到 workspace_root (产品仓)

@@ -1144,6 +1144,34 @@
           "reject_codes": {
             "GATE_PROFILE_INVALID": "gate_profile value does not match declaration"
           }
+        },
+        "audit_risk": {
+          "type": "object",
+          "required": false,
+          "description": "AIPOS-F336: this project's own high-risk patterns, added to verbs.schema lybra_risk_tier.change_tier. A change that touches them always gets a full independent audit; they can only raise a tier. Missing = product patterns only. Bad shape = the change is audited. Reader: risk_tier.project_audit_risk; writer: `lybra project set-audit-risk`.",
+          "schema": {
+            "high_paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "optional": true,
+              "description": "Regular expressions (case-insensitive) on repository paths."
+            },
+            "high_content": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "optional": true,
+              "description": "Regular expressions (case-insensitive) on added or removed lines."
+            },
+            "owner_ref": {
+              "type": "string",
+              "optional": true,
+              "description": "Owner instruction summary or decision record this setting follows."
+            }
+          }
         }
       }
     },

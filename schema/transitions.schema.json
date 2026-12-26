@@ -1077,7 +1077,8 @@
             "audience": "self",
             "action": "等待审计 PASS 后再执行 finalize",
             "command": null
-          }
+          },
+          "auto_check_basis": "AIPOS-F336: 低档改动(risk_tier.classify_change)通过卡面检查命令时, 以本次交回的 auto_checks 记录(outcome=merge, commit_sha = 卡分支 tip)代替裁决合入(唯一判定 auto_check.merge_basis); 合并信息、finalization 记录(authorization_type=auto_check, independent_audit=false, basis)与输出都写明未经独立审计。它不是审计通过, 不能授权部署或受控发布。"
         },
         "verdict_record_authentic": {
           "description": "裁决记录必须是门生(非手写),具备 record_type: audit_verdict_record 等机器特征",
@@ -1231,7 +1232,8 @@
           "failure_set": "runall_discovery.failure_set(唯一解析; `✗` 行 + 失败文件段内 pytest FAILED/ERROR 节点)",
           "writer": "finalize._ensure_finalization_record(regression=…) → finalization_record.build_finalization_record(post_merge_regression=…); 事件记录 post_merge_regression.write_event_record",
           "executor": "post_merge_regression.check_after_merge(唯一实现; async 子进程同一 execute_check)"
-        }
+        },
+        "auto_check_authorization": "AIPOS-F336: authorization_type=auto_check 时 authorization_ref = auto_checks 记录 id; 另带 independent_audit=false 与 basis"
       },
       "finalize_mode": {
         "description": "AIPOS-F78B 件②: finalize 场地由项目声明 project.json paths.finalize_mode(config.schema 声明表, 默认 internal)。internal=现行(推导核派生 `lybra finalize` 在 dev 上 merge/push/部署); external=产品仓不在本机(chris: merge/push 由其 FINALIZE 卡执行, AGENTS §8/§9.4), 裁决 PASS 后推导核不派生 finalize, 改为等待 FINALIZE 卡的 Return 落盘, 经 `lybra artifact ingest --task-id <被审卡>` 读其 frontmatter 铸 finalization 记录(finalization_record.write_finalization_record 同一 writer), 随后 N5→N6 close 证据自填不变。FINALIZE 卡 ID 规则与 Return 必填字段唯一声明: #/artifact_ingest/finalization。",
@@ -1940,6 +1942,24 @@
           "handoff_<compact>.md",
           "ack_<compact>.md"
         ]
+      },
+      "auto_checks": {
+        "location": "5_tasks/records/auto_checks/{task_id}/auto_check_{task_id}_{timestamp}_{actor}.md",
+        "record_types": [
+          "auto_check"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F336: 低档改动的自动检查结果(outcome=merge 凭它合入 / audit 转独立审计)。不是裁决, 不得当审计通过显示。写入唯一口 auto_check。"
+      },
+      "spot_checks": {
+        "location": "5_tasks/records/spot_checks/{task_id}/spot_check_{task_id}_{timestamp}_{actor}.md",
+        "record_types": [
+          "spot_check"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F336: 低档卡合入后的抽签结果, 可按记录里的随机串重算。写入唯一口 auto_check。"
       }
     }
   },

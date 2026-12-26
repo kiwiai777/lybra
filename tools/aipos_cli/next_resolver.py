@@ -2587,6 +2587,73 @@ def _not_derivable_no_claim(task_id: str, *, node: str, state: str, verb: str, t
     }
 
 
+#: AIPOS-F336: `lybra audit <verb>` steps run in this process -> (action type, status text key)
+AUDIT_STEPS = {"auto-check": ("auto_check", "step_auto_check"), "spot-check": ("spot_check", "step_spot_check")}
+
+
+def _derive_audit_step(workspace_root: Path, task_id: str, verb: str, state: str, connection_json: str | None) -> dict[str, Any]:
+    """AIPOS-F336: the automatic check before the merge / the spot-check draw after it (auto_check.py, no gate verb)."""
+    from tools.aipos_cli.auto_check import step_command
+    from tools.aipos_cli.risk_tier import tier_text
+
+    action, text_key = AUDIT_STEPS[verb]
+    driver = _driver_actor(workspace_root, connection_json=connection_json) or "lybra"
+    return {"task_id": task_id, "derivable": True, "current_node": "return" if state == "claimed" else "close", "current_state": state,
+            "triggered_by": "advisor", "command": step_command(verb, task_id, driver, workspace_root), "verb": action,
+            "missing_records": [], "suggested_action": tier_text(text_key), "notes": f"AIPOS-F336: {action}"}
+
+
+def _derive_finalize(workspace_root: Path, task_id: str, fm: dict[str, Any], *, claimer: str, basis: str, suggested: str = "") -> dict[str, Any]:
+    """N4→N5: the finalize step (basis = what allows the merge: a passing verdict, or AIPOS-F336 the automatic checks)."""
+    # AIPOS-F73D 前置一② + F78C: finalize 模板必带 --actor, --workspace-root=该卡声明的产品仓(resolve_card_repo), --governance-root=治理根
+    from tools.aipos_cli.workspace_config import CardRepoUnresolved
+
+    try:
+        # AIPOS-F197 件②: 只写治理根的卡 N5 无合入(finalize 不碰产品仓 git)= --workspace-root 取治理根, 不解析产品仓
+        code_repo_root = (Path(workspace_root) if card_governance_outputs(workspace_root, {**fm, "task_id": task_id})
+                          else _card_repo_root(workspace_root, task_id, fm, allow_governance_root=False))
+    except CardRepoUnresolved as exc:
+        return {
+            "task_id": task_id,
+            "derivable": False,
+            "current_node": "audit_verdict",
+            "current_state": "claimed",
+            "triggered_by": "advisor",
+            "command": "",
+            "verb": "lybra_finalize",
+            "missing_records": [f"卡 {task_id} 产品仓声明(finalize --workspace-root 依据): {exc}"],
+            "suggested_action": exc.reason,
+            "notes": f"N4→N5: {basis}, 但产品仓不可解析({exc.code}), 不可派生 finalize 命令",
+        }
+    # AIPOS-F73E 件①(改写 F78 前置零②): finalize actor = 该卡 claim 记录的执行实例; 无 claim 记录不可推导
+    if not claimer:
+        return _not_derivable_no_claim(task_id, node="audit_verdict", state="claimed", verb="lybra_finalize",
+                                       triggered_by="advisor", notes=f"N4→N5: {basis}, 但无 claim 记录, finalize actor 无据(AIPOS-F73E 件①)")
+    cmd = _build_finalize_command(
+        task_id=task_id,
+        actor=claimer,
+        code_repo_root=code_repo_root,
+        governance_root=workspace_root,
+    )
+    # AIPOS-F311 件③: suggested_action 与 finalize_publish_policy 对齐(本地合入时不再提示「finalize 并部署」), 与命令旗标同源
+    push_allowed, deploy_allowed = _finalize_publish_flags(task_id=task_id, governance_root=workspace_root, code_repo_root=code_repo_root)
+    # AIPOS-F317 件②: 固定发布零提交卡 = 无合入 / 不推送 / 不部署
+    fixed_release = fixed_release_zero_commit_card(workspace_root, task_id, fm) is not None
+    return {
+        "task_id": task_id,
+        "derivable": True,
+        "current_node": "audit_verdict",
+        "current_state": "claimed",
+        "triggered_by": "advisor",
+        "command": cmd,
+        "verb": "lybra_finalize",
+        "missing_records": [],
+        "suggested_action": suggested or _finalize_suggested_action(push_allowed=push_allowed, deploy_allowed=deploy_allowed,
+                                                                     fixed_release=fixed_release),
+        "notes": f"N4→N5: {basis},需 finalize" + ("(固定发布零提交卡, AIPOS-F317)" if fixed_release else ""),
+    }
+
+
 def _action_type_for_command(command: str) -> str:
     """派生命令 → action_type(唯一映射, next --run 与 lybra loop 共用)。
     先匹配 "queue close" 再匹配 "finalize", 避免 close 命令被误判为 finalize。"""
@@ -2612,6 +2679,9 @@ def _action_type_for_command(command: str) -> str:
         return "verdict"
     if "audit dispatch" in command:
         return "dispatch"
+    for verb in AUDIT_STEPS:  # AIPOS-F336
+        if f"audit {verb}" in command:
+            return AUDIT_STEPS[verb][0]
     if "finalize" in command:
         return "finalize"
     return "unknown"
@@ -2736,6 +2806,11 @@ def _read_task_records(workspace_root: Path, task_id: str) -> dict[str, Any]:
     result["audit_round_ids"] = audit_round_ids(task_id, workspace_root)
     dispatches_dir = record_dir(workspace_root, "audit_dispatches", audit_task_id)
     result["latest_audit_dispatch"] = _find_latest_record(dispatches_dir, record_file_prefix("audit_dispatches"), floor=floor)
+    if result["latest_audit_dispatch"] is None and result["audit_round_ids"]:
+        # AIPOS-F336: `lybra audit dispatch` writes its record under the reviewed card; without this the same dispatch was derived again
+        by_hand = _find_latest_record(record_dir(workspace_root, "audit_dispatches", task_id), record_file_prefix("audit_dispatches"), floor=floor)
+        if by_hand and str(by_hand.get("audit_task_id") or "") == audit_task_id:
+            result["latest_audit_dispatch"] = by_hand
 
     # audit_verdicts (keyed by reviewed_task_id)
     verdicts_dir = record_dir(workspace_root, "audit_verdicts", task_id)
@@ -6604,8 +6679,12 @@ def _derive_next_step(
                             closure_evidence["finalize_return_ref"] = ret_fm["return_id"]
 
                 # 3. verdict_ref: 从 audit_verdicts 记录读取
+                from tools.aipos_cli.auto_check import is_auto_check_ref
+
                 if latest_verdict and latest_verdict.get("verdict_id"):
                     closure_evidence["verdict_ref"] = latest_verdict["verdict_id"]
+                elif is_auto_check_ref(fin_fm.get("authorization_ref")):  # AIPOS-F336: merged on automatic checks, no verdict exists
+                    closure_evidence["auto_check_ref"] = str(fin_fm["authorization_ref"])
 
                 missing_evidence = [
                     f"{key}({src})"
@@ -6614,7 +6693,7 @@ def _derive_next_step(
                         ("finalize_return_ref", "return 记录 return_id"),
                         ("verdict_ref", "裁决记录 verdict_id"),
                     )
-                    if not closure_evidence.get(key)
+                    if not closure_evidence.get(key) and not (key == "verdict_ref" and closure_evidence.get("auto_check_ref"))
                 ]
                 if missing_evidence:
                     return {
@@ -6721,53 +6800,7 @@ def _derive_next_step(
                     stale = verdict_staleness(workspace_root, task_id, fm)
                     if stale is not None:
                         return _derive_verdict_stale(workspace_root, task_id, fm, records, stale, claimer=claimer, conn_arg=conn_arg)
-                    # AIPOS-F73D 前置一② + F78C: finalize 模板必带 --actor, --workspace-root=该卡声明的产品仓(resolve_card_repo), --governance-root=治理根
-                    from tools.aipos_cli.workspace_config import CardRepoUnresolved
-
-                    try:
-                        # AIPOS-F197 件②: 只写治理根的卡 N5 无合入(finalize 不碰产品仓 git)= --workspace-root 取治理根, 不解析产品仓
-                        code_repo_root = (Path(workspace_root) if card_governance_outputs(workspace_root, {**fm, "task_id": task_id})
-                                          else _card_repo_root(workspace_root, task_id, fm, allow_governance_root=False))
-                    except CardRepoUnresolved as exc:
-                        return {
-                            "task_id": task_id,
-                            "derivable": False,
-                            "current_node": "audit_verdict",
-                            "current_state": "claimed",
-                            "triggered_by": "advisor",
-                            "command": "",
-                            "verb": "lybra_finalize",
-                            "missing_records": [f"卡 {task_id} 产品仓声明(finalize --workspace-root 依据): {exc}"],
-                            "suggested_action": exc.reason,
-                            "notes": f"N4→N5: 裁决 {verdict_result}, 但产品仓不可解析({exc.code}), 不可派生 finalize 命令",
-                        }
-                    # AIPOS-F73E 件①(改写 F78 前置零②): finalize actor = 该卡 claim 记录的执行实例; 无 claim 记录不可推导
-                    if not claimer:
-                        return _not_derivable_no_claim(task_id, node="audit_verdict", state="claimed", verb="lybra_finalize",
-                                                       triggered_by="advisor", notes=f"N4→N5: 裁决 {verdict_result}, 但无 claim 记录, finalize actor 无据(AIPOS-F73E 件①)")
-                    cmd = _build_finalize_command(
-                        task_id=task_id,
-                        actor=claimer,
-                        code_repo_root=code_repo_root,
-                        governance_root=workspace_root,
-                    )
-                    # AIPOS-F311 件③: suggested_action 与 finalize_publish_policy 对齐(本地合入时不再提示「finalize 并部署」), 与命令旗标同源
-                    push_allowed, deploy_allowed = _finalize_publish_flags(task_id=task_id, governance_root=workspace_root, code_repo_root=code_repo_root)
-                    # AIPOS-F317 件②: 固定发布零提交卡 = 无合入 / 不推送 / 不部署
-                    fixed_release = fixed_release_zero_commit_card(workspace_root, task_id, fm) is not None
-                    return {
-                        "task_id": task_id,
-                        "derivable": True,
-                        "current_node": "audit_verdict",
-                        "current_state": "claimed",
-                        "triggered_by": "advisor",
-                        "command": cmd,
-                        "verb": "lybra_finalize",
-                        "missing_records": [],
-                        "suggested_action": _finalize_suggested_action(push_allowed=push_allowed, deploy_allowed=deploy_allowed,
-                                                                        fixed_release=fixed_release),
-                        "notes": f"N4→N5: 裁决 {verdict_result},需 finalize" + ("(固定发布零提交卡, AIPOS-F317)" if fixed_release else ""),
-                    }
+                    return _derive_finalize(workspace_root, task_id, fm, claimer=claimer, basis=f"裁决 {verdict_result}")
                 else:
                     # AIPOS-F155 件②(gap #135): 已针对本裁决登记返工轮 = 等执行体按返工节修复后重交(不再「需人工处理」)
                     rework = rework_round_for_verdict(fm, latest_verdict)
@@ -6821,6 +6854,25 @@ def _derive_next_step(
                     "action": {"type": "await_artifact", "card": audit_id},
                 }
             
+            # AIPOS-F336: a low-risk return first runs the card's own checks; passed = merge without an audit card, anything else = dispatch below
+            if not latest_audit_dispatch and independent_audit and not has_finalization:
+                from tools.aipos_cli.auto_check import next_step
+                from tools.aipos_cli.risk_tier import tier_text
+
+                auto = next_step(workspace_root, task_id, fm, records)
+                if auto and auto["do"] == "merge":
+                    return _derive_finalize(workspace_root, task_id, fm, claimer=claimer, basis=auto["record"]["record_id"],
+                                            suggested=tier_text("step_finalize", statement=auto["record"]["basis"]))
+                if auto and auto["do"] == "return":
+                    head = tier_text("branch_moved", returned=auto["stale"]["bound_commit_sha"][:12], tip=auto["stale"]["tip"][:12])
+                    return _derive_stale_re_return(
+                        workspace_root, task_id, fm, records, auto["stale"], claimer=claimer, conn_arg=conn_arg,
+                        state=str(return_stale_declaration()["state"]), stale_key="return_stale", head=head,
+                        reviewed_ref=auto["stale"]["return_id"], since=None, reviewed_what="", without_round_suggested=head,
+                        without_round_note=head, not_updated_note=head, re_return_suggested=tier_text("step_return_again"), re_return_notes=head)
+                if auto:
+                    return _derive_audit_step(workspace_root, task_id, "auto-check", "claimed", conn_arg)
+
             # N2→N3: 已 return + 未派审 → 派审。AIPOS-F73D: 审计卡由派审动作生成(transitions N3.automation.creates_audit_card),
             # 执行体零门(F73C)后不再"自产审计卡"; 审计卡已存在时派审幂等(AIPOS-C1 大项C②)。
             if not latest_audit_dispatch and independent_audit:  # AIPOS-F196 / F211: 读声明(card_independent_audit)
@@ -7131,6 +7183,18 @@ def _derive_next_step(
         sup_chain = [] if is_audit_card else supplementary_audit_chain(workspace_root, task_id)
         sup_line = render_supplementary_chain(task_id, sup_chain) if sup_chain else ""
         sup_card = supplementary_in_flight(workspace_root, task_id) if sup_chain else None
+        # AIPOS-F336: a card merged on automatic checks is drawn once after it closed; its records land before the spot audit is waited for
+        from tools.aipos_cli.auto_check import after_merge_line, merged_on_auto_check, spot_check_due
+
+        auto_merged = "" if is_audit_card else merged_on_auto_check(workspace_root, task_id)
+        if auto_merged and spot_check_due(workspace_root, task_id):
+            return _derive_audit_step(workspace_root, task_id, "spot-check", "completed", conn_arg)
+        if auto_merged and sup_card and _find_task_in_queue(workspace_root, sup_card)[1] == "pending":
+            early_landing = _derive_n6_landing(workspace_root, task_id, "completed", conn_arg)
+            if early_landing is not None:
+                return {**early_landing, "supplementary_audit": sup_chain}
+        if auto_merged:
+            sup_line = "; ".join(x for x in (sup_line, after_merge_line(workspace_root, task_id)) if x)
         if sup_card:
             return {
                 "task_id": task_id,
@@ -7174,7 +7238,7 @@ def _derive_next_step(
             "command": "# 任务已完成,无下一步",
             "verb": "",
             "missing_records": [],
-            "suggested_action": "无(任务已结束)",
+            "suggested_action": "无(任务已结束)" + (f"; {sup_line}" if sup_line else ""),
             "notes": "N6: 任务已结案",
         }
 
@@ -8483,7 +8547,7 @@ def _execute_derived_action(
 
     # AIPOS-F94 件①: N6 落账步 = 同一条产品命令在本进程经 CLI 入口(aipos_cli.main)执行——非门动词, 落账代码与驱动它的 loop 同版本
     # (子进程按 PATH 找 lybra 可能落到另一份部署); 输出取 --json 结果原文, 拒因原样透传(他人暂存 / 护栏 / push 未完成)
-    if action_type == "governance_commit":
+    if action_type == "governance_commit" or action_type in {a for a, _text in AUDIT_STEPS.values()}:  # AIPOS-F336
         return _run_cli_in_process(command, action_type)
     # AIPOS-F252 件②: 交回阻塞的 block 转移 = 同一 CLI 入口本进程执行(lybra queue block; 写后经 queue_writers 落账), 非门动词
     if action_type == str(return_outcome_declaration()["blocked"]["action_type"]):

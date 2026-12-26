@@ -31,7 +31,7 @@ _KEYS = ("legacy_default", "since_days_suffix", "result_limit", "field_chars", "
 _TEXT_KEYS = ("header", "header_all", "scope_all", "row", "legacy_mark", "goal", "done", "verify", "verify_none", "audit", "audit_rounds",
               "rejected", "reports", "artifacts", "none", "more", "index", "index_write_failed", "errors", "unknown_project", "bad_since",
               "verdict_words", "moved")
-VERDICT_WORDS = ("pass", "pass_with_notes", "fail", "block", "needs_owner", "other", "none", "conclusion", "legacy")
+VERDICT_WORDS = ("pass", "pass_with_notes", "fail", "block", "needs_owner", "other", "none", "conclusion", "legacy", "auto_check")
 
 _INDEX_LOCKS: dict[str, threading.Lock] = {}
 _INDEX_LOCKS_GUARD = threading.Lock()
@@ -199,7 +199,7 @@ def card_entry(governance_root: Path, path: Path, queue_state: str, decl: dict[s
                              "audit_card": False, "closed_at": None, "owner": None, "goal": "", "done": "", "return_ref": None,
                              "verification": {"entries": [], "excerpt": "", "report_ref": None, "problem": None},
                              "audit": {"verdict": None, "verdict_id": None, "rounds": 0, "rejected": False, "reject_reason": "",
-                                       "report_ref": None, "record_ref": None, "summary": "", "closure_kind": None},
+                                       "report_ref": None, "record_ref": None, "summary": "", "closure_kind": None, "auto_check_ref": ""},
                              "artifacts": [], "problem": None}
     try:
         meta, body = require_frontmatter(path)
@@ -241,6 +241,7 @@ def card_entry(governance_root: Path, path: Path, queue_state: str, decl: dict[s
                 or str(failed[0][1].get("verdict") or "")
         evidence = card_evidence(root, {"task_id": task_id, "queue_state": queue_state, "metadata": meta},
                                  {"records": {**records, "latest_verdict": latest or None}, "unreadable": None})
+        audit["auto_check_ref"] = evidence["auto_check_ref"]  # AIPOS-F336: merged on automatic checks, not an audit result
         ver = entry["verification"]
         ver["report_ref"] = audit["report_ref"]
         ver["problem"] = evidence.get("evidence_problem")
@@ -465,6 +466,8 @@ def verdict_key(entry: dict[str, Any]) -> str:
     verdict = str((entry.get("audit") or {}).get("verdict") or "").lower()
     if verdict:
         return verdict if verdict in VERDICT_WORDS else "other"
+    if (entry.get("audit") or {}).get("auto_check_ref"):
+        return "auto_check"
     if (entry.get("audit") or {}).get("closure_kind") == "conclusion":
         return "conclusion"
     return "legacy" if entry.get("legacy") else "none"
