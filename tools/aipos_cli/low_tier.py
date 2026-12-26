@@ -284,12 +284,21 @@ def _is_docstring(node: ast.stmt) -> bool:
     return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
 
 
+def _top_module(module: str) -> str:
+    return re.match(r"\w*", module)[0]
+
+
+def _bound_name(alias: ast.alias) -> str:
+    """The name an import makes available ("*" = unknown names)."""
+    return alias.asname or _top_module(alias.name) or alias.name
+
+
 def _names(tree: ast.AST) -> set[str]:
     out: set[str] = set()
     for node in ast.walk(tree):
         out |= {str(getattr(node, key)) for key in ("id", "name", "attr", "arg") if isinstance(getattr(node, key, None), str)}
         if isinstance(node, ast.alias):
-            out |= {(node.asname or node.name).split(".")[0]}
+            out |= {_bound_name(node)}
     return out
 
 
@@ -314,7 +323,7 @@ def _added_statements(old: list[ast.stmt], new: list[ast.stmt], known: set[str],
             index += 1
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)) and in_class is None:
-            names = {(a.asname or a.name).split(".")[0] for a in node.names}
+            names = {_bound_name(a) for a in node.names}
             if getattr(node, "module", "") == "__future__":  # changes how the existing code is read
                 return None
         elif isinstance(node, _FUNCTIONS) and (node.name.startswith("test") or (in_class is None and re.match(r"_[a-z]", node.name))) and all(
@@ -386,7 +395,7 @@ def _fresh_names(nodes: list[ast.AST]) -> set[str]:
     bound.update(n.arg for n in nodes if isinstance(n, ast.arg))
     bound.update(n.name for n in nodes if isinstance(n, (*_FUNCTIONS, ast.ClassDef)))
     bound.update(n.name for n in nodes if isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and n.name)
-    bound.update((n.asname or n.name).split(".")[0] for n in nodes if isinstance(n, ast.alias))
+    bound.update(_bound_name(n) for n in nodes if isinstance(n, ast.alias))
     return {name for name, count in made.items() if bound[name] == count}
 
 
@@ -440,8 +449,7 @@ def _import_ok(node: ast.Import | ast.ImportFrom, rules: dict[str, Any]) -> bool
     allowed, spaces = rules["test_imports"], rules["test_namespaces"]
     for alias in node.names:
         module = alias.name if isinstance(node, ast.Import) else str(node.module or "")
-        top = module.split(".")[0]
-        bound = (alias.asname or alias.name).split(".")[0]
+        top, bound = _top_module(module), _bound_name(alias)
         if alias.name == "*" or bound == "self" or (_reserved(bound) and bound not in spaces) or (top.startswith("_") and top != "__future__"):
             return False
         if isinstance(node, ast.ImportFrom) and node.level:
