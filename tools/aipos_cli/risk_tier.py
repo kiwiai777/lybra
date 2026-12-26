@@ -314,23 +314,27 @@ def classify_task_risk(
 # ---------------------------------------------------------------------------
 
 _GIT_TIMEOUT = 120
+_SCRIPT_FILES = ("*.js", "*.mjs", "*.ts", "*.jsx", "*.tsx", "*.vue")
 _ASSET_VERSION_RE = re.compile(r"(\.(?:js|css|png|svg))(?:\?[\w.=&-]*|\(v='[^']*'\))")
 _COMMENT_RE = re.compile(r"<!--.*?-->|/\*.*?\*/|(?:^|(?<=\s))//.*$")
 _NON_ASCII_TEXT_RE = re.compile(r"[^\x00-\x7f]+(?:[ \w,.:%-]*[^\x00-\x7f]+)*")
 _QUOTED_RE = re.compile(r"""(["'`])((?:(?!\1)[^\\]|\\.)+)\1""")
 _PLAIN_WORDS_RE = re.compile(r"[A-Za-z][A-Za-z0-9,.!?:' -]* [A-Za-z0-9,.!?:' -]*")
 _TAG_TEXT_RE = re.compile(r">[^<>{}$]*[A-Za-z][^<>{}$]*<")
+_MAX_LINE = 5000
+_LOW_KINDS = ("tests", "docs", "images", "graphics", "styles", "wording", "page_markup", "page_script")  # first match wins
 
 
 def change_tier_declaration(governance_root: Path | str | None = None) -> dict[str, Any]:
     """Compiled `change_tier` patterns, plus the project's own high-risk additions (project.json `audit_risk`, raise only)."""
+    from tools.aipos_cli.low_tier import compile_rules
     from tools.schema_loader import SchemaLoadError
 
     decl = risk_tier_declaration().get("change_tier")
     if not isinstance(decl, dict):
         raise SchemaLoadError(f"verbs.schema.json verbs.{RISK_TIER_VERB}.change_tier is missing")
-    lists = ("high_paths", "high_paths_any_kind", "docs", "tests", "page_text", "page_markup", "page_script", "never_low")
-    single = ("page_behaviour", "test_assertion", "test_weakening", "device_file")
+    lists = ("high_paths", "high_paths_any_kind", *_LOW_KINDS, "never_low")
+    single = ("test_weakening", "device_file")
     try:
         out: dict[str, Any] = {k: [re.compile(p, re.I) for p in decl[k]] for k in lists}
         out.update({k: re.compile(decl[k], re.I) for k in single})
@@ -338,6 +342,7 @@ def change_tier_declaration(governance_root: Path | str | None = None) -> dict[s
         out["always_audited_repo_files"] = [str(p) for p in decl["always_audited_repo_files"]]
         out["max_diff_bytes"] = int(decl["max_diff_bytes"])
         out["project_field"] = str(decl["project_field"])
+        out["harmless"] = compile_rules(decl["harmless"])
     except (KeyError, TypeError, AttributeError, re.error) as exc:
         raise SchemaLoadError(f"verbs.schema.json verbs.{RISK_TIER_VERB}.change_tier invalid: {type(exc).__name__}: {exc}") from exc
     extra = project_audit_risk(governance_root, field=out["project_field"]) if governance_root is not None else {}
@@ -381,13 +386,17 @@ def set_project_audit_risk(project_root: Path | str, *, high_paths: list[str], h
     return {**outcome, "project_json": str(project_json_path(project_root)), field: value}
 
 
-def _git_bytes(repo: Path, *argv: str) -> bytes:
+def _git_run(repo: Path, *argv: str, ok: tuple[int, ...] = (0,)) -> Any:
     import subprocess
 
     done = subprocess.run(["git", "-C", str(repo), *argv], capture_output=True, timeout=_GIT_TIMEOUT)
-    if done.returncode != 0:
+    if done.returncode not in ok:
         raise RuntimeError(f"git {argv[0]}: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
-    return done.stdout
+    return done
+
+
+def _git_bytes(repo: Path, *argv: str) -> bytes:
+    return _git_run(repo, *argv).stdout
 
 
 def _changed_files(repo: Path, base: str, commit: str, max_bytes: int) -> list[dict[str, Any]]:
@@ -421,6 +430,8 @@ def _changed_files(repo: Path, base: str, commit: str, max_bytes: int) -> list[d
 
 def _skeleton(line: str, *, markup: bool, risky: Any) -> str:
     """The line without what a reader sees: wording, comments and asset version suffixes are blanked, code stays."""
+    if len(line) > _MAX_LINE:  # kept whole, so matching stays fast
+        return line.strip()
     line = _ASSET_VERSION_RE.sub(r"\1", _COMMENT_RE.sub("", line))
     line = _NON_ASCII_TEXT_RE.sub("~", line)
     line = _QUOTED_RE.sub(lambda m: f"{m.group(1)}~{m.group(1)}"
@@ -433,12 +444,11 @@ def _skeleton(line: str, *, markup: bool, risky: Any) -> str:
 def _file_kind(path: str, decl: dict[str, Any]) -> str:
     if any(p.search(path) for p in decl["never_low"]):
         return "code"
-    return next((kind for kind in ("tests", "docs", "page_text", "page_markup", "page_script")
-                 if any(p.search(path) for p in decl[kind])), "code")
+    return next((kind for kind in _LOW_KINDS if any(p.search(path) for p in decl[kind])), "code")
 
 
-def _file_reasons(item: dict[str, Any], kind: str, decl: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """(high reasons, not-low reasons) of one changed file."""
+def _file_reasons(item: dict[str, Any], kind: str, decl: dict[str, Any], harmless: bool) -> tuple[list[str], list[str]]:
+    """(high reasons, not-low reasons) of one changed file. `harmless` = low_tier recognised the whole change; nothing else is low."""
     path = item["path"]
     high = ["high_path"] if any(p.search(path) for p in decl["high_paths_any_kind"]) else []
     mid: list[str] = []
@@ -455,24 +465,19 @@ def _file_reasons(item: dict[str, Any], kind: str, decl: dict[str, Any]) -> tupl
     if kind == "tests":
         if item["status"] == "D":
             mid.append("test_removed")
-        elif removed:
-            from collections import Counter
-
-            before, after = (Counter(_QUOTED_RE.sub("'~'", ln).strip() for ln in side if decl["test_assertion"].search(ln))
-                             for side in (removed, added))
-            if before - after:  # a removed check must come back as the same check, only its expected wording may differ
-                mid.append("test_rewritten")
+        elif not harmless:
+            mid.append("test_rewritten" if removed else "test_unconfirmed")
         if any(decl["test_weakening"].search(ln) for ln in added):
             mid.append("test_weakened")
         return high, mid
     if kind == "docs":
-        return high, mid
+        return high, mid if harmless else mid + ["doc_unconfirmed"]
     if any(p.search(path) for p in decl["high_paths"]):
         high.append("high_path")
     if kind == "code":
         high += [f"high_content:{name}" for name, p in decl["high_content"].items() if any(p.search(ln) for ln in removed + added)]
         return high, mid + ["code"]
-    if kind == "page_text":
+    if harmless:
         return high, mid
     if item["binary"]:
         return high, mid + ["binary"]
@@ -481,11 +486,29 @@ def _file_reasons(item: dict[str, Any], kind: str, decl: dict[str, Any]) -> tupl
               [s for s in (_skeleton(ln, markup=markup, risky=risky) for ln in a) if s]) for r, a in item["hunks"]]
     logic = [ln for r, a in hunks if r != a for ln in (*r, *a)]
     high += [f"high_content:{name}" for name, p in decl["high_content"].items() if any(p.search(ln) for ln in logic)]
-    if any(decl["page_behaviour"].search(ln) for ln in logic):
-        mid.append("page_behaviour")
-    if logic and kind == "page_script":  # wording and styles only: any other script line can change what the page does or shows
-        mid.append("page_behaviour")
-    return high, mid
+    return high, mid + ["page_behaviour"]
+
+
+def _is_harmless(repo: Path, base: str, commit: str, item: dict[str, Any], kind: str, decl: dict[str, Any]) -> bool:
+    """Read both sides of one changed file and ask low_tier; a file that cannot be read as text is not harmless."""
+    from tools.aipos_cli.low_tier import harmless
+
+    def used_by_scripts(names: Any) -> bool:
+        argv = ["grep", "-q", "-w", "-F", *(part for name in names for part in ("-e", name)), commit, "--", *_SCRIPT_FILES]
+        return _git_run(repo, *argv, ok=(0, 1)).returncode == 0
+
+    if kind == "code" or item["mode_changed"] or (item["binary"] and kind not in ("docs", "images")):
+        return False
+    sides: list[str | None] = [None, None]
+    if kind not in ("docs", "images", "wording", "page_script"):  # those are judged by path or by changed lines
+        try:
+            sides = [None if item["status"] == gone else _git_bytes(repo, "cat-file", "blob", f"{sha}:{item['path']}").decode("utf-8")
+                     for sha, gone in ((base, "A"), (commit, "D"))]
+        except UnicodeDecodeError:
+            return False
+    elif kind == "page_script" and item["status"] != "M":
+        return False
+    return harmless(kind, item["path"], *sides, item["hunks"], decl["harmless"], used_by_scripts=used_by_scripts)
 
 
 def classify_change(repo: Path | str, base: str, commit: str, *, declared: Any = None,
@@ -506,7 +529,8 @@ def classify_change(repo: Path | str, base: str, commit: str, *, declared: Any =
         highs: list[dict[str, str]] = []
         mids: list[dict[str, str]] = []
         for item in changed:
-            why_high, why_mid = _file_reasons(item, _file_kind(item["path"], decl), decl)
+            kind = _file_kind(item["path"], decl)
+            why_high, why_mid = _file_reasons(item, kind, decl, _is_harmless(repo, base, commit, item, kind, decl))
             highs += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_high)]
             mids += [{"path": item["path"], "why": w} for w in dict.fromkeys(why_mid)]
         for item in [] if highs else changed:  # code that talks to a device: any line of that file may change what it does to it
