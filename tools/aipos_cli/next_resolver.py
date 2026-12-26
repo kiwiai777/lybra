@@ -8166,6 +8166,17 @@ def loop_step_timeout_seconds() -> float:
     return float(value)
 
 
+STEP_TIMEOUT_EXIT = 124  # the step's process was stopped at loop_step_timeout_seconds
+
+
+def gate_unsettled(result: dict[str, Any]) -> bool:
+    """AIPOS-F338: the step ended without a clear answer (the shell's declared unsettled exit code, or the step itself was stopped at its
+    time limit). Not a refusal: no rejection record, no rework."""
+    from tools.aipos_cli.controlled_execute import gate_landing_declaration
+
+    return not result.get("ok") and int(result.get("exit_code") or 0) in (STEP_TIMEOUT_EXIT, int(gate_landing_declaration()["unsettled_exit_code"]))
+
+
 def _run_product_command(command: str, action_type: str, governance_root: Path | str | None = None) -> dict[str, Any]:
     """执行一条派生产品命令(`lybra ...`, 每步过门零旁路), 超时读声明。返回 execute_derived_action 响应形。
     AIPOS-F144: governance_root(推导所在治理根)给出 = 经环境变量 LYBRA_WORKSPACE_ROOT 下传子进程(唯一治理根解析
@@ -8199,7 +8210,7 @@ def _run_product_command(command: str, action_type: str, governance_root: Path |
             "action_type": action_type,
             "message": f"{action_type} 子进程超时 (>{timeout:g}s, 声明 verbs.schema lybra_loop.step_timeout_seconds)",
             "command": command,
-            "exit_code": 124,
+            "exit_code": STEP_TIMEOUT_EXIT,
             "output": f"Command timed out after {timeout:g} seconds",
         }
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
@@ -8306,7 +8317,7 @@ def _execute_claim_with_role_token(
     if not run.get("ok"):
         # AIPOS-F143 件①: 原写「claim 失败: <退出码>」吞掉真因(接入项目首卡实撞: FileNotFoundError 只剩「claim 失败: 1」);
         # 现首行 = 退出码 + 真因原文(子进程异常 / stderr 关键行), 超时(124)沿用超时文案
-        if run.get("exit_code") != 124:
+        if run.get("exit_code") != STEP_TIMEOUT_EXIT:
             cause = str(run.get("cause") or "").strip() or "子进程无 stderr/stdout 输出"
             run["message"] = f"claim 失败(exit {run.get('exit_code')}): {cause}"
         return run

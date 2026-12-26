@@ -395,11 +395,66 @@ def lookup_scope_memo(repo_root: Path, key: str, compute: Callable[[], Any], *, 
     return copy.deepcopy(value) if copy_out else value
 
 
+# AIPOS-F338: the return step works on one card. Reading every card of the queue to find it (hundreds to thousands of files, several times per
+# step) made the gate slower than its own clients. Inside one_card_scope a card is looked up by file name first: files named after another
+# published or claimed card are not opened. Files named after no known card are still read, so a duplicate id under an unusual name is found.
+_ONE_CARD: "ContextVar[dict[Path, frozenset[str]] | None]" = ContextVar("lybra_one_card_reads", default=None)
+
+
+@contextmanager
+def one_card_scope() -> Iterator[None]:
+    """Card lookups inside read only files that can be the wanted card (find_task_card_matches). Re-entrant; for single-card steps."""
+    if _ONE_CARD.get() is not None:
+        yield
+        return
+    token = _ONE_CARD.set({})
+    try:
+        yield
+    finally:
+        _ONE_CARD.reset(token)
+
+
+@contextmanager
+def all_cards_scope() -> Iterator[None]:
+    """Suspend one_card_scope for a pass over all cards (one shared index is cheaper than a lookup per card)."""
+    token = _ONE_CARD.set(None)
+    try:
+        yield
+    finally:
+        _ONE_CARD.reset(token)
+
+
+def _known_card_ids(repo_root: Path, cache: dict[Path, frozenset[str]]) -> frozenset[str]:
+    """Ids (casefolded) of all cards that were published or claimed: the record folder names, no file is read."""
+    from tools.aipos_cli.record_writer import record_root
+
+    if repo_root not in cache:
+        folders = [repo_root / record_root(kind) for kind in ("publishes", "claims")]
+        cache[repo_root] = frozenset(name.casefold() for folder in folders if folder.is_dir() for name in os.listdir(folder))
+    return cache[repo_root]
+
+
+def _may_be_card(stem: str, wanted: str, known: frozenset[str]) -> bool:
+    """Could this file (name without .md) be the wanted card? Yes if named after it, or after no known card at all."""
+    name, card = stem.casefold(), wanted.casefold()
+    if name.startswith(card):
+        return True
+    return not any(name[:end] in known for end in [i for i, char in enumerate(name) if char in "-_."] + [len(name)])
+
+
 def find_task_card_matches(repo_root: Path, task_id: str, *, states: tuple[str, ...] | None = None) -> list[Path]:
     """AIPOS-F78B 件①: 扫 queue 各状态目录, 按 frontmatter task_id 精确匹配(文件名不限, chris 形带 slug 亦可)。"""
     wanted = str(task_id or "").strip()
     if not wanted:
         return []
+    one_card = _ONE_CARD.get()
+    if one_card is not None:
+        known = _known_card_ids(Path(repo_root).resolve(), one_card)
+        found = [p for p in iter_queue_task_paths(Path(repo_root), states=states)
+                 if _may_be_card(p.stem, wanted, known) and _frontmatter_task_id(p) == wanted]
+        if found or wanted.casefold() not in known:
+            return found
+        # a known card whose file is named after another card: only reading them all finds it
     scope = _scope_for(repo_root)
     if scope is not None:
         def build() -> dict[str, list[Path]]:

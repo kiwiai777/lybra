@@ -19,6 +19,7 @@ import os
 import re
 import stat as stat_module
 from tools.schema_constants import RecordType
+from tools.aipos_cli.task_loader import one_card_scope
 from tools.aipos_cli.verb_contract import declared_exit_code
 # AIPOS-F289 件①: 凭据判据读取 / 命中判定迁至轻模块 credential_guard(loop 进度打码同读), 原名经此照旧可用
 from tools.aipos_cli.credential_guard import (  # noqa: F401
@@ -3421,6 +3422,7 @@ def runtime_model_bundle(workspace_root: Path, *, writer_task_id: str, writer_fm
     return bundle
 
 
+@one_card_scope()  # AIPOS-F338: the step is about one card, so card lookups do not read the whole queue
 def ingest_task_artifact(
     task_id: str,
     workspace_root: Path,
@@ -3440,12 +3442,14 @@ def ingest_task_artifact(
     裁决入门时审计报告全文由门快照进 records(transitions artifact_ingest.verdict.report_snapshot)。
     返回 {ok, exit_code, category, reasons, command, path, output, message, agent_runtime}。execute 可注入(靶场)。
     """
+    from tools.aipos_cli.controlled_execute import gate_landing_declaration
     from tools.aipos_cli.next_resolver import (
         _extract_return_summary,
         _find_task_in_queue,
         _read_frontmatter,
         derive_next_step,
         execute_derived_action,
+        gate_unsettled,
         with_runtime_model,
     )
     from tools.aipos_cli.workspace_config import project_auto_bind_report_headers
@@ -3597,12 +3601,13 @@ def ingest_task_artifact(
     result["exit_code"] = INGEST_EXIT_RECORDED if result["ok"] else int(exec_result.get("exit_code") or INGEST_EXIT_SHELL_REJECTED)
     result["output"] = str(exec_result.get("output") or "")
     result["message"] = str(exec_result.get("message") or "")
-    result["category"] = "OK" if result["ok"] else "SHELL_REJECTED"
+    unsettled = gate_unsettled(exec_result)
+    result["category"] = "OK" if result["ok"] else str(gate_landing_declaration()["unsettled_code"]) if unsettled else "SHELL_REJECTED"
     if not result["ok"] and result["output"]:
         result["reasons"] = [result["output"]]
     if result["ok"] and check.get("gate_warnings"):
         _record_gate_notices(root, task_id, result, check)
-    if check["kind"] == "return":  # AIPOS-F236: 门侧拒同落拒收记录(category = shell_rejected_category); 通过且有输入副本 = 输入副本记录
+    if check["kind"] == "return" and not unsettled:  # AIPOS-F338: 门没有明确答复不是拒收, 不落拒收记录; AIPOS-F236: 门侧拒同落拒收记录(category = shell_rejected_category); 通过且有输入副本 = 输入副本记录
         _record_ingest_event(Path(workspace_root), task_id, result, check, rejected=not result["ok"])
     return result
 

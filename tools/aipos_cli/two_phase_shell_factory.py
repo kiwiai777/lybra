@@ -13,17 +13,22 @@ from __future__ import annotations
 
 import json
 import sys
+import time
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from tools.aipos_cli.confirm_client import (
     GateAddressError,
     GateClient,
     GateError,
+    GateInterrupted,
     GateTimeout,
+    GateUnreachable,
     load_owner_token,
     resolve_gate_base_url,
 )
+from tools.aipos_cli.controlled_execute import card_busy, gate_landing_declaration, gate_landing_texts
 from tools.aipos_cli.renderer import render_json
 
 
@@ -427,51 +432,188 @@ def client_timeout_seconds(verb_name: str) -> float | None:
     return float(value) / 1000.0
 
 
-def readback_after_timeout(client: Any, verb_base: str, args_dict: dict[str, Any]) -> tuple[bool | None, str]:
-    """AIPOS-F90 件①(缺陷③): 等门应答超时后回读真相判定门侧是否已落(幂等: 已由本实例认领 = 成功)。
+def readback_after_timeout(client: Any, verb_base: str, args_dict: dict[str, Any], request_id: str = "", *,
+                           timeout: float | None = None) -> tuple[str, str, dict[str, Any]]:
+    """AIPOS-F90 件①(缺陷③) / AIPOS-F338: 等门应答超时后回读真相, 判定这次写动作到底怎样了。
 
-    判据唯一声明 verbs.schema <verb_base>_dry_run.stage_contract.timeout_readback(read_verb + 落地条件), 读门的只读动词(不读文件)。
-    返回 (True=已落 / False=未落 / None=未声明判据或回读失败, 说明原文)。"""
+    判据唯一声明 verbs.schema <verb_base>_dry_run.stage_contract.timeout_readback(read_verb), 读门的只读动词(不读文件)。返回
+    (state, 说明原文, 门的 action 段), state ∈ two_phase_protocol.gate_landing.states。门不答本次请求的状态(旧版门 / 声明缺 / 回读被拒)
+    = unknown, 只有认领仍按卡面判(已由本实例认领 = landed)。回读自身超时或连不上 = 异常原样上抛(调用方续等)。"""
     decl = _stage_contract(f"{verb_base}_dry_run").get("timeout_readback")
     if not isinstance(decl, dict):
-        return None, f"verbs.schema {verb_base}_dry_run 未声明 timeout_readback, 结果未知"
+        return "unknown", f"verbs.schema {verb_base}_dry_run 未声明 timeout_readback, 结果未知", {}
     task_id = str(args_dict.get(str(decl.get("task_id_arg") or "task_id")) or "").strip()
-    expected = str(args_dict.get(str(decl.get("claimer_arg") or "agent_instance")) or "").strip()
     try:
-        listing = client.call_tool(str(decl["read_verb"]), {})
+        answer = client.call_tool(str(decl["read_verb"]), {"task_id": task_id, "request_id": request_id}, timeout=timeout)
+    except (GateTimeout, GateUnreachable, GateInterrupted):
+        raise
     except (GateError, KeyError) as exc:
-        return None, f"回读 {decl.get('read_verb')} 失败: {exc}"
-    data = listing.get("data") if isinstance(listing.get("data"), dict) else {}
+        return "unknown", f"回读 {decl.get('read_verb')} 失败: {exc}", {}
+    data = answer.get("data") if isinstance(answer.get("data"), dict) else {}
+    action = data.get("action") if isinstance(data.get("action"), dict) else {}
+    state = str(action.get("state") or "unknown")
+    detail = f"{task_id}: {state}" + (f" ({', '.join(action['records'])})" if action.get("records") else "")
+    if state not in ("absent", "unknown") or not decl.get("landed_queue_state"):
+        return state, detail, action
+    expected = str(args_dict.get(str(decl.get("claimer_arg") or "agent_instance")) or "").strip()
     for task in data.get("tasks") or []:
         if not isinstance(task, dict) or str(task.get("task_id") or "") != task_id:
             continue
         metadata = task.get("metadata") if isinstance(task.get("metadata"), dict) else {}
-        state = str(task.get("queue_state") or "")
+        queue_state = str(task.get("queue_state") or "")
         claimer = str(metadata.get(str(decl.get("claimer_field") or "claimed_by")) or "").strip()
-        landed = state == str(decl.get("landed_queue_state")) and bool(expected) and claimer == expected
-        return landed, f"{task_id}: queue_state={state} {decl.get('claimer_field')}={claimer or '(空)'} (期望 {decl.get('landed_queue_state')}/{expected})"
-    return False, f"{task_id}: 门的 {decl.get('read_verb')} 中查无此卡"
+        detail += f"; queue_state={queue_state} {decl.get('claimer_field')}={claimer or '-'}"
+        if queue_state == str(decl.get("landed_queue_state")) and expected and claimer == expected:
+            return "landed", detail, action
+    return state, detail, action
 
 
-def _call_with_readback(client: Any, verb: str, verb_base: str, args: dict[str, Any], replay_args: dict[str, Any],
+class _GateWrite:
+    """AIPOS-F338: one gate write, sent until its outcome is known or the declared limits are used up
+    (verbs.schema two_phase_protocol.gate_landing). Preview and confirm of one command share one deadline."""
+
+    def __init__(self, connect: Callable[[], Any], verb_base: str, args_dict: dict[str, Any]) -> None:
+        self.decl, self.texts = gate_landing_declaration(), gate_landing_texts()
+        self.connect, self.verb_base, self.args_dict = connect, verb_base, args_dict
+        self.started = time.monotonic()
+        self.sends = self.retries = 0
+        self.client: Any = None
+        action = {"lybra_queue_claim": "claim", "lybra_queue_return": "return", "lybra_audit_verdict": "verdict",
+                  "lybra_queue_close": "close"}.get(verb_base, "other")
+        self.action = str(self.texts["action"][action])
+        self.landing = isinstance(_stage_contract(f"{verb_base}_dry_run").get("landing"), dict)
+
+    def waited(self) -> float:
+        return time.monotonic() - self.started
+
+    def left(self) -> float:
+        return float(self.decl["total_seconds"]) - self.waited()
+
+    def _within(self, seconds: float | None) -> float | None:
+        """A single request never outlives the command's deadline."""
+        from tools.aipos_cli.confirm_client import default_gate_timeout_seconds
+
+        return max(0.1, min(seconds if seconds is not None else default_gate_timeout_seconds(), self.left()))
+
+    def _pause(self) -> None:
+        time.sleep(max(0.0, min(float(self.decl["poll_seconds"]), self.left())))
+
+    def connected(self) -> Any:
+        """The gate client; while the gate is down, wait for it (until reconnect_seconds if nothing was sent yet, else until the deadline)."""
+        limit, told = self.waited() + float(self.decl["reconnect_seconds"]), False
+        while self.client is None:
+            try:
+                self.client = self.connect()
+            except (GateUnreachable, GateInterrupted, GateTimeout):
+                if self.left() <= 0 or (not self.sends and self.waited() >= limit):
+                    raise
+                if not told:
+                    print(f"{self.action}: {self.texts['waiting_for']['unreachable']}", file=sys.stderr)
+                    told = True
+                self._pause()
+        return self.client
+
+    def send(self, verb: str, args: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """(the gate's answer, None) or (None, how it ended without one): {"landed": detail} / {"unsettled": state, "detail": ...}.
+        A refusal is an answer: it comes back as is, at once."""
+        request_id = uuid.uuid4().hex if self.landing else ""
+        args = {**args, "request_id": request_id} if request_id else args
+        sent = False
+        while True:
+            other = ""
+            try:
+                client = self.connected()
+                sent = True
+                self.sends += 1
+                answer = client.call_tool(verb, args, timeout=self._within(client_timeout_seconds(verb)))
+                if str(answer.get("error_code") or "") != str(self.decl["busy_code"]):
+                    return answer, None
+                cause, other = str(self.decl["busy_code"]), str(answer.get("running_request_id") or "")
+            except (GateUnreachable, GateTimeout, GateInterrupted) as exc:
+                if not sent:
+                    return None, {"unsettled": "unreachable", "detail": str(exc)}
+                self.client, cause = None, str(exc)
+            if not self.landing:
+                raise GateTimeout(cause)
+            print(self.texts["checking"].format(action=self.action, cause=cause.splitlines()[0]), file=sys.stderr)
+            state, detail, action = self._settle(request_id)
+            last = action.get("last_landed") or {}
+            if state == "landed":
+                return None, {"landed": detail}
+            if state == "absent" and other and last.get("request_id") == other and last.get("verb") == verb:
+                return None, {"landed": f"{detail}; request {other}"}
+            if state in ("processing", "unreachable", "unknown") or self.left() <= 0:
+                return None, {"unsettled": state, "detail": detail}
+            if not other and state != "refused":
+                if self.retries >= int(self.decl["max_retries"]):
+                    return None, {"unsettled": state, "detail": detail}
+                self.retries += 1
+                print(self.texts["retrying"].format(action=self.action, retry=self.retries, max_retries=self.decl["max_retries"]), file=sys.stderr)
+
+    def _settle(self, request_id: str) -> tuple[str, str, dict[str, Any]]:
+        """Read back until the outcome is known; processing / unreachable only when the deadline passed while it still was."""
+        while True:
+            try:
+                state, detail, action = readback_after_timeout(self.connected(), self.verb_base, self.args_dict, request_id,
+                                                               timeout=self._within(None))
+            except (GateTimeout, GateUnreachable, GateInterrupted) as exc:
+                self.client = None
+                state, detail, action = "unreachable", str(exc).splitlines()[0], {}
+            if state not in ("processing", "unreachable") and not (state == "absent" and action.get("busy")):
+                return state, detail, action
+            if self.left() <= 0:
+                return ("processing" if state == "absent" else state), detail, action
+            self._pause()
+
+    def unsettled(self, outcome: dict[str, Any], json_output: bool) -> tuple[int, dict[str, Any]]:
+        """Limits used up or outcome unknown: say what was waited for and how long, and end with the declared exit code (not a refusal)."""
+        task_id = self.args_dict.get("task_id") or self.args_dict.get("audit_task_id") or "<ID>"
+        state = str(outcome["unsettled"])
+        text = self.texts["unsettled"].format(code=self.decl["unsettled_code"], action=self.action, waiting_for=self.texts["waiting_for"][state], waited=round(self.waited()),
+                                              limit=round(float(self.decl["total_seconds"])), sends=self.sends, retries=self.retries,
+                                              detail=str(outcome["detail"]).splitlines()[0], task_id=task_id)
+        response = {"ok": False, "gate_unsettled": state, "message": text}
+        if json_output:
+            print(render_json(response))
+        print(text, file=sys.stderr)
+        return int(self.decl["unsettled_exit_code"]), response
+
+
+def wait_for_running_action(governance_root: Path, cards: tuple[str, ...], *, say: Callable[[str], None]) -> str | None:
+    """AIPOS-F338: before a loop step, let an earlier gate write on these cards finish (sent by a loop that was stopped or gave up waiting;
+    its record may already be there while the rest is still being written). None = nothing is running; "" = it has finished, derive again;
+    text = still running at the declared limit."""
+    started, decl, texts = time.monotonic(), gate_landing_declaration(), gate_landing_texts()
+    waited = 0.0
+    while busy := next((card for card in cards if card_busy(governance_root, card)), None):
+        if not waited:
+            say(texts["running"])
+        waited = time.monotonic() - started
+        if waited >= float(decl["total_seconds"]):
+            return texts["unsettled"].format(code=decl["unsettled_code"], action=texts["action"]["other"], waited=round(waited), sends=0, retries=0,
+                                             waiting_for=texts["waiting_for"]["processing"], limit=round(float(decl["total_seconds"])),
+                                             detail=texts["busy"], task_id=busy)
+        time.sleep(float(decl["poll_seconds"]))
+    return "" if waited else None
+
+
+def _call_with_readback(write: _GateWrite, verb: str, args: dict[str, Any],
                         json_output: bool) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
-    """调一个门动词; 等应答超时 → 回读判定(已落 = 成功返回, 不再执行第二次; 未落/未知 = 出声失败带出口)。"""
+    """调一个门动词; 没有得到应答 → 回读判定(已落 = 成功返回, 不再执行; 仍在处理 = 续等; 没有完成 = 同一请求号重发; 说不清 = 专门出口)。"""
     try:
-        return client.call_tool(verb, args, timeout=client_timeout_seconds(verb)), None
-    except GateTimeout as exc:
-        landed, detail = readback_after_timeout(client, verb_base, replay_args)
-        if landed:
-            resp = {"ok": True, "readback_landed": True, "readback": detail, "timeout": str(exc)}
-            if json_output:
-                print(render_json(resp))
-            else:
-                print(f"{verb_base.replace('lybra_', '').replace('_', ' ')} landed (等门应答超时后回读确认门侧已落, 不重复提交): {detail}")
-            return None, (0, resp)
-        task_id = replay_args.get("task_id") or replay_args.get("audit_task_id") or "<卡ID>"
-        state = "门侧未落" if landed is False else "结果未知"
-        return None, _fail(f"{verb} 等门应答超时({exc}); 回读: {state} — {detail}。出口: lybra next --task-id {task_id} 重推导核实后再推进, 禁直接重复提交")
+        answer, outcome = write.send(verb, args)
     except GateError as exc:
         return None, _fail(f"{verb} failed: {exc}")
+    if outcome is None:
+        return answer, None
+    if "landed" not in outcome:
+        return None, write.unsettled(outcome, json_output)
+    resp = {"ok": True, "readback_landed": True, "readback": outcome["landed"]}
+    if json_output:
+        print(render_json(resp))
+    else:
+        print(f"{write.verb_base.replace('lybra_', '').replace('_', ' ')} landed ({write.texts['landed']}): {outcome['landed']}")
+    return None, (0, resp)
 
 
 def _fail(error: str) -> tuple[int, dict[str, Any]]:
@@ -521,12 +663,18 @@ def execute_two_phase_verb(
     except GateAddressError as exc:
         return _fail(f"cannot determine gate URL from connection.json: {exc}")
 
-    # 2. 初始化 gate 客户端
-    try:
-        client = GateClient(gate_url, token)
-        client.initialize()
-    except Exception as exc:
-        return _fail(f"gate client init failed: {exc}")
+    # 2. gate 客户端(首次请求时才连; AIPOS-F338: 门正在重启 = 有限等待, 见 _GateWrite.connected)
+    def connect() -> Any:
+        try:
+            client = GateClient(gate_url, token)
+            client.initialize()
+        except (GateTimeout, GateUnreachable, GateInterrupted) as exc:
+            raise type(exc)(f"gate client init failed: {exc}") from exc
+        except Exception as exc:  # 门答了但不放行(凭据失效等)或应答坏: 原文带出, 不等待
+            raise GateError(f"gate client init failed: {exc}") from exc
+        return client
+
+    write = _GateWrite(connect, verb_base, args_dict)
 
     # AIPOS-F73B件②: 判定是否走一阶段协议
     autonomy_mode = args_dict.get("autonomy_mode", "Supervised")
@@ -534,7 +682,7 @@ def execute_two_phase_verb(
     
     # 3. Step 1: dry_run（PreAuthorized 时门自动放行）; AIPOS-F90 件①: 等应答超时 → 回读判定, 不得直接报失败
     dry_run_verb = f"{verb_base}_dry_run"
-    dry_run_resp, early = _call_with_readback(client, dry_run_verb, verb_base, args_dict, args_dict, json_output)
+    dry_run_resp, early = _call_with_readback(write, dry_run_verb, args_dict, json_output)
     if early is not None:
         return early
 
@@ -601,7 +749,7 @@ def execute_two_phase_verb(
         # verbs.schema lybra_queue_close_dry_run.confirm_via=replay_args: confirm 重放 task_id/actor/closure_evidence, 无 dry_run_token
         confirm_args = {k: v for k, v in args_dict.items() if k in ("task_id", "actor", "closure_evidence")}
 
-    confirm_resp, early = _call_with_readback(client, confirm_verb, verb_base, confirm_args, args_dict, json_output)
+    confirm_resp, early = _call_with_readback(write, confirm_verb, confirm_args, json_output)
     if early is not None:
         return early
 

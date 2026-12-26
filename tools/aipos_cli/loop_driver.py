@@ -53,7 +53,9 @@ from tools.aipos_cli.harness_launch import (  # AIPOS-F95: 拉起进程封装(�
 )
 from tools.aipos_cli.verb_contract import declared_exit_code  # AIPOS-F101 件③: 退出码唯一读取口
 from tools.aipos_cli.loop_run_record import LoopRunRecorder, LoopRunRecordError, model_label  # AIPOS-F169 model_label; AIPOS-F131: 运行记录 + 日志(唯一实现)
+from tools.aipos_cli.controlled_execute import gate_landing_declaration, gate_landing_texts
 from tools.aipos_cli.next_resolver import (
+    STEP_TIMEOUT_EXIT,
     audit_blocked_declaration,
     candidate_fail_action_types,
     DRIVER_ACTOR_MISSING,
@@ -71,10 +73,13 @@ from tools.aipos_cli.next_resolver import (
     auditor_artifact_watch,
     executor_artifact_watch,
     frontmatter_unreadable_stop,
+    gate_unsettled,
+    loop_step_timeout_seconds,
     repo_turn_watch,
     return_outcome_declaration,
 )
 from tools.aipos_cli.frontmatter import FrontmatterReadError
+from tools.aipos_cli.two_phase_shell_factory import wait_for_running_action
 from tools.aipos_cli.task_complexity import closure_state  # AIPOS-F209: 结案口径唯一判定(loop 结案出口)
 
 LOOP_VERB = "lybra_loop"
@@ -2250,6 +2255,7 @@ def _drive(
 ) -> LoopResult:
     steps = result.steps
     launch_decl = launch_declaration(contract)
+    local_retries = 0  # AIPOS-F338: audit dispatches redone after their process was stopped at the step time limit
     launched: set[str] = set()  # AIPOS-F95 件③④: 一次 loop 运行对一张卡至多拉起一次
     report_fixes: dict[str, int] = {}  # AIPOS-F180B item 2: report-header fix resumes per audit card in this run
     # AIPOS-F162 件①: 运行证据拒收补做——同一运行内每张审计卡被拒收过的报告指纹(拉起次数上限读声明 runtime_evidence.loop.relaunch_cap)
@@ -2702,6 +2708,15 @@ def _drive(
         if action_type == "spot_check" and resources_held:  # the card is closed: other cards need not wait for its spot check
             recorder.resource_released()
             resources_held = False
+        still = wait_for_running_action(governance_root, (task_id, target_card), say=lambda line: say(f"[{index}] {line}"))  # AIPOS-F338: derived while the gate was still writing = derive again
+        if still is not None:
+            if not still:
+                continue
+            steps.append(step)
+            result.outcome, result.exit_code, result.reason = "wait_timeout", exit_code_for(contract, "wait_timeout"), "gate_unsettled"
+            step.ok, step.message, result.message = False, still, still
+            say(f"[{index}] exit {result.exit_code} — {still}")
+            return result
         recorder.step_started(index, "execute", node, state, target_card, action=action_type)
         say(f"[{index}] run {action_type} @ {node}/{state} ({target_card}): {command}")
         before = _landed_record(governance_root, action_type, target_card)
@@ -2722,6 +2737,23 @@ def _drive(
                                 f"({_LANDED_RECORD[action_type]}: {landed.get('claim_id') or landed.get('return_id') or landed.get('verdict_id') or landed.get('dispatch_id') or landed.get('closure_id') or '新记录'}) = 门侧已落, 不重复执行: {step.message}")
                 say(f"[{index}] landed(回读): {step.message}")
                 continue
+            if gate_unsettled(exec_result):  # AIPOS-F338: no clear answer is not a refusal (no report fix, no relaunch, no rework)
+                texts, landing = gate_landing_texts(), gate_landing_declaration()
+                words = {"code": landing["unsettled_code"], "action": texts["action"].get(action_type, texts["action"]["other"]), "task_id": target_card,
+                         "waited": round(loop_step_timeout_seconds()), "max_retries": landing["max_retries"]}
+                stopped = step.exit_code == STEP_TIMEOUT_EXIT
+                if stopped and action_type == "dispatch" and local_retries < words["max_retries"]:
+                    # the dispatch ran in the stopped process itself, so nothing is still running; it adds only what is missing
+                    local_retries += 1
+                    step.message = texts["local_retry"].format(retry=local_retries, **words)
+                    say(f"[{index}] {step.message}")
+                    continue
+                if stopped:
+                    step.message = texts["local_timeout"].format(**words)
+                result.outcome, result.exit_code, result.reason = "wait_timeout", exit_code_for(contract, "wait_timeout"), "gate_unsettled"
+                result.message = step.message if stopped else step.output[max(0, step.output.rfind(words["code"])):]
+                say(f"[{index}] exit {result.exit_code} — {result.message}")
+                return result
             if action_type in ("verdict", "return"):
                 # AIPOS-F180B item 2: verdict rejected for a correctable report-header commit_sha = resume the audit session once;
                 # AIPOS-F204 item 2: return rejected for a correctable return-header error = resume the executor session once
