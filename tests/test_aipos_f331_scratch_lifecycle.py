@@ -6,7 +6,8 @@
 件③ 部署快照不含声明的工作树根(缺省 / 自定义 / 仓外 / 带空格与通配字符), 其余内容不变。
 件④ 归属: 认领即建草稿目录与标记; 登记 / 长期保留。件⑤ 四类判定、引用(整目录 / 个别文件)、进程、git 仓、伪造标记。
 件⑥ 摘要确认、变化即跳过、点名 + Owner 依据、链接与替换攻击下根外完好、记录写不成零删除、中断续跑。件⑦ 假 ssh 全链与各种断法。
-件⑧ 结案触发只清到期且带标记的本机草稿; 失败出声不影响结案。
+件⑧ 结案触发只清本卡自己目录里的缓存(AIPOS-F340 改); 失败出声不影响结案。
+AIPOS-F340 起判定看内容: 整个可清的草稿用只有缓存的目录(DRAFT_FILES), 考保留与引用的用带日志的目录(LOG_FILES)。
 """
 from __future__ import annotations
 
@@ -373,6 +374,11 @@ OLD, RECENT = "2030-05-01T00:00:00Z", "2030-06-25T00:00:00Z"  # 结案: 已过 /
 PROJECT = "demo-proj"
 
 
+#: 草稿缺省内容 = 整个可再生的缓存(AIPOS-F340: 只有这样的目录才判「整个可清」; 含日志等保留物的见 test_aipos_f340_scratch_content)
+DRAFT_FILES = (".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids")
+LOG_FILES = ("run.log", "sub/data.bin")
+
+
 class Box:
     """一个自建的治理仓 + 草稿根 + 验证根(后者经假 ssh 当作另一台主机)。"""
 
@@ -394,7 +400,7 @@ class Box:
         body = "\n".join(f"{k}: {json.dumps(v)}" for k, v in meta.items())
         _write(self.gov / "5_tasks" / "queue" / state / f"{task_id.lower()}.md", f"---\n{body}\n---\n\n# {task_id}\n")
 
-    def draft(self, name: str, *, marker: bool = False, files: tuple[str, ...] = ("run.log", "sub/data.bin")) -> Path:
+    def draft(self, name: str, *, marker: bool = False, files: tuple[str, ...] = DRAFT_FILES) -> Path:
         path = self.drafts / name
         path.mkdir()
         if marker:
@@ -507,7 +513,7 @@ def test_item4_register_keep_release_and_retention(box):
     assert box.codes("notes") == ("pending", ["owner_unknown"])
     change("set-retention", dry_run=False, days=90)
     box.card("DEMO-1")
-    box.draft("demo-1")
+    box.draft("demo-1", files=LOG_FILES)
     assert box.codes("demo-1") == ("keep", ["retention"])
     for kw, code in [({"path": "/etc/x", "purpose": "p", "expires_at": "2030-07-10"}, "path_outside_roots"),
                      ({"path": str(box.drafts), "purpose": "p", "expires_at": "2030-07-10"}, "path_outside_roots"),
@@ -557,7 +563,7 @@ def test_item5_protections_never_clearable(box):
     box.card("DEMO-7")
     box.card("DEMO-7R", "completed", task_mode="audit", reviewed_task_id="DEMO-7")
     for name in ("demo-1", "demo-2", "demo-3", "demo-4", "demo-6r", "demo-7r", "demo-99", "demo-7-old", "scrap"):
-        box.draft(name)
+        box.draft(name, files=DRAFT_FILES if name == "demo-7r" else LOG_FILES)
     got = {r["rel"]: (r["verdict"], r["reasons"][0][1]) for r in box.list()["items"]}
     _show(f"[件⑤ 判定] {got}")
     assert got == {"demo-1": ("keep", "in_flight"), "demo-2": ("keep", "retention"), "demo-3": ("keep", "closure_time_unknown"),
@@ -583,7 +589,7 @@ def test_item5_marker_alone_never_grants(box):
 def test_item5_whole_reference_keeps_directory(box, monkeypatch, mention):
     monkeypatch.setenv("HOME", str(box.tmp))
     box.card("DEMO-1")
-    path = box.draft("demo-1")
+    path = box.draft("demo-1", files=LOG_FILES)
     _write(box.gov / "5_tasks" / "notes.md", "证据在 " + mention.replace("{path}", str(path)).replace("{drafts}", str(box.drafts)) + " 里\n")
     assert box.codes("demo-1") == ("keep", ["referenced", "closed"])
 
@@ -598,14 +604,14 @@ def test_item5_other_names_are_not_references(box, mention):
 
 def test_item5_only_referenced_files_stay(box):
     box.card("DEMO-1")
-    path = box.draft("demo-1", files=("run.log", "sub/data.bin", "sub/keep.txt"))
-    _write(box.gov / "5_tasks" / "return.md", f"日志 `{path}/run.log`, 数据({path}/sub/keep.txt:12)。\n")
+    path = box.draft("demo-1", files=(*DRAFT_FILES, ".pytest_cache/v/cache/lastfailed"))
+    _write(box.gov / "5_tasks" / "return.md", f"标志 `{path}/.pytest_cache/CACHEDIR.TAG`, 数据({path}/.pytest_cache/v/cache/lastfailed:12)。\n")
     before = _tree_digest(path)
     outcome = box.plan()
-    assert outcome["items"][0]["keep_files"] == ["run.log", "sub/keep.txt"]
+    assert outcome["items"][0]["keep_files"] == [".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/lastfailed"]
     result = box.confirm(outcome["digest"])
     assert result["results"][0]["result"] == "kept_files" and result["done"]
-    assert _tree_digest(path) == {k: v for k, v in before.items() if k != "sub/data.bin"}, "被引用的文件原地不动"
+    assert _tree_digest(path) == {k: v for k, v in before.items() if k != ".pytest_cache/v/cache/nodeids"}, "被引用的文件原地不动"
     assert box.codes("demo-1") == ("keep", ["only_evidence_left", "closed"])
 
 
@@ -635,7 +641,7 @@ def test_item5_process_and_git_protection(box):
     got = {n: box.codes(f"demo-{n}")[1][0] for n in (2, 3, 4, 5, 6)}
     assert got == {2: "git_unpushed", 3: "git_dirty", 4: "git_has_worktrees", 5: "git_has_worktrees", 6: "git_worktree"}
     _git(repos[4], "worktree", "remove", str(box.tmp / "elsewhere"))
-    assert box.codes("demo-4")[0] == "clearable", "干净且已推送的仓不拦"
+    assert box.codes("demo-4") == ("pending", ["content_kept", "closed"]), "干净且已推送的仓不拦, 但里面是源码(AIPOS-F340): 归档或 Owner 点名"
 
 
 def test_item5_incomplete_list_cannot_delete(box, monkeypatch):
@@ -715,12 +721,13 @@ def test_item6_links_out_of_root_never_followed(box):
     box.card("DEMO-1")
     box.card("DEMO-2")
     box.card("DEMO-3")
-    one = box.draft("demo-1")
+    one = box.draft("demo-1", files=())  # 只有链接、没有缓存: 待确认, 点名加 Owner 依据整个删(AIPOS-F340)
     (one / "link").symlink_to(outside)
     (box.drafts / "demo-2").symlink_to(outside)
     swapped = box.draft("demo-3")
     assert box.codes("demo-2")[0] == "keep"
-    outcome = box.plan()
+    named = {"paths": [str(one), str(swapped)], "owner_ref": "o"}
+    outcome = box.plan(**named)
     report = sl.assess(box.gov, now=NOW)
     rows = {r["rel"]: r for r in report["items"]}
     root = report["scope"]["roots"][0]["scan"]
@@ -731,9 +738,9 @@ def test_item6_links_out_of_root_never_followed(box):
     inner = box.tmp / "moved"
     swapped.unlink()
     shutil.move(inner, swapped)
-    shutil.rmtree(swapped / "sub")
-    (swapped / "sub").symlink_to(outside)
-    result = box.confirm(outcome["digest"])
+    shutil.rmtree(swapped / ".pytest_cache")
+    (swapped / ".pytest_cache").symlink_to(outside)
+    result = box.confirm(outcome["digest"], **named)
     assert {Path(r["path"]).name: r["result"] for r in result["results"]} == {"demo-1": "deleted", "demo-3": "skipped"}
     _show(f"[件⑥ 根外文件] 前 {before}\n           后 {_tree_digest(outside)}")
     assert _tree_digest(outside) == before and not one.exists()
@@ -742,10 +749,10 @@ def test_item6_links_out_of_root_never_followed(box):
 def test_item6_swap_during_deletion_leaves_outside_intact(box, monkeypatch):
     """复核之后、动手之前把子目录换成指向根外的链接: 停在那里, 根外完好。"""
     outside = box.tmp / "outside"
-    _write(outside / "data.bin", "根外")
+    _write(outside / "CACHEDIR.TAG", "根外")
     before = _tree_digest(outside)
     box.card("DEMO-1")
-    path = box.draft("demo-1")
+    path = box.draft("demo-1", files=(".mypy_cache/CACHEDIR.TAG", *DRAFT_FILES))
     digest = box.plan()["digest"]
     real = helper._attach_blocks
     fired = []
@@ -753,14 +760,14 @@ def test_item6_swap_during_deletion_leaves_outside_intact(box, monkeypatch):
     def swap(node, rel, sizes):  # noqa: ANN001, ANN202
         if not fired:
             fired.append(1)
-            (path / "sub").rename(box.tmp / "aside")
-            (path / "sub").symlink_to(outside)
+            (path / ".pytest_cache").rename(box.tmp / "aside")
+            (path / ".pytest_cache").symlink_to(outside)
         return real(node, rel, sizes)
 
     monkeypatch.setattr(helper, "_attach_blocks", swap)
     result = box.confirm(digest)
     _show("\n".join(sl.render_results(result)))
-    assert result["results"][0]["result"] == "partial" and _tree_digest(outside) == before and (box.tmp / "aside" / "data.bin").is_file()
+    assert result["results"][0]["result"] == "partial" and _tree_digest(outside) == before and (box.tmp / "aside" / "CACHEDIR.TAG").is_file()
 
 
 def test_item6_helper_refuses_bad_paths(box):
@@ -772,7 +779,7 @@ def test_item6_helper_refuses_bad_paths(box):
                    {"root": "/", "rel": "etc"}, {"rel": "scrap"}, {"rel": "scrap", "ino": 1}, {"rel": "scrap", "real": "/"}):
         got = helper.scratch_delete_one({**base, **change}, time.monotonic() + 60)
         assert got["result"] == "skipped", (change, got)
-    assert (box.drafts / "scrap" / "run.log").is_file() and (box.tmp / "outside.txt").is_file()
+    assert (box.drafts / "scrap" / DRAFT_FILES[0]).is_file() and (box.tmp / "outside.txt").is_file()
 
 
 def test_item6_forbidden_root_is_never_cleaned(box, monkeypatch):
@@ -830,13 +837,15 @@ def _remote_box(box: Box) -> tuple[Path, Path, Path]:
         box.card(tid)
         box.run_decl(tid, runs)
     for rel in ("DEMO-1/run-1", "DEMO-1/run-2", "DEMO-2/run-1", "DEMO-2/stray", "leftover"):
-        _write(box.base / rel / "out.log", "x" * 9000)
+        for name in DRAFT_FILES:
+            _write(box.base / rel / name, "x" * 9000)
+    (box.base / "DEMO-2/run-1" / DRAFT_FILES[1]).unlink()
     return box.base / "DEMO-1" / "run-1", box.base / "DEMO-1" / "run-2", box.base / "DEMO-2" / "run-1"
 
 
 def test_item7_remote_full_chain(box, ssh):
     done, open_run, other = _remote_box(box)
-    _write(box.gov / "ret.md", f"fake-mac:{other}/out.log\n")
+    _write(box.gov / "ret.md", f"fake-mac:{other}/{DRAFT_FILES[0]}\n")
     report = box.list("fake-mac")
     _show("\n".join(sl.render_list(report, workspace=str(box.gov))))
     got = {r["rel"]: (r["verdict"], r["reasons"][0][1]) for r in report["items"]}
@@ -844,7 +853,7 @@ def test_item7_remote_full_chain(box, ssh):
                    "DEMO-2/stray": ("pending", "owner_unknown"), "leftover": ("pending", "owner_unknown")}
     result = box.confirm(box.plan("fake-mac")["digest"], "fake-mac")
     _show("\n".join(sl.render_results(result)))
-    assert result["done"] and not done.exists() and (open_run / "out.log").is_file() and (other / "out.log").is_file()
+    assert result["done"] and not done.exists() and (open_run / DRAFT_FILES[0]).is_file() and (other / DRAFT_FILES[0]).is_file()
     assert any("validation_root_helpers" in p for p in result["records"]), "送入的 helper 原文留底随同落账"
     assert "fake-alias" in ssh.read_text()
 
@@ -865,7 +874,7 @@ def test_item7_refuses_when_host_cannot_be_trusted(box, ssh, monkeypatch, mode):
     assert exc.value.code == "remote_failed"
     with pytest.raises(sl.ScratchRefused):
         box.confirm(digest, "fake-mac")
-    assert (done / "out.log").is_file()
+    assert (done / DRAFT_FILES[0]).is_file()
 
 
 def test_item7_disconnect_never_claims_deleted(box, ssh, monkeypatch):
@@ -873,7 +882,8 @@ def test_item7_disconnect_never_claims_deleted(box, ssh, monkeypatch):
     _remote_box(box)
     box.run_decl("DEMO-3", [("run-1", True), ("run-2", True)])
     for rel in ("DEMO-3/run-1", "DEMO-3/run-2"):
-        _write(box.base / rel / "out.log", "x")
+        for name in DRAFT_FILES:
+            _write(box.base / rel / name, "x")
     digest = box.plan("fake-mac")["digest"]
     monkeypatch.setenv("FAKE_SSH", "cut")
     result = box.confirm(digest, "fake-mac")
@@ -900,21 +910,22 @@ def test_item7_case_insensitive_and_private_prefix_forms():
 
 # --- 件⑧ 自动清理 -------------------------------------------------------------
 
-def test_item8_auto_clean_only_expired_marked_local_drafts(box):
-    for n, closed in ((1, OLD), (2, RECENT), (3, OLD), (4, OLD)):
+def test_item8_auto_clean_never_touches_other_cards(box):
+    """AIPOS-F340 改了规则: 自动清理只看刚结案那张卡自己的目录, 只清其中的缓存; 别的卡到期、近期、无标记、被引用的草稿, 登记到期的目录与运行目录一概不动。"""
+    for n, closed in ((1, OLD), (2, RECENT), (3, OLD), (4, OLD), (9, RECENT)):
         box.card(f"DEMO-{n}", closed=closed)
-    expired, recent, unmarked = box.draft("demo-1", marker=True), box.draft("demo-2", marker=True), box.draft("demo-3")
-    quoted = box.draft("demo-4", marker=True)
-    _write(box.gov / "x.md", f"见 {quoted}\n")
+    own = box.draft("demo-9", marker=True, files=(*DRAFT_FILES, "run.log"))
+    others = [box.draft("demo-1", marker=True), box.draft("demo-2", marker=True), box.draft("demo-3"), box.draft("demo-4", marker=True), box.draft("trial")]
+    _write(box.gov / "x.md", f"见 {others[3]}\n")
     box.run_decl("DEMO-1", [("run-1", True)], host=vr.local_host_label())
-    _write(box.base / "DEMO-1" / "run-1" / "out.log", "x")
-    trial = box.draft("trial")
-    sl.apply_scratch_change(box.gov, "register", dry_run=False, actor="a", path=str(trial), purpose="p", expires_at="2030-06-02",
+    _write(box.base / "DEMO-1" / "run-1" / DRAFT_FILES[0], "x")
+    sl.apply_scratch_change(box.gov, "register", dry_run=False, actor="a", path=str(others[-1]), purpose="p", expires_at="2030-06-02",
                             now=datetime(2030, 6, 1, tzinfo=timezone.utc))
+    before = [_tree_digest(p) for p in (*others, box.base)]
     out = sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW)
     _show(f"[件⑧] {out}")
-    assert out["deleted"] == [str(expired)] and out["error"] is None and "1" in out["line"]
-    assert all(p.is_dir() for p in (recent, unmarked, quoted, trial, box.base / "DEMO-1" / "run-1"))
+    assert out["deleted"] == [f"{own}/.pytest_cache"] and out["error"] is None and "1" in out["line"] and (own / "run.log").is_file()
+    assert [_tree_digest(p) for p in (*others, box.base)] == before
     assert all("/events/DEMO-9/" in p for p in out["records"]) and len(out["records"]) == 2
     assert sl.auto_clean(box.gov, "DEMO-9", trigger="close", actor="a", now=NOW) == {"line": "", "records": [], "deleted": [], "error": None}
 
@@ -929,18 +940,20 @@ def test_item8_failure_and_time_cap_speak_and_never_raise(box, monkeypatch):
 
 
 def test_item8_close_hook_triggers_auto_clean(qrig):
-    """真实结案路径(cleanup_after): 到期草稿随手清掉, 结果进 line 与 scratch; 本卡(刚结案)的草稿不动。"""
+    """真实结案路径(cleanup_after): 本卡自己草稿里的缓存随手清掉(AIPOS-F340), 结果进 line 与 scratch; 别的卡到期的草稿不动。"""
     from tools.aipos_cli import worktree_cleanup as wc
 
     gov, _tree, own = _terminal_tree(qrig, "AIPOS-T9")
     old = own.parent / "aipos-t8"
     _q_card(gov, "AIPOS-T8", "completed", extra={"completed_at": "2020-01-01T00:00:00Z"})
     sl.ensure_card_draft_dir(gov, "AIPOS-T8", role="exec.x")
-    _write(old / "x.log", "x")
+    for name in DRAFT_FILES:
+        _write(own / name, "x")
+        _write(old / name, "x")
     out = wc.cleanup_after(gov, "AIPOS-T9", trigger="close", actor="advisor.x")
     _show(f"[件⑧ 结案] {out['line']}")
-    assert out["scratch"]["deleted"] == [str(old)] and not old.exists() and out["scratch"]["line"] in out["line"]
-    assert own.is_dir()
+    assert out["scratch"]["deleted"] == [str(own / ".pytest_cache")] and out["scratch"]["line"] in out["line"]
+    assert own.is_dir() and not (own / ".pytest_cache").exists() and all((old / name).is_file() for name in DRAFT_FILES)
 
 
 # --- 命令与文案 ---------------------------------------------------------------

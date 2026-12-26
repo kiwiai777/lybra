@@ -754,11 +754,13 @@
           "type": "object",
           "required": false,
           "default": null,
-          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention|set-archive-root`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
+          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
           "schema": {
             "retention_days": "结案后保留天数(正整数; 缺省 defaults.retention_days)",
             "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}",
-            "archive_root": "AIPOS-F339 可选: 归档放在治理根所在机的哪个目录(绝对路径; 须在一切 git 仓与临时目录根之外; 缺 = 不能归档)"
+            "archive_root": "AIPOS-F339 可选: 归档放在治理根所在机的哪个目录(绝对路径; 须在一切 git 仓与临时目录根之外; 缺 = 不能归档)",
+            "auto_reclaim": "AIPOS-F340 可选布尔(缺 = true): 卡结案时自动回收该卡自己目录里明确可再生的缓存; false = 关闭(清单与手动清理不受影响)",
+            "cache_rules": "AIPOS-F340 可选: 本项目补充的可再生缓存认法, 形同 content.caches 的一条(另加 label 一行说明), 排在产品自带的后面; 只能多认缓存, 不能放宽 content.protected"
           },
           "defaults": {
             "retention_days": 14,
@@ -768,9 +770,10 @@
             "max_confirm_items": 200,
             "archive_seconds": 14400,
             "archive_segment_mb": 32,
-            "archive_spare_mb": 1024
+            "archive_spare_mb": 1024,
+            "auto_grace_seconds": 5
           },
-          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做); archive_seconds = 归档 / 恢复每一步的时限(到时停下, 重跑接着做); archive_segment_mb = 传输一段的大小(续传以段为单位, 也是内存占用上限); archive_spare_mb = 归档前除归档与核对副本外还要留出的空间",
+          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做); archive_seconds = 归档 / 恢复每一步的时限(到时停下, 重跑接着做); archive_segment_mb = 传输一段的大小(续传以段为单位, 也是内存占用上限); archive_spare_mb = 归档前除归档与核对副本外还要留出的空间; auto_grace_seconds = 结案自动回收到他机时, 时限之外再等连接几秒",
           "closure_time_fields": [
             "closed_at",
             "completed_at",
@@ -798,7 +801,369 @@
             "preserve",
             "do not delete"
           ],
-          "retention_words_description": "AIPOS-F339: 归档预演时, 原卡里含这些字样的行照原话列出, 供人判断历史证据的保留要求"
+          "retention_words_description": "AIPOS-F339: 归档预演时, 原卡里含这些字样的行照原话列出, 供人判断历史证据的保留要求",
+          "content": {
+            "description": "AIPOS-F340: 目录里的东西分成什么(只看名字、位置、类型, 不读内容; 解释器 validation_root_helper.ContentRules, 本机他机同一份)。认不出的一律保留。",
+            "caches": [
+              {
+                "id": "gradle_user_home",
+                "kind": "cache",
+                "names": [
+                  "caches"
+                ],
+                "beside": [],
+                "inside": [
+                  "journal-*/journal-*.lock",
+                  "modules-*/modules-*.lock"
+                ],
+                "holds": [
+                  "jars-*/<hash>/**",
+                  "transforms-*/<hash>/**",
+                  "modules-*/files-*/**",
+                  "modules-*/metadata-*/**",
+                  "build-cache-*/<hash>",
+                  "build-cache-*/*.lock",
+                  "build-cache-*/gc.properties",
+                  "jars-*/*.lock",
+                  "jars-*/gc.properties",
+                  "transforms-*/*.lock",
+                  "transforms-*/gc.properties",
+                  "modules-*/*.lock",
+                  "modules-*/gc.properties",
+                  "journal-*/file-access.*",
+                  "journal-*/*.lock",
+                  "[0-9]*/scripts/**",
+                  "[0-9]*/*/*.bin",
+                  "[0-9]*/*/*.lock",
+                  "[0-9]*/*/gc.properties",
+                  "[0-9]*/gc.properties"
+                ]
+              },
+              {
+                "id": "gradle_project_cache",
+                "kind": "cache",
+                "names": [
+                  "*"
+                ],
+                "beside": [],
+                "inside": [
+                  "buildOutputCleanup/buildOutputCleanup.lock",
+                  "[0-9]*/fileHashes/fileHashes.lock"
+                ],
+                "holds": [
+                  "[0-9]*/*/*.bin",
+                  "[0-9]*/*/*.lock",
+                  "[0-9]*/*/gc.properties",
+                  "[0-9]*/gc.properties",
+                  "buildOutputCleanup/*.lock",
+                  "buildOutputCleanup/cache.properties",
+                  "buildOutputCleanup/*.bin",
+                  "vcs-*/gc.properties",
+                  "checksums/*.lock",
+                  "checksums/*.bin",
+                  "file-system.probe"
+                ]
+              },
+              {
+                "id": "android_intermediates",
+                "kind": "intermediate",
+                "names": [
+                  "intermediates"
+                ],
+                "beside": [
+                  "generated",
+                  "outputs"
+                ],
+                "inside": [
+                  "incremental",
+                  "merged_manifest*",
+                  "navigation_json"
+                ],
+                "holds": [
+                  "annotation_processor_list/**/*.json",
+                  "aapt_friendly_merged_manifests/**/*.json",
+                  "aapt_friendly_merged_manifests/**/*.xml",
+                  "aar_metadata/**/*.properties",
+                  "apk_ide_redirect_file/**/*.txt",
+                  "app_metadata/**/*.properties",
+                  "compatible_screen_manifest/**/*.json",
+                  "compile_and_runtime_not_namespaced_r_class_jar/**/R.jar",
+                  "compile_app_classes_jar/**/classes.jar",
+                  "compile_library_classes_jar/**/classes.jar",
+                  "compile_r_class_jar/**/R.jar",
+                  "compile_symbol_list/**/R.txt",
+                  "compiled_local_resources/**/*.flat",
+                  "compressed_assets/**/*.jar",
+                  "data_binding_*/**/*.json",
+                  "data_binding_*/**/*.xml",
+                  "desugar_graph/**/*.bin",
+                  "dex/**/*.dex",
+                  "dex_archive_input_jar_hashes/**/out",
+                  "dex_number_of_buckets_file/**/out",
+                  "external_file_lib_dex_archives/**/*.jar",
+                  "external_file_lib_dex_archives/**/*.dex",
+                  "external_libs_dex/**/*.dex",
+                  "external_libs_dex_archive/**/*.jar",
+                  "external_libs_dex_archive_with_artifact_transforms/**/*.jar",
+                  "incremental/**/zip-cache/*",
+                  "incremental/**/compile-file-map.properties",
+                  "incremental/**/merger.xml",
+                  "incremental/**/merged.dir/values*/*.xml",
+                  "incremental/**/dex-renamer-state.txt",
+                  "incremental/**/base_builder_folder*/**",
+                  "incremental/**/*.json",
+                  "javac/**/*.class",
+                  "local_only_symbol_list/**/R-def.txt",
+                  "manifest_merge_blame_file/**/*.txt",
+                  "merged_java_res/**/*.jar",
+                  "merged_manifest/**/*.xml",
+                  "merged_manifests/**/*.xml",
+                  "merged_manifests/**/*.json",
+                  "merged_native_libs/**/*.so",
+                  "merged_res/**/*.flat",
+                  "merged_res_blame_folder/**/*.json",
+                  "mixed_scope_dex_archive/**/*.dex",
+                  "mixed_scope_dex_archive/**/*.jar",
+                  "navigation_json/**/*.json",
+                  "packaged_manifests/**/*.json",
+                  "packaged_manifests/**/*.xml",
+                  "processed_res/**/*.ap_",
+                  "processed_res/**/*.json",
+                  "project_dex_archive/**/*.dex",
+                  "project_dex_archive/**/*.jar",
+                  "runtime_library_classes_jar/**/classes.jar",
+                  "runtime_symbol_list/**/R.txt",
+                  "source_set_path_map/**/*.txt",
+                  "stripped_native_libs/**/*.so",
+                  "sub_project_dex_archive/**/*.dex",
+                  "sub_project_dex_archive/**/*.jar",
+                  "symbol_list_with_package_name/**/*.txt"
+                ]
+              },
+              {
+                "id": "maven_classes",
+                "kind": "intermediate",
+                "names": [
+                  "target"
+                ],
+                "beside": [
+                  "pom.xml"
+                ],
+                "inside": [
+                  "maven-status/maven-compiler-plugin"
+                ],
+                "holds": [
+                  "classes/**/*.class",
+                  "test-classes/**/*.class",
+                  "maven-status/**/*.lst"
+                ]
+              },
+              {
+                "id": "cargo_target",
+                "kind": "intermediate",
+                "names": [
+                  "target"
+                ],
+                "beside": [
+                  "Cargo.toml"
+                ],
+                "inside": [
+                  "CACHEDIR.TAG",
+                  ".rustc_info.json"
+                ],
+                "holds": [
+                  "*/deps/*",
+                  "*/incremental/**",
+                  "*/.fingerprint/**",
+                  "*/build/*/build[_-]script*",
+                  "*/build/*/output",
+                  "*/build/*/stderr",
+                  "*/build/*/root-output",
+                  "*/build/*/invoked.timestamp",
+                  "*/.cargo-lock",
+                  ".rustc_info.json",
+                  "CACHEDIR.TAG"
+                ]
+              },
+              {
+                "id": "xcode_derived_data",
+                "kind": "intermediate",
+                "names": [
+                  "*"
+                ],
+                "beside": [],
+                "inside": [
+                  "info.plist",
+                  "Build/Intermediates.noindex"
+                ],
+                "holds": [
+                  "Build/Intermediates.noindex/**",
+                  "Index.noindex/**",
+                  "Index/DataStore/**",
+                  "ModuleCache.noindex/**",
+                  "SDKStatCaches.noindex/**",
+                  "CompilationCache.noindex/**"
+                ]
+              },
+              {
+                "id": "npm_packages",
+                "kind": "cache",
+                "names": [
+                  "node_modules"
+                ],
+                "beside": [
+                  "package.json",
+                  "package-lock.json"
+                ],
+                "inside": [
+                  ".package-lock.json"
+                ],
+                "holds": [
+                  "**"
+                ],
+                "links": true,
+                "code": true
+              },
+              {
+                "id": "python_bytecode",
+                "kind": "cache",
+                "names": [
+                  "__pycache__"
+                ],
+                "beside": [],
+                "inside": [
+                  "*.pyc"
+                ],
+                "holds": [
+                  "*.cpython-*.pyc"
+                ]
+              },
+              {
+                "id": "python_tool_cache",
+                "kind": "cache",
+                "names": [
+                  ".pytest_cache",
+                  ".mypy_cache",
+                  ".ruff_cache"
+                ],
+                "beside": [],
+                "inside": [
+                  "CACHEDIR.TAG"
+                ],
+                "holds": [
+                  "CACHEDIR.TAG",
+                  ".gitignore",
+                  "README.md",
+                  "v/cache/*",
+                  "[0-9]*/**"
+                ]
+              }
+            ],
+            "caches_description": "可再生的构建缓存 / 中间产物。目录名在 names 里、beside 全在它旁边、inside 全在它里面(写到标志文件, 光有目录名不算)才认; 其中只有路径合 holds 的普通文件会被清, 其余(含混进来的安装包、签名材料、日志、报告、源码、git 仓、符号链接)原地留下。路径写法: * 一层内任意, ** 任意层, ? 一个字符, [..] 字符集, <hash> 工具生成的目录名(20–64 位小写字母数字)。kind = cache 构建缓存 | intermediate 中间产物; links = true 时其中的符号链接本身也算缓存(只删链接, 不跟过去); code = true 时其中的代码文件也算缓存(依赖包本来就是代码)。先列的先认",
+            "protected": {
+              "signing": [
+                "*.keystore*",
+                "*.jks*",
+                "*.p12*",
+                "*.pfx*",
+                "*.p8*",
+                "*.pem*",
+                "*.pk8*",
+                "*.key",
+                "*.key.*",
+                "*.cer",
+                "*.crt",
+                "*.der",
+                "*.csr",
+                "*.certsigningrequest",
+                "*.mobileprovision*",
+                "*.provisionprofile*",
+                "*keystore*",
+                "*keychain*",
+                "*signing*",
+                "id_rsa*",
+                "id_ed25519*",
+                "*密钥*",
+                "*签名*"
+              ],
+              "installer": [
+                "*.apk*",
+                "*.aab*",
+                "*.xapk",
+                "*.ipa*",
+                "*.hap",
+                "*.app",
+                "*.dmg",
+                "*.pkg",
+                "*.msi",
+                "*.exe",
+                "*.deb",
+                "*.rpm",
+                "*.appimage",
+                "*.xcarchive",
+                "*安装包*"
+              ],
+              "evidence": [
+                "*.log",
+                "*.log.*",
+                "*.out",
+                "*.xcresult",
+                "*.trace",
+                "*.har",
+                "*.pcap*",
+                "*.hprof",
+                "*.mp4",
+                "*.mov",
+                "*.webm",
+                "*evidence*",
+                "*report*",
+                "*screenshot*",
+                "*screencap*",
+                "*screenrecord*",
+                "logs",
+                "log",
+                "test-results",
+                "verify",
+                "*证据*",
+                "*报告*",
+                "*截图*",
+                "*录屏*",
+                "*日志*",
+                "*验收*"
+              ],
+              "source": [
+                "*.java",
+                "*.kt",
+                "*.kts",
+                "*.groovy",
+                "*.gradle",
+                "*.c",
+                "*.cc",
+                "*.cpp",
+                "*.h",
+                "*.hpp",
+                "*.m",
+                "*.mm",
+                "*.swift",
+                "*.rs",
+                "*.go",
+                "*.py",
+                "*.sh",
+                "*.js",
+                "*.jsx",
+                "*.ts",
+                "*.tsx",
+                "*.vue",
+                "*.sql",
+                "*.patch",
+                "*.diff",
+                "src",
+                "docs",
+                "sources"
+              ]
+            },
+            "protected_description": "按名字(文件与目录, 不分大小写)认的四类: signing 签名材料、installer 安装包、evidence 日志与报告等证据、source 源码。在缓存里也优先: 命中 = 留下。目录命中 = 其下整个算这一类"
+          }
         },
         "release_targets": {
           "type": "object",

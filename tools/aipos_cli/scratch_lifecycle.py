@@ -8,6 +8,8 @@
 - 卡状态 / 终态 = 队列与 enums queue_state(worktree_cleanup.cleanup_declaration 投影); 承继 = worktree_cleanup.carry_referrers。
 - 禁区 = roles.schema write_boundary.validation_root.forbidden_bases(validation_root.base_problems); 主机 / ssh 别名 / 指纹 = validation_roots 声明。
 - 列举 / 复核 / 删除 = validation_root_helper.scratch_scan / scratch_inspect / scratch_delete(本机直接调用, 他机按摘要经 ssh 送入同一份)。
+- 内容分类(AIPOS-F340)= config.schema scratch.content + project.json scratch.cache_rules, 解释器 validation_root_helper.ContentRules: 只有明确可再生的缓存可清,
+  安装包 / 签名材料 / 日志报告 / 源码 / 认不出的一律留下(没有缓存可清 = 待确认: 归档, 或 Owner 点名)。目录被引用、在保留期内时, 其中没被点到的缓存仍可单独清。
 - 归档 / 恢复 / 归档后回收(AIPOS-F339)= scratch_archive; 回收仍走本文件的 execute(同一套记录、续做与落账)。
 - 缺省值与上限 = config.schema project_json.scratch; 文案与出口码 = verbs.schema verbs.lybra_project_scratch; 记录 = record_writer 唯一写入口。
 """
@@ -31,13 +33,17 @@ from tools.aipos_cli import validation_root as vr
 from tools.aipos_cli import validation_root_helper as helper
 
 VERB = "lybra_project_scratch"
-WRITE_ACTIONS = ("register", "keep", "release", "set-retention", "set-archive-root")
+WRITE_ACTIONS = ("register", "keep", "release", "set-retention", "set-archive-root", "set-auto-reclaim", "set-cache-rule")
 CLEARABLE, KEEP, PENDING, UNREADABLE = "clearable", "keep", "pending", "unreadable"
 VERDICTS = (CLEARABLE, PENDING, KEEP, UNREADABLE)
+#: 这些理由只护住其他内容, 护不住可再生的缓存(没结案、有人在用、还没收口、读不出等一律连缓存也不动; git 仓有问题时仓外的缓存仍可清)
+_CONTENT_ONLY = frozenset({"retention", "closure_time_unknown", "referenced", "only_evidence_left", "content_kept", "git_worktree", "git_has_worktrees", "git_dirty", "git_unpushed",
+                           "git_unreadable"})
 _ENTRY_KEYS = ("host", "path", "mode", "purpose", "expires_at", "registered_by", "registered_at")
 _TOKEN_PREFIX = "sc1"
 _KEY_BYTES, _HASH_BYTES = 6, 9
 _SUB_LIMIT = 200
+_CACHES_SHOWN = 20
 
 #: ssh 送入的引导段(一行): 只核对收到的 helper 原文摘要, 对得上才执行(对不上 = 拒, 什么也不做)
 _BOOT = ("import sys,hashlib;n,h=int(sys.argv[1]),sys.argv[2];b=sys.stdin.buffer.read(n);"
@@ -72,13 +78,32 @@ def declaration() -> dict[str, Any]:
     if not isinstance(decl, dict):
         raise SchemaLoadError(f"{where} 未声明")
     defaults = decl.get("defaults")
-    keys = ("retention_days", "list_seconds", "clean_seconds", "auto_seconds", "max_confirm_items", "archive_seconds", "archive_segment_mb", "archive_spare_mb")
+    keys = ("retention_days", "list_seconds", "clean_seconds", "auto_seconds", "auto_grace_seconds", "max_confirm_items", "archive_seconds", "archive_segment_mb", "archive_spare_mb")
     if not isinstance(defaults, dict) or any(not isinstance(defaults.get(k), int) or isinstance(defaults[k], bool) or defaults[k] < 1 for k in keys):
         raise SchemaLoadError(f"{where}.defaults 须为 {list(keys)} 各一个正整数")
     for key in ("closure_time_fields", "reference_excludes", "retention_words"):
         if not isinstance(decl.get(key), list) or not decl[key] or not all(isinstance(v, str) and v for v in decl[key]):
             raise SchemaLoadError(f"{where}.{key} 须为非空字符串列表")
     return decl
+
+
+def content_declaration() -> dict[str, Any]:
+    """config.schema project_json.scratch.content 唯一读取口: caches(缓存认法)、protected(保留物名字)。形不合 = SchemaLoadError。"""
+    from tools.schema_loader import SchemaLoadError
+
+    content = declaration().get("content") or {}
+    broken = next((f"caches[{i}] {p}" for i, rule in enumerate(content.get("caches") or []) if (p := helper.content_rule_problem(rule))), None)
+    named = content.get("protected") or {}
+    if not content.get("caches") or broken or set(named) != set(helper.PROTECTED) or any(
+            not named[k] or any(not re.fullmatch(r"\*?[^*?\[/]+\*?", g) for g in named[k]) for k in named):
+        raise SchemaLoadError(f"config.schema.json project_json.scratch.content 不合: {broken or 'protected'}")
+    return content
+
+
+def content_spec(settings: dict[str, Any]) -> dict[str, Any]:
+    """送给 helper 的内容分类声明: 产品自带的缓存认法在前, 项目补充的在后; 保留物的名字只由产品定。"""
+    content = content_declaration()
+    return {"caches": [*content["caches"], *settings["cache_rules"]], "protected": content["protected"]}
 
 
 def _verb_declaration(verb: str = VERB) -> dict[str, Any]:
@@ -134,20 +159,31 @@ def size_text(size: int) -> str:
 # ---------------------------------------------------------------------------
 
 def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
-    """project.json scratch 唯一读取口: {retention_days, entries: [...], archive_root}(缺段 = 缺省保留期、无登记、没有归档位置)。形不合 = ScratchRefused。只读。"""
+    """project.json scratch 唯一读取口: {retention_days, entries: [...], archive_root, auto_reclaim, cache_rules}(缺段 = 缺省保留期、无登记、没有归档位置、结案自动回收开着)。形不合 = ScratchRefused。只读。"""
     from tools.aipos_cli.workspace_config import read_project_json
 
     data = project if project is not None else read_project_json(governance_root)
     raw = data.get("scratch")
     default = int(declaration()["defaults"]["retention_days"])
     if raw is None:
-        return {"retention_days": default, "entries": [], "archive_root": None}
+        return {"retention_days": default, "entries": [], "archive_root": None, "auto_reclaim": True, "cache_rules": []}
 
     def bad(problem: str) -> ScratchRefused:
         return ScratchRefused("declaration_invalid", problem=problem)
 
-    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries", "archive_root"}:
-        raise bad("scratch: {retention_days, entries, archive_root}")
+    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries", "archive_root", "auto_reclaim", "cache_rules"}:
+        raise bad("scratch: {retention_days, entries, archive_root, auto_reclaim, cache_rules}")
+    auto = raw.get("auto_reclaim", True)
+    if not isinstance(auto, bool):
+        raise bad(f"scratch.auto_reclaim = {auto!r}")
+    rules = raw.get("cache_rules", [])
+    taken = {r["id"] for r in content_declaration()["caches"]} if rules else set()
+    for index, rule in enumerate(rules if isinstance(rules, list) else [None]):
+        problem = helper.content_rule_problem(rule)
+        label = str(rule.get("label") or "").strip() if not problem else ""
+        if problem or not label or "\n" in label or {"links", "code"} & set(rule) or rule["id"] in taken:
+            raise bad(f"scratch.cache_rules[{index}]: {problem or ('id' if label and rule['id'] in taken else 'label / links / code')}")
+        taken.add(rule["id"])
     archive_root = raw.get("archive_root")
     if archive_root is not None and (not isinstance(archive_root, str) or helper.canonical_problem(archive_root)):
         raise bad(f"scratch.archive_root = {archive_root!r}")
@@ -174,7 +210,8 @@ def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | No
         if key in seen:
             raise bad(f"{at}: {entry['path']}")
         seen.add(key)
-    return {"retention_days": days, "entries": [dict(e) for e in entries], "archive_root": archive_root}
+    return {"retention_days": days, "entries": [dict(e) for e in entries], "archive_root": archive_root, "auto_reclaim": auto,
+            "cache_rules": [dict(r) for r in rules]}
 
 
 def _moment(value: Any) -> datetime | None:
@@ -195,8 +232,8 @@ def _moment(value: Any) -> datetime | None:
 
 def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, host: str | None = None,
                          path: str | None = None, purpose: str | None = None, expires_at: str | None = None, days: int | None = None,
-                         now: datetime | None = None) -> dict[str, Any]:
-    """register / keep / release / set-retention / set-archive-root 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
+                         now: datetime | None = None, enabled: bool | None = None, rule: dict[str, Any] | None = None) -> dict[str, Any]:
+    """register / keep / release / set-retention / set-archive-root / set-auto-reclaim / set-cache-rule(rule 只有 id = 删这一条)的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
     from tools.aipos_cli.clock import iso_z, utc_now
     from tools.aipos_cli.file_layout import advisor_dir
     from tools.aipos_cli.workspace_config import update_project_json
@@ -207,10 +244,17 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
     now = now or utc_now()
     current = project_scratch(gov)
     entry: dict[str, Any] | None = None
+    clean: str | None = None
     allocated = False
     if action == "set-retention":
         if not isinstance(days, int) or isinstance(days, bool) or days < 1:
             raise ScratchRefused("declaration_invalid", problem=f"--days {days!r}")
+    elif action == "set-auto-reclaim":
+        if not isinstance(enabled, bool):
+            raise ScratchRefused("declaration_invalid", problem=repr(enabled))
+    elif action == "set-cache-rule":
+        if set(rule or {}) == {"id"} and rule["id"] not in {r["id"] for r in current["cache_rules"]}:
+            raise ScratchRefused("declaration_invalid", problem=f"--id {rule['id']}")
     elif action == "set-archive-root":
         from tools.aipos_cli.scratch_archive import archive_root_problem
 
@@ -256,6 +300,11 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
             section["retention_days"] = days
         elif action == "set-archive-root":
             section["archive_root"] = clean
+        elif action == "set-auto-reclaim":
+            section["auto_reclaim"] = enabled
+        elif action == "set-cache-rule":
+            others = [r for r in section.get("cache_rules") or [] if r["id"] != rule["id"]]
+            section["cache_rules"] = others + ([rule] if set(rule) != {"id"} else [])
         else:
             kept = [e for e in section.get("entries") or [] if not (vr.same_host(e["host"], target["host"]) and e["path"] == clean)]
             section["entries"] = kept + ([entry] if entry else [])
@@ -271,7 +320,7 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
         if created:
             Path(clean).rmdir()
         raise
-    return {**result, "action": action, "entry": entry, "days": days, "path": None if action == "set-retention" else clean,
+    return {**result, "action": action, "entry": entry, "days": days, "path": clean,
             "make_on": target["host"] if allocated and not target["local"] else None}
 
 
@@ -411,8 +460,8 @@ def remote_helper(scope: dict[str, Any], op: str) -> tuple[list[str], bytes]:
                                      "--expect-fingerprint", scope["fingerprint"]]), source
 
 
-def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float = 60.0) -> dict[str, Any]:
-    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒, 到时即停。scan / inspect / usage 返回其结果;
+def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float | None = None) -> dict[str, Any]:
+    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒(缺省 scope.grace 或 60), 到时即停。scan / inspect / usage 返回其结果;
     delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
     if scope["local"]:
         if op == "delete":
@@ -431,7 +480,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
     errors: list[bytes] = []
     drain = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
     drain.start()
-    limit = float(spec["seconds"]) + grace
+    limit = float(spec["seconds"]) + (grace if grace is not None else scope.get("grace", 60.0))
     expired = threading.Event()
 
     def expire() -> None:
@@ -490,7 +539,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
 
 def _cards(governance_root: Path) -> dict[str, Any]:
     """队列全部卡一次读成 {by_id: {小写卡号: [{task_id, state, fm}]}, unreadable: [在途但卡面读不出的路径],
-    broken: {小写文件名: 卡面读不出的路径, 不论在途与否}, carried: {原卡: 承继卡}}。"""
+    broken: {小写文件名: 卡面读不出的路径, 不论在途与否}, carried: {原卡: 承继卡}, open: [没结束的卡 {path, task_id, state}]}。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
     from tools.aipos_cli.next_resolver import card_carried_from
     from tools.aipos_cli.task_loader import QUEUE_TERMINAL_STATES, iter_queue_task_paths
@@ -499,6 +548,7 @@ def _cards(governance_root: Path) -> dict[str, Any]:
     unreadable: list[str] = []
     broken: dict[str, str] = {}
     carried: dict[str, str] = {}
+    unfinished: list[dict[str, Any]] = []
     for path in iter_queue_task_paths(governance_root):
         state = path.parent.name
         try:
@@ -512,6 +562,7 @@ def _cards(governance_root: Path) -> dict[str, Any]:
         by_id.setdefault(tid.lower(), []).append({"task_id": tid, "state": state, "fm": fm})
         if state in QUEUE_TERMINAL_STATES:
             continue
+        unfinished.append({"path": path, "task_id": tid, "state": state})
         try:
             source = card_carried_from(fm)
         except ValueError:
@@ -519,7 +570,7 @@ def _cards(governance_root: Path) -> dict[str, Any]:
             continue
         if source:
             carried[str(source["task_id"]).lower()] = tid
-    return {"by_id": by_id, "unreadable": unreadable, "broken": broken, "carried": carried, "terminal": QUEUE_TERMINAL_STATES}
+    return {"by_id": by_id, "unreadable": unreadable, "broken": broken, "carried": carried, "open": unfinished, "terminal": QUEUE_TERMINAL_STATES}
 
 
 def _card_verdict(cards: dict[str, Any], task_id: str, *, retention_days: int, now: datetime) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
@@ -582,17 +633,39 @@ _SUB = re.compile(r"/([^\s\"'`<>|,，。；;、）】」』《》]*)")
 
 
 class _References:
-    """条目 → 被引用的条目内路径(None 键 = 整个目录被引用), 值 = 首个引用它的文件。"""
+    """条目 → 引用点到的条目内路径, 值 = 首个引用它的文件。None 键 = 只笼统提到整个目录; "" 键 = 落点说不清(整个目录都按被点到处理)。
+    sources = 条目 → {引用它的文件: 点到的路径}, 供分清在途卡点到了哪一部分。"""
 
     def __init__(self) -> None:
         self.hits: dict[tuple[str, str], dict[str | None, str]] = {}
+        self.sources: dict[tuple[str, str], dict[str, set[str | None]]] = {}
         self.broad = 0
 
     def add(self, key: tuple[str, str], sub: str | None, source: str) -> None:
         found = self.hits.setdefault(key, {})
-        if sub is not None and len(found) >= _SUB_LIMIT:
-            sub = None
+        if sub is not None and sub not in found and len(found) >= _SUB_LIMIT:
+            sub = ""
         found.setdefault(sub, source)
+        self.sources.setdefault(key, {}).setdefault(source, set()).add(sub)
+
+
+def _inner_path(raw: str) -> str | None:
+    """条目名之后那段文字点到条目内哪里: None = 只提到整个目录, "" = 说不清, 其余 = 相对路径(通配写法 = 它上一层目录)。"""
+    wild = re.search(r"[*?\[{$<]", raw)
+    if wild:
+        inner = raw[:wild.start()].rpartition("/")[0]
+        if not inner and "/" in raw[wild.start():].rstrip("/*"):
+            return ""
+    else:
+        inner = re.sub(r"(:\d+){1,2}$", "", raw.rstrip(".,:;!?)]}"))
+    parts = [p for p in inner.split("/") if p not in ("", ".")]
+    return "" if any(p in ("..", "...", "…") for p in parts) else "/".join(parts) or None
+
+
+def _touches(one: str, other: str) -> bool:
+    """两个条目内路径是否互相包含。文字里的路径遇空格就断, 所以断在名字边界上的前半段也算。"""
+    short, long = sorted((one, other), key=len)
+    return long.startswith(short) and (not short or len(short) == len(long) or not _NAME_CHAR.match(long[len(short):]))
 
 
 def _git_toplevel(governance_root: Path) -> Path | None:
@@ -659,10 +732,8 @@ def _match_reference(refs: _References, root: str, tail: str, index: dict[str, s
         if rel is None or (length < len(tail) and _NAME_CHAR.match(tail[length])):
             continue
         sub = _SUB.match(tail, length)
-        inner = sub.group(1).rstrip(".,:;!?)]}*") if sub else ""
-        inner = re.sub(r"(:\d+){1,2}$", "", inner)
-        plain = inner and not re.search(r"[*?\[{$]", sub.group(1)) and not any(p in ("", ".", "..") for p in inner.split("/"))
-        refs.add((root, rel), inner if plain else None, source)
+        blank = re.match(r"<\S*", tail[sub.end():]) if sub else None  # 「<模块>」这样的占位写法同通配
+        refs.add((root, rel), _inner_path(sub.group(1) + (blank.group(0) if blank else "")) if sub else None, source)
         return
     head = re.match(r"[^\s\"'`|,，。；;、）】」』《》]*", tail).group(0).rstrip("/.")
     if head in middle:  # 提到的是上一层目录 = 其下条目都算被整个引用
@@ -679,8 +750,9 @@ def _match_reference(refs: _References, root: str, tail: str, index: dict[str, s
         return
     glob = head if head[wild.start()] in "*?[" else prefix + "*"
     for key, rel in index.items():
-        if fnmatch.fnmatchcase(key, glob.split("/", 1)[0] if "/" not in key else glob) or key.startswith(prefix) and "{" in head:
-            refs.add((root, rel), None, source)
+        depth = key.count("/") + 1
+        if fnmatch.fnmatchcase(key, "/".join(glob.split("/")[:depth])) or key.startswith(prefix) and "{" in head:
+            refs.add((root, rel), "" if head.count("/") >= depth else None, source)  # 通配之后还写了条目里的路径 = 说不清点到哪
 
 
 # ---------------------------------------------------------------------------
@@ -690,19 +762,21 @@ def _match_reference(refs: _References, root: str, tail: str, index: dict[str, s
 def assess(governance_root: str | Path, host: str | None = None, *, now: datetime | None = None, seconds: float | None = None,
            only_keys: set[str] | None = None, scope: dict[str, Any] | None = None) -> dict[str, Any]:
     """列一台主机上全部(或 only_keys 点名的)临时目录并逐项判定(只读, 唯一判据)。
-    返回 {host, scope, complete, problems: [清单不完整的原因], notes, items: [条目 + verdict / reasons / keep_files / reclaim / owner], retention_days}。"""
+    返回 {host, scope, complete, problems: [清单不完整的原因], notes, items: [条目 + verdict / reasons / keep_files / reclaim / owner / clear], retention_days}。
+    clear = 只清这几块可再生缓存(空 = 判为可清 / 待确认时删整个条目); content = 各类内容的 [文件数, 占用]。"""
     from tools.aipos_cli.clock import utc_now
 
     gov = Path(governance_root).expanduser().resolve()
     now = now or utc_now()
     scope = scope or resolve_scope(gov, host)
     settings = project_scratch(gov)
+    scope["content"] = content_spec(settings)
     budget = float(seconds if seconds is not None else declaration()["defaults"]["list_seconds"])
     deadline = time.monotonic() + budget
     out: dict[str, Any] = {"host": scope["host"], "scope": scope, "complete": True, "problems": [], "notes": [], "items": [],
                            "retention_days": settings["retention_days"]}
     spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": budget,
-            "only_keys": sorted(only_keys) if only_keys is not None else None}
+            "only_keys": sorted(only_keys) if only_keys is not None else None, "content": scope["content"]}
     scan = _run_op(scope, "scan", spec) if spec["roots"] else {"roots": [], "complete": True, "processes_visible": True, "home": "",
                                                                "platform": "", "case_insensitive": False}
     if not scan["complete"]:
@@ -713,12 +787,14 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
         out["problems"].append(text("incomplete.cards", paths=", ".join(cards["unreadable"][:5])))
     ci = bool(scan["case_insensitive"])
     out["items"] = _judge_scan(scope, scan, cards, settings, now=now)
-    live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING)]
+    live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING) or _only_cache_open(r)]
     if live and not out["problems"]:
         try:
-            _judge_references(gov, scope, scan, out, live, ci=ci, deadline=deadline)
+            _judge_references(gov, scope, scan, out, live, cards, ci=ci, deadline=deadline)
         except (OSError, subprocess.SubprocessError) as exc:
             out["problems"].append(text("incomplete.references", error=str(exc)))
+    for row in live:
+        _judge_content(row, checked=not out["problems"])
     out["complete"] = not out["problems"]
     out["items"].sort(key=lambda r: (-r["reclaim"] if r["verdict"] in (CLEARABLE, PENDING) else 0, -r["size"], r["path"]))
     return out
@@ -734,14 +810,14 @@ def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, An
         meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
         for facts in root["items"]:
             row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
-                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False}
+                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False, "clear": []}
             _judge_item(row, scope, meta, cards, entries, scan, retention_days=settings["retention_days"], now=now)
             rows.append(row)
     return rows
 
 
 def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadline: float) -> list[dict[str, Any]]:
-    """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小与文件数未知, 记 0): 判为保留的, 遍历后只会更保守, 仍是保留; 其余须再经 assess。"""
+    """本机全部条目只凭归属与引用先判一遍(只列名字, 不遍历内容; 大小与文件数未知, 记 0): 判为保留的, 遍历后至多多出几块可单独清的缓存(要看就列临时目录清单), 目录本身仍是保留; 其余须再经 assess。"""
     spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": 60.0, "only_keys": []}
     if not spec["roots"]:
         return []
@@ -751,11 +827,12 @@ def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadli
             if not os.path.lexists(f"{root['root']}/{name}"):
                 continue  # 别人刚清掉
             root["items"].append({"rel": name, "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False, "mount": False,
-                                  "device": False, "error": root["error"], "pids": [], "type": helper.node_type(f"{root['root']}/{name}")})
-    rows = _judge_scan(scope, scan, _cards(governance_root), project_scratch(governance_root), now=now)
+                                  "device": False, "error": root["error"], "pids": [], "content": {}, "caches": [], "type": helper.node_type(f"{root['root']}/{name}")})
+    cards = _cards(governance_root)
+    rows = _judge_scan(scope, scan, cards, project_scratch(governance_root), now=now)
     live = [r for r in rows if r["verdict"] in (CLEARABLE, PENDING)]
     if live:
-        _judge_references(governance_root, scope, scan, {"notes": []}, live, ci=bool(scan["case_insensitive"]), deadline=deadline)
+        _judge_references(governance_root, scope, scan, {"notes": []}, live, cards, ci=bool(scan["case_insensitive"]), deadline=deadline)
     return rows
 
 
@@ -835,9 +912,15 @@ def _settle(row: dict[str, Any]) -> None:
     row["verdict"] = row["reasons"][0][0] if row["reasons"] else PENDING
 
 
-def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[str, Any], live: list[dict[str, Any]], *,
+def _only_cache_open(row: dict[str, Any]) -> bool:
+    """整个条目要留着, 但留它的理由护不住里面的可再生缓存。"""
+    return row["verdict"] == KEEP and bool(row["caches"]) and all(v in (KEEP, CLEARABLE) and (v == CLEARABLE or code in _CONTENT_ONLY) for v, code, _x in row["reasons"])
+
+
+def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[str, Any], live: list[dict[str, Any]], cards: dict[str, Any], *,
                       ci: bool, deadline: float) -> None:
-    """对仍可能删的条目查引用与 git 仓: 整个被引用 / 引用落不到具体文件 = 保留; 只引用到个别文件 = 那几个文件原地留下, 其余可清。"""
+    """对仍可能删的条目查引用、在途卡与 git 仓。整个目录: 被引用 / 引用落不到具体文件 = 保留, 只引用到个别文件 = 那几个文件原地留下。
+    其中的可再生缓存(row["clear"]): 引用点到的那一块不动, 其余仍可清; 没结束的卡要用这个目录、或只写了原卡号没说用哪部分 = 都不动。"""
     darwin = scan["platform"] == "Darwin"
     forms = {r["root"]: _path_forms(r["root"], r["scan"]["real"], str(scan["home"]), darwin) for r in scope["roots"]}
     items: dict[str, list[str]] = {}
@@ -847,15 +930,22 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
     refs = collect_references(gov, forms, names, {r["root"]: set(r["descend"]) for r in scope["roots"]}, ignore_case=ci, deadline=deadline)
     if refs.broad:
         out["notes"].append(text("note_broad", count=refs.broad))
+    unfinished = _open_cards(gov, cards)
     ask: list[dict[str, Any]] = []
     for row in live:
-        found = refs.hits.get((row["root"], row["rel"])) or {}
-        if None in found or (found and row["type"] != "dir"):
-            row["reasons"].append((KEEP, "referenced", {"source": next(iter(found.values())) if None not in found else found[None]}))
-            _settle(row)
-            continue
-        if found or row["git"]:
-            ask.append({"root": row["root"], "rel": row["rel"], "stat": sorted(found), "git": row["git"]})
+        key = (row["root"], row["rel"])
+        found = refs.hits.get(key) or {}
+        user = _needed_by(row, refs.sources.get(key) or {}, unfinished)
+        if user:
+            row["reasons"].append((KEEP, "needed_by", {"task_id": user["task_id"], "state": user["state"]}))
+        pointed = [helper.path_norm(sub, ci) for sub in found if sub is not None]
+        row["clear"] = [c for c in row["caches"] if not user and not any(_touches(p, helper.path_norm(c["rel"], ci)) for p in pointed)]
+        if None in found or "" in found or (found and row["type"] != "dir"):
+            row["reasons"].append((KEEP, "referenced", {"source": found.get(None) or found.get("") or next(iter(found.values()))}))
+        _settle(row)
+        files = sorted(s for s in found if s) if row["verdict"] in (CLEARABLE, PENDING) else []
+        if files or (row["git"] and (row["clear"] or row["verdict"] in (CLEARABLE, PENDING))):
+            ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": row["git"]})
     if not ask:
         return
     left = deadline - time.monotonic()
@@ -878,7 +968,46 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
                 row["reasons"].append((KEEP, "only_evidence_left", {"count": row["files"]}))
         if facts["git"]:
             row["reasons"].append((KEEP, f"git_{facts['git']}", {}))
+            row["clear"] = [c for c in row["clear"] if c["repo"] is None]
         _settle(row)
+
+
+def _open_cards(gov: Path, cards: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """没结束的卡: {相对治理仓的路径(引用检索里的写法): {task_id, state, text}}。"""
+    base = (_git_toplevel(gov) or gov).resolve()
+    return {Path(c["path"]).resolve().relative_to(base).as_posix(): {**c, "text": Path(c["path"]).read_text(encoding="utf-8", errors="replace").lower()} for c in cards["open"]}
+
+
+def _needed_by(row: dict[str, Any], sources: dict[str, set[str | None]], unfinished: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """哪张没结束的卡要用这个条目: 写了整个目录或说不清哪部分; 或没写路径只写了原卡号(返工 / 审计 / 后续卡)。只点到具体部分的按普通引用护住那部分。"""
+    owner = str(row["owner"].get("task_id") or "").lower()
+    bare = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(owner)}(?![A-Za-z0-9_-])") if owner else None
+    for path, card in unfinished.items():
+        if card["task_id"].lower() == owner:
+            continue
+        pointed = sources.get(path)
+        if pointed and {None, ""} & pointed or not pointed and bare and owner in card["text"] and bare.search(card["text"]):
+            return card
+    return None
+
+
+def _judge_content(row: dict[str, Any], *, checked: bool) -> None:
+    """最后看里面有什么: 整个条目都可再生才删整个; 有该留下的东西 = 只清其中的缓存; 没有缓存可清 = 待确认(归档, 或 Owner 点名)。
+    checked = 引用与在途卡都查完了(没查完 = 不给任何缓存)。写 row 的 clear / reclaim / verdict。"""
+    if not checked:
+        row["clear"] = []
+    kept = [k for k in helper.CONTENT_CLASSES if k in row["content"] and k not in helper.REGENERABLE]
+    if row["verdict"] == CLEARABLE:
+        if not kept:
+            row["clear"] = []
+            return
+        row["reasons"].append((PENDING, "content_kept", {"kinds": kept}))
+        _settle(row)
+    elif not _only_cache_open(row):
+        row["clear"] = []
+    if row["clear"]:
+        row["reasons"].insert(0, (CLEARABLE, "cache_only", {}))
+        row.update(verdict=CLEARABLE, keep_files=[], reclaim=sum(c["size"] for c in row["clear"]))
 
 
 def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
@@ -886,15 +1015,33 @@ def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
     if row.get("reason"):
         return row["reason"]
     _verdict, code, values = row["reasons"][0]
+    if code == "cache_only":  # 其余为什么留下 = 下一条理由
+        return text("reasons.cache_only", lang=lang, why=reason_text({**row, "reasons": row["reasons"][1:], "verdict": KEEP}, lang))
+    if code == "content_kept":
+        values = {"kinds": ", ".join(text(f"content.{k}", lang=lang) for k in values["kinds"])}
     line = text(f"reasons.{code}", lang=lang, **values)
     if row["keep_files"] and row["verdict"] in (CLEARABLE, PENDING):
         line += text("keep_files_suffix", lang=lang, count=len(row["keep_files"]))
     return line
 
 
+def _cache_label(scope: dict[str, Any], rule_id: str) -> str:
+    """一条缓存认法的名字: 项目补充的用它自己的 label, 产品自带的走文案。"""
+    own = next((r.get("label") for r in scope["content"]["caches"] if r["id"] == rule_id), None)
+    return own or text(f"cache_rules.{rule_id}")
+
+
+def content_line(row: dict[str, Any]) -> str | None:
+    """各类内容各占多少(None = 没有分类结果)。"""
+    parts = [text("content_part", kind=text(f"content.{k}"), size=size_text(row["content"][k][1]), files=row["content"][k][0]) for k in helper.CONTENT_CLASSES if k in row["content"]]
+    return text("content_line", parts=", ".join(parts)) if parts else None
+
+
 def item_view(row: dict[str, Any]) -> dict[str, Any]:
     """JSON 视图。"""
     return {**{k: row[k] for k in ("path", "root", "type", "size", "files", "verdict", "reclaim", "keep_files", "owner")},
+            "content": {k: {"files": n, "size": size} for k, (n, size) in row["content"].items()},
+            "clear": [{k: c[k] for k in ("rel", "rule", "kind", "files", "size", "kept")} for c in row["clear"]],
             "modified_at": _day(row["mtime"]), "reason": reason_text(row), "reason_codes": [code for _v, code, _values in row["reasons"]]}
 
 
@@ -932,6 +1079,8 @@ def render_list(report: dict[str, Any], *, workspace: str) -> list[str]:
             lines.append("  " + text("item_line", path=row["path"], size=size_text(row["size"]), files=row["files"], modified=_day(row["mtime"]),
                                      owner=(f"{owner} ({row['owner'].get('state') or '-'})" if owner else row["owner"].get("registered_by") or "-")))
             lines.append("      " + reason_text(row))
+            if verdict != KEEP and content_line(row):
+                lines.append("      " + content_line(row))
     return lines
 
 
@@ -946,7 +1095,8 @@ def _command(report: dict[str, Any], workspace: str, action: str) -> str:
 
 def _item_digest(report: dict[str, Any], row: dict[str, Any]) -> bytes:
     root = next(r for r in report["scope"]["roots"] if r["root"] == row["root"])
-    body = json.dumps([row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"])], sort_keys=True)
+    body = json.dumps([row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"]),
+                       [c["rel"] for c in row["clear"]], report["scope"]["content"] if row["clear"] else None], sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).digest()[:_HASH_BYTES]
 
 
@@ -1048,7 +1198,8 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     todo = {(r["root"], r["rel"]): r for r in items}
     spec = {"seconds": float(seconds if seconds is not None else declaration()["defaults"]["clean_seconds"]), "items": [
         {"root": r["root"], "rel": r["rel"], "fp": r["fp"], "keep": r["keep_files"],
-         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **({"rows": r["rows"]} if "rows" in r else {})} for r in items]}
+         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **({"rows": r["rows"]} if "rows" in r else {}),
+         **({"caches": [c["rel"] for c in r["clear"]]} if r.get("clear") else {})} for r in items], "content": report["scope"].get("content")}
     try:
         done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"])), row))
         out.update(done=done["done"] and not todo, error=done["error"])
@@ -1106,7 +1257,7 @@ class _RunRecord:
         self._flush("running", None)
 
     def _planned(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": row["keep_files"]}
+        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": row["keep_files"], **_cleared(row)}
 
     def _directory(self) -> Path:
         from tools.aipos_cli.record_writer import record_dir
@@ -1139,11 +1290,19 @@ class _RunRecord:
     def add(self, row: dict[str, Any], outcome: dict[str, Any]) -> None:
         reason = reason_text(row) if outcome["result"] in ("deleted", "kept_files") else text(f"results.{outcome['reason']}")
         self.results.append({"path": row["path"], "size": row["size"], "reason": reason, "result": outcome["result"], "bytes": outcome["bytes"],
-                             "detail": outcome.get("detail") or "", "keep_files": row["keep_files"]})
+                             "detail": outcome.get("detail") or "", "keep_files": row["keep_files"], **_cleared(row)})
         self._flush("running", None)
 
     def finish(self, error: str | None) -> None:
         self._flush("incomplete" if error else "finished", error)
+
+
+def _cleared(row: dict[str, Any]) -> dict[str, Any]:
+    """只清缓存的条目在记录里写明清哪几块(太多时按大小取前面的, 其余只记块数)。"""
+    if not row.get("clear"):
+        return {}
+    shown = sorted(row["clear"], key=lambda c: -c["size"])[:_SUB_LIMIT]
+    return {"caches": [[c["rel"], c["rule"], c["size"], c["files"]] for c in shown], "caches_total": len(row["clear"])}
 
 
 def interrupted_runs(governance_root: Path, host: str, kind: str = "scratch_cleanups") -> list[dict[str, Any]]:
@@ -1174,68 +1333,90 @@ def interrupted_runs(governance_root: Path, host: str, kind: str = "scratch_clea
 
 
 # ---------------------------------------------------------------------------
-# 件⑧ 结案 / 撤回 / 撤换后的自动清理
+# 结案 / 撤回 / 撤换后自动回收可再生缓存(AIPOS-F340; 取代 F331 件⑧ 的到期草稿自动删)
 # ---------------------------------------------------------------------------
 
+_AUTO_ERRORS = (vr.ValidationRootError, OSError, ValueError, RuntimeError, subprocess.SubprocessError)
+
+
 def auto_clean(governance_root: str | Path, task_id: str, *, trigger: str, actor: str, now: datetime | None = None) -> dict[str, Any]:
-    """顺带清掉本项目、本机、判为可清、且归属由本机卡草稿推导并有产品标记互证的条目(worktree_cleanup.cleanup_after 调用)。
-    绝不抛; 没有到期的 = 不出声不写记录。时限(defaults.auto_seconds)内做不完 = 下次继续。返回 {line, records, deleted, error}。"""
+    """刚结束的这张卡自己的目录(工作 / 草稿目录 + 它登记的验证运行目录, 不论哪台机)里, 明确可再生的缓存立即清掉, 其余一概不碰(worktree_cleanup.cleanup_after 调用)。
+    不看别的卡的目录; 判定与删除就是手动清理那一套。绝不抛; 没有缓存 = 不出声不写记录; 不能清 / 出错 / 超时 / 连不上 = 只提醒一句, 之后手动清理仍可做。
+    project.json scratch.auto_reclaim = false 即关闭。总时限 defaults.auto_seconds。返回 {line, records, deleted, error}。"""
     from tools.schema_loader import SchemaLoadError
 
     out: dict[str, Any] = {"line": "", "records": [], "deleted": [], "error": None}
+    lines: list[str] = []
+    errors: list[str] = []
     try:
         gov = Path(governance_root).expanduser().resolve()
-        started = time.monotonic()
-        keys = _auto_candidates(gov, now=now)
-        if not keys:
+        if not project_scratch(gov)["auto_reclaim"]:
             return out
-        budget = float(declaration()["defaults"]["auto_seconds"])
-        try:
-            scope = resolve_scope(gov)
-            scope["roots"] = [r for r in scope["roots"] if {"draft", "work"} & set(r["kinds"])]
-            report = assess(gov, now=now, seconds=budget, only_keys=keys, scope=scope)
-            if not report["complete"]:
-                raise ValueError(text("incomplete.line", why="; ".join(report["problems"])))
-            items = [r for r in report["items"] if r["verdict"] == CLEARABLE and r["auto"]]
-            if not items:
-                return out
-            left = max(1.0, budget - (time.monotonic() - started))
-            done = execute(gov, digest="auto", actor=actor, trigger=trigger, record_key=task_id, prepared={"report": report, "items": items},
-                           seconds=left)
-        except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            if not isinstance(exc, _RecordFailed):
-                record = _RunRecord(gov, vr.local_host_label(), actor=actor, digest="auto", owner_ref="", trigger=trigger, key=task_id, planned=[],
-                                    skipped=[])
-                record.finish(f"{type(exc).__name__}: {exc}")
-                out["records"] = record.paths
-            raise
-        gone = [r for r in done["results"] if r["result"] in ("deleted", "kept_files")]
-        out.update(records=done["records"], deleted=[r["path"] for r in gone], error=done["error"])
-        out["line"] = text("auto_line", count=len(gone), size=size_text(sum(r["bytes"] for r in gone)), rest=len(items) - len(gone))
-        if done["error"]:
-            out["line"] += " " + text("auto_failed", error=done["error"])
-    except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-        out.update(error=f"{type(exc).__name__}: {exc}")
-        out["line"] = _line_or_error("auto_failed", out["error"])
+        deadline = time.monotonic() + float(declaration()["defaults"]["auto_seconds"])
+        hosts = [None, *sorted({e["host"] for e in vr.project_validation_roots(gov) if e["task_id"].lower() == task_id.lower() and e["runs"] and not vr.is_local_host(e["host"])})]
+        for host in hosts:
+            try:
+                lines += _reclaim_on(gov, host, task_id, trigger=trigger, actor=actor, now=now, deadline=deadline, out=out)
+            except (SchemaLoadError, *_AUTO_ERRORS) as exc:  # 一台不成不耽误别的
+                errors.append(f"{host or vr.local_host_label()}: {type(exc).__name__}: {exc}")
+    except (SchemaLoadError, *_AUTO_ERRORS) as exc:
+        errors.append(f"{type(exc).__name__}: {exc}")
+    if errors:
+        out["error"] = "; ".join(errors)
+        lines.append(_line_or_error("auto_failed", out["error"]))
+    out["line"] = "\n".join(lines)
     return out
 
 
-def _auto_candidates(gov: Path, *, now: datetime | None) -> set[str]:
-    """廉价预筛: 草稿根下带产品标记、且所属卡已终态并过保留期的目录(之后仍走完整判定)。根属禁区 / 不在盘 = 空。"""
-    from tools.aipos_cli.clock import utc_now
-    from tools.aipos_cli.file_layout import draft_roots
-    from tools.aipos_cli.subagent_kickoff import card_scratch_dir
+def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, actor: str, now: datetime | None, deadline: float, out: dict[str, Any]) -> list[str]:
+    """一台主机上的自动回收; 返回要说的话。回收即落账(records/events/<卡>/), 中途停下也留着记录。"""
+    scope = resolve_scope(gov, host)
+    keys = _own_keys(gov, scope, task_id)
+    if not keys:
+        return []
+    scope["grace"] = float(declaration()["defaults"]["auto_grace_seconds"])
+    if deadline - time.monotonic() <= 1:
+        raise ValueError(text("incomplete.time"))
+    try:
+        report = assess(gov, host, now=now, seconds=deadline - time.monotonic(), only_keys=keys, scope=scope)
+        found = [r for r in report["items"] if r["caches"]]
+        if not found:
+            return []
+        if not report["complete"]:
+            raise ValueError(text("incomplete.line", why="; ".join(report["problems"])))
+        items = [r if r["clear"] else {**r, "clear": r["caches"]} for r in found
+                 if r["verdict"] == CLEARABLE and not r["keep_files"] and (r["auto"] or (r["root"], r["rel"]) in scope["runs"])]
+        lines = [text("auto_kept", path=r["path"], size=size_text(sum(c["size"] for c in r["caches"])), reason=reason_text(r))
+                 for r in found if r["key"] not in {i["key"] for i in items}]
+        if not items:
+            return lines
+        done = execute(gov, host, digest="auto", actor=actor, trigger=trigger, record_key=task_id, prepared={"report": report, "items": items},
+                       seconds=max(1.0, deadline - time.monotonic()))
+    except _RecordFailed:
+        raise
+    except _AUTO_ERRORS as exc:
+        record = _RunRecord(gov, scope["host"], actor=actor, digest="auto", owner_ref="", trigger=trigger, key=task_id, planned=[], skipped=[])
+        record.finish(f"{type(exc).__name__}: {exc}")
+        out["records"] += record.paths
+        raise
+    gone = [r for r in done["results"] if r["result"] in ("deleted", "kept_files")]
+    out["records"] += done["records"]
+    out["deleted"] += [f"{i['path']}/{c['rel']}" for i in items if i["path"] in {r["path"] for r in gone} for c in i["clear"]]
+    lines.insert(0, text("auto_line", host=done["host"], count=len(gone), size=size_text(sum(r["bytes"] for r in done["results"])), rest=len(items) - len(gone)))
+    lines += [text("auto_kept", path=r["path"], size=size_text(max(0, sum(c["size"] for i in items if i["path"] == r["path"] for c in i["clear"]) - r["bytes"])), reason=r["reason"])
+              for r in done["results"] if r not in gone]
+    if done["error"]:
+        raise ValueError("\n".join([*lines, done["error"]]))
+    return lines
 
-    card_scratch_dir(gov, "x")
-    roots = [r for r, _standard in draft_roots(gov)
-             if r.is_dir() and not helper.canonical_problem(str(r)) and not vr.base_problems(gov, str(r), local=True)]
-    found = [(root, p.name) for root in roots for p in root.iterdir() if (p / helper.SCRATCH_MARKER).is_file() and not p.is_symlink()]
-    if not found:
-        return set()
-    cards = _cards(gov)
-    days = project_scratch(gov)["retention_days"]
-    return {helper.scratch_key(str(root), name) for root, name in found
-            if _card_verdict(cards, name, retention_days=days, now=now or utc_now())[0] == CLEARABLE}
+
+def _own_keys(gov: Path, scope: dict[str, Any], task_id: str) -> set[str]:
+    """这张卡自己登记的目录(短键): 本机工作 / 草稿根下以它命名的那一个 + 它的验证运行目录。别的卡的一个不带。"""
+    keys = {helper.scratch_key(root, rel) for (root, rel), runs in scope["runs"].items() if all(e["task_id"].lower() == task_id.lower() for e, _run in runs)}
+    for root in scope["roots"] if scope["local"] else []:
+        names = {n for kind, n in (("work", task_id), ("draft", task_id.lower())) if kind in root["kinds"]}
+        keys |= {helper.scratch_key(root["root"], n) for n in names if os.path.isdir(f"{root['root']}/{n}")}
+    return keys
 
 
 # ---------------------------------------------------------------------------
@@ -1257,6 +1438,12 @@ def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | N
         lines.append("  " + text("item_line", path=row["path"], size=size_text(row["size"]), files=row["files"], modified=_day(row["mtime"]),
                                  owner=row["owner"].get("task_id") or row["owner"].get("registered_by") or "-"))
         lines.append("      " + reason_text(row))
+        lines += ["      " + content_line(row)] if content_line(row) else []
+        blocks = sorted(row["clear"], key=lambda c: -c["size"])
+        lines += ["      " + text("cache_line", path=f"{row['path']}/{c['rel']}", label=_cache_label(report["scope"], c["rule"]), size=size_text(c["size"]), files=c["files"], kept=c["kept"])
+                  for c in blocks[:_CACHES_SHOWN]]
+        if len(blocks) > _CACHES_SHOWN:
+            lines.append("      " + text("cache_more", count=len(blocks) - _CACHES_SHOWN, size=size_text(sum(c["size"] for c in blocks[_CACHES_SHOWN:]))))
         lines += ["      " + text("keep_file_line", path=f"{row['path']}/{name}") for name in row["keep_files"]]
     if outcome["more"]:
         lines.append(text("plan_more", count=outcome["more"]))
@@ -1277,7 +1464,7 @@ def render_results(outcome: dict[str, Any]) -> list[str]:
 
 
 def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
-    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root`。target = 目标项目解析结果。
+    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule`。target = 目标项目解析结果。
     list / clean / 被拒 = 退出码; 写 project.json 的动作 = 交给两阶段输出包装的参数 {outcome, extra, details}(由 aipos_cli 薄壳落账与出声)。"""
     from tools.aipos_cli.verb_contract import declared_exit_codes
     from tools.schema_loader import SchemaLoadError
@@ -1307,16 +1494,24 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
             return (archive_cli if args.scratch_command == "archive" else restore_cli)(args, root, codes)
         outcome = apply_scratch_change(root, args.scratch_command, dry_run=not args.confirm, actor=args.actor, host=getattr(args, "host", None),
                                        path=getattr(args, "path", None), purpose=getattr(args, "purpose", None) or getattr(args, "reason", None),
-                                       expires_at=getattr(args, "expires_at", None), days=getattr(args, "days", None))
+                                       expires_at=getattr(args, "expires_at", None), days=getattr(args, "days", None),
+                                       enabled=getattr(args, "mode", "on") == "on", rule=_rule_from(args) if args.scratch_command == "set-cache-rule" else None)
     except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError) as exc:
         print(text("refused", error=str(exc)), file=sys.stderr)
         return codes["refused"]
-    details = [text(f"changed.{args.scratch_command.replace('-', '_')}", path=outcome["path"], days=outcome["days"],
+    changed = {"set-auto-reclaim": f"set_auto_reclaim_{getattr(args, 'mode', '')}", "set-cache-rule": "remove_cache_rule" if getattr(args, "remove", False) else "set_cache_rule"}
+    details = [text(f"changed.{changed.get(args.scratch_command, args.scratch_command.replace('-', '_'))}", path=outcome["path"], days=outcome["days"], id=getattr(args, "id", None),
                     until=(outcome["entry"] or {}).get("expires_at") or "-", why=(outcome["entry"] or {}).get("purpose") or "-")]
     if outcome["make_on"]:
         details.append(text("make_dir", host=outcome["make_on"], path=outcome["path"]))
     payload = {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")}
     return {"outcome": payload, "extra": {"action": outcome["action"], "entry": outcome["entry"]}, "details": details}
+
+
+def _rule_from(args: Any) -> dict[str, Any]:
+    if args.remove:
+        return {"id": args.id}
+    return {"id": args.id, "kind": args.kind, "label": str(args.label or ""), "names": args.dir_name or [], "beside": args.beside or [], "inside": args.inside or [], "holds": args.holds or []}
 
 
 def _clean_cli(args: Any, root: Path, codes: dict[str, int], as_json: bool) -> int:

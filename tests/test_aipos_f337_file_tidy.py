@@ -190,7 +190,7 @@ def test_works_the_same_after_adopting_the_standard(site):
     stray = "5_tasks/task_cards/HBLX-1"
     site.put(f"{stray}/RETURN.md")
     work = fl.work_root("demo") / "LANTU-1"
-    _write(work / "scratch" / "a.txt", "1")
+    _cache(work / "scratch")
     site.start()
     assert "还没采用" in site.run("list") and fl.layout_upgrade_step(site.gov, dry_run=False)["written"]
     site.commit()
@@ -428,12 +428,18 @@ def test_undo_skips_what_changed_or_is_occupied(site):
 # ④ 清理
 # ---------------------------------------------------------------------------
 
+def _cache(root: Path) -> None:
+    """整个都是可再生缓存的目录(AIPOS-F340: 只有这样的才判整个可清)。"""
+    for name in ("CACHEDIR.TAG", "v/cache/nodeids"):
+        _write(root / ".pytest_cache" / name, "x")
+
+
 def test_clean_takes_only_what_is_safe(site):
     site.put("governance/authorizations/a.yml")
     site.put("deliverables/current/a.md")
     site.put("governance/2026-03-07-mystery.md", "---\nstatus: x\n---\nx\n")
     for name in ("lantu-1", "lantu-9", "somebody"):
-        _write(site.drafts / name / "out.txt", name)
+        _cache(site.drafts / name)
     site.start()
     cache = site.put(".pytest_cache/v/x")
     fresh = site.put("serve.log")
@@ -462,17 +468,17 @@ def test_clean_takes_only_what_is_safe(site):
 
 def test_directory_with_a_cited_file_is_clearable_except_that_file(site):
     """目录里只有个别文件被引用: 与 scratch 清单同判可清, 清理时那个文件原地留下; 只剩被引用的文件才保持原样。"""
-    for name, files in (("lantu-1", ("cited.txt", "rest.txt")), ("lantu-1r", ("cited.txt",))):
-        for f in files:
-            _write(site.drafts / name / f, name)
-    site.put("governance/roadmap.md", f"---\nstatus: live\n---\n见 {site.drafts}/lantu-1/cited.txt 与 {site.drafts}/lantu-1r/cited.txt\n")
+    cited, rest = ".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids"
+    _cache(site.drafts / "lantu-1")
+    _write(site.drafts / "lantu-1r" / cited, "x")
+    site.put("governance/roadmap.md", f"---\nstatus: live\n---\n见 {site.drafts}/lantu-1/{cited} 与 {site.drafts}/lantu-1r/{cited}\n")
     site.start()
     work = {Path(p).name: i for p, i in site.list().items() if i["area"] == "work"}
     judged = {r["rel"]: r for r in sl.assess(site.gov)["items"]}
     assert (work["lantu-1"]["category"], judged["lantu-1"]["verdict"]) == ("clean", "clearable")
     assert (work["lantu-1r"]["category"], judged["lantu-1r"]["verdict"]) == ("keep", "keep") and "1 个" in work["lantu-1r"]["reason"]
     site.do("clean")
-    assert (site.drafts / "lantu-1/cited.txt").is_file() and not (site.drafts / "lantu-1/rest.txt").exists() and (site.drafts / "lantu-1r/cited.txt").is_file()
+    assert (site.drafts / "lantu-1" / cited).is_file() and not (site.drafts / "lantu-1" / rest).exists() and (site.drafts / "lantu-1r" / cited).is_file()
 
 
 def test_time_limit_leaves_items_undecided_not_clearable(site, monkeypatch):

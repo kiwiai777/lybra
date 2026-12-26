@@ -439,14 +439,17 @@ def test_cleanup_knows_cards_by_the_standard_work_root(rig):
     for task_id in (TASK, "PROBE-F90-9"):
         got = sl.ensure_card_draft_dir(gov, task_id, role="exec.x")
         assert got["error"] is None and got["marker"], got
-        _write(Path(got["path"]) / "n.txt", "x\n")
+        for name in ("CACHEDIR.TAG", "v/cache/nodeids"):  # AIPOS-F340: 只有可再生的缓存才判可清
+            _write(Path(got["path"]) / ".pytest_cache" / name, "x\n")
     root = fl.work_root("lybra")
     (root / TASK.lower()).mkdir()  # 大小写不对 = 不认
     init_governance_repo(gov)
     rows = {r["rel"]: r for r in sl.assess(gov)["items"]}
     assert rows[TASK]["verdict"] == "clearable" and rows["PROBE-F90-9"]["verdict"] == "keep" and rows[TASK.lower()]["verdict"] == "pending"
     cleaned = sl.auto_clean(gov, TASK, trigger="close", actor=DRIVER)
-    assert cleaned["error"] is None and not (root / TASK).exists() and (root / "PROBE-F90-9").exists() and (root / TASK.lower()).exists()
+    draft = Path(sl.ensure_card_draft_dir(gov, TASK, role="exec.x")["path"])
+    assert cleaned["error"] is None and not (draft / ".pytest_cache").exists() and draft.is_dir()  # AIPOS-F340: 自动只回收缓存, 目录留给人
+    assert (Path(got["path"]) / ".pytest_cache/v/cache/nodeids").is_file() and (root / TASK.lower()).exists()
 
 
 # ---------------------------------------------------------------------------
