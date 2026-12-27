@@ -46,16 +46,16 @@ def test_get_token_by_role_and_project():
         data = {
             "tokens": [
                 {"role": "planner", "token": "planner_lybra", "projects": ["lybra"]},
-                {"role": "planner", "token": "planner_cedar", "projects": ["cedar-hillside"]},
+                {"role": "planner", "token": "planner_comet", "projects": ["comet-hillside"]},
             ]
         }
         json.dump(data, f)
         path = Path(f.name)
     
     try:
-        # Should get cedar token when filtering by cedar-hillside
-        token = get_token_for_role_and_project(path, "planner", "cedar-hillside")
-        assert token == "planner_cedar"
+        # Should get comet token when filtering by comet-hillside
+        token = get_token_for_role_and_project(path, "planner", "comet-hillside")
+        assert token == "planner_comet"
         
         # Should get lybra token when filtering by lybra
         token = get_token_for_role_and_project(path, "planner", "lybra")
@@ -96,7 +96,7 @@ def test_get_token_wrong_project_raises():
     
     try:
         with pytest.raises(ValueError, match="project domain="):
-            get_token_for_role_and_project(path, "planner", "cedar-hillside")
+            get_token_for_role_and_project(path, "planner", "comet-hillside")
     finally:
         path.unlink()
 
@@ -137,14 +137,14 @@ def test_detect_wrong_domain_tokens():
         data = {
             "tokens": [
                 {"role": "planner", "token": "planner_lybra", "projects": ["lybra"]},  # Wrong!
-                {"role": "executor", "token": "exec_cedar", "projects": ["cedar-hillside"]},  # Correct
+                {"role": "executor", "token": "exec_comet", "projects": ["comet-hillside"]},  # Correct
             ]
         }
         json.dump(data, f)
         path = Path(f.name)
     
     try:
-        wrong = detect_wrong_domain_tokens(path, "cedar-hillside")
+        wrong = detect_wrong_domain_tokens(path, "comet-hillside")
         assert len(wrong) == 1
         assert wrong[0]["role"] == "planner"
         assert "lybra" in wrong[0]["mismatch_reason"]

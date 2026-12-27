@@ -156,7 +156,7 @@ def test_item2_adopt_refused_when_paths_undeclared_then_skeleton_lands_at_declar
         assert _snapshot(rig) == snap and pj.read_bytes() == pj_before, "拒 = 零写入"
     assert not (rig.gov / "task_cards" / TASK).exists(), "未声明时不在缺省位落骨架"
 
-    # 人肉期项目真实落点 ≠ 缺省(cedar 形): set-paths 声明后收编, 骨架落声明位
+    # 人肉期项目真实落点 ≠ 缺省(comet 形): set-paths 声明后收编, 骨架落声明位
     rc, out, err = _set_paths(rig, [("return_root", "5_tasks/records/returns")], confirm=True)
     assert rc == 0, out + err
     rc, out, err = _adopt(TASK, LEGACY_BRANCH, confirm=True)

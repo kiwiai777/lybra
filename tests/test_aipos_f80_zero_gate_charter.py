@@ -8,7 +8,7 @@
 件② 三份章程母本占位化: 项目/实例/机器/仓路径/信封 id 字面 → {{key}}(键只用 charter_render_context 声明),
     报告落点改为卡面声明的落点(治理根 return_root / verdict_root), 删「默认 ~/projects/lybra/task_cards」。
 
-靶场全部临时目录(lybra 形 + cedar 形 manual_gate_mode=true 两个渲染上下文); 不碰真实工位 /home/kiwi/projects/kiwiai-pi/*。
+靶场全部临时目录(lybra 形 + comet 形 manual_gate_mode=true 两个渲染上下文); 不碰真实工位 /home/kiwi/projects/kiwiai-pi/*。
 """
 from __future__ import annotations
 
@@ -51,10 +51,10 @@ def _init_repo(path: Path) -> Path:
 
 def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str) -> Path:
     """shape=lybra: lybra 形(paths 缺省 task_cards, manual_gate_mode 在 paths 段=false);
-    shape=cedar: cedar 形(manual_gate_mode=true 顶层, return/verdict_root 落 5_tasks/records/…, 自家产品仓)。"""
+    shape=comet: comet 形(manual_gate_mode=true 顶层, return/verdict_root 落 5_tasks/records/…, 自家产品仓)。"""
     monkeypatch.delenv("LYBRA_CONNECTION_JSON", raising=False)
     monkeypatch.delenv("AIPOS_WORKSPACE_ROOT", raising=False)
-    project = "lybra" if shape == "lybra" else "cedar-hillside"
+    project = "lybra" if shape == "lybra" else "comet-hillside"
     root = tmp_path / f"gov-{shape}"
     for sub in ("pending", "claimed", "completed", "blocked", "withdrawn"):
         (root / "5_tasks" / "queue" / sub).mkdir(parents=True)
@@ -71,7 +71,7 @@ def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str) ->
         decl["paths"] = {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts",
                          "queue_root": "5_tasks/queue", "task_cards_root": "task_cards"}
     _write(root / "project.json", json.dumps(decl))
-    tag = "lybra" if shape == "lybra" else "cedar"
+    tag = "lybra" if shape == "lybra" else "comet"
     # AIPOS-F103 件④: 信封挑选唯一判据 match_claim_envelope(与门同一判据)——夹具信封须是真 owner_autonomy_policy 形
     # (旧 role:/policy_type: 桩只被已删的按角色词解析模块接受); 执行信封覆盖卡面实例, 审计信封覆盖派生审计卡实例 + 被审 code 卡
     _write(root / "5_tasks" / "policies" / f"pol_{tag}_dev_1.md", _envelope(f"pol_{tag}_dev_1", f"exec.{project}.host", project))
@@ -133,8 +133,8 @@ def test_item1_derived_audit_card_zero_gate_lybra_shape(tmp_path, monkeypatch):
 
 
 def test_item1_manual_gate_mode_audit_card_keeps_section(tmp_path, monkeypatch):
-    """验收②(回归): manual_gate_mode 项目(cedar 形)派生审计卡仍保留「认领与交回」节 + 门领地纪律配方(同一判据)。"""
-    gov = _make_gov(tmp_path, monkeypatch, shape="cedar")
+    """验收②(回归): manual_gate_mode 项目(comet 形)派生审计卡仍保留「认领与交回」节 + 门领地纪律配方(同一判据)。"""
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet")
     spec = _derive(gov, "F80-C1")
     body = spec["body"]
     expected = str(gov / "5_tasks" / "records" / "audit_verdicts" / spec["audit_task_id"] / "RETURN.md")
@@ -142,14 +142,14 @@ def test_item1_manual_gate_mode_audit_card_keeps_section(tmp_path, monkeypatch):
     assert "门领地纪律" in body and "精确提交配方" in body
     assert "lybra_audit_verdict_dry_run" in body and "lybra_queue_claim" in body
     assert f"`{expected}`" in body and "交付纪律(AIPOS-F80" not in body
-    print("\n----- F80 靶场派生审计卡(cedar 形 manual_gate_mode=true, 全文) -----\n" + body)
+    print("\n----- F80 靶场派生审计卡(comet 形 manual_gate_mode=true, 全文) -----\n" + body)
 
 
 def test_item1_single_criterion_truth_table(tmp_path, monkeypatch):
     """唯一判据: 执行卡/审计卡零门(非 manual)、manual_gate_mode 两类都保留、非执行/审计角色保留;
-    manual_gate_mode 读 paths 段(lybra 形)与顶层(cedar 形)同一读取口 project_paths。"""
+    manual_gate_mode 读 paths 段(lybra 形)与顶层(comet 形)同一读取口 project_paths。"""
     gov_l = _make_gov(tmp_path, monkeypatch, shape="lybra")
-    gov_c = _make_gov(tmp_path, monkeypatch, shape="cedar")
+    gov_c = _make_gov(tmp_path, monkeypatch, shape="comet")
     exec_card = {"assigned_to": "exec.lybra.host", "agent_instance": "exec.lybra.host"}
     audit_card = {"assigned_to": "audit_lybra", "agent_instance": "audit.lybra.host", "task_mode": "audit"}
     advisor_card = {"assigned_to": "advisor.lybra.host"}
@@ -164,10 +164,10 @@ def test_item1_single_criterion_truth_table(tmp_path, monkeypatch):
     (gov_l / "project.json").write_text(json.dumps(decl))
     assert dw.card_carries_gate_contract_section(audit_card, gov_l) is True
     # 发布追加函数走同一判据: 零门 → 原样返回; manual → 追加
-    # AIPOS-F103 件④: 契约节信封按卡面实例 + 本卡(唯一判据 match_claim_envelope)解析——用 cedar 形卡(实例/项目/类型与夹具信封一致)
-    cedar_exec_card = {"assigned_to": "exec.cedar-hillside.host", "agent_instance": "exec.cedar-hillside.host",
-                       "project": "cedar-hillside", "task_mode": "code"}
-    assert dw._append_gate_contract_section(gov_c, cedar_exec_card, "F80-X", "## Body\n").count("【认领与交回】") == 1
+    # AIPOS-F103 件④: 契约节信封按卡面实例 + 本卡(唯一判据 match_claim_envelope)解析——用 comet 形卡(实例/项目/类型与夹具信封一致)
+    comet_exec_card = {"assigned_to": "exec.comet-hillside.host", "agent_instance": "exec.comet-hillside.host",
+                       "project": "comet-hillside", "task_mode": "code"}
+    assert dw._append_gate_contract_section(gov_c, comet_exec_card, "F80-X", "## Body\n").count("【认领与交回】") == 1
     decl["paths"]["manual_gate_mode"] = False
     (gov_l / "project.json").write_text(json.dumps(decl))
     assert dw._append_gate_contract_section(gov_l, exec_card, "F80-X", "## Body\n") == "## Body\n"
@@ -274,15 +274,15 @@ def _identity(harness_root: Path, role: str, instance: str, project: str) -> dic
             "owner_policy_ref": None, "governance_root_declared": None, "token_projects": [], "gate_url": None}
 
 
-FOREIGN_TO_CEDAR = re.compile(r"/home/kiwi/projects/lybra|~/projects/lybra|lybra\.kiwiai|pol_lybra_|kiwiai-dev|2_projects/lybra|\b(?:exec|audit|advisor)\.lybra\.")
+FOREIGN_TO_COMET = re.compile(r"/home/kiwi/projects/lybra|~/projects/lybra|lybra\.kiwiai|pol_lybra_|kiwiai-dev|2_projects/lybra|\b(?:exec|audit|advisor)\.lybra\.")
 
 
-@pytest.mark.parametrize("shape", ["lybra", "cedar"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_item2_render_three_masters_two_contexts(tmp_path, monkeypatch, shape):
-    """验收③: lybra 形 / cedar 形两个渲染上下文各渲染三份: 无未解析占位、无对方项目字面、落点指治理根。"""
+    """验收③: lybra 形 / comet 形两个渲染上下文各渲染三份: 无未解析占位、无对方项目字面、落点指治理根。"""
     gov = _make_gov(tmp_path, monkeypatch, shape=shape)
-    other = _make_gov(tmp_path, monkeypatch, shape="cedar" if shape == "lybra" else "lybra")
-    project = "lybra" if shape == "lybra" else "cedar-hillside"
+    other = _make_gov(tmp_path, monkeypatch, shape="comet" if shape == "lybra" else "lybra")
+    project = "lybra" if shape == "lybra" else "comet-hillside"
     machine = "hostl" if shape == "lybra" else "kiwi-mac"
     prefixes = {"executor": "exec", "auditor": "audit", "advisor": "advisor"}
     for role in ROLES:
@@ -295,11 +295,11 @@ def test_item2_render_three_masters_two_contexts(tmp_path, monkeypatch, shape):
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
         rendered = render_charter(master, ctx)
         assert "{{" not in rendered and "}}" not in rendered, role
-        assert str(other) not in rendered and str(tmp_path / f"product-{'cedar' if shape == 'lybra' else 'lybra'}") not in rendered
-        if shape == "cedar":
-            assert FOREIGN_TO_CEDAR.findall(rendered) == [], (role, FOREIGN_TO_CEDAR.findall(rendered))
+        assert str(other) not in rendered and str(tmp_path / f"product-{'comet' if shape == 'lybra' else 'lybra'}") not in rendered
+        if shape == "comet":
+            assert FOREIGN_TO_COMET.findall(rendered) == [], (role, FOREIGN_TO_COMET.findall(rendered))
         else:
-            assert "cedar-hillside" not in rendered and "kiwi-mac" not in rendered
+            assert "comet-hillside" not in rendered and "kiwi-mac" not in rendered
         assert str(gov) in rendered and f"`{project}` 项目的" in rendered
         if role == "executor":
             assert f"`{ctx['return_root']}/<卡ID>/RETURN.md`" in rendered

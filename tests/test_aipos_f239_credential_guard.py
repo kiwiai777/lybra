@@ -418,13 +418,13 @@ def test_loop_declarations_single_source():
 
 
 def test_finalization_return_with_credential_rejected(tmp_path, monkeypatch):
-    """外部 FINALIZE 交回(cedar external 形态)同一判据: 含明文凭据 = 拒, 不铸 finalization 记录; 脱敏后入门。"""
-    import test_aipos_f78b_cedar_zero_migration as f78b
+    """外部 FINALIZE 交回(comet external 形态)同一判据: 含明文凭据 = 拒, 不铸 finalization 记录; 脱敏后入门。"""
+    import test_aipos_f78b_comet_zero_migration as f78b
 
-    gov = f78b._cedar_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    gov = f78b._comet_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
     f78b._slug_card(gov, f78b.TASK, "claimed", f78b.SLUG_FILE)
-    f78b._claim_record(gov, f78b.TASK, f78b.CEDAR_EXEC)
-    f78b._n4_pass_records(gov, f78b.TASK, f78b.CEDAR_EXEC)
+    f78b._claim_record(gov, f78b.TASK, f78b.COMET_EXEC)
+    f78b._n4_pass_records(gov, f78b.TASK, f78b.COMET_EXEC)
     ret = f78b._finalize_return(gov, f78b.FIN, {"merge_commit": f78b.SHA_M, "remote_ref": f"origin/main@{f78b.SHA_M}",
                                                  "deploy_status": "not_attempted"})
     ret.write_text(ret.read_text(encoding="utf-8") + "\n部署凭据 deploy_token=" + SECRET + "\n", encoding="utf-8")

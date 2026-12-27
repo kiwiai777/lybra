@@ -8,7 +8,7 @@
 
 验收覆盖: ①接线红绿 ②幂等seed_only ③目录自建出声 ④401分类 ⑤第三项目 ⑨⑩policy推导
 ⑪sync校正 ⑭lybra_bin悬空 ⑮缺项点名 ⑯结构规格 ⑰按角色类skills ⑱无角色名硬编码。
-⑧⑫(cedar 两工位真机 /lybra on)与⑬端到端真门启动 = owner_verify, 本夹具只验 Python 侧前置。
+⑧⑫(comet 两工位真机 /lybra on)与⑬端到端真门启动 = owner_verify, 本夹具只验 Python 侧前置。
 
 跑法: python3 tests/test_aipos_f54.py (经 run-all.sh 常驻)
 """
@@ -403,7 +403,7 @@ def test_10_dangling_bin_and_missing_named():
 def test_11_no_hardcoded_roles():
     """验收⑱: 映射在声明可查, 代码无角色名硬编码。"""
     src = (REPO / "tools" / "aipos_cli" / "workstation_wiring.py").read_text(encoding="utf-8")
-    for banned in ["hcd-coder", "hcd-auditor", "cedar", "kiwiai-dev", "lybra-executor", "probe-xyz"]:
+    for banned in ["hcd-coder", "hcd-auditor", "comet", "kiwiai-dev", "lybra-executor", "probe-xyz"]:
         ok(f"⑱ 代码无 {banned} 硬编码", banned not in src)
     skills = declared_role_skills(declared_role_distributions("executor", "executor"))
     ok("⑱ distribution 声明可查(执行体 3 技能, 零门无 finalize-slice)",

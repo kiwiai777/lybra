@@ -281,7 +281,7 @@ class TestLiveAcceptance:
         not Path.home().joinpath("ai-project-os").exists(),
         reason="Live acceptance requires governance workspace"
     )
-    def test_live_real_gate_cedar_workstation_tokens_survive_restart(self):
+    def test_live_real_gate_comet_workstation_tokens_survive_restart(self):
         """
         自定义角色工位凭据在门重启后仍可用 —— 活工位用例(名含 real_gate, 基线以 -k "not real_gate" 排除)。
 

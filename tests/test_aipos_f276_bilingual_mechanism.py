@@ -276,21 +276,21 @@ def test_item2_workstation_plan_follows_user_language(tmp_path, clean_lang_env):
 # ===========================================================================
 
 def test_item3_kickoff_user_language_line(tmp_path, clean_lang_env):
-    from test_aipos_f187_kickoff_worktree_cleanup import CEDAR_CARD, CEDAR_EXEC, _cedar_rig
+    from test_aipos_f187_kickoff_worktree_cleanup import COMET_CARD, COMET_EXEC, _comet_rig
     from tools.aipos_cli.agent_profiles import load_agent_profiles
     from tools.aipos_cli.queue_mutation import mutate_queue_task
 
     from test_aipos_f78_engine_agnostic import _write
 
-    gov = _cedar_rig(tmp_path, clean_lang_env)["gov"]
+    gov = _comet_rig(tmp_path, clean_lang_env)["gov"]
     entry = tmp_path / "gate-bin" / "lybra"
     _write(entry, f"#!{sys.executable}\n")
     entry.chmod(0o755)
     clean_lang_env.setenv("PATH", f"{entry.parent}:/usr/bin:/bin")
-    claimed = mutate_queue_task(gov, "claim", task_id=CEDAR_CARD, actor=CEDAR_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    claimed = mutate_queue_task(gov, "claim", task_id=COMET_CARD, actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert claimed.get("moved"), claimed
-    argv = ["kickoff", "--task-id", CEDAR_CARD, "--workspace-root", str(gov)]
+    argv = ["kickoff", "--task-id", COMET_CARD, "--workspace-root", str(gov)]
     rc, zh = _cli(*argv)
     assert rc == 0, zh
     assert _cli("config", "set-language", "en")[0] == 0  # 临时 HOME 的 home 配置

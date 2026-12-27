@@ -29,19 +29,19 @@ def _scenario(rig):
     _write(repo/'tools/base.txt', 'base\n')
     _git(repo, 'add', '--', 'tools/base.txt')
     _git(repo, 'commit', '-qm', 'shared baseline')
-    _git(repo, 'branch', 'ota')
+    _git(repo, 'branch', 'oak')
     _write(repo/'tools/main_only.txt', 'must not leak\n')
     _git(repo, 'add', '--', 'tools/main_only.txt')
     _git(repo, 'commit', '-qm', 'unrelated main change')
     project = json.loads((gov/'project.json').read_text())
     project['repos'] = {'default':'mobile', 'items':{'mobile':str(repo)}, 'no_deploy':['mobile']}
     (gov/'project.json').write_text(json.dumps(project))
-    seed=_card(gov,TASK,'pending',extra={'target_branch':'ota','lane':{'repo':'mobile','paths':['tools/']}})
+    seed=_card(gov,TASK,'pending',extra={'target_branch':'oak','lane':{'repo':'mobile','paths':['tools/']}})
     meta,_=require_frontmatter(seed)
     seed.unlink()
     meta['governance_refs']=['fixture: isolated task integration target']
     from tools.aipos_cli.draft_writer import create_draft, publish_draft
-    draft=create_draft(gov,meta,'# OTA task\n\n## 验收\n- Integrate only into ota; main SHA remains unchanged.\n')
+    draft=create_draft(gov,meta,'# OAK task\n\n## 验收\n- Integrate only into oak; main SHA remains unchanged.\n')
     assert draft.get('wrote') and draft.get('verdict')!='BLOCK',draft
     published=publish_draft(gov,gov/draft['target_path'],actor=DRIVER,dry_run=False)
     assert published.get('wrote') and published.get('verdict')!='BLOCK',published
@@ -55,13 +55,13 @@ def _claimed(rig):
     from tools.aipos_cli.task_loader import find_task_card
     path,_ = find_task_card(gov,TASK)
     fm,_ = require_frontmatter(path)
-    assert fm['claimed_target_branch'] == 'ota', result
+    assert fm['claimed_target_branch'] == 'oak', result
     _,wt = _loc(gov,TASK)
-    assert _git(wt,'rev-parse','HEAD') == _git(repo,'rev-parse','ota')
+    assert _git(wt,'rev-parse','HEAD') == _git(repo,'rev-parse','oak')
     assert not (wt/'tools/main_only.txt').exists()
-    _write(wt/'tools/feature.txt','ota feature\n')
+    _write(wt/'tools/feature.txt','oak feature\n')
     _git(wt,'add','--','tools/feature.txt')
-    _git(wt,'commit','-qm','OTA feature')
+    _git(wt,'commit','-qm','OAK feature')
     return gov,repo,main,path,fm,wt
 
 
@@ -71,27 +71,27 @@ def test_claim_return_audit_merge_isolated_from_main(rig,monkeypatch):
     assert _check_branch_compliance(task_id=TASK,task_metadata=fm,repo_root=gov) == []
     assert _card_branch_changed_files(repo,TASK,card_frontmatter=fm) == ['tools/feature.txt']
     subject = return_binding_subject(gov,TASK,fm)
-    assert subject['target_branch'] == 'ota'
-    assert subject['base_commit'] == _git(repo,'rev-parse','ota')
+    assert subject['target_branch'] == 'oak'
+    assert subject['base_commit'] == _git(repo,'rev-parse','oak')
     retid = 'return_PROJ-292_fixture'
     _write(gov/'5_tasks/records/returns'/TASK/(retid+'.md'),_fm({'record_type':'return_record','task_id':TASK,'return_id':retid,
         'artifact_subject':subject}))
     from tools.aipos_cli.audit_derivation import build_derived_audit_task
     audit = build_derived_audit_task(source_task_id=TASK,source_metadata=fm,source_path=str(path.relative_to(gov)),
         return_record_ref=retid,artifact_refs=['task_cards/'+TASK+'/RETURN.md'],repo_root=gov)
-    afm=audit['metadata'];assert afm['target_branch']=='ota'
+    afm=audit['metadata'];assert afm['target_branch']=='oak'
     from tools.aipos_cli.audit_derivation import build_forensic_anchor_section
     section=build_forensic_anchor_section(TASK,gov,fm,audit_task_id=afm['task_id'],audit_metadata=afm)
-    assert 'git diff ota...' in section  # 基线查询命令只在开工材料给一次(AIPOS-F335, 下方 baseline_state)
+    assert 'git diff oak...' in section  # 基线查询命令只在开工材料给一次(AIPOS-F335, 下方 baseline_state)
     from tools.aipos_cli.subagent_kickoff import baseline_state, kickoff_contract
-    baseline=baseline_state(gov,repo,kickoff_contract(),'ota')
+    baseline=baseline_state(gov,repo,kickoff_contract(),'oak')
     assert baseline['baseline_sha']==subject['base_commit']
     assert '--sha '+subject['base_commit'] in baseline['baseline_command']
     from tools.aipos_cli.next_resolver import _build_finalize_command
     command=_build_finalize_command(task_id=TASK,actor=EXEC,code_repo_root=repo,governance_root=gov)
     assert '--deploy' not in command
     _card(gov,afm['task_id'],'pending',assigned=AUDITOR,extra=afm)
-    assert card_delivery_subject(gov,afm['task_id'],afm)['base']=='ota'
+    assert card_delivery_subject(gov,afm['task_id'],afm)['base']=='oak'
     detached=_ensure_worktree(gov,afm['task_id'],afm)
     assert detached['ok'],detached
     assert _git(Path(detached['worktree_path']),'rev-parse','HEAD') == subject['commit_sha']
@@ -106,13 +106,13 @@ def test_claim_return_audit_merge_isolated_from_main(rig,monkeypatch):
         'provenance':None,'missing_commits':[],'message':'fixture has no deployment'})
     first=F.finalize_task(task_id=TASK,actor=EXEC,workspace_root=repo,governance_root=gov,dry_run=False,push=False,deploy=False)
     assert first['verdict']=='PASS',first
-    ota=_git(repo,'rev-parse','ota')
+    oak=_git(repo,'rev-parse','oak')
     assert _git(repo,'rev-parse','main')==main
-    assert subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor',subject['commit_sha'],'ota']).returncode==0
-    assert 'tools/main_only.txt' not in _git(repo,'ls-tree','-r','--name-only','ota').splitlines()
+    assert subprocess.run(['git','-C',str(repo),'merge-base','--is-ancestor',subject['commit_sha'],'oak']).returncode==0
+    assert 'tools/main_only.txt' not in _git(repo,'ls-tree','-r','--name-only','oak').splitlines()
     again=F.finalize_task(task_id=TASK,actor=EXEC,workspace_root=repo,governance_root=gov,dry_run=False,push=False,deploy=False)
     assert again['verdict']=='PASS',again
-    assert _git(repo,'rev-parse','ota')==ota and _git(repo,'rev-parse','main')==main
+    assert _git(repo,'rev-parse','oak')==oak and _git(repo,'rev-parse','main')==main
 
 
 def test_explicit_target_claim_cannot_change_or_reuse_old_return(rig):
@@ -126,7 +126,7 @@ def test_explicit_target_claim_cannot_change_or_reuse_old_return(rig):
     assert _git(repo,'rev-parse','main')==main
 
 
-@pytest.mark.parametrize('target',['','missing','HEAD','ORIG_HEAD','a'*40,'refs/heads/ota','card/PROJ-1','ota~1','../main','-bad','ota '])
+@pytest.mark.parametrize('target',['','missing','HEAD','ORIG_HEAD','a'*40,'refs/heads/oak','card/PROJ-1','oak~1','../main','-bad','oak '])
 def test_bad_target_claim_is_zero_write(rig,target):
     gov,repo,main=_scenario(rig)
     fm={'task_id':TASK,'target_branch':target,'lane':{'repo':'mobile','paths':['tools/']}}
@@ -141,9 +141,9 @@ def test_bad_target_claim_is_zero_write(rig,target):
 
 def test_target_shadowed_by_tag_refused_before_claim(rig):
     gov,repo,main=_scenario(rig)
-    _git(repo,'tag','ota','main')
+    _git(repo,'tag','oak','main')
     before=_git(repo,'show-ref')
-    out=_ensure_worktree(gov,TASK,{'task_id':TASK,'target_branch':'ota','lane':{'repo':'mobile','paths':['tools/']}})
+    out=_ensure_worktree(gov,TASK,{'task_id':TASK,'target_branch':'oak','lane':{'repo':'mobile','paths':['tools/']}})
     assert not out['ok'] and 'TARGET_BRANCH_AMBIGUOUS' in str(out),out
     assert _git(repo,'show-ref')==before and _git(repo,'rev-parse','main')==main
 
@@ -153,7 +153,7 @@ def test_derived_or_carried_target_cannot_switch(rig,field):
     gov,repo,main=_scenario(rig)
     _card(gov,'PROJ-291','completed',extra={'target_branch':'main','lane':{'repo':'mobile','paths':['tools/']}})
     source={'task_id':'PROJ-291'} if field=='carried_from' else 'PROJ-291'
-    fm={'task_id':TASK,'target_branch':'ota','lane':{'repo':'mobile','paths':['tools/']},field:source}
+    fm={'task_id':TASK,'target_branch':'oak','lane':{'repo':'mobile','paths':['tools/']},field:source}
     assert 'TARGET_BRANCH_SOURCE_MISMATCH' in target_branch_problem(gov,fm)
     assert _git(repo,'rev-parse','main')==main
 
@@ -162,20 +162,20 @@ def test_derived_target_cannot_switch_repository(rig):
     gov,repo,main=_scenario(rig)
     other=repo.parent/'other-product'
     subprocess.run(['git','clone','--quiet',str(repo),str(other)],check=True)
-    _git(other,'branch','ota','origin/ota')
+    _git(other,'branch','oak','origin/oak')
     project=json.loads((gov/'project.json').read_text())
     project['repos']['items']['other']=str(other)
     (gov/'project.json').write_text(json.dumps(project))
-    _card(gov,'PROJ-291','completed',extra={'target_branch':'ota','lane':{'repo':'other','paths':['tools/']}})
-    fm={'task_id':TASK,'target_branch':'ota','lane':{'repo':'mobile','paths':['tools/']},'derived_from_audit_task_id':'PROJ-291'}
+    _card(gov,'PROJ-291','completed',extra={'target_branch':'oak','lane':{'repo':'other','paths':['tools/']}})
+    fm={'task_id':TASK,'target_branch':'oak','lane':{'repo':'mobile','paths':['tools/']},'derived_from_audit_task_id':'PROJ-291'}
     assert 'TARGET_BRANCH_SOURCE_MISMATCH' in target_branch_problem(gov,fm)
     assert _git(repo,'rev-parse','main')==main
 
 
 def test_default_and_fix_base_are_separate():
     assert card_target_branch({})=='main'
-    assert card_expected_base({'target_branch':'ota','fix_base_branch':'card/PROJ-1'})=='card/PROJ-1'
-    assert card_target_branch({'target_branch':'ota','fix_base_branch':'card/PROJ-1'})=='ota'
+    assert card_expected_base({'target_branch':'oak','fix_base_branch':'card/PROJ-1'})=='card/PROJ-1'
+    assert card_target_branch({'target_branch':'oak','fix_base_branch':'card/PROJ-1'})=='oak'
 
 
 def test_nondefault_deploy_refused_before_checkout(rig):
@@ -210,7 +210,7 @@ def test_nondefault_implicit_deploy_refused_before_checkout(rig, monkeypatch):
 def test_finalize_invalid_target_is_explicit_zero_write_block(rig):
     gov,repo,main,path,fm,wt=_claimed(rig)
     from tools.aipos_cli.finalize import finalize_task
-    path.write_text(path.read_text().replace('target_branch: ota','target_branch: HEAD'))
+    path.write_text(path.read_text().replace('target_branch: oak','target_branch: HEAD'))
     before=_git(repo,'show-ref')
     out=finalize_task(task_id=TASK,actor=EXEC,workspace_root=repo,governance_root=gov,dry_run=False,deploy=False)
     assert out['verdict']=='BLOCK' and 'TARGET_BRANCH_INVALID' in out['message'],out
@@ -221,14 +221,14 @@ def test_finalize_invalid_target_is_explicit_zero_write_block(rig):
 @pytest.mark.parametrize('configuration',[
     [('push.default','matching')],
     [('remote.origin.push','refs/heads/main:refs/heads/main')],
-    [('push.default','upstream'),('branch.ota.remote','origin'),('branch.ota.merge','refs/heads/main')],
+    [('push.default','upstream'),('branch.oak.remote','origin'),('branch.oak.merge','refs/heads/main')],
 ])
 def test_nondefault_implicit_remote_push_refused_zero_merge(rig, monkeypatch, configuration):
     gov,repo,main,path,fm,wt=_claimed(rig)
     remote=repo.parent/'remote.git'
     subprocess.run(['git','init','--bare','--quiet',str(remote)],check=True)
     _git(repo,'remote','add','origin',str(remote))
-    _git(repo,'push','--quiet','origin','main:main','ota:ota')
+    _git(repo,'push','--quiet','origin','main:main','oak:oak')
     for key,value in configuration:
         _git(repo,'config',key,value)
     from tools.aipos_cli import finalize as F
@@ -245,15 +245,15 @@ def test_init_plan_preflight_and_owner_record_preview(rig):
     gov,repo,main=_scenario(rig)
     from tools.aipos_cli.branch_initialization import branch_plan
     from tools.aipos_cli.board_adapter import record_owner_decision
-    block={'repo':'mobile','branch':'release-ota','start_commit':main,'requested_at':iso_z()}
+    block={'repo':'mobile','branch':'release-oak','start_commit':main,'requested_at':iso_z()}
     before=_git(repo,'show-ref')
-    preview=record_owner_decision({'decision_id':'init-ota-fixture','branch_initialization':block},repo_root=gov,actor='owner')
+    preview=record_owner_decision({'decision_id':'init-oak-fixture','branch_initialization':block},repo_root=gov,actor='owner')
     assert preview['ok'] and preview['verdict']!='BLOCK',preview
     assert preview['data']['branch_initialization']
     assert _git(repo,'show-ref')==before
     assert branch_plan(gov,{**block,'branch':'main'})['action']=='unchanged'
     with pytest.raises(ValueError,match='EXISTS_DIFFERENT'):
-        branch_plan(gov,{**block,'branch':'ota'})
+        branch_plan(gov,{**block,'branch':'oak'})
     with pytest.raises(ValueError):
         branch_plan(gov,{**block,'start_commit':'main'})
     with pytest.raises(ValueError):
@@ -277,7 +277,7 @@ def test_init_owner_gate_authentication_and_exact_creation(rig,monkeypatch):
         max_keepalive_events=1,service_role_registry=registry))
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     base='http://%s:%s'%server.server_address
-    payload={'decision_id':'branch-init-owner-fixture','branch_initialization':{'repo':'mobile','branch':'release-ota',
+    payload={'decision_id':'branch-init-owner-fixture','branch_initialization':{'repo':'mobile','branch':'release-oak',
         'start_commit':main,'requested_at':iso_z()},'actor':'owner','workspace_root':str(gov)}
     before=_git(repo,'show-ref')
     try:
@@ -295,7 +295,7 @@ def test_init_owner_gate_authentication_and_exact_creation(rig,monkeypatch):
         done=owner.call_tool('lybra_owner_decision_record_confirm',{'dry_run_token':dry['dry_run_token'],
             'actor':'owner','owner_confirmation_token':'OWNER_CONFIRMED','workspace_root':str(gov)})
         assert done.get('ok'),done
-        assert _git(repo,'rev-parse','release-ota')==main
+        assert _git(repo,'rev-parse','release-oak')==main
         assert _git(repo,'rev-parse','main')==main
         assert done['data']['branch_created'] is True
         record=gov/done['data']['target_path']
@@ -307,6 +307,6 @@ def test_init_owner_gate_authentication_and_exact_creation(rig,monkeypatch):
         done2=owner.call_tool('lybra_owner_decision_record_confirm',{'dry_run_token':dry2['dry_run_token'],'actor':'owner',
             'owner_confirmation_token':'OWNER_CONFIRMED','workspace_root':str(gov)})
         assert done2['ok'] and not done2['data']['branch_created'],done2
-        assert _git(repo,'rev-parse','release-ota')==main
+        assert _git(repo,'rev-parse','release-oak')==main
     finally:
         server.shutdown();thread.join(timeout=2);server.server_close()

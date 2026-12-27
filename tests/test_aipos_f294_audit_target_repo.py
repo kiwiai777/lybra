@@ -19,7 +19,7 @@ from tools.aipos_cli.task_loader import find_task_card
 TASK = "PROJ-294"
 
 
-def _fixture(rig, *, target="ota"):
+def _fixture(rig, *, target="oak"):
     gov = rig["gov"]
     config = json.loads((gov / "project.json").read_text())
     business = Path(config["code_repo"])
@@ -30,7 +30,7 @@ def _fixture(rig, *, target="ota"):
          "commit", "-qm", "default baseline", "--allow-empty")
     _git(business, "config", "user.name", "fixture")
     _git(business, "config", "user.email", "fixture@example.invalid")
-    _git(business, "branch", "ota")
+    _git(business, "branch", "oak")
     config["code_repo"] = str(default)
     config["repos"] = {"default": "web", "items": {"web": str(default), "mobile": str(business)},
                        "no_deploy": ["web", "mobile"]}
@@ -126,7 +126,7 @@ def test_bad_source_refused_before_queue_records_or_refs_change(rig, problem):
     elif problem == "missing":
         afm["reviewed_task_id"] = "PROJ-999"
     elif problem == "no_target":
-        _git(business, "branch", "-D", "ota")
+        _git(business, "branch", "-D", "oak")
     elif problem == "target_mismatch":
         afm["target_branch"] = "main"
     elif problem == "audit_cycle":

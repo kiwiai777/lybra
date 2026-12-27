@@ -39,7 +39,7 @@ WEB6 = "web6"
 
 @pytest.fixture
 def erig(vrig, tmp_path):  # noqa: F811
-    """F196 靶场 + 多仓声明(产品仓 + web6)+ web6 上的来源卡候选(cedar 青石形: 来源卡 lane.repo 是具名仓, 环境卡只写治理根)。"""
+    """F196 靶场 + 多仓声明(产品仓 + web6)+ web6 上的来源卡候选(comet 青石形: 来源卡 lane.repo 是具名仓, 环境卡只写治理根)。"""
     web6 = f78._init_product_repo(tmp_path / "repos" / WEB6)
     _write(web6 / "pom.xml", "<project><artifactId>admin</artifactId></project>\n")
     f78._git(web6, "add", "pom.xml")

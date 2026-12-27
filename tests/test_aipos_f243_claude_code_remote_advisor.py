@@ -8,7 +8,7 @@
 件③ `lybra roles redeclare` / enroll / enroll-deliver 的 claude-code 他机路径放行; 授权分档沿 F235 不改(授权外 = Owner 收件箱)。
 件④ 下游: onboarding guide 他机 claude-code 顾问(第 5 步给章程落盘与技能拉取命令)等。
 
-靶场: 件①③ = AIPOS-F235 cedar 形临时治理根(人肉期样本: 顾问实例槽 codex@他机; 不连门); 件②④ = AIPOS-F92 靶场 probe_range
+靶场: 件①③ = AIPOS-F235 comet 形临时治理根(人肉期样本: 顾问实例槽 codex@他机; 不连门); 件②④ = AIPOS-F92 靶场 probe_range
 (临时 HOME / 临时 home 根 / 自起临时门, 向导原样走到第 4 步), 「他机」= 假 ssh(靶场 bin 下的 ssh 只认声明的门机别名, 把引号内命令
 在本机执行, 模拟会话经 ssh 到治理根所在机)。禁真门 / 真治理根 / 真工位 / 真 pi; 不写真实项目治理根。
 
@@ -38,9 +38,9 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from test_aipos_f92_onboarding_walkthrough import Range, _write, probe_range  # noqa: E402,F401  — 靶场构件唯一来源
 from test_aipos_f136_advisor_follow_through import _run_guide_to_step5  # noqa: E402  — 向导走法唯一来源
-from test_aipos_f235_instance_redeclare import (  # noqa: E402  — cedar 形改登记靶场唯一来源
+from test_aipos_f235_instance_redeclare import (  # noqa: E402  — comet 形改登记靶场唯一来源
     ADV_LAPIS,
-    ADV_OTA,
+    ADV_OAK,
     MAC,
     MAC_DIR,
     _log_lines,
@@ -89,7 +89,7 @@ def _approve_pending(gov: Path, *, words: str) -> str:
 
     items = [i for i in collect_project_inbox(gov, home_root=gov.parent)["items"] if i["category"] == "enrollment_redeclare"]
     assert len(items) == 1, items
-    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OTA, owner_words=words, confirm=True)
+    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OAK, owner_words=words, confirm=True)
     assert report["ok"], report
     return str(items[0]["decision_id"])
 
@@ -142,7 +142,7 @@ def test_item1_redeclare_codex_remote_to_claude_code_remote_and_back(tmp_path, m
         got = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
     _show(f"[②·lybra skills(他机 claude-code)] exit {rc}, tar 成员 {len(got)} 个, 前 3: {sorted(got)[:3]}")
     assert rc == 0 and err == "" and got == _declared_skill_members()
-    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_OTA, "--workspace-root", str(gov))
+    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_OAK, "--workspace-root", str(gov))
     _show(f"[②·lybra skills(codex 实例)拒] exit {rc}: {err.strip()}")
     assert rc == 3 and blob == b"" and "harness=codex 下无技能分发条目" in err
 
@@ -168,8 +168,8 @@ def test_item3_redeclare_within_authorization_is_tier2(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR, confirm=True)
     _show(f"---- ③·授权内 codex@{MAC} → claude-code@{MAC} 原文 rc={rc} ----\n{out}{err}")
-    assert rc == 0 and "第二档" in out and "auth_cedar-demo@r1" in out and "已写入" in out
-    assert "authorized_by=auth_cedar-demo@r1" in _log_lines(gov)[-1]
+    assert rc == 0 and "第二档" in out and "auth_comet-demo@r1" in out and "已写入" in out
+    assert "authorized_by=auth_comet-demo@r1" in _log_lines(gov)[-1]
     rc, out, err = _redeclare(gov, "--harness", "codex", "--host", MAC, "--dir", MAC_DIR, confirm=True)
     assert rc == 0 and "第二档" in out and _role_doc(gov)["instances"][ADV_LAPIS]["harness"]["kind"] == "codex"
 

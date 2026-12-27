@@ -1,7 +1,7 @@
 """AIPOS-F32B 回归夹具: 自定义角色注册表单源归位——门注册表(与凭据同源)。
 
 病根(顾问预演③原样 BLOCK, 第六次纸绿): F32 修法方向对(按 class 匹配)但
-custom_roles 读 `<workspace>/project.json`(cedar 工作区为空 {}——hcd-* 实际
+custom_roles 读 `<workspace>/project.json`(comet 工作区为空 {}——hcd-* 实际
 登记在 lybra 工作区的门凭据库), 且加了 custom_roles 参数由调用方喂——
 角色→class 真相断成"注册表/project.json/参数喂"三处。角色是**门级**概念。
 
@@ -12,8 +12,8 @@ custom_roles 读 `<workspace>/project.json`(cedar 工作区为空 {}——hcd-* 
   - register/remove 同步写门注册表(写读同源, project.json 分支删除);
 
 验收覆盖(全活体经 bin, 纸面不采信):
-- ① cedar 形门拓扑夹具: draft validate + publish --dry-run 通过, 信封
-  pol_cedar_coder_1/pol_cedar_audit_1;
+- ① comet 形门拓扑夹具: draft validate + publish --dry-run 通过, 信封
+  pol_comet_coder_1/pol_comet_audit_1;
 - ①负对照(先红后绿的"红"永久化): 门注册表无 hcd 条目 → 精确复现原墙
   BLOCK "cannot resolve policy envelope";
 - ③ 门注册表改 class → 匹配跟随(验完还原);
@@ -45,57 +45,57 @@ SRC_DISTRIBUTE_TOOLS = REPO_ROOT / "tools" / "distribute_tools.py"
 # 真项目工作区两份信封的逐形拷贝(2026-08-23 快照, 只留判定字段)
 POLICY_CODER = """---
 record_type: owner_autonomy_policy
-policy_id: pol_cedar_coder_1
+policy_id: pol_comet_coder_1
 mode: PreAuthorized
 status: active
 approved_by_owner: true
-owner_approval_ref: dec_pol_cedar_coder_1
+owner_approval_ref: dec_pol_comet_coder_1
 active_from: '2026-08-23T00:00:00Z'
 expires_at: '2099-09-30T00:00:00Z'
-agent_or_role: hcd-coder.cedar-hillside.kiwiai-dev
+agent_or_role: hcd-coder.comet-hillside.kiwiai-dev
 task_selector_task_mode: code
-task_selector_project: cedar-hillside
+task_selector_project: comet-hillside
 task_selector_task_ids: []
 max_tasks: 30
 ---
-# Owner Autonomy Policy: pol_cedar_coder_1 (F32B fixture copy)
+# Owner Autonomy Policy: pol_comet_coder_1 (F32B fixture copy)
 """
 
 POLICY_AUDIT = """---
 record_type: owner_autonomy_policy
-policy_id: pol_cedar_audit_1
+policy_id: pol_comet_audit_1
 mode: PreAuthorized
 status: active
 approved_by_owner: true
-owner_approval_ref: dec_pol_cedar_audit_1
+owner_approval_ref: dec_pol_comet_audit_1
 active_from: '2026-08-23T00:00:00Z'
 expires_at: '2099-09-30T00:00:00Z'
-agent_or_role: hcd-auditor.cedar-hillside.kiwiai-dev
+agent_or_role: hcd-auditor.comet-hillside.kiwiai-dev
 task_selector_task_mode: audit
-task_selector_project: cedar-hillside
+task_selector_project: comet-hillside
 task_selector_task_ids: []
 max_tasks: 30
 ---
-# Owner Autonomy Policy: pol_cedar_audit_1 (F32B fixture copy)
+# Owner Autonomy Policy: pol_comet_audit_1 (F32B fixture copy)
 """
 
 DRAFT_CUSTOM_ROLE = """---
 task_id: HCD-F32B-FX-1
 title: HCD-F32B 夹具——门注册表单源信封解析(经bin)
-project: cedar-hillside
+project: comet-hillside
 status: pending
-assigned_to: hcd-coder.cedar-hillside.kiwiai-dev
-agent_instance: hcd-coder.cedar-hillside.kiwiai-dev
-context_bundle: hcd-coder.cedar-hillside.kiwiai-dev
+assigned_to: hcd-coder.comet-hillside.kiwiai-dev
+agent_instance: hcd-coder.comet-hillside.kiwiai-dev
+context_bundle: hcd-coder.comet-hillside.kiwiai-dev
 task_mode: code
 task_class: simple
 priority: high
-created_by: advisor.cedar-hillside.kiwiai-dev
+created_by: advisor.comet-hillside.kiwiai-dev
 needs_owner: false
 output_target: tests/(夹具)
 artifact_policy: formal_write
 audit: required
-audit_by: hcd-auditor.cedar-hillside.kiwiai-dev
+audit_by: hcd-auditor.comet-hillside.kiwiai-dev
 claim_policy: assigned_agent_only
 model_tier: default
 task_type: one_shot
@@ -108,7 +108,7 @@ report_mode: separate_doc
 
 ## 目标
 
-draft validate + publish --dry-run 全绿, 契约节信封 = pol_cedar_coder_1。
+draft validate + publish --dry-run 全绿, 契约节信封 = pol_comet_coder_1。
 """
 
 
@@ -118,7 +118,7 @@ def _synthetic_entry(name: str, cls: str, *, token_ref: str | None = None,
     entry = {
         "agent_instance": f"{name}.fx.kiwiai-dev",
         "fingerprint": f"sha256:fx{abs(hash(name)) % 10**10:010d}",
-        "projects": ["cedar-hillside-fx"],
+        "projects": ["comet-hillside-fx"],
         "role": role or name,
         "role_class": cls,
         "scopes": [],
@@ -131,15 +131,15 @@ def _synthetic_entry(name: str, cls: str, *, token_ref: str | None = None,
 
 
 def make_gate_home(tmp_path: Path, *, registry_tokens: list[dict] | None) -> Path:
-    """cedar 形门拓扑夹具(AIPOS-F32B): home_root 两工作区。
+    """comet 形门拓扑夹具(AIPOS-F32B): home_root 两工作区。
 
     - home/lybra-fx: 门凭据库(hcd-* 实际登记处, 真拓扑同构)
-    - home/cedar-fx: 发卡工作区——信封/草稿在此; 自身 connection.json 只有
+    - home/comet-fx: 发卡工作区——信封/草稿在此; 自身 connection.json 只有
       已过期运输凭证, project.json 无 custom_roles(顾问实测真项目同构)。
     registry_tokens=None → 注册表无自定义角色(负对照拓扑)。
     """
     home = tmp_path / "gate-home"
-    ws = home / "cedar-hillside-fx"
+    ws = home / "comet-hillside-fx"
     reg_ws = home / "lybra-fx"
     for w in (ws, reg_ws):
         (w / "5_tasks" / "policies").mkdir(parents=True)
@@ -155,11 +155,11 @@ def make_gate_home(tmp_path: Path, *, registry_tokens: list[dict] | None) -> Pat
             "registered_by": "kiwi",
         }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    (ws / "5_tasks" / "policies" / "pol_cedar_coder_1.md").write_text(POLICY_CODER, encoding="utf-8")
-    (ws / "5_tasks" / "policies" / "pol_cedar_audit_1.md").write_text(POLICY_AUDIT, encoding="utf-8")
+    (ws / "5_tasks" / "policies" / "pol_comet_coder_1.md").write_text(POLICY_CODER, encoding="utf-8")
+    (ws / "5_tasks" / "policies" / "pol_comet_audit_1.md").write_text(POLICY_AUDIT, encoding="utf-8")
     (ws / "5_tasks" / "drafts" / "hcd-f32b-fx-1.md").write_text(DRAFT_CUSTOM_ROLE, encoding="utf-8")
 
-    # cedar 工作区自身凭据文件: 只有已过期运输凭证 + mcp 骨架(无自定义角色)
+    # comet 工作区自身凭据文件: 只有已过期运输凭证 + mcp 骨架(无自定义角色)
     (ws / ".lybra" / "connection.json").write_text(json.dumps({
         "config_version": 1,
         "mcp": {"rpc_url": "http://127.0.0.1:7999/mcp"},
@@ -200,7 +200,7 @@ def _bin_lybra(*args: str, cwd: Path) -> dict:
         )
 
 
-# ── 验收①: cedar 形门拓扑, 自定义角色卡经 bin 全链(dry-run 只读) ────────────
+# ── 验收①: comet 形门拓扑, 自定义角色卡经 bin 全链(dry-run 只读) ────────────
 
 
 class TestAcceptance1GateRegistryChainViaBin:
@@ -219,8 +219,8 @@ class TestAcceptance1GateRegistryChainViaBin:
         assert result.get("blocking_reasons") == []
         assert result.get("would_write") is True
         rendered = str(result.get("rendered_markdown") or "")
-        assert "pol_cedar_coder_1" in rendered
-        assert rendered.count("pol_cedar_coder_1") >= 2  # claim 与 return 双点
+        assert "pol_comet_coder_1" in rendered
+        assert rendered.count("pol_comet_coder_1") >= 2  # claim 与 return 双点
         assert "cannot resolve policy envelope" not in rendered
         assert not any(
             "cannot resolve policy envelope" in str(b)
@@ -234,8 +234,8 @@ class TestAcceptance1GateRegistryChainViaBin:
         from tools.aipos_cli.autonomy_policy import select_envelope
 
         ws = make_gate_home(tmp_path, registry_tokens=None)
-        assert select_envelope(ws, identities=[("hcd-auditor.cedar-hillside.kiwiai-dev",) * 2 + (None,)])[0]["policy_id"] == "pol_cedar_audit_1"
-        assert select_envelope(ws, identities=[("hcd-coder.cedar-hillside.kiwiai-dev",) * 2 + (None,)])[0]["policy_id"] == "pol_cedar_coder_1"
+        assert select_envelope(ws, identities=[("hcd-auditor.comet-hillside.kiwiai-dev",) * 2 + (None,)])[0]["policy_id"] == "pol_comet_audit_1"
+        assert select_envelope(ws, identities=[("hcd-coder.comet-hillside.kiwiai-dev",) * 2 + (None,)])[0]["policy_id"] == "pol_comet_coder_1"
 
 
 class TestAcceptance1RegistryNotAnEnvelopeCriterion:
@@ -261,8 +261,8 @@ class TestAcceptance1RegistryNotAnEnvelopeCriterion:
             if isinstance(item, dict) and item.get("role") == "hcd-coder":
                 item["role_class"] = "auditor"
         reg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        ident = [("hcd-coder.cedar-hillside.kiwiai-dev", "hcd-coder.cedar-hillside.kiwiai-dev", None)]
-        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_cedar_coder_1"
+        ident = [("hcd-coder.comet-hillside.kiwiai-dev", "hcd-coder.comet-hillside.kiwiai-dev", None)]
+        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_comet_coder_1"
 
 
 # ── 验收④: 来源唯一(project.json 分支删除; 参数仅测试注入) ──────────────────
@@ -428,7 +428,7 @@ class TestRegisterRemoveWriteGateRegistry:
 
         ws_a = make_gate_home(tmp_path, registry_tokens=[])
         register_custom_role(ws_a, "hcd-coder", "executor", by="dec_fx_1")
-        ws_b = ws_a.parent / "cedar-hillside-fx"  # 同 home 下的兄弟工作区
+        ws_b = ws_a.parent / "comet-hillside-fx"  # 同 home 下的兄弟工作区
         assert resolve_role_to_class("hcd-coder", ws_b) == "executor"
         assert "hcd-coder" in load_custom_roles(ws_b)
 
@@ -465,11 +465,11 @@ class TestAcceptance2BuiltinZeroRegression:
 
         ws = make_gate_home(tmp_path, registry_tokens=None)
         (ws / "5_tasks" / "policies" / "pol_ghost.md").write_text(
-            POLICY_CODER.replace("pol_cedar_coder_1", "pol_ghost").replace("hcd-coder.cedar-hillside", "ghost-coder.cedar-hillside"),
+            POLICY_CODER.replace("pol_comet_coder_1", "pol_ghost").replace("hcd-coder.comet-hillside", "ghost-coder.comet-hillside"),
             encoding="utf-8")
-        ident = [("hcd-coder.cedar-hillside.kiwiai-dev", "hcd-coder.cedar-hillside.kiwiai-dev", None)]
-        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_cedar_coder_1"
-        ghost = [("ghost-coder.cedar-hillside.kiwiai-dev", "ghost-coder.cedar-hillside.kiwiai-dev", None)]
+        ident = [("hcd-coder.comet-hillside.kiwiai-dev", "hcd-coder.comet-hillside.kiwiai-dev", None)]
+        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_comet_coder_1"
+        ghost = [("ghost-coder.comet-hillside.kiwiai-dev", "ghost-coder.comet-hillside.kiwiai-dev", None)]
         assert select_envelope(ws, identities=ghost)[0]["policy_id"] == "pol_ghost"
 
     def test_resolve_builtin_self(self, tmp_path):

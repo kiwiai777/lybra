@@ -102,7 +102,7 @@ def _contracts_repo(base: Path) -> tuple[Path, str]:
 
 
 def _declare_repos(gov: Path, code_repo: Path, contracts: Path) -> None:
-    """project.json repos 清单(多仓项目形态, 与 cedar 同构): default = 产品仓, items 另含他仓 lapis-contracts。"""
+    """project.json repos 清单(多仓项目形态, 与 comet 同构): default = 产品仓, items 另含他仓 lapis-contracts。"""
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     pj["repos"] = {"default": "product", "items": {"product": str(code_repo), "lapis-contracts": str(contracts)}}
     _write(gov / "project.json", json.dumps(pj))
@@ -368,7 +368,7 @@ def test_item3_pi_card_not_fixed_ends_return_rejected(vrig, monkeypatch):
 
 
 # ===========================================================================
-# 件④ 回放 LAPIS-CLDEP1 形态(夹具自造: 他仓固定提交 git archive → run-1/contracts 只读, cedar 同构多仓 project.json)
+# 件④ 回放 LAPIS-CLDEP1 形态(夹具自造: 他仓固定提交 git archive → run-1/contracts 只读, comet 同构多仓 project.json)
 # ===========================================================================
 
 def test_item4_replay_cldep1_shape_input_copies_return_admitted(rig, tmp_path, monkeypatch):  # noqa: F811

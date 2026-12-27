@@ -245,7 +245,7 @@ def test_item1_governance_card_branch_keys_symmetric_hint(rig):
 
 def test_item1_code_card_missing_hint_unchanged_and_form_error_correctable(tmp_path, monkeypatch):
     task_id = "F204-CODE"
-    gov, code_repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "cedar", task_id)  # 人肉期 cedar 形临时根(自造样本)
+    gov, code_repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "comet", task_id)  # 人肉期 comet 形临时根(自造样本)
     strict_gate(gov)
     _write(ret, f78._fm({"model": "m"}, f"# RETURN — {task_id}\n\n## 一句话结论\n完成。\n"))
     d = nr.derive_next_step(task_id, gov)

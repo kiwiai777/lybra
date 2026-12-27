@@ -85,7 +85,7 @@ class TestAuditInstructions(unittest.TestCase):
         self.assertIn(zero_gate_report_sentence(f"{self.repo_root}/task_cards/AIPOS-200R/RETURN.md"), body)
 
     def test_r_card_carries_auditor_contract_section_when_manual_gate_mode(self):
-        """AIPOS-F80 件①回归: manual_gate_mode 项目(cedar 形)审计卡仍保留该节(同一判据)。"""
+        """AIPOS-F80 件①回归: manual_gate_mode 项目(comet 形)审计卡仍保留该节(同一判据)。"""
         (self.repo_root / "project.json").write_text('{"project": "lybra", "manual_gate_mode": true}', encoding="utf-8")
         result = build_derived_audit_task(
             source_task_id="AIPOS-200", source_metadata=_src_meta(),

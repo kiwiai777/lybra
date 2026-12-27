@@ -6,7 +6,7 @@
 件② 查询口 `lybra project validation-root helper --id <声明> --run-id <run> [--sha256]`(项目脚本运行时取值, 禁写死); 开工稿 / 章程新句。
 件③ 旧 run(无 helper_sha256)= 按当前部署版并标注(stderr / list / 开工稿)。快照被改 / 缺失 = VR_HELPER_SNAPSHOT_INVALID(不下发)。
 
-靶场 = F190 cedar 形靶场(同一 rig: 临时治理根 + 临时治理仓 / 远端裸仓 + 模拟远端主机 sim-mac = 临时目录); 「部署升级」= 本进程把产品
+靶场 = F190 comet 形靶场(同一 rig: 临时治理根 + 临时治理仓 / 远端裸仓 + 模拟远端主机 sim-mac = 临时目录); 「部署升级」= 本进程把产品
 helper 原文换成带 HELPER_V2 标记的新版(monkeypatch validation_root.helper_source, 真实 helper 文件不动); 目标主机侧 = 产品铸的管道命令
 左半段经进程内 CLI 取 helper、右半段 `python3 - <子命令>` 子进程运行(与开工稿同一运行方式)。禁真门 / 真治理根 / 真工位 / 真 pi / 真 Mac / 真项目。
 验收原文经 _show 打到 stdout(RETURN 证据)。
@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
-from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 cedar 形 rig)
+from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 comet 形 rig)
     ADVISOR, AUD, CARD, EXEC, HELPER, _cli, _declare_both, _fp, _run_start, _show, _vr, rig,
 )
 

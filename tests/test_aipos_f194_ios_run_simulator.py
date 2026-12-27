@@ -1,14 +1,14 @@
 """AIPOS-F194 — iOS 界面测试隔离改为「本次运行专用模拟器」(Owner 10-20 定; 实撞)。
 
 靶场(禁真门 / 真治理根 / 真工位 / 真 pi / 真 Mac; 治理根所在机无 xcrun):
-  - 治理根侧 = F190 cedar 形靶场(同一 rig: 临时治理根 + Codex 子 agent 执行者在他机 sim-mac + 本机审计工位);
+  - 治理根侧 = F190 comet 形靶场(同一 rig: 临时治理根 + Codex 子 agent 执行者在他机 sim-mac + 本机审计工位);
   - 目标主机侧 = 临时目录模拟 Mac 用户主目录(HOME 指向它, Devices = $HOME/Library/Developer/CoreSimulator/Devices),
     `xcrun` 桩 = 可执行脚本(PATH 前置)模拟 `simctl create`(建 UDID 目录 + device.plist + device_set.plist, stdout 打 UDID)与
     `simctl delete <UDID>`; 桩模式: extra(建台时多出他台)/ wrong(删错他台)/ noop(未删除); `getconf` 桩给 Darwin 用户临时目录。
   - helper 原文件起子进程(与目标主机同一份)。
 
 验收原文全部经 _show 打到 stdout(RETURN 证据): ①sim-create / verify / delete 正例与「多出他台 / 删错他台 / 未删除」拒;
-②开工稿 iOS 动作模板(cedar 形); ③write-boundary 本 run UDID 允许、他 run / 审计复用执行 UDID 拒; ④系统临时目录副作用快照;
+②开工稿 iOS 动作模板(comet 形); ③write-boundary 本 run UDID 允许、他 run / 审计复用执行 UDID 拒; ④系统临时目录副作用快照;
 ⑤roles.schema 撤下 --set 方案(单源断言); run-finish / sim-bind 证据核对与拒。
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 cedar 形 rig)
+from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 comet 形 rig)
     ADVISOR, AUD, AUDIT_CARD, CARD, EXEC, HELPER, HOST, _cli, _declare_both, _fp, _run_start, _show, _vr, _wb, rig,
 )
 
@@ -425,7 +425,7 @@ def test_item4_sys_side_effect_snapshot(rig):
 
 
 # ===========================================================================
-# 验收② 开工稿 / 章程同源: iOS 动作模板(cedar 形)
+# 验收② 开工稿 / 章程同源: iOS 动作模板(comet 形)
 # ===========================================================================
 
 def test_item2_kickoff_and_charter_ios_template(rig):
@@ -442,7 +442,7 @@ def test_item2_kickoff_and_charter_ios_template(rig):
     assert _vr(gov, "sim-bind", "--id", EXEC_DECL, "--run-id", "run-1", "--udid", udid, "--actor", ADVISOR, "--confirm")[0] == 0
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     section = brief[brief.index("  iOS 本 run 专用模拟器"):brief.index("  收口: ")]
-    _show(f"---- 验收② kickoff iOS 动作模板(cedar 形, run-1 已绑定 {udid})exit {rc} ----\n{section}")
+    _show(f"---- 验收② kickoff iOS 动作模板(comet 形, run-1 已绑定 {udid})exit {rc} ----\n{section}")
     assert rc == 0, err
     helper = f"python3 {run_dir}/.lybra-vr/validation_root_helper.py"
     common = f"--run-dir {run_dir} --expect-fingerprint {_fp()}"

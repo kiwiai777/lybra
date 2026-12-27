@@ -390,7 +390,7 @@ def test_item1_config_card_advisor_review_and_code_card_subagent(vrig, monkeypat
 # ===========================================================================
 
 HAND = ("# 角色：hcd-coder — 向阳坡项目执行工位（文件制冷启动）\n\n"
-        "<!-- 手工维护：本章程属 cedar-hillside 项目，禁止 Lybra 分发器按角色类别覆盖（2026-09-08 工位维护侧修复） -->\n\n手写章程正文。\n")
+        "<!-- 手工维护：本章程属 comet-hillside 项目，禁止 Lybra 分发器按角色类别覆盖（2026-09-08 工位维护侧修复） -->\n\n手写章程正文。\n")
 
 
 def test_item2_hand_maintained_charter_refused_then_adopted_with_backup(vrig, monkeypatch, tmp_path):
@@ -438,14 +438,14 @@ def test_item2_hand_maintained_charter_refused_then_adopted_with_backup(vrig, mo
 
 
 # ===========================================================================
-# 件②⑤: cedar 形接入预演(临时 cedar 形治理根; 禁写真实项目)— set-execution 预演 + pi 工位接入步骤
+# 件②⑤: comet 形接入预演(临时 comet 形治理根; 禁写真实项目)— set-execution 预演 + pi 工位接入步骤
 # ===========================================================================
 
-def test_item2_cedar_shape_set_execution_dry_run(tmp_path, monkeypatch):
+def test_item2_comet_shape_set_execution_dry_run(tmp_path, monkeypatch):
     from tools.aipos_cli.enrollment import _append_enrollment_trail, subagent_land_detail
 
-    project = "cedar-demo"
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project=project)
+    project = "comet-demo"
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="comet", project=project)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -459,11 +459,11 @@ def test_item2_cedar_shape_set_execution_dry_run(tmp_path, monkeypatch):
             "--pi-allowed-task-mode", "docs", "--dry-run"]
     before = (gov / "project.json").read_text(encoding="utf-8")
     rc, out, err = _cli(*base)
-    _show(f"---- 件⑤ cedar 形 set-execution 预演(hcd-coder 未按产品接入)exit {rc} ----\n{out}{err}")
+    _show(f"---- 件⑤ comet 形 set-execution 预演(hcd-coder 未按产品接入)exit {rc} ----\n{out}{err}")
     assert rc == 1 and "EXECUTION_INSTANCE_NOT_ENROLLED" in (out + err) and coder in (out + err)
     _append_enrollment_trail(gov, action="land", code_id="e3", role="executor", instance=coder, by="(agent-enroll)",
                              reason=f"host={socket.gethostname()} workstation={home / 'kiwiai-pi' / 'hcd-coder'} files=['connection.json']")
     rc, out, err = _cli(*base)
-    _show(f"---- 件⑤ cedar 形 set-execution 预演(接入后)exit {rc} ----\n{out}{err}")
+    _show(f"---- 件⑤ comet 形 set-execution 预演(接入后)exit {rc} ----\n{out}{err}")
     assert rc == 0 and '"validation"' in out and coder in out
     assert (gov / "project.json").read_text(encoding="utf-8") == before, "预演零写入"

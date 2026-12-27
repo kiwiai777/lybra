@@ -33,7 +33,7 @@ class TestEnvelopeErrorInfoInitialization:
             "actor": "hcd-coder.custom.test",
             "agent_instance": "hcd-coder.custom.test",
             "autonomy_mode": "Supervised",  # 关键:走Supervised路径
-            "owner_policy_ref": "pol_cedar_coder_1",
+            "owner_policy_ref": "pol_comet_coder_1",
         }
         
         # Mock必要的依赖函数(隔离单元测试)

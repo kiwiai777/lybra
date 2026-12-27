@@ -470,21 +470,21 @@ def test_item4_helper_tree_hash_matches_git(tmp_path):
 
 
 # ===========================================================================
-# 件①②: cedar 形(code_repo = 治理根且非 git 仓, 落点 5_tasks/records/returns)只写治理根卡: 开工 / 入口不再撞 LANE_REPO_UNDECLARED
+# 件①②: comet 形(code_repo = 治理根且非 git 仓, 落点 5_tasks/records/returns)只写治理根卡: 开工 / 入口不再撞 LANE_REPO_UNDECLARED
 # ===========================================================================
 
-def test_item1_item2_cedar_shape_governance_card_kickoff_and_ingest(tmp_path, monkeypatch):
+def test_item1_item2_comet_shape_governance_card_kickoff_and_ingest(tmp_path, monkeypatch):
     from tools.aipos_cli.artifact_ingest import validate_task_artifact
 
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project="cedar-demo")
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="comet", project="comet-demo")
     data = json.loads((gov / "project.json").read_text(encoding="utf-8"))
-    data["code_repo"] = str(gov)  # cedar 现状形: code_repo 指治理根自身(非 git 仓)
+    data["code_repo"] = str(gov)  # comet 现状形: code_repo 指治理根自身(非 git 仓)
     _write(gov / "project.json", json.dumps(data))
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     card = "HBX-D1"
-    f78._card(gov, card, "pending", task_mode="docs", extra={"project": "cedar-demo", "harness": "pi", "audit": "required",
+    f78._card(gov, card, "pending", task_mode="docs", extra={"project": "comet-demo", "harness": "pi", "audit": "required",
                                                              "output_target": "docs/p1/", "lane": {"repo": "governance_root",
                                                                                                     "paths": ["docs/p1/"]}})
     _claim(gov, card)
@@ -492,7 +492,7 @@ def test_item1_item2_cedar_shape_governance_card_kickoff_and_ingest(tmp_path, mo
     view = nr.card_workstation_view(gov, card, nr._read_frontmatter(path))
     picked = nr.select_next_card([{**view, "task_id": card, "queue_state": "claimed", "kickoff_refusal": None, "card_path": str(path)}])
     kickoff = (picked["next_card"] or {}).get("kickoff")
-    _show(f"---- 件① cedar 形只写治理根卡 my-tasks next_card.kickoff ----\n{kickoff}\n  excluded={picked['next_card_excluded']}")
+    _show(f"---- 件① comet 形只写治理根卡 my-tasks next_card.kickoff ----\n{kickoff}\n  excluded={picked['next_card_excluded']}")
     slot = gov / "5_tasks" / "records" / "returns" / card
     assert kickoff and f"产物落点: 只写治理根——产物写本卡报告落点目录 {slot}/" in kickoff
     assert f"5_tasks/records/returns/{card}/artifacts/" in kickoff
@@ -500,5 +500,5 @@ def test_item1_item2_cedar_shape_governance_card_kickoff_and_ingest(tmp_path, mo
     (slot / "RETURN.md").write_text(f"---\noutputs:\n- 5_tasks/records/returns/{card}/artifacts/vendor-readiness-summary.md\n---\n"
                                     "# RETURN\n\n## 一句话结论\n资料包完成。\n", encoding="utf-8")
     got = validate_task_artifact(card, gov)
-    _show(f"[件② cedar 形入口] category={got['category']} manifest={json.dumps(got.get('outputs_manifest'), ensure_ascii=False)}")
+    _show(f"[件② comet 形入口] category={got['category']} manifest={json.dumps(got.get('outputs_manifest'), ensure_ascii=False)}")
     assert got["ok"] and got["category"] == "OK"

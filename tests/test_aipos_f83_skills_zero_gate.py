@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from test_aipos_f82_workstation_intake import (  # noqa: E402  (F82 靶场件复用, 禁第二套假门)
     AUDITOR,
-    CEDAR_EXEC,
+    COMET_EXEC,
     EXEC,
     RepoGate,
     _make_gov,
@@ -168,15 +168,15 @@ def rig(tmp_path, monkeypatch):
     for var in ("LYBRA_TOKEN", "LYBRA_HARNESS_ROOT", "LYBRA_CONNECTION_JSON", "AIPOS_WORKSPACE_ROOT", "LYBRA_GATE_URL"):
         monkeypatch.delenv(var, raising=False)
     gov = _make_gov(tmp_path / "gov-lybra", "lybra")
-    gov_c = _make_gov(tmp_path / "gov-cedar", "cedar-hillside")
+    gov_c = _make_gov(tmp_path / "gov-comet", "comet-hillside")
     _write(gov / ".lybra" / "connection.json", json.dumps({"config_version": 1, "tokens": [
-        {"role": "hcd-coder", "role_class": "executor", "agent_instance": CEDAR_EXEC, "projects": ["cedar-hillside"],
+        {"role": "hcd-coder", "role_class": "executor", "agent_instance": COMET_EXEC, "projects": ["comet-hillside"],
          "token": _secret("hcd-coder"), "token_ref": "svc-hcd-coder", "scopes": []},
     ]}))
     parent = tmp_path / "kiwiai-pi"
     ws_e = _station(parent, "lybra-executor", role="executor", instance=EXEC, gov=gov, project="lybra")
     ws_a = _station(parent, "lybra-auditor", role="auditor", instance=AUDITOR, gov=gov, project="lybra")
-    ws_h = _station(parent, "hcd-coder", role="hcd-coder", instance=CEDAR_EXEC, gov=gov, project="cedar-hillside", role_class="executor")
+    ws_h = _station(parent, "hcd-coder", role="hcd-coder", instance=COMET_EXEC, gov=gov, project="comet-hillside", role_class="executor")
     RepoGate.roles = {_secret("executor"): ("executor", None), _secret("auditor"): ("auditor", None),
                       _secret("hcd-coder"): ("hcd-coder", "executor")}
     monkeypatch.setattr(confirm_client, "GateClient", RepoGate)
@@ -274,7 +274,7 @@ def test_item3_declared_missing_kept_foreign_untouched_extension_reclaimed(rig):
 
 
 def test_item3_non_project_workstation_skipped_untouched(rig):
-    """非本项目工位(cedar 形 hcd-coder)照 F66B 跳过: 其悬空 finalize-slice 链不碰; 本项目工位同轮回收。"""
+    """非本项目工位(comet 形 hcd-coder)照 F66B 跳过: 其悬空 finalize-slice 链不碰; 本项目工位同轮回收。"""
     from tools.aipos_cli import distribution_sync as ds
 
     parent, gov = rig["parent"], rig["gov"]

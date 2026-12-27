@@ -36,7 +36,7 @@ import test_aipos_f224_project_authorization as f224  # noqa: E402
 from test_aipos_f78_engine_agnostic import _fm, _write  # noqa: E402
 from test_aipos_f90_loop_one_stage import rig  # noqa: E402,F401  — pytest 夹具
 from test_aipos_f131_loop_run_status import _cli  # noqa: E402
-from test_aipos_f134_multi_advisor_lane_envelope import ADV_MAIN, ADV_OTA, two  # noqa: E402,F401  — pytest 夹具
+from test_aipos_f134_multi_advisor_lane_envelope import ADV_MAIN, ADV_OAK, two  # noqa: E402,F401  — pytest 夹具
 from test_aipos_f224_project_authorization import AUTH, HOST, owner  # noqa: E402,F401  — pytest 夹具
 from tools.aipos_cli import autonomy_policy as ap  # noqa: E402
 from tools.aipos_cli.clock import iso_z, utc_now  # noqa: E402
@@ -49,7 +49,7 @@ def _sign_continuous(o, *extra: str, confirm: bool = True) -> tuple[int, str]:
     return f224._auth_cli(
         o,
         "sign",
-        "--grant-lane", f"ota:code,validation:{ADV_OTA}",
+        "--grant-lane", f"oak:code,validation:{ADV_OAK}",
         "--grant-lane", f"lapis:code,validation:{ADV_MAIN}",
         "--host", HOST,
         *extra,
@@ -98,11 +98,11 @@ def test_a_sign_default_observe_continuous_never_blocks_on_quota_or_expiry(owner
 
     # 连续放行 6 张同范围业务卡（跨双车道/双驱动方，含遥远未来时刻），永不因 quota 或 expiry 阻断
     batch = [
-        ("PROBE-CONT-1", "ota", ADV_OTA, None),
-        ("PROBE-CONT-2", "ota", ADV_OTA, None),
+        ("PROBE-CONT-1", "oak", ADV_OAK, None),
+        ("PROBE-CONT-2", "oak", ADV_OAK, None),
         ("PROBE-CONT-3", "lapis", ADV_MAIN, None),
         ("PROBE-CONT-4", "lapis", ADV_MAIN, None),
-        ("PROBE-CONT-5", "ota", ADV_OTA, far_future),
+        ("PROBE-CONT-5", "oak", ADV_OAK, far_future),
         ("PROBE-CONT-6", "lapis", ADV_MAIN, far_future),
     ]
     for card, repo, actor, ts in batch:
@@ -128,8 +128,8 @@ def test_b_observe_soft_threshold_allows_all_cards_and_emits_non_blocking_notice
 
     for idx in range(1, 5):
         card = f"PROBE-SOFT-{idx}"
-        f224._card(o.gov, card, "ota")
-        res, text = f224._loop(o, card, ADV_OTA)
+        f224._card(o.gov, card, "oak")
+        res, text = f224._loop(o, card, ADV_OAK)
         assert "run claim @" in text and f"envelope={AUTH}" in text, f"第 {idx} 张不应被软阈值阻断: {text}"
         if idx >= 3:
             # 达到软阈值 2 后，后续 loop 启动行应包含非阻断观测告知
@@ -198,40 +198,40 @@ def test_c_observe_mode_preserves_all_real_risk_boundaries_fail_closed(owner):
 
     # 1) 未授权车道
     f224._card(o.gov, "PROBE-OB-LANE", "gamma")
-    _expect_refused(o, "PROBE-OB-LANE", ADV_OTA, label="新车道", error_code="ENVELOPE_SELECTOR_LANE_REPO_MISMATCH")
+    _expect_refused(o, "PROBE-OB-LANE", ADV_OAK, label="新车道", error_code="ENVELOPE_SELECTOR_LANE_REPO_MISMATCH")
 
     # 2) 未授权 task_mode
-    f224._card(o.gov, "PROBE-OB-MODE", "ota", task_mode="docs", harness="pi")
-    _expect_refused(o, "PROBE-OB-MODE", ADV_OTA, label="新任务类型", error_code="ENVELOPE_SELECTOR_TASK_MODE_MISMATCH")
+    f224._card(o.gov, "PROBE-OB-MODE", "oak", task_mode="docs", harness="pi")
+    _expect_refused(o, "PROBE-OB-MODE", ADV_OAK, label="新任务类型", error_code="ENVELOPE_SELECTOR_TASK_MODE_MISMATCH")
 
     # 3) 未授权驱动方
     f224._card(o.gov, "PROBE-OB-DRV", "lapis")
-    _expect_refused(o, "PROBE-OB-DRV", ADV_OTA, label="驱动方不在本车道授权内", error_code="ENVELOPE_AGENT_NOT_COVERED")
+    _expect_refused(o, "PROBE-OB-DRV", ADV_OAK, label="驱动方不在本车道授权内", error_code="ENVELOPE_AGENT_NOT_COVERED")
 
     # 4) 未授权主机
-    f224._card(o.gov, "PROBE-OB-HOST", "ota", assigned_to="exec.lybra.otherhost", agent_instance="exec.lybra.otherhost")
-    _expect_refused(o, "PROBE-OB-HOST", ADV_OTA, label="授权外主机", error_code="ENVELOPE_HOST_NOT_AUTHORIZED")
+    f224._card(o.gov, "PROBE-OB-HOST", "oak", assigned_to="exec.lybra.otherhost", agent_instance="exec.lybra.otherhost")
+    _expect_refused(o, "PROBE-OB-HOST", ADV_OAK, label="授权外主机", error_code="ENVELOPE_HOST_NOT_AUTHORIZED")
 
     # 5) 触碰未放开禁区: production / real_hardware / real_device
     for suffix, zone in (("PROD", "production"), ("HW", "real_hardware"), ("DEV", "real_device")):
         cid = f"PROBE-OB-ZONE-{suffix}"
-        f224._card(o.gov, cid, "ota", authorization_zones=[zone])
-        _expect_refused(o, cid, ADV_OTA, label="禁区", error_code="ENVELOPE_ZONE_FORBIDDEN")
+        f224._card(o.gov, cid, "oak", authorization_zones=[zone])
+        _expect_refused(o, cid, ADV_OAK, label="禁区", error_code="ENVELOPE_ZONE_FORBIDDEN")
 
     # 6) 显式 expires_at 过期硬拒
-    f224._card(o.gov, "PROBE-OB-EXP", "ota")
-    _expect_refused(o, "PROBE-OB-EXP", ADV_OTA, label="到期", error_code="ENVELOPE_EXPIRED", now=soon + timedelta(seconds=60))
+    f224._card(o.gov, "PROBE-OB-EXP", "oak")
+    _expect_refused(o, "PROBE-OB-EXP", ADV_OAK, label="到期", error_code="ENVELOPE_EXPIRED", now=soon + timedelta(seconds=60))
 
     # 7) 未过期时同范围卡正常通过, 执行 grant revoke 后立即硬拒
-    f224._card(o.gov, "PROBE-OB-OK", "ota")
-    res_ok, text_ok = f224._loop(o, "PROBE-OB-OK", ADV_OTA)
+    f224._card(o.gov, "PROBE-OB-OK", "oak")
+    res_ok, text_ok = f224._loop(o, "PROBE-OB-OK", ADV_OAK)
     assert "run claim @" in text_ok, text_ok
 
     rc_rev, out_rev = f224._auth_cli(o, "revoke", "--reason", "owner emergency stop", confirm=True)
     assert rc_rev == 0 and f"wrote 5_tasks/authorizations/{AUTH}/r0002.md" in out_rev, out_rev
 
-    f224._card(o.gov, "PROBE-OB-AFTER-REVOKE", "ota")
-    _expect_refused(o, "PROBE-OB-AFTER-REVOKE", ADV_OTA, label="授权已撤销", error_code="ENVELOPE_STATUS_NOT_ACTIVE")
+    f224._card(o.gov, "PROBE-OB-AFTER-REVOKE", "oak")
+    _expect_refused(o, "PROBE-OB-AFTER-REVOKE", ADV_OAK, label="授权已撤销", error_code="ENVELOPE_STATUS_NOT_ACTIVE")
 
 
 # ===========================================================================
@@ -263,11 +263,11 @@ def test_d_hard_budget_and_legacy_max_tasks_enforce_hard_cap_and_reject_conflict
     assert auth["quota_mode"] == "hard_cap" and auth["max_tasks"] == 2
 
     for card in ("PROBE-HB-1", "PROBE-HB-2", "PROBE-HB-3"):
-        f224._card(o.gov, card, "ota")
+        f224._card(o.gov, card, "oak")
     for card in ("PROBE-HB-1", "PROBE-HB-2"):
-        res, text = f224._loop(o, card, ADV_OTA)
+        res, text = f224._loop(o, card, ADV_OAK)
         assert "run claim @" in text, text
-    _expect_refused(o, "PROBE-HB-3", ADV_OTA, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
+    _expect_refused(o, "PROBE-HB-3", ADV_OAK, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
 
     # 旧式 --max-tasks N --expires-at ... (不传 --quota-mode) 缺省推导 hard_cap
     rc_leg, out_leg = _sign_continuous(o, "--max-tasks", "3", "--expires-at", "2999-01-01T00:00:00Z", confirm=True)
@@ -290,7 +290,7 @@ def test_e_grant_upgrade_continuous_preserves_scope_verbatim_and_unblocks_hard_c
     rc, out = f224._auth_cli(
         o,
         "sign",
-        "--grant-lane", f"ota:code,validation:{ADV_OTA}",
+        "--grant-lane", f"oak:code,validation:{ADV_OAK}",
         "--grant-lane", f"lapis:code:{ADV_MAIN}",
         "--host", HOST,
         "--host", "extra-host",
@@ -306,11 +306,11 @@ def test_e_grant_upgrade_continuous_preserves_scope_verbatim_and_unblocks_hard_c
 
     # 用满 2/2 额度，第 3 张被 hard_cap 硬拒
     for card in ("PROBE-UP-1", "PROBE-UP-2", "PROBE-UP-3", "PROBE-UP-4"):
-        f224._card(o.gov, card, "ota")
+        f224._card(o.gov, card, "oak")
     for card in ("PROBE-UP-1", "PROBE-UP-2"):
-        res, text = f224._loop(o, card, ADV_OTA)
+        res, text = f224._loop(o, card, ADV_OAK)
         assert "run claim @" in text, text
-    _expect_refused(o, "PROBE-UP-3", ADV_OTA, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
+    _expect_refused(o, "PROBE-UP-3", ADV_OAK, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
 
     # grant upgrade --continuous 预演（缺省 & --dry-run）零写入
     rc_pre, out_pre = f224._auth_cli(o, "upgrade", "--continuous", "--dry-run", confirm=False)
@@ -333,12 +333,12 @@ def test_e_grant_upgrade_continuous_preserves_scope_verbatim_and_unblocks_hard_c
 
     # 升级后，之前被旧额度拦截的第 3/4 张立即放行
     for card in ("PROBE-UP-3", "PROBE-UP-4"):
-        res, text = f224._loop(o, card, ADV_OTA)
+        res, text = f224._loop(o, card, ADV_OAK)
         assert "run claim @" in text and f"envelope={AUTH}" in text, text
 
     # 未开放的禁区（production）仍硬拒
-    f224._card(o.gov, "PROBE-UP-PROD", "ota", authorization_zones=["production"])
-    _expect_refused(o, "PROBE-UP-PROD", ADV_OTA, label="禁区", error_code="ENVELOPE_ZONE_FORBIDDEN")
+    f224._card(o.gov, "PROBE-UP-PROD", "oak", authorization_zones=["production"])
+    _expect_refused(o, "PROBE-UP-PROD", ADV_OAK, label="禁区", error_code="ENVELOPE_ZONE_FORBIDDEN")
 
     # 通过 extend --quota-mode hard_cap --max-tasks 5 --expires-at ... 可随时回退为硬预算模式
     rc_back, out_back = f224._auth_cli(
@@ -396,7 +396,7 @@ def test_f_legacy_revision_without_quota_mode_defaults_to_hard_cap(owner):
             "active_from": "2026-10-24T00:00:00Z",
             "expires_at": "2999-01-01T00:00:00Z",
             "max_tasks": 2,
-            "lanes": [{"repo": "ota", "task_modes": ["code"], "drivers": [ADV_OTA]}],
+            "lanes": [{"repo": "oak", "task_modes": ["code"], "drivers": [ADV_OAK]}],
             "hosts": [HOST],
             "launch_harnesses": [],
             "zones_open": [],
@@ -413,11 +413,11 @@ def test_f_legacy_revision_without_quota_mode_defaults_to_hard_cap(owner):
     assert loaded is not None and loaded["quota_mode"] == "hard_cap" and loaded["max_tasks"] == 2
 
     for card in ("PROBE-LEG-1", "PROBE-LEG-2", "PROBE-LEG-3"):
-        f224._card(o.gov, card, "ota")
+        f224._card(o.gov, card, "oak")
     for card in ("PROBE-LEG-1", "PROBE-LEG-2"):
-        res, text = f224._loop(o, card, ADV_OTA)
+        res, text = f224._loop(o, card, ADV_OAK)
         assert "run claim @" in text, text
-    _expect_refused(o, "PROBE-LEG-3", ADV_OTA, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
+    _expect_refused(o, "PROBE-LEG-3", ADV_OAK, label="总额用尽", error_code="ENVELOPE_QUOTA_EXHAUSTED")
 
     # 非法 quota_mode 值: fail-closed 不授权
     bad_meta = {
@@ -434,7 +434,7 @@ def test_f_legacy_revision_without_quota_mode_defaults_to_hard_cap(owner):
         "expires_at": "",
         "quota_mode": "unlimited_bogus",
         "max_tasks": 0,
-        "lanes": [{"repo": "ota", "task_modes": ["code"], "drivers": [ADV_OTA]}],
+        "lanes": [{"repo": "oak", "task_modes": ["code"], "drivers": [ADV_OAK]}],
         "hosts": [HOST],
         "launch_harnesses": [],
         "zones_open": [],

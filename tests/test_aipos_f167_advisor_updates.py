@@ -33,8 +33,8 @@ from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
 PROJECT = "f167probe"
 ADV_A = f"advisor.{PROJECT}.hosta"
-OTA_ROLE = "advisor-ota"
-ADV_B = f"{OTA_ROLE}.{PROJECT}.hostb"
+OAK_ROLE = "advisor-oak"
+ADV_B = f"{OAK_ROLE}.{PROJECT}.hostb"
 NOTICE = {"audience": ["advisor"], "summary": "靶场须知: 新增 lybra probe-cmd, 顾问开局先跑它",
           "actions": ["开局跑 lybra probe-cmd --workspace-root <治理根>", "读完继续推进"]}
 
@@ -99,9 +99,9 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     session = tmp_path / "session"
     session.mkdir()
     (gov / "governance" / "decision_log").mkdir(parents=True, exist_ok=True)  # brief 读决策日志目录(脚手架未建)
-    register_custom_role(gov, OTA_ROLE, "advisor", by="owner", reason="F167 夹具: 第二个顾问角色")
+    register_custom_role(gov, OAK_ROLE, "advisor", by="owner", reason="F167 夹具: 第二个顾问角色")
     for inst, role, harness in ((ADV_A, "advisor", {"kind": "claude-code", "dir": str(session)}),
-                                (ADV_B, OTA_ROLE, {"kind": "codex", "dir": None, "host": "hostb"})):
+                                (ADV_B, OAK_ROLE, {"kind": "codex", "dir": None, "host": "hostb"})):
         write_role_file(gov / ".lybra", role, inst, None, harness=harness, slot_by_instance=True)
         _append_enrollment_trail(gov, action="land", code_id=f"enroll_f167_{role}", role=role, instance=inst, by="(agent-enroll)",
                                  reason=f"host={socket.gethostname()} workstation={gov} files=['connection.json', 'role']")

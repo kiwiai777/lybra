@@ -10,7 +10,7 @@
 靶场: 件①③ 出口 = AIPOS-F92 probe_range(临时 HOME / home 根 / 自起临时门, 向导原样走到第 4 步); 「他机经非登录 ssh」= 假 ssh(靶场 bin 下,
 只认声明的门机别名, 以 `env -i HOME=… PATH=/usr/bin:/bin` 执行引号内命令, 同非登录 ssh 不加载 ~/.local/bin); 件① 部署切换 = 临时部署目录
 (releases/<A>、releases/<B> 两份代码快照 + current 链接, 入口由 deploy_runtime.install_entry 写入临时 bin)。禁真门 / 真治理根 / 真工位 / 真 pi;
-不写真实项目治理根(改登记靶场 = AIPOS-F235 cedar 形临时治理根)。
+不写真实项目治理根(改登记靶场 = AIPOS-F235 comet 形临时治理根)。
 
 验收(卡面 ★验收): ① 最小环境照抄 sync --dry-run 的章程与技能拉取出口均落盘且与本机渲染一致, codex 出口同样可执行(对照: 裸 lybra = 127);
 ② 稳定路径在一次部署切换(current 指向新版本)后仍有效; ④ 未声明主机时出口行含声明命令原文。
@@ -37,7 +37,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from test_aipos_f92_onboarding_walkthrough import Range, _write, probe_range  # noqa: E402,F401  — 靶场构件唯一来源
 from test_aipos_f136_advisor_follow_through import _run_guide_to_step5  # noqa: E402  — 向导走法唯一来源
-from test_aipos_f235_instance_redeclare import ADV_LAPIS, MAC, MAC_DIR, _redeclare, _rig  # noqa: E402  — cedar 形改登记靶场
+from test_aipos_f235_instance_redeclare import ADV_LAPIS, MAC, MAC_DIR, _redeclare, _rig  # noqa: E402  — comet 形改登记靶场
 from test_aipos_f243_claude_code_remote_advisor import _declared_skill_members, _tree  # noqa: E402  — 技能件期望唯一来源
 
 LOCAL = socket.gethostname()

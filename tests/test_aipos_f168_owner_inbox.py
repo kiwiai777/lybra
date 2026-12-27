@@ -1,7 +1,7 @@
 """AIPOS-F168 — Owner 待决收件箱: 跨项目汇总需 Owner 定的事项(件①), Owner 一处裁决(件②), loop 运行记录补写待决结构字段(件③);
 顾问 `loop status` / `next` 直接读到裁决继续推进; 看板「Owner 待决」页同一数据。
 
-靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; `lybra project new` 建两个项目 alpha / beta-x, 后者名带连字符 = cedar 形)。
+靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; `lybra project new` 建两个项目 alpha / beta-x, 后者名带连字符 = comet 形)。
 待决真相全部经产品既有写入口造: loop 运行记录 = loop_run_record.LoopRunRecorder(loop 自身的记录器)/ loop_driver.run_loop(无信封真跑);
 卡 = 队列卡文件; 信封 = autonomy_policy.build_autonomy_policy_markdown; 裁决记录 = 被测命令自己写。不读真实凭据、不碰真实治理根、不起门。
 
@@ -409,7 +409,7 @@ def test_declarations_and_single_implementations():
     # 裁决只经既有 owner_decision_record 门侧实现 + 既有队列出口 + 同一落账口; 不自写记录 / 不自起 git
     assert "record_owner_decision(" in src and "execute_dry_run(" in src and "land_after_write(" in src  # AIPOS-F213: 写后落账唯一薄壳
     assert "write_text(" not in src and "subprocess" not in src and "\"git\"" not in src
-    for literal in ("/home/", "2_projects", "cedar", "kiwiai"):
+    for literal in ("/home/", "2_projects", "comet", "kiwiai"):
         assert literal not in src.split('"""', 2)[2], f"产品代码写死 {literal!r}"
     from tools.aipos_cli import queue_mutation
 

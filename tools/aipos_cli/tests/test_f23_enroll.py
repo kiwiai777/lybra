@@ -285,13 +285,13 @@ class TestRoleFileMergeAndGuards(unittest.TestCase):
         from tools.aipos_cli.enroll_client import enroll
         with tempfile.TemporaryDirectory(prefix="f22d_planner_") as tmp:
             root = _make_gate_root(tmp)
-            result = issue_self_contained_code(root, role="planner", instance="plan.cedar", by="t")  # AIPOS-F134 件②: 治理席位类码必须带实例
+            result = issue_self_contained_code(root, role="planner", instance="plan.comet", by="t")  # AIPOS-F134 件②: 治理席位类码必须带实例
             sc = result["self_contained_code"]
             mock_exchange_result = {
                 "ok": True,
                 "token_entry": {
                     "role": "planner",
-                    "agent_instance": "plan.cedar",
+                    "agent_instance": "plan.comet",
                     "fingerprint": "fp_plan",
                     "scopes": ["planner"],
                     "token": "tok_plan",
@@ -308,13 +308,13 @@ class TestRoleFileMergeAndGuards(unittest.TestCase):
         from tools.aipos_cli.enroll_client import enroll
         with tempfile.TemporaryDirectory(prefix="f22d_advisor_") as tmp:
             root = _make_gate_root(tmp)
-            result = issue_self_contained_code(root, role="advisor", instance="adv.cedar", by="t")  # AIPOS-F134 件②
+            result = issue_self_contained_code(root, role="advisor", instance="adv.comet", by="t")  # AIPOS-F134 件②
             sc = result["self_contained_code"]
             mock_exchange_result = {
                 "ok": True,
                 "token_entry": {
                     "role": "advisor",
-                    "agent_instance": "adv.cedar",
+                    "agent_instance": "adv.comet",
                     "fingerprint": "fp_adv",
                     "scopes": ["advisor"],
                     "token": "tok_adv",

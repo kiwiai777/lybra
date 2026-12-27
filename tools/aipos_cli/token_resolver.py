@@ -263,7 +263,7 @@ def get_token_for_role_and_project(
     Args:
         connection_json: Path to .lybra/connection.json
         role: Role name (e.g., "owner", "executor", "planner"); may be None when agent_instance given
-        project: Project domain (e.g., "lybra", "cedar-hillside"). If None, project
+        project: Project domain (e.g., "lybra", "comet-hillside"). If None, project
                  domain filtering is skipped (back-compat for non-project-aware callers).
         agent_instance: AIPOS-F81 — agent instance id, matched before role (most specific)
         allow_retired: If True, include retired tokens in search (default False)
@@ -378,7 +378,7 @@ def detect_wrong_domain_tokens(
     """AIPOS-F59: Detect tokens with wrong project domain (reconcile).
 
     This helps identify cases like: a planner token with projects:["lybra"]
-    in a cedar-hillside workspace, which should be projects:["cedar-hillside"].
+    in a comet-hillside workspace, which should be projects:["comet-hillside"].
 
     Args:
         connection_json: Path to .lybra/connection.json
@@ -393,10 +393,10 @@ def detect_wrong_domain_tokens(
             {
                 "role": "planner",
                 "agent_instance": "advisor.lybra.<host>",
-                "projects": ["lybra"],  # Wrong! Should be ["cedar-hillside"]
+                "projects": ["lybra"],  # Wrong! Should be ["comet-hillside"]
                 "fingerprint": "sha256:3e44d7f190ce",
                 "retired": false,
-                "mismatch_reason": "Token projects ['lybra'] do not include expected 'cedar-hillside'"
+                "mismatch_reason": "Token projects ['lybra'] do not include expected 'comet-hillside'"
             }
         ]
     """

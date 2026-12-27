@@ -1503,7 +1503,7 @@ def repo_name_set(value: Any) -> list[str]:
     """AIPOS-F139: 仓集合的唯一序列化/解析(信封 task_selector_lane_repo 铸造/渲染/判定与 --lane 视图过滤共用, 禁第二路径)。
 
     值 → 去空、去重、保序的仓指称列表(仓名或绝对路径, 解析另走 resolve_card_repo / _match_repo_ref):
-    None / "" / [] = [](不限); 单个字符串 = 单元素集合(存量单值信封 `task_selector_lane_repo: ota` 按此读, 文件不改写);
+    None / "" / [] = [](不限); 单个字符串 = 单元素集合(存量单值信封 `task_selector_lane_repo: oak` 按此读, 文件不改写);
     字符串列表 = 集合本身(新铸信封 frontmatter 即落此列表)。CLI 写法 = 参数可重复(`--lane-repo a --lane-repo b`), 不按逗号拆分。
     其余类型(dict / 数字 / 列表含非字符串项)= ValueError(fail-closed, 不猜)。"""
     if value is None:

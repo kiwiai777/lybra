@@ -352,7 +352,7 @@ def test_declarations_and_single_implementation():
     # 游离判定复用 F171 唯一函数(card_links → card_link_status); 门记录读 next_resolver 唯一读取; 不写盘
     assert "card_links(" in body and "_read_task_records(" in body and "pointer_index(" in body
     assert "write_text(" not in body and "subprocess" not in body and "open(" not in body
-    for literal in ("/home/", "2_projects", "cedar", "kiwiai"):
+    for literal in ("/home/", "2_projects", "comet", "kiwiai"):
         assert literal not in body, f"产品代码写死 {literal!r}"
     # 收件箱 / 看板 / CLI 同读一个推导函数
     from tools.aipos_cli import aipos_cli, board_adapter

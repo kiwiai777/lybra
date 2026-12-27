@@ -301,7 +301,7 @@ def test_item3_bare_role_name_verdict_refused_full_instance_passes(gov: Path):
     assert bare["data"]["role_resolution"]["reject_code"] == "INSTANCE_NOT_CANONICAL"
     assert not list((gov / "5_tasks/records/audit_verdicts").rglob("*.md"))  # 零写入
     # 段数不合(存量两段式)同拒
-    for name in ("audit.test", "hcd-auditor.cedar-fx", "audit..h"):
+    for name in ("audit.test", "hcd-auditor.comet-fx", "audit..h"):
         res = authorize_instance_class(name, "auditor", gov)
         assert res["ok"] is False and res["reject_code"] == "INSTANCE_NOT_CANONICAL", (name, res)
     # 完整实例名通过(dry-run 预览 + confirm 落裁决记录)
@@ -334,7 +334,7 @@ def test_item3_every_builtin_bare_role_refused_and_binding_chain(gov: Path, monk
     def call(actor: str, instance: str) -> dict:
         res = gate.lybra_audit_verdict_dry_run({
             "audit_task_id": AUDIT, "reviewed_task_id": REVIEWED, "actor": actor, "agent_instance": instance,
-            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_cedar_fx_audit_1", "audit_claim_id": CLAIM_ID,
+            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_comet_fx_audit_1", "audit_claim_id": CLAIM_ID,
             "audit_session_id": SESSION_ID, "reviewed_return_record_ref": RETURN_ID, "verdict": "PASS",
             "findings_summary": "靶场", "artifact_subject": SUBJECT, "workspace_root": str(gov)})
         return json.loads(res["content"][0]["text"]) if "content" in res else res

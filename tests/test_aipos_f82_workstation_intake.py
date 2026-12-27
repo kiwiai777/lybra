@@ -30,7 +30,7 @@ from tools.aipos_cli.token_resolver import TOKEN_REENROLL_EXIT, token_fingerprin
 
 EXEC = "exec.lybra.test"
 AUDITOR = "audit.lybra.test"
-CEDAR_EXEC = "hcd-coder.cedar-hillside.test"
+COMET_EXEC = "hcd-coder.comet-hillside.test"
 
 
 # ---------------------------------------------------------------------------
@@ -103,16 +103,16 @@ class RepoGate:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    """工位父根 kiwiai-pi 形: lybra-executor + lybra-auditor 共享 _distributed/; 另有 cedar 治理根 + 门注册表(自定义角色类)。"""
+    """工位父根 kiwiai-pi 形: lybra-executor + lybra-auditor 共享 _distributed/; 另有 comet 治理根 + 门注册表(自定义角色类)。"""
     from tools.aipos_cli import confirm_client
 
     for var in ("LYBRA_TOKEN", "LYBRA_HARNESS_ROOT", "LYBRA_CONNECTION_JSON", "AIPOS_WORKSPACE_ROOT", "LYBRA_GATE_URL"):
         monkeypatch.delenv(var, raising=False)
     gov = _make_gov(tmp_path / "gov-lybra", "lybra")
-    gov_c = _make_gov(tmp_path / "gov-cedar", "cedar-hillside")
+    gov_c = _make_gov(tmp_path / "gov-comet", "comet-hillside")
     # 门注册表(home 下 lybra 工作区 connection.json): 自定义角色 hcd-coder → 内建类 executor
     _write(gov / ".lybra" / "connection.json", json.dumps({"config_version": 1, "tokens": [
-        {"role": "hcd-coder", "role_class": "executor", "agent_instance": CEDAR_EXEC, "projects": ["cedar-hillside"],
+        {"role": "hcd-coder", "role_class": "executor", "agent_instance": COMET_EXEC, "projects": ["comet-hillside"],
          "token": _secret("hcd-coder"), "fingerprint": fp(_secret("hcd-coder")), "token_ref": "svc-hcd-coder", "scopes": []},
     ]}))
     parent = tmp_path / "kiwiai-pi"
@@ -204,10 +204,10 @@ def test_item1_finalize_slice_out_of_executor_distribution():
 
 
 def test_item1_custom_role_sibling_class_via_registry(rig):
-    """cedar 形工位(自定义角色 hcd-coder)同父根: 类经门注册表解析 = executor, 其声明入并集; lybra 范围 sync 仍跳过它。"""
+    """comet 形工位(自定义角色 hcd-coder)同父根: 类经门注册表解析 = executor, 其声明入并集; lybra 范围 sync 仍跳过它。"""
     from tools.aipos_cli import distribution_sync as ds
 
-    _station(rig["parent"], "hcd-coder", role="hcd-coder", instance=CEDAR_EXEC, gov=rig["gov_c"], project="cedar-hillside", role_class="executor")
+    _station(rig["parent"], "hcd-coder", role="hcd-coder", instance=COMET_EXEC, gov=rig["gov_c"], project="comet-hillside", role_class="executor")
     guard = ds.shared_landing_declaration(rig["ws_e"])
     print("roles:", guard["roles"])
     assert guard["complete"], guard["problems"]

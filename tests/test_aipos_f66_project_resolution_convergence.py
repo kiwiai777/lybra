@@ -19,7 +19,7 @@ def test_f66_project_resolution_convergence(tmp_path):
     
     # 准备: 创建三个项目工作区 (包括 probe-xyz)
     projects = {}
-    for project_name in ["lybra", "cedar-hillside", "probe-xyz"]:
+    for project_name in ["lybra", "comet-hillside", "probe-xyz"]:
         ws = tmp_path / project_name
         ws.mkdir()
         
@@ -58,7 +58,7 @@ def test_f66_project_resolution_convergence(tmp_path):
     # 验收 2: 先红后绿 - F52 场景 (workspace_root → project)
     print("=== 验收 2: F52 场景 - workspace_root → project ===")
     
-    for project_name in ["lybra", "cedar-hillside", "probe-xyz"]:
+    for project_name in ["lybra", "comet-hillside", "probe-xyz"]:
         ws = projects[project_name]
         resolved = ProjectResolver.resolve_project(workspace_root=ws)
         assert resolved == project_name, \
@@ -83,7 +83,7 @@ def test_f66_project_resolution_convergence(tmp_path):
     
     print("  ✓ probe-xyz: workspace 解析正确")
     print("  ✓ probe-xyz: token 提取正确")
-    print("  ✓ 项目无关性验证通过 (不是只对 lybra/cedar 好使)")
+    print("  ✓ 项目无关性验证通过 (不是只对 lybra/comet 好使)")
     print()
     
     # 验收 4: 多项目域 token
@@ -97,32 +97,32 @@ def test_f66_project_resolution_convergence(tmp_path):
     
     # 4.2 多项目 token (有 default_project)
     multi_token_with_default = {
-        "projects": ["lybra", "cedar-hillside"],
+        "projects": ["lybra", "comet-hillside"],
         "default_project": "lybra"
     }
     multi_project = ProjectResolver._extract_project_from_token(multi_token_with_default)
     assert multi_project == "lybra", f"多项目 token (有default) 错误: {multi_project}"
-    print("  ✓ 多项目 token (有default): projects=['lybra','cedar-hillside'], default='lybra' → 'lybra'")
+    print("  ✓ 多项目 token (有default): projects=['lybra','comet-hillside'], default='lybra' → 'lybra'")
     
     # 4.3 多项目 token (无 default_project) → None (需显式指定)
     multi_token_no_default = {
-        "projects": ["lybra", "cedar-hillside"]
+        "projects": ["lybra", "comet-hillside"]
     }
     no_default_project = ProjectResolver._extract_project_from_token(multi_token_no_default)
     assert no_default_project is None, f"多项目 token (无default) 应返回 None: {no_default_project}"
-    print("  ✓ 多项目 token (无default): projects=['lybra','cedar-hillside'] → None (需显式)")
+    print("  ✓ 多项目 token (无default): projects=['lybra','comet-hillside'] → None (需显式)")
     
     # 4.4 执法检查: projects: [A, B] 的 token 在 A 和 B 下均放行
-    multi_token = {"projects": ["lybra", "cedar-hillside"]}
+    multi_token = {"projects": ["lybra", "comet-hillside"]}
     
     allowed_lybra, _ = ProjectEnforcer.check_project_scope(multi_token, "lybra")
     assert allowed_lybra, "多项目 token 应允许访问 lybra"
     
-    allowed_cedar, _ = ProjectEnforcer.check_project_scope(multi_token, "cedar-hillside")
-    assert allowed_cedar, "多项目 token 应允许访问 cedar-hillside"
+    allowed_comet, _ = ProjectEnforcer.check_project_scope(multi_token, "comet-hillside")
+    assert allowed_comet, "多项目 token 应允许访问 comet-hillside"
     
     print("  ✓ 多项目 token: 在 lybra 下放行")
-    print("  ✓ 多项目 token: 在 cedar-hillside 下放行")
+    print("  ✓ 多项目 token: 在 comet-hillside 下放行")
     
     # 4.5 执法检查: projects: [A, B] 的 token 在 C 下被拒
     denied, error = ProjectEnforcer.check_project_scope(multi_token, "probe-xyz")
@@ -143,7 +143,7 @@ def test_f66_project_resolution_convergence(tmp_path):
     print("  ✓ 无 projects 字段: _extract_project_from_token → None")
     
     # 5.2 执法检查: 无 projects 字段的 token 允许访问任何项目 (兼容)
-    for project_name in ["lybra", "cedar-hillside", "probe-xyz"]:
+    for project_name in ["lybra", "comet-hillside", "probe-xyz"]:
         allowed, _ = ProjectEnforcer.check_project_scope(old_token, project_name)
         assert allowed, f"无 projects 字段应允许访问 {project_name} (兼容)"
         print(f"  ✓ 无 projects 字段: 允许访问 {project_name} (兼容)")
@@ -165,10 +165,10 @@ def test_f66_project_resolution_convergence(tmp_path):
     
     # token > workspace
     resolved_token = ProjectResolver.resolve_project(
-        token_data={"projects": ["cedar-hillside"]},
+        token_data={"projects": ["comet-hillside"]},
         workspace_root=projects["lybra"]
     )
-    assert resolved_token == "cedar-hillside", \
+    assert resolved_token == "comet-hillside", \
         f"token 应优先于 workspace: {resolved_token}"
     print("  ✓ token > workspace")
     

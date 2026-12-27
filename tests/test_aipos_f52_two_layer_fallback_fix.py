@@ -18,7 +18,7 @@ def test_f52_two_layer_fallback_fix(tmp_path):
     
     # 准备: 创建三个项目工作区
     projects = {}
-    for project_name in ["cedar-hillside", "probe-xyz", "lybra"]:
+    for project_name in ["comet-hillside", "probe-xyz", "lybra"]:
         ws = tmp_path / project_name
         ws.mkdir()
         
@@ -48,7 +48,7 @@ def test_f52_two_layer_fallback_fix(tmp_path):
     from tools.aipos_cli.enrollment import issue_self_contained_code, decode_self_contained_code
     from tools.aipos_cli.workspace_config import read_project_json
     
-    for project_name in ["cedar-hillside", "probe-xyz"]:
+    for project_name in ["comet-hillside", "probe-xyz"]:
         ws = projects[project_name]
         
         # 签发自包含码
@@ -88,7 +88,7 @@ def test_f52_two_layer_fallback_fix(tmp_path):
     
     from tools.aipos_cli.board_adapter import _resolve_active_project_for
     
-    for project_name in ["cedar-hillside", "probe-xyz", "lybra"]:
+    for project_name in ["comet-hillside", "probe-xyz", "lybra"]:
         ws = projects[project_name]
         resolved_project = _resolve_active_project_for(ws, None)
         
@@ -131,7 +131,7 @@ def test_f52_two_layer_fallback_fix(tmp_path):
     
     print(f"  ✓ probe-xyz: 凭据推导 → projects=['probe-xyz']")
     print(f"  ✓ probe-xyz: workspace 解析 → project='probe-xyz'")
-    print(f"  ✓ 项目无关性证实: 不是只对 cedar-hillside 好使")
+    print(f"  ✓ 项目无关性证实: 不是只对 comet-hillside 好使")
     
     print()
     
@@ -205,7 +205,7 @@ def test_f52_two_layer_fallback_fix(tmp_path):
         code_text = '\n'.join(code_lines)
         
         hardcoded_projects = []
-        for project_name in ["lybra", "cedar-hillside", "probe-xyz"]:
+        for project_name in ["lybra", "comet-hillside", "probe-xyz"]:
             if f'"{project_name}"' in code_text or f"'{project_name}'" in code_text:
                 hardcoded_projects.append(project_name)
         

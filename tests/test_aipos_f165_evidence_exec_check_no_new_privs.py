@@ -171,9 +171,9 @@ def test_item2_rejection_lists_per_command_diff_and_block_guidance(rig):
     assert "固定指引(硬条款 no_privilege_escalation)" in text and GUIDANCE in text
 
 
-@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("cedar", "cedar-hillside")])
+@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("comet", "comet-hillside")])
 def test_item2_executor_and_auditor_charters_render_same_hard_clause(tmp_path, monkeypatch, shape, project):
-    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_CEDAR, _identity, _make_gov
+    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_COMET, _identity, _make_gov
     from tools.aipos_cli.charter_render import charter_render_context, render_charter
 
     gov = _make_gov(tmp_path, monkeypatch, shape=shape)
@@ -186,8 +186,8 @@ def test_item2_executor_and_auditor_charters_render_same_hard_clause(tmp_path, m
         line = next(l for l in text.splitlines() if "**不提权**" in l)
         _show(f"[件②·章程渲染·{project}·{role}] {line}")
         assert "不用 sudo / su,不改系统路径" in line and "用等效命令,并写明" in line and "{{" not in text  # AIPOS-F335 短版(登记 no_privilege_escalation)
-        if shape == "cedar":
-            assert FOREIGN_TO_CEDAR.findall(text) == []
+        if shape == "comet":
+            assert FOREIGN_TO_COMET.findall(text) == []
 
 
 # ===========================================================================

@@ -38,7 +38,7 @@ from tools.aipos_cli import next_resolver as nr  # noqa: E402
 PASS_RETURN = "PASS — 5 条声明命令全部执行成功, 58 项测试 0 失败(17 Original + 41 Simulation)"
 DELIVERABLE_BASIS = ("**裁决: FAIL** — 验证工作本身全部通过(58 项测试 0 失败), 但被审卡声明的 3 份报告产物未交付到 artifacts 目录。"
                      "执行体需补写 software-readiness.json、interface-coverage.md、installation-readiness.md")
-CANDIDATE_BASIS = "**裁决: FAIL** — 候选 OTA 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
+CANDIDATE_BASIS = "**裁决: FAIL** — 候选 OAK 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
 
 
 def _audit_45v(rig, audit_id: str, verdict: str, basis: str, scope: str | None) -> None:

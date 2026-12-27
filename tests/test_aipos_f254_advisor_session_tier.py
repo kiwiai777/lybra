@@ -1,13 +1,13 @@
 """AIPOS-F254 — 顾问会话目录缺省按层级: 项目级顾问占治理根, 子项目顾问缺省进治理根内声明子路径(F253 原为先到先得)。
 
 件① 层级判据(唯一 enrollment.session_tier; 声明 distribution.schema harness_semantics.session_dir.tiers): 登记的角色名 = roles.schema 内建角色
-    (角色即其类, advisor)= 项目级; 门注册表自定义角色(advisor-lapis / advisor-ota)= 子项目。只看登记角色名, 不按实例名前缀猜。
+    (角色即其类, advisor)= 项目级; 门注册表自定义角色(advisor-lapis / advisor-oak)= 子项目。只看登记角色名, 不按实例名前缀猜。
 件② 缺省按层级(唯一 default_session_dir): 子项目顾问 = 声明子路径(治理根空闲也是); 项目级顾问 = 治理根; 同机第二个项目级顾问 = 子路径(F253 不变);
     治理根被子项目顾问占 = 不静默降级, 拒因点名占用者并给换位命令原文(session_dir_refusal; redeclare / guide / enroll / enroll-deliver 同一文本)。
 件③ roles list 层级诊断(session_hierarchy): 子项目顾问占治理根 / 项目级顾问被挤出治理根 = 违例 + 换位命令; 其余非缺省目录只标「用户指定」。
 件④ sync --harness-root <治理根> 给每个登记在本机的顾问会话(顶层 + 实例槽)按各自会话目录、各自凭据渲染各自章程与技能, 清单按实例分键互不覆盖。
 
-靶场: 临时治理根(cedar 形, 自造人肉期样本: 三个顾问 land + 实例槽 codex@他机)+ 临时 HOME; 门 = 进程内假门(按凭据认角色, 件取本产品树);
+靶场: 临时治理根(comet 形, 自造人肉期样本: 三个顾问 land + 实例槽 codex@他机)+ 临时 HOME; 门 = 进程内假门(按凭据认角色, 件取本产品树);
 不连真实门、不读真实凭据、不写真实治理根。
 """
 from __future__ import annotations
@@ -27,17 +27,17 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
-from test_aipos_f187_kickoff_worktree_cleanup import CEDAR, _cli, _update_project  # noqa: E402
+from test_aipos_f187_kickoff_worktree_cleanup import COMET, _cli, _update_project  # noqa: E402
 from test_aipos_f235_instance_redeclare import MAC, MAC_DIR, _authorize, _land, _log_lines, _role_doc  # noqa: E402
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 
 LOCAL = socket.gethostname()
 SUB = ".advisor-sessions"
-ADV_MAIN = f"advisor.{CEDAR}.{MAC}"            # 项目级顾问(总顾问; 内建角色 advisor)
-ADV_MAIN2 = f"advisor.{CEDAR}.dev2"            # 同项目第二个项目级顾问(同角色)
-ADV_LAPIS = f"advisor-lapis.{CEDAR}.{MAC}"     # 子项目顾问(自定义角色 advisor-lapis)
-ADV_OTA = f"advisor-ota.{CEDAR}.{MAC}"         # 子项目顾问(自定义角色 advisor-ota; 留在他机 Codex)
-ROLES = {ADV_MAIN: "advisor", ADV_MAIN2: "advisor", ADV_LAPIS: "advisor-lapis", ADV_OTA: "advisor-ota"}
+ADV_MAIN = f"advisor.{COMET}.{MAC}"            # 项目级顾问(总顾问; 内建角色 advisor)
+ADV_MAIN2 = f"advisor.{COMET}.dev2"            # 同项目第二个项目级顾问(同角色)
+ADV_LAPIS = f"advisor-lapis.{COMET}.{MAC}"     # 子项目顾问(自定义角色 advisor-lapis)
+ADV_OAK = f"advisor-oak.{COMET}.{MAC}"         # 子项目顾问(自定义角色 advisor-oak; 留在他机 Codex)
+ROLES = {ADV_MAIN: "advisor", ADV_MAIN2: "advisor", ADV_LAPIS: "advisor-lapis", ADV_OAK: "advisor-oak"}
 TOKENS = {f"fx-tok-{i.split('.')[0]}-{i.split('.')[-1]}": i for i in ROLES}  # 假凭据(夹具值, 非真实凭据)
 
 
@@ -45,12 +45,12 @@ def _show(text: str) -> None:
     print(text, flush=True)
 
 
-def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instances: tuple[str, ...] = (ADV_MAIN, ADV_LAPIS, ADV_OTA)) -> Path:
-    """cedar 形治理根: 各顾问 land(role = 门签码角色)+ 实例槽 codex@他机(人肉期样本), 最后写入的 OTA 为 .lybra/role 顶层(同 cedar 现状:
+def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instances: tuple[str, ...] = (ADV_MAIN, ADV_LAPIS, ADV_OAK)) -> Path:
+    """comet 形治理根: 各顾问 land(role = 门签码角色)+ 实例槽 codex@他机(人肉期样本), 最后写入的 OAK 为 .lybra/role 顶层(同 comet 现状:
     顶层是他机会话); 治理根连接文件 = 各实例凭据条目(自定义角色带 role_class = 门注册表); 项目常设授权 hosts = 本机 + 他机。"""
     from tools.aipos_cli.enroll_client import write_role_file
 
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project=CEDAR)
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="comet", project=COMET)
     (gov / ".lybra" / "role").unlink()  # 靶场骨架自带的单实例记录不要(本靶场治理根只有下列顾问)
     home = tmp_path / "home"
     home.mkdir()
@@ -61,7 +61,7 @@ def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instances: tuple[str, 
     for inst in instances:
         _land(gov, inst, ROLES[inst], f"host={LOCAL} workstation={gov} files=['connection.json', 'role']")
         write_role_file(gov / ".lybra", ROLES[inst], inst, None, harness={"kind": "codex", "dir": MAC_DIR, "host": MAC}, slot_by_instance=True)
-    tokens = [{"token": tok, "role": ROLES[inst], "agent_instance": inst, "token_ref": f"svc-{inst}", "projects": [CEDAR],
+    tokens = [{"token": tok, "role": ROLES[inst], "agent_instance": inst, "token_ref": f"svc-{inst}", "projects": [COMET],
                "scopes": [], "fingerprint": f"fx{n}", **({} if ROLES[inst] == "advisor" else {"role_class": "advisor"})}
               for n, (tok, inst) in enumerate(TOKENS.items()) if inst in instances]
     (gov / ".lybra" / "connection.json").write_text(json.dumps({
@@ -98,13 +98,13 @@ def test_item1_tier_judgment_from_registered_role(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch)
     tiers = session_dir_declaration()["tiers"]
     _show(f"[声明 tiers.rule] {tiers['rule']}")
-    got = {i: session_tier(gov, i) for i in (ADV_MAIN, ADV_LAPIS, ADV_OTA)}
+    got = {i: session_tier(gov, i) for i in (ADV_MAIN, ADV_LAPIS, ADV_OAK)}
     _show(f"[层级] {got}")
-    assert got == {ADV_MAIN: "project", ADV_LAPIS: "subproject", ADV_OTA: "subproject"}
+    assert got == {ADV_MAIN: "project", ADV_LAPIS: "subproject", ADV_OAK: "subproject"}
     # 判据只看登记角色名: 实例名首段是 advisor-lapis、但登记角色给 advisor = 项目级(不按实例名前缀猜)
     assert session_tier(gov, ADV_LAPIS, role="advisor") == "project"
     with pytest.raises(ValueError, match="角色名判不了"):
-        session_tier(gov, f"advisor-x.{CEDAR}.{MAC}")  # 未登记 = fail-closed
+        session_tier(gov, f"advisor-x.{COMET}.{MAC}")  # 未登记 = fail-closed
 
 
 # ===========================================================================
@@ -129,9 +129,9 @@ def test_item2_defaults_by_tier_subproject_subpath_then_project_root(tmp_path, m
     assert registered_harness(gov, ADV_MAIN)["dir"] == str(gov)
 
     # 用户显式 --dir 优先(子项目顾问指到别处 = 用户指定)
-    mine = tmp_path / "ota-session"
+    mine = tmp_path / "oak-session"
     mine.mkdir()
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--host", LOCAL, "--dir", str(mine), confirm=True)
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code", "--host", LOCAL, "--dir", str(mine), confirm=True)
     _show(f"---- 子项目顾问显式 --dir rc={rc} ----\n{out}{err}")
     assert rc == 0 and f"会话目录: {mine}(用户指定)" in out
 
@@ -139,7 +139,7 @@ def test_item2_defaults_by_tier_subproject_subpath_then_project_root(tmp_path, m
     _show("[roles list --json hierarchy] " + json.dumps({k: v["hierarchy"] for k, v in sessions.items()}, ensure_ascii=False))
     assert sessions[ADV_MAIN]["tier"] == "project" and sessions[ADV_MAIN]["hierarchy"]["status"] == "default"
     assert sessions[ADV_LAPIS]["tier"] == "subproject" and sessions[ADV_LAPIS]["hierarchy"]["status"] == "default"
-    assert sessions[ADV_OTA]["hierarchy"] == {**sessions[ADV_OTA]["hierarchy"], "status": "explicit", "violation": False}
+    assert sessions[ADV_OAK]["hierarchy"] == {**sessions[ADV_OAK]["hierarchy"], "status": "explicit", "violation": False}
 
 
 def test_item2_project_advisor_swaps_subproject_out_of_root(tmp_path, monkeypatch):
@@ -182,7 +182,7 @@ def test_item2_project_advisor_swaps_subproject_out_of_root(tmp_path, monkeypatc
 
 
 def test_item2_two_project_advisors_second_gets_subpath(tmp_path, monkeypatch):
-    gov = _rig(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_OTA))
+    gov = _rig(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_OAK))
     rc, out, err = _redeclare(gov, ADV_MAIN, "--harness", "claude-code", confirm=True)
     assert rc == 0 and f"会话目录: {gov}(缺省 = 治理根)" in out, out + err
     rc, out, err = _redeclare(gov, ADV_MAIN2, "--harness", "claude-code", "--host", LOCAL)
@@ -200,7 +200,7 @@ def test_item3_roles_list_flags_displaced_project_advisor(tmp_path, monkeypatch)
     _show(f"---- roles list(项目级顾问被子项目顾问挤出治理根)----\n{out}{err}")
     assert f"{ADV_MAIN:<44} claude-code@{LOCAL}:{elsewhere}  [项目级顾问] ✗ 违层级: 项目级顾问不在治理根(治理根被子项目顾问 {ADV_LAPIS} 占)" in out
     assert (f"再 lybra roles redeclare --workspace-root {gov} --instance {ADV_MAIN} --actor {ADV_MAIN} --dir {gov}") in out
-    assert f"{ADV_OTA:<44} codex@{MAC}:{MAC_DIR}  [子项目顾问]" in out, "他机会话不判层级"
+    assert f"{ADV_OAK:<44} codex@{MAC}:{MAC_DIR}  [子项目顾问]" in out, "他机会话不判层级"
     hier = _sessions(gov)[ADV_MAIN]["hierarchy"]
     assert hier["status"] == "project_displaced" and hier["violation"] and len(hier["commands"]) == 2
 
@@ -218,17 +218,17 @@ def test_item2_guide_and_enroll_entries_match_redeclare(tmp_path, monkeypatch):
     assert _redeclare(gov, ADV_LAPIS, "--harness", "claude-code", "--host", LOCAL, "--dir", str(gov), confirm=True)[0] == 0
     home = tmp_path / "home-root"
     home.mkdir()
-    (home / CEDAR).symlink_to(gov, target_is_directory=True)
+    (home / COMET).symlink_to(gov, target_is_directory=True)
     kw = dict(code_repo=str(tmp_path / "code"), owner_connection_json=str(tmp_path / "owner" / "connection.json"),
               gate_url="http://127.0.0.1:9/mcp")
     swap = f"lybra roles redeclare --workspace-root {gov} --instance {ADV_LAPIS} --actor {ADV_LAPIS} --dir {gov / SUB / ADV_LAPIS}"
 
     # 向导(接入项目级顾问)缺省治理根: 治理根被子项目顾问占 = 拒并给换位命令(不降到子路径)
     with pytest.raises(ValueError) as exc:
-        generate_onboarding_guide(CEDAR, home_root=str(home), host_segment="guidehost", **kw)
+        generate_onboarding_guide(COMET, home_root=str(home), host_segment="guidehost", **kw)
     _show(f"[向导·治理根被子项目顾问占] {exc.value}")
     assert "SESSION_DIR_TAKEN" in str(exc.value) and f"被同机子项目顾问 {ADV_LAPIS} 登记" in str(exc.value) and swap in str(exc.value)
-    assert f"② 再跑本命令: lybra onboarding guide {CEDAR} --home-root {home} --advisor-harness claude-code --advisor-dir {gov} " in str(exc.value)
+    assert f"② 再跑本命令: lybra onboarding guide {COMET} --home-root {home} --advisor-harness claude-code --advisor-dir {gov} " in str(exc.value)
 
     # enroll 预检(enroll 与 enroll-deliver 同一实现): 项目级顾问要治理根 = 同一换位拒因
     with pytest.raises(RuntimeError) as exc:
@@ -249,15 +249,15 @@ def test_item2_guide_and_enroll_entries_match_redeclare(tmp_path, monkeypatch):
 
     # 换位后: 向导缺省 = 治理根; 子项目顾问的 enroll 预检若要治理根 = 普通相撞拒, 出口给它自己的声明子路径
     assert _cli(*shlex.split(swap)[1:], "--confirm")[0] == 0
-    guide = generate_onboarding_guide(CEDAR, home_root=str(home), host_segment="guidehost", **kw)
+    guide = generate_onboarding_guide(COMET, home_root=str(home), host_segment="guidehost", **kw)
     _show(f"[向导·换位后] advisor_dir={guide['advisor_dir']}({guide['advisor_dir_source']})")
-    assert guide["advisor_dir"] == str((home / CEDAR).resolve()) and guide["advisor_dir_source"] == "缺省 = 治理根"
+    assert guide["advisor_dir"] == str((home / COMET).resolve()) and guide["advisor_dir_source"] == "缺省 = 治理根"
     assert _redeclare(gov, ADV_MAIN, "--harness", "claude-code", confirm=True)[0] == 0
     with pytest.raises(RuntimeError) as exc:
-        enroll_preflight(workspace_root=gov, governance_root=str(gov), declared={"role": "advisor-ota", "instance": ADV_OTA, "role_class": "advisor"},
+        enroll_preflight(workspace_root=gov, governance_root=str(gov), declared={"role": "advisor-oak", "instance": ADV_OAK, "role_class": "advisor"},
                          harness_kind="claude-code", harness_dir=str(gov))
     _show(f"[enroll_preflight 子项目顾问要治理根] {exc.value}")
-    assert f"已被同机顾问实例 {ADV_MAIN} 登记" in str(exc.value) and f"(--harness-dir)换成 {gov / SUB / ADV_OTA} 后重跑" in str(exc.value)
+    assert f"已被同机顾问实例 {ADV_MAIN} 登记" in str(exc.value) and f"(--harness-dir)换成 {gov / SUB / ADV_OAK} 后重跑" in str(exc.value)
 
 
 # ===========================================================================
@@ -294,12 +294,12 @@ class _FakeGate:
 def test_item4_sync_renders_each_local_session(tmp_path, monkeypatch):
     import tools.aipos_cli.confirm_client as cc
 
-    gov = _rig(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OTA))
+    gov = _rig(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OAK))
     assert _redeclare(gov, ADV_MAIN, "--harness", "claude-code", confirm=True)[0] == 0           # 项目级 → 治理根
     assert _redeclare(gov, ADV_MAIN2, "--harness", "claude-code", "--host", LOCAL, confirm=True)[0] == 0  # 第二个项目级 → 子路径
     assert _redeclare(gov, ADV_LAPIS, "--harness", "claude-code", confirm=True)[0] == 0          # 子项目 → 子路径
     top_before = {k: v for k, v in _role_doc(gov).items() if k != "instances"}
-    assert top_before["instance"] == ADV_OTA, "顶层 = 他机 Codex 会话(cedar 同形: sync 原先只渲染顶层)"
+    assert top_before["instance"] == ADV_OAK, "顶层 = 他机 Codex 会话(comet 同形: sync 原先只渲染顶层)"
     monkeypatch.setattr(cc, "GateClient", _FakeGate)
     _FakeGate.calls = []
 
@@ -320,7 +320,7 @@ def test_item4_sync_renders_each_local_session(tmp_path, monkeypatch):
               f"{next(ln for ln in charter.splitlines() if '实例 `' in ln)[:80]}; 技能 {skills}")
         assert f"实例 `{inst}`" in charter and not any(f"实例 `{o}`" in charter for o in others), "章程按实例区分"
         assert skills, "技能件落该会话目录"
-    assert {r for _n, r in _FakeGate.calls} == {"advisor", "advisor-lapis", "advisor-ota"}, "各实例以各自凭据(各自角色)取件"
+    assert {r for _n, r in _FakeGate.calls} == {"advisor", "advisor-lapis", "advisor-oak"}, "各实例以各自凭据(各自角色)取件"
     keys = sorted(p.name for p in (gov / ".lybra").glob(".version-*"))
     _show(f"[本地清单] {keys}")
     assert {f".version-advisor@{ADV_MAIN}", f".version-advisor@{ADV_MAIN2}", f".version-advisor-lapis@{ADV_LAPIS}"} <= set(keys)

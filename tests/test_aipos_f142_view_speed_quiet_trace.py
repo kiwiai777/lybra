@@ -163,7 +163,7 @@ def test_item3_full_views_fast(big):
 
 def test_item3_one_pass_per_view_call_not_per_card(big, monkeypatch):
     """与机器快慢无关的回退防线: 一次视图调用内, 队列 frontmatter 索引只建一趟(每文件至多读一次)、冻结清单只重放一次、
-    认领记录只数一趟——原实现逐卡各一趟(lybra 1000+ 卡 / cedar 269 冻结 = 70 秒)。"""
+    认领记录只数一趟——原实现逐卡各一趟(lybra 1000+ 卡 / comet 269 冻结 = 70 秒)。"""
     from tools.aipos_cli import autonomy_policy, legacy_baseline, task_loader
 
     calls = {"index": 0, "replay": 0, "claims": 0}

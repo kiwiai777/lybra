@@ -8,7 +8,7 @@ loop 日志与运行记录不留原因、另开新会话从头再审约 14 分�
  ① 夹具审计卡报告证据缺一条 → loop 日志 / 运行记录 / loop status / next 同一拒因原文;
  ② 审计会话可续接 → 同会话(会话 id 同上一次)续接只补证据, 报告改写后裁决入门; 不可续接 → 新拉起开工稿含拒因原文与只补证据指令;
     续接后仍不合 = 声明的结束原因(runtime_evidence_exhausted, advisor_fix);
- ③ `cd {worktree} && X` 卡面 + cwd = 审计工作树的 run-long 记录 → 判合原文; cwd 不同 → 仍判不合原文(cedar 第一会话同形样本自造);
+ ③ `cd {worktree} && X` 卡面 + cwd = 审计工作树的 run-long 记录 → 判合原文; cwd 不同 → 仍判不合原文(comet 第一会话同形样本自造);
  ④ 夹具 loop 步间部署变更 → 自动换快照续跑原文; 连续换快照超声明上限 → 照旧 deploy_changed 停下。
  (⑤ 对真实报告只读重判见 RETURN.md, 不进夹具: 夹具禁读真实治理根。)
 
@@ -131,9 +131,9 @@ def test_item3_command_key_only_cd_prefix_on_same_worktree(tmp_path):
     assert "AIPOS-F241 件③" in match and "board_adapter.evidence_command_key" in match
 
 
-@pytest.mark.parametrize("shape", ["cedar_cd_entry_with_run_long", "run_long_only", "plain_entry_x"])
+@pytest.mark.parametrize("shape", ["comet_cd_entry_with_run_long", "run_long_only", "plain_entry_x"])
 def test_item3_cd_card_command_matches_run_long_in_audit_worktree(rig, shape):
-    """卡面 `cd {worktree} && X`: ① cedar 第一会话同形(条目 command 写带 cd 的命令 + 引用 run-long 记录, 记录命令 X、--cwd = 审计工作树);
+    """卡面 `cd {worktree} && X`: ① comet 第一会话同形(条目 command 写带 cd 的命令 + 引用 run-long 记录, 记录命令 X、--cwd = 审计工作树);
     ② 只引用 run-long 记录; ③ 条目直接写 X + worktree = 审计工作树 + 日志 → 都判合, loop 一轮入门结案(不再另拉审计)。"""
     f90._card(rig.gov, TASK, "pending", audit_runtime_evidence=EVIDENCE)
     init_governance_repo(rig.gov)
@@ -141,7 +141,7 @@ def test_item3_cd_card_command_matches_run_long_in_audit_worktree(rig, shape):
     def write(r):
         wt = _audit_wt(r.gov)
         rl = _run_long_dir(r.gov / "task_cards" / AUDIT / "run_long", "audit-test-full", CMD_X, wt)
-        entry = {"cedar_cd_entry_with_run_long": {"command": f"cd {wt} && {CMD_X}", "worktree": wt, "exit_code": 0, "run_long": str(rl)},
+        entry = {"comet_cd_entry_with_run_long": {"command": f"cd {wt} && {CMD_X}", "worktree": wt, "exit_code": 0, "run_long": str(rl)},
                  "run_long_only": {"run_long": str(rl)},
                  "plain_entry_x": {"command": CMD_X, "worktree": wt, "exit_code": 0, "log_path": str(rl / "output.log"),
                                    "log_sha256": hashlib.sha256((rl / "output.log").read_bytes()).hexdigest()}}[shape]

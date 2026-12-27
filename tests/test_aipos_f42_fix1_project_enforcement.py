@@ -1,7 +1,7 @@
 """
 AIPOS-F42-fix1: _resolve_queue_workspace projects_enforced 单元测试
 验证 F-1(P0) 越权洞修复：workspace_root 跨项目访问应被拦截
-AIPOS-F116 件①: 工作区改临时目录(原写死真实治理根 lybra/cedar, 被 run-all exclude); 判定只看路径存在 + 门凭据项目范围(均已 mock)。
+AIPOS-F116 件①: 工作区改临时目录(原写死真实治理根 lybra/comet, 被 run-all exclude); 判定只看路径存在 + 门凭据项目范围(均已 mock)。
 """
 import sys
 from pathlib import Path
@@ -22,21 +22,21 @@ def test_resolve_queue_workspace_enforces_project_scope(tmp_path):
         # Setup: token with projects=["lybra"]
         mock_token.return_value = {"projects": ["lybra"]}
         
-        # Setup: target workspace resolves to "cedar-hillside" project
-        mock_resolve_project.return_value = "cedar-hillside"
+        # Setup: target workspace resolves to "comet-hillside" project
+        mock_resolve_project.return_value = "comet-hillside"
         
-        # Test: lybra-scoped token tries to access cedar workspace
-        cedar_workspace = tmp_path / "cedar-hillside"
-        cedar_workspace.mkdir()
+        # Test: lybra-scoped token tries to access comet workspace
+        comet_workspace = tmp_path / "comet-hillside"
+        comet_workspace.mkdir()
         
         with pytest.raises(ValueError) as exc_info:
-            _resolve_queue_workspace({"workspace_root": str(cedar_workspace)})
+            _resolve_queue_workspace({"workspace_root": str(comet_workspace)})
         
         # Verify: error message contains PROJECT_SCOPE_DENIED and project names
         error_msg = str(exc_info.value)
         assert "PROJECT_SCOPE_DENIED" in error_msg, f"Error should mention PROJECT_SCOPE_DENIED: {error_msg}"
         assert "lybra" in error_msg, f"Error should mention token's project scope: {error_msg}"
-        assert "cedar-hillside" in error_msg, f"Error should mention target project: {error_msg}"
+        assert "comet-hillside" in error_msg, f"Error should mention target project: {error_msg}"
         
         print(f"✓ F-1 修复验证通过：跨项目访问被拦截")
         print(f"  拒因: {error_msg[:100]}...")
@@ -79,7 +79,7 @@ def test_resolve_queue_workspace_no_projects_field(tmp_path):
         mock_resolve_project.return_value = "any-project"
         
         # Test: token without projects can access any workspace
-        any_workspace = tmp_path / "cedar-hillside"
+        any_workspace = tmp_path / "comet-hillside"
         any_workspace.mkdir()
         
         result = _resolve_queue_workspace({"workspace_root": str(any_workspace)})

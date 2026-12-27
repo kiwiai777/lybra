@@ -33,8 +33,8 @@ from tools.aipos_cli import next_resolver as nr  # noqa: E402
 EXEC = "exec.lybra.test"
 AUDITOR = "audit.lybra.test"
 DRIVER = "advisor.lybra.test"
-CEDAR_EXEC = "hcd-coder.cedar-hillside.test"
-CEDAR_AUDITOR = "hcd-auditor.cedar-hillside.test"
+COMET_EXEC = "hcd-coder.comet-hillside.test"
+COMET_AUDITOR = "hcd-auditor.comet-hillside.test"
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ def _sha(data: bytes) -> str:
 
 
 def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str, project: str = "lybra") -> Path:
-    """shape=lybra: 无 paths 段(缺省 task_cards); shape=cedar: cedar 现行落点声明(verdict_root=5_tasks/records/audit_verdicts)。"""
+    """shape=lybra: 无 paths 段(缺省 task_cards); shape=comet: comet 现行落点声明(verdict_root=5_tasks/records/audit_verdicts)。"""
     monkeypatch.delenv("LYBRA_CONNECTION_JSON", raising=False)
     monkeypatch.delenv("AIPOS_WORKSPACE_ROOT", raising=False)
     root = tmp_path / f"gov-{project}-{shape}"
@@ -94,7 +94,7 @@ def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str, pr
     (root / "governance" / "decision_log").mkdir(parents=True)
     code_repo = _init_product_repo(tmp_path / f"product-{project}-{shape}")
     decl = {"project": project, "code_repo": str(code_repo), "config_version": 1}
-    if shape == "cedar":
+    if shape == "comet":
         decl["paths"] = {
             "return_root": "5_tasks/records/returns",
             "verdict_root": "5_tasks/records/audit_verdicts",
@@ -136,10 +136,10 @@ def _location_lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if any(key in line for key in _LOCATION_SENTENCES)]
 
 
-@pytest.mark.parametrize("shape,rel", [("lybra", "task_cards"), ("cedar", "5_tasks/records/audit_verdicts")])
+@pytest.mark.parametrize("shape,rel", [("lybra", "task_cards"), ("comet", "5_tasks/records/audit_verdicts")])
 def test_item3_derived_audit_card_all_location_sentences_from_one_renderer(tmp_path, monkeypatch, shape, rel):
     """派生审计卡: 取证锚点段 / 门领地纪律段 / 审计指令「报告落位」/ governance_refs 锚点 四处落点 = 同一渲染值
-    = <治理根>/<verdict_root 声明>/<审计卡ID>/RETURN.md; 被审卡目录不再作为报告落点出现(lybra 形 + cedar 形)。"""
+    = <治理根>/<verdict_root 声明>/<审计卡ID>/RETURN.md; 被审卡目录不再作为报告落点出现(lybra 形 + comet 形)。"""
     gov = _make_gov(tmp_path, monkeypatch, shape=shape)
     src = "F66B-S1"
     spec = ad.build_derived_audit_task(
@@ -200,7 +200,7 @@ def test_item3_source_has_no_hardcoded_report_location_templates():
     assert not re.search(r"except Exception:\s*\n\s*pass", (REPO_ROOT / "tools/aipos_cli/card_render.py").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("shape,rel", [("lybra", "task_cards"), ("cedar", "5_tasks/records/audit_verdicts")])
+@pytest.mark.parametrize("shape,rel", [("lybra", "task_cards"), ("comet", "5_tasks/records/audit_verdicts")])
 def test_item3_card_render_pi_audit_card_location_is_declared_verdict_slot(tmp_path, monkeypatch, shape, rel):
     """`lybra card render --harness pi` 对审计卡(task_mode=audit)输出的报告落点 = 声明位 verdict_root/<审计卡ID>/RETURN.md,
     提示审计报告必填 frontmatter(verdict/commit_sha); 执行卡仍 = return_root/<ID>/RETURN.md。"""
@@ -258,13 +258,13 @@ def test_item2_declaration_single_source_and_fail_closed(monkeypatch):
 
 
 def test_item2_readable_face_expands_custom_roles_by_gate_registry(tmp_path, monkeypatch):
-    """可读面: 内建角色行 + 门注册表自定义角色按类展开(hcd-coder→executor); 路径全部读声明(cedar 形落点跟随)。"""
+    """可读面: 内建角色行 + 门注册表自定义角色按类展开(hcd-coder→executor); 路径全部读声明(comet 形落点跟随)。"""
     from tools.aipos_cli import write_boundary as wb
 
-    gov = _make_gov(tmp_path, monkeypatch, shape="cedar", project="cedar-hillside")
-    _seed_gate_registry(gov, [_synthetic_token("hcd-coder", "executor", "cedar-hillside")])
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet", project="comet-hillside")
+    _seed_gate_registry(gov, [_synthetic_token("hcd-coder", "executor", "comet-hillside")])
     face = wb.build_write_boundary(gov)
-    assert face["project"] == "cedar-hillside" and face["roles"]["hcd-coder"] == "executor"
+    assert face["project"] == "comet-hillside" and face["roles"]["hcd-coder"] == "executor"
     by = {(r["role"], r["surface"]): r for r in face["rows"]}
     assert by[("hcd-coder", "return_slot")]["level"] == "mutate"
     assert by[("hcd-coder", "return_slot")]["path"] == str(gov / "5_tasks" / "records" / "returns" / "<task_id>")
@@ -414,16 +414,16 @@ class FakeGate:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    """两治理根(lybra 形 + cedar 形)+ 一个工位父根: lybra-executor(lybra) 与 hcd-coder(cedar-hillside)。"""
+    """两治理根(lybra 形 + comet 形)+ 一个工位父根: lybra-executor(lybra) 与 hcd-coder(comet-hillside)。"""
     from tools.aipos_cli import confirm_client
 
     gov_l = _make_gov(tmp_path, monkeypatch, shape="lybra", project="lybra")
-    gov_c = _make_gov(tmp_path, monkeypatch, shape="cedar", project="cedar-hillside")
-    # 真实拓扑: 自定义角色 hcd-coder 登记在 lybra 门注册表(home 下 lybra 工作区 connection.json), cedar 工作区无自家注册表
-    _seed_gate_registry(gov_l, [_synthetic_token("hcd-coder", "executor", "cedar-hillside")])
+    gov_c = _make_gov(tmp_path, monkeypatch, shape="comet", project="comet-hillside")
+    # 真实拓扑: 自定义角色 hcd-coder 登记在 lybra 门注册表(home 下 lybra 工作区 connection.json), comet 工作区无自家注册表
+    _seed_gate_registry(gov_l, [_synthetic_token("hcd-coder", "executor", "comet-hillside")])
     parent = tmp_path / "kiwiai-pi"
     ws_l = _workstation(parent, "lybra-executor", role="executor", instance=EXEC, gov=gov_l, project="lybra", charter_text="# lybra 旧副本(seed_only 时代)\n")
-    ws_c = _workstation(parent, "hcd-coder", role="hcd-coder", instance=CEDAR_EXEC, gov=gov_c, project="cedar-hillside", charter_text="# cedar 自家 coder 章程(禁被 lybra 覆盖)\n")
+    ws_c = _workstation(parent, "hcd-coder", role="hcd-coder", instance=COMET_EXEC, gov=gov_c, project="comet-hillside", charter_text="# comet 自家 coder 章程(禁被 lybra 覆盖)\n")
     (parent / "_shared").mkdir()
     FakeGate.masters = {"executor": MASTER_V1, "hcd-coder": "# hcd-coder 章程 {{project}}\n\n- 报告: `{{return_root}}/<卡ID>/`\n"}
     FakeGate.skills = {"block-and-report/SKILL.md": SKILL_MD}
@@ -453,7 +453,7 @@ def test_item1_multi_sync_skips_foreign_workstation_bytes_unchanged(rig):
     # 运行清单记 skipped
     run_manifest = json.loads((rig["parent"] / "_distributed" / ds.SYNC_RUN_MANIFEST).read_text())
     assert [w["status"] for w in run_manifest["workstations"]] == ["skipped", "synced"] or sorted(w["status"] for w in run_manifest["workstations"]) == ["skipped", "synced"]
-    assert any(w["status"] == "skipped" and w["workstation"]["project"] == "cedar-hillside" for w in run_manifest["workstations"])
+    assert any(w["status"] == "skipped" and w["workstation"]["project"] == "comet-hillside" for w in run_manifest["workstations"])
     # 本项目工位: 渲染物
     text = (rig["ws_l"] / "AGENTS.md").read_text()
     assert text.startswith("# 角色: executor 章程 v1")
@@ -484,17 +484,17 @@ def test_item1_multi_sync_requires_explicit_scope(rig):
         ds.sync_many(empty)  # 既非工位也无子工位
 
 
-def test_item1_single_workstation_defaults_to_own_project_and_cedar_declaration(rig):
-    """单工位 sync 缺省范围 = 工位自身项目(hcd-coder → cedar-hillside), 章程按 cedar 形声明渲染; 显式 --project lybra 则跳过。"""
+def test_item1_single_workstation_defaults_to_own_project_and_comet_declaration(rig):
+    """单工位 sync 缺省范围 = 工位自身项目(hcd-coder → comet-hillside), 章程按 comet 形声明渲染; 显式 --project lybra 则跳过。"""
     from tools.aipos_cli import distribution_sync as ds
 
     run = ds.sync_many(rig["ws_c"])
-    assert run["ok"] and run["mode"] == "single" and run["scope_project"] == "cedar-hillside"
+    assert run["ok"] and run["mode"] == "single" and run["scope_project"] == "comet-hillside"
     e = run["workstations"][0]
     assert e["status"] == "synced" and e["result"]["governance_root"] == str(rig["gov_c"])
     text = (rig["ws_c"] / "AGENTS.md").read_text()
-    assert text.startswith("# hcd-coder 章程 cedar-hillside\n")
-    assert f"`{rig['gov_c'] / '5_tasks' / 'records' / 'returns'}/<卡ID>/`" in text  # cedar 形落点声明进章程
+    assert text.startswith("# hcd-coder 章程 comet-hillside\n")
+    assert f"`{rig['gov_c'] / '5_tasks' / 'records' / 'returns'}/<卡ID>/`" in text  # comet 形落点声明进章程
     assert f"治理根 `{rig['gov_c']}`" in text
     before = _md5(rig["ws_c"] / "AGENTS.md")
     run2 = ds.sync_many(rig["ws_c"], project="lybra")
@@ -599,5 +599,5 @@ def test_item1_single_implementation_and_declarations():
             assert dist["operation"] == "render_charter" and "seed_only" not in dist
     from tools.aipos_cli.naming_profile import parse_instance_name
 
-    assert parse_instance_name("hcd-coder.cedar-hillside.kiwiai-dev") == {"prefix": "hcd-coder", "project": "cedar-hillside", "host": "kiwiai-dev"}
+    assert parse_instance_name("hcd-coder.comet-hillside.kiwiai-dev") == {"prefix": "hcd-coder", "project": "comet-hillside", "host": "kiwiai-dev"}
     assert parse_instance_name("bad") is None and parse_instance_name("a..b") is None

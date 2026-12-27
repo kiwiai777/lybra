@@ -8,7 +8,7 @@
 件③ 剩余按角色取凭据收口到 F134/F154 按实例选凭据唯一口 two_phase_shell_factory.load_role_token(ConnectionResolver / TUI 两会话 /
     confined_worker); R2 接入指南的命令行带码示例改 enroll-deliver。
 
-靶场 = 临时 home 根(git 仓 + 临时远端裸仓, 治理根嵌在仓内子目录 = cedar 形前缀)。项目名 / 实例名 / 卡号均为靶场值(产品不写死)。
+靶场 = 临时 home 根(git 仓 + 临时远端裸仓, 治理根嵌在仓内子目录 = comet 形前缀)。项目名 / 实例名 / 卡号均为靶场值(产品不写死)。
 全程不读真实凭据、不碰真实治理根。
 """
 from __future__ import annotations
@@ -67,7 +67,7 @@ def _tree_digest(root: Path) -> dict[str, str]:
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """home 根 = 治理仓(带 origin 裸仓); 治理根 = <home>/<PROJECT>(仓内子目录, 提交前缀 = cedar 形)。"""
+    """home 根 = 治理仓(带 origin 裸仓); 治理根 = <home>/<PROJECT>(仓内子目录, 提交前缀 = comet 形)。"""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

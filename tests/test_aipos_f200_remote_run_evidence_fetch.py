@@ -361,7 +361,7 @@ def test_acceptance2_executor_run_cannot_pose_as_audit_run(remote):
 
 
 # ===========================================================================
-# 验收③④: 渲染(审计开工稿 / 派审注入 / 章程验证根节同源)+ cedar 形态只读预览
+# 验收③④: 渲染(审计开工稿 / 派审注入 / 章程验证根节同源)+ comet 形态只读预览
 # ===========================================================================
 
 def test_item4_remote_steps_rendered_same_source(remote):
@@ -408,8 +408,8 @@ def test_item4_remote_steps_rendered_same_source(remote):
     assert "③ 远端 run 证据取回" not in "\n".join(vr.render_section_lines(gov, instance=AUDITOR, task_id=VAL2R))
 
 
-def test_acceptance4_cedar_shape_preview(vrig):  # noqa: F811
-    """cedar 形态(审计 pi 在治理根所在机 dev, 经 ssh 别名 kiwiai-mac 操作目标主机 kiwiai-mac 上的审计 run): 只读预览审计步骤渲染原文。
+def test_acceptance4_comet_shape_preview(vrig):  # noqa: F811
+    """comet 形态(审计 pi 在治理根所在机 dev, 经 ssh 别名 kiwiai-mac 操作目标主机 kiwiai-mac 上的审计 run): 只读预览审计步骤渲染原文。
     靶场自造人肉期样本(tmp 治理根; 禁写真实项目, 禁对 kiwiai-mac 操作——假 ssh 不出本机)。"""
     gov, base = vrig.gov, vrig.base
     candidate, _tree = _setup_cards(vrig)
@@ -421,7 +421,7 @@ def test_acceptance4_cedar_shape_preview(vrig):  # noqa: F811
     src_fm = nr._read_frontmatter(nr._find_task_in_queue(gov, VAL)[0])
     lines = render_candidate_evidence_steps(gov, audit_task_id=VALR, audit_instance=AUDITOR, reviewed_task_id=VAL, reviewed_fm=src_fm,
                                             requirement={"required": True, "commands": list(CMDS)})
-    _show("---- 验收④ cedar 形态只读预览: 睡莲 Mac UI 验证卡审计步骤(审计 pi 在 dev, 经 ssh kiwiai-mac)----\n" + "\n".join(lines))
+    _show("---- 验收④ comet 形态只读预览: 睡莲 Mac UI 验证卡审计步骤(审计 pi 在 dev, 经 ssh kiwiai-mac)----\n" + "\n".join(lines))
     text = "\n".join(lines)
     assert "| ssh kiwiai-mac 'python3 - evidence-manifest " in text and f"evidence-fetch --id {decl} --run-id run-1" in text
     assert "| ssh kiwiai-mac 'python3 - init-run " in text and "| ssh kiwiai-mac 'tar -x -C " in text

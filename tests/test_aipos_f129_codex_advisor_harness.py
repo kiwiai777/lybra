@@ -239,8 +239,8 @@ def test_item3_guide_codex_vs_claude_code_default(frozen_guide_clock):
 
 def test_item3_guide_codex_every_command_parses():
     for kw in (dict(BASE, advisor_harness="codex", advisor_host="mac-probe"),
-               dict(project_name="cedar-hillside", home_root="/tmp/f129 home", advisor_harness="codex", advisor_host="mac-probe",
-                    advisor_dir="~/cedar session", repos=["app=/tmp/f129 code/app", "lib=/tmp/f129 code/lib"], default_repo="app")):
+               dict(project_name="comet-hillside", home_root="/tmp/f129 home", advisor_harness="codex", advisor_host="mac-probe",
+                    advisor_dir="~/comet session", repos=["app=/tmp/f129 code/app", "lib=/tmp/f129 code/lib"], default_repo="app")):
         guide = generate_onboarding_guide(**kw)
         n = 0
         for _, line in _iter_command_lines(guide):

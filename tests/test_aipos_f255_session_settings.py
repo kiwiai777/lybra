@@ -10,7 +10,7 @@
 件③ 渲染物不进 git 视野: 会话目录 .claude/.gitignore 只列产品渲染物(含自身), 用户文件照常可见; 用户自己的设置文件 / 忽略文件不覆盖。
 件④ 只读诊断: lybra roles list(文本与 --json)对每个本机 claude-code 会话列会加载的上级章程(串身份风险)与记忆共享者; 修复后无风险。
 
-靶场: 复用 F254 靶场(临时治理根 cedar 形 + 临时 HOME + 进程内假门); 不连真实门、不读真实凭据、不写真实治理根与真实 ~/.claude。
+靶场: 复用 F254 靶场(临时治理根 comet 形 + 临时 HOME + 进程内假门); 不连真实门、不读真实凭据、不写真实治理根与真实 ~/.claude。
 """
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import test_aipos_f254_advisor_session_tier as f254  # noqa: E402  — 靶场与假门唯一来源(F254)
-from test_aipos_f187_kickoff_worktree_cleanup import CEDAR, _cli  # noqa: E402
+from test_aipos_f187_kickoff_worktree_cleanup import COMET, _cli  # noqa: E402
 
-ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OTA = f254.ADV_MAIN, f254.ADV_MAIN2, f254.ADV_LAPIS, f254.ADV_OTA
+ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OAK = f254.ADV_MAIN, f254.ADV_MAIN2, f254.ADV_LAPIS, f254.ADV_OAK
 SUB = f254.SUB
 CHARTER = ".claude/rules/lybra-advisor.md"
 SETTINGS = ".claude/settings.local.json"
@@ -48,7 +48,7 @@ def _settings(d: Path) -> dict:
     return json.loads((d / SETTINGS).read_text(encoding="utf-8"))
 
 
-def _rig_sessions(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_LAPIS, ADV_OTA)) -> Path:
+def _rig_sessions(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_LAPIS, ADV_OAK)) -> Path:
     """F254 靶场 + 项目级顾问在治理根、子项目顾问在声明子路径(都在本机 claude-code); 假门接上。"""
     import tools.aipos_cli.confirm_client as cc
 
@@ -128,7 +128,7 @@ def test_existing_sessions_rules_isolated_memory_not_switched_then_explicit_swit
     assert mid[ADV_LAPIS]["memory"]["risk"] and "lybra roles memory" in mid[ADV_LAPIS]["memory"]["command"]
 
     # 显式切换两阶段: 预演零写入, 列将切到的目录与旧记忆处理建议
-    target = home / ".lybra" / "advisor-memory" / CEDAR / ADV_LAPIS
+    target = home / ".lybra" / "advisor-memory" / COMET / ADV_LAPIS
     settings_before = (lapis / SETTINGS).read_text(encoding="utf-8")
     rc, out, err = _cli("roles", "memory", "--workspace-root", str(gov), "--instance", ADV_LAPIS, "--mode", "isolated")
     _show(f"---- roles memory --mode isolated(预演)rc={rc} ----\n{out}{err}")
@@ -137,14 +137,14 @@ def test_existing_sessions_rules_isolated_memory_not_switched_then_explicit_swit
     rc, out, err = _cli("roles", "memory", "--workspace-root", str(gov), "--instance", ADV_LAPIS, "--mode", "isolated", "--confirm")
     _show(f"---- roles memory --mode isolated --confirm rc={rc} ----\n{out}{err}")
     assert rc == 0 and "已写入" in out
-    assert _settings(lapis)[mem_key] == f"~/.lybra/advisor-memory/{CEDAR}/{ADV_LAPIS}" and target.is_dir()
+    assert _settings(lapis)[mem_key] == f"~/.lybra/advisor-memory/{COMET}/{ADV_LAPIS}" and target.is_dir()
     assert mem_key not in _settings(gov), "只切本实例"
     rc, out, err = _cli("roles", "memory", "--workspace-root", str(gov), "--instance", ADV_LAPIS, "--mode", "isolated", "--confirm")
     assert rc == 1 and "MEMORY_SWITCH_NO_CHANGE" in err
 
     # 再 sync 沿用显式记录(不回退)
     assert _sync(gov)[0] == 0
-    assert _settings(lapis)[mem_key] == f"~/.lybra/advisor-memory/{CEDAR}/{ADV_LAPIS}"
+    assert _settings(lapis)[mem_key] == f"~/.lybra/advisor-memory/{COMET}/{ADV_LAPIS}"
     assert _cli("roles", "memory", "--workspace-root", str(gov), "--instance", ADV_MAIN, "--mode", "isolated", "--confirm")[0] == 0
 
     after_text, after = _roles_list(gov)
@@ -152,7 +152,7 @@ def test_existing_sessions_rules_isolated_memory_not_switched_then_explicit_swit
     for inst in (ADV_MAIN, ADV_LAPIS):
         assert not after[inst]["rules"]["risk"] and not after[inst]["memory"]["risk"] and after[inst]["memory"]["mode"] == "isolated", inst
     assert "✗" not in after_text
-    assert after[ADV_OTA]["applies"] is False, "他机会话不适用"
+    assert after[ADV_OAK]["applies"] is False, "他机会话不适用"
 
 
 # ===========================================================================
@@ -160,7 +160,7 @@ def test_existing_sessions_rules_isolated_memory_not_switched_then_explicit_swit
 # ===========================================================================
 
 def test_new_session_isolated_by_default(tmp_path, monkeypatch):
-    gov = _rig_sessions(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OTA))
+    gov = _rig_sessions(tmp_path, monkeypatch, instances=(ADV_MAIN, ADV_MAIN2, ADV_LAPIS, ADV_OAK))
     assert f254._redeclare(gov, ADV_MAIN2, "--harness", "claude-code", "--host", f254.LOCAL, confirm=True)[0] == 0
     rc, out, err = _sync(gov)
     _show(f"---- sync(全新会话)rc={rc} ----\n{out}{err}")
@@ -171,7 +171,7 @@ def test_new_session_isolated_by_default(tmp_path, monkeypatch):
     for inst, d in dirs.items():
         value = _settings(d)[mem_key]
         _show(f"[{inst}] {mem_key} = {value}")
-        assert value == f"~/.lybra/advisor-memory/{CEDAR}/{inst}" and value not in seen
+        assert value == f"~/.lybra/advisor-memory/{COMET}/{inst}" and value not in seen
         seen.add(value)
         assert (Path(str(tmp_path / "home")) / value[2:]).is_dir(), "记忆落点在声明位置"
     _text, view = _roles_list(gov)
@@ -223,7 +223,7 @@ def test_user_ignore_file_not_overwritten_and_switch_refusals(tmp_path, monkeypa
     _show(f"[未 sync 拒] {exc.value}")
     assert exc.value.code == "MEMORY_SWITCH_NOT_SYNCED"
     with pytest.raises(MemorySwitchError) as exc:
-        switch_memory(gov, instance=ADV_OTA, mode="isolated", confirm=False)
+        switch_memory(gov, instance=ADV_OAK, mode="isolated", confirm=False)
     assert exc.value.code == "MEMORY_SWITCH_NOT_APPLICABLE", "他机 codex 会话不适用"
     rc, out, err = _sync(gov)
     assert rc == 0 and "忽略文件" in out and "是用户文件" in out

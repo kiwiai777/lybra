@@ -2,7 +2,7 @@
 
 靶场全在临时目录(F90 loop 靶场 + 临时主目录), 不碰真实治理根 / 真实工位 / 真实主目录。
   ① 守卫: tools / agents 里没有第二处拼写这些目录名
-  ② 新建 / lybra 形 / cedar 形三种项目跑完整闭环(认领 → 交回 → 审计 → 裁决 → 结案), 产物全在标准位置
+  ② 新建 / lybra 形 / comet 形三种项目跑完整闭环(认领 → 交回 → 审计 → 裁决 → 结案), 产物全在标准位置
   ③ 采用之前的卡照原位置走完闭环并可查
   ④ 升级: 预演零写入并列差异, 确认只写采用时刻, 重跑无事可做
   ⑤ Linux / macOS 主目录同一规则; 验证运行位置归一
@@ -37,7 +37,7 @@ from tools.aipos_cli import validation_root_helper as helper  # noqa: E402
 
 CARD_DIRS = {"artifacts", "logs", "rounds"}
 WORK_DIRS = {"scratch", "logs", "build"}
-CEDAR_PATHS = {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts",
+COMET_PATHS = {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts",
                "task_cards_root": "5_tasks/records/returns"}
 
 
@@ -162,7 +162,7 @@ def _adopted(gov: Path, shape: str) -> None:
         _update_project(gov, registered_at="2026-01-01T00:00:00Z", file_layout={"adopted_at": "2026-01-01T00:00:00Z"})
         return
     _update_project(gov, registered_at="2026-01-01T00:00:00Z",
-                    paths={**(CEDAR_PATHS if shape == "cedar" else {"return_root": "task_cards"}), "scratch_root": str(gov.parent / "old-scratch")})
+                    paths={**(COMET_PATHS if shape == "comet" else {"return_root": "task_cards"}), "scratch_root": str(gov.parent / "old-scratch")})
     assert fl.layout_upgrade_step(gov, dry_run=False)["written"]
 
 
@@ -181,7 +181,7 @@ def _tree(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
 
 
-@pytest.mark.parametrize("shape", ["new", "lybra", "cedar"])
+@pytest.mark.parametrize("shape", ["new", "lybra", "comet"])
 def test_full_cycle_puts_everything_in_the_standard_place(rig, shape):
     gov, home = rig.gov, rig.home
     _adopted(gov, shape)
@@ -201,7 +201,7 @@ def test_full_cycle_puts_everything_in_the_standard_place(rig, shape):
     for path in [p for root in (cards, home / "lybra-work") for p in root.rglob("*") if p.is_file() and not p.name.startswith(".")]:
         got = fl.classify(gov, path)
         assert got and got["standard"] and got["task_id"] in (TASK, AUDIT), (path, got)
-    # 旧位置没有新东西(cedar 形的 5_tasks/records 只剩门记录)
+    # 旧位置没有新东西(comet 形的 5_tasks/records 只剩门记录)
     assert not (gov.parent / "old-scratch").exists() and not (gov / "5_tasks/records/audit_verdicts" / AUDIT).exists()
     for path in (gov / "5_tasks" / "records" / "returns").rglob("*.md"):
         assert "record_type:" in path.read_text(encoding="utf-8"), path
@@ -209,7 +209,7 @@ def test_full_cycle_puts_everything_in_the_standard_place(rig, shape):
 
 def test_old_card_finishes_where_it_started_and_stays_searchable(rig):
     gov = rig.gov
-    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**CEDAR_PATHS, "scratch_root": str(gov.parent / "old-scratch")})
+    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**COMET_PATHS, "scratch_root": str(gov.parent / "old-scratch")})
     f90._card(gov, TASK, "pending", created_at="2026-02-01T00:00:00Z")
     before = {k: str(fl.locate(gov, k, TASK)) for k in ("report", "evidence", "logs", "scratch", "build")}
     assert fl.layout_upgrade_step(gov, dry_run=False)["written"]
@@ -232,7 +232,7 @@ def test_old_card_finishes_where_it_started_and_stays_searchable(rig):
 
 def test_report_written_in_the_old_place_is_moved_and_the_card_goes_on(rig):
     gov = rig.gov
-    _adopted(gov, "cedar")
+    _adopted(gov, "comet")
     f90._card(gov, TASK, "pending", created_at=_iso(timedelta(seconds=5)))
     old = gov / "5_tasks" / "records" / "returns" / TASK
     _write(old / "artifacts" / "late.txt", "x\n")
@@ -249,7 +249,7 @@ def test_report_written_in_the_old_place_is_moved_and_the_card_goes_on(rig):
 
 def test_restore_keeps_what_the_report_cites_and_only_mentions_loose_files(rig):
     gov = rig.gov
-    _adopted(gov, "cedar")
+    _adopted(gov, "comet")
     f90._card(gov, TASK, "claimed", created_at=_iso(timedelta(seconds=5)))
     old, new = gov / "5_tasks" / "records" / "returns" / TASK, gov / "task_cards" / TASK
     _write(old / "RETURN.md", _fm({"branch": f"card/{TASK}"}, f"# R\n\n## 一句话结论\n见 5_tasks/records/returns/{TASK}/artifacts/a.txt\n"))
@@ -265,7 +265,7 @@ def test_restore_keeps_what_the_report_cites_and_only_mentions_loose_files(rig):
 
 def test_report_already_in_place_wins_over_an_old_copy(rig):
     gov = rig.gov
-    _adopted(gov, "cedar")
+    _adopted(gov, "comet")
     f90._card(gov, TASK, "claimed", created_at=_iso(timedelta(seconds=5)))
     body = _fm({"branch": f"card/{TASK}"}, "# R\n\n## 一句话结论\n完成。\n")
     for directory in (gov / "5_tasks" / "records" / "returns" / TASK, gov / "task_cards" / TASK):
@@ -275,7 +275,7 @@ def test_report_already_in_place_wins_over_an_old_copy(rig):
 
 def test_gate_records_next_to_old_reports_are_never_taken_for_reports(rig):
     gov = rig.gov
-    _adopted(gov, "cedar")
+    _adopted(gov, "comet")
     f90._card(gov, TASK, "claimed", created_at=_iso(timedelta(seconds=5)))
     record = gov / "5_tasks" / "records" / "returns" / TASK / f"return_{TASK}_1.md"
     _write(record, _fm({"record_type": "return_record", "task_id": TASK}, "# record\n"))
@@ -306,7 +306,7 @@ def _snapshot(root: Path) -> dict[str, tuple[int, bytes]]:
 
 def test_upgrade_previews_differences_then_records_only_the_switch(rig):
     gov = rig.gov
-    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**CEDAR_PATHS, "scratch_root": str(gov.parent / "old-scratch")},
+    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**COMET_PATHS, "scratch_root": str(gov.parent / "old-scratch")},
                     validation_roots={"declarations": []})
     f90._card(gov, TASK, "claimed", created_at="2026-02-01T00:00:00Z")
     for name in ("run_long", "artifacts", "my-stuff"):
@@ -360,7 +360,7 @@ def test_broken_switch_time_is_refused_not_guessed(rig):
 
 def test_card_without_a_date_is_judged_by_where_its_files_are(rig):
     gov = rig.gov
-    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths=CEDAR_PATHS)
+    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths=COMET_PATHS)
     fl.layout_upgrade_step(gov, dry_run=False)
     assert fl.follows_standard(gov, "GONE-1")
     (gov / "5_tasks" / "records" / "returns" / "GONE-2").mkdir(parents=True)
@@ -391,7 +391,7 @@ def test_verification_runs_go_to_the_standard_work_root(rig, monkeypatch):
 
     gov = rig.gov
     monkeypatch.setattr(vr, "instance_role_class", lambda *_a, **_k: "executor")
-    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths=CEDAR_PATHS)
+    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths=COMET_PATHS)
     f90._card(gov, TASK, "claimed", claimed_by=f90.EXEC, created_at="2026-02-01T00:00:00Z")
     fl.layout_upgrade_step(gov, dry_run=False)
     old = _declare(gov, host="the-mac", base="/Users/someone/old")
@@ -474,7 +474,7 @@ def test_every_kind_has_a_place_and_the_place_is_recognised(rig):
 
 def test_old_places_are_recognised_with_their_standard_target(rig):
     gov = rig.gov
-    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**CEDAR_PATHS, "scratch_root": str(gov.parent / "old-scratch")})
+    _update_project(gov, registered_at="2026-01-01T00:00:00Z", paths={**COMET_PATHS, "scratch_root": str(gov.parent / "old-scratch")})
     f90._card(gov, TASK, "claimed", created_at="2026-02-01T00:00:00Z")
     home = gov / "task_cards" / TASK
     for path, kind, expected in [

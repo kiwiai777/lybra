@@ -2,7 +2,7 @@
  * AIPOS-F32B 专项测试 —— 自定义角色注册表单源归位: 门注册表(与凭据同源)。
  *
  * 病根(第六次纸绿): F32 修法方向对(class 匹配)但 custom_roles 读
- * <workspace>/project.json(cedar 工作区为空 {})且加参数由调用方喂——
+ * <workspace>/project.json(comet 工作区为空 {})且加参数由调用方喂——
  * 角色→class 真相断成"注册表/project.json/参数"三处; 顾问预演③原样 BLOCK。
  * 角色是门级概念: class 真相只在门注册表(connection.json tokens,
  * 与凭据 projects 归属同源、与 F26C 分发类展开同一加载函数)一处。
@@ -41,39 +41,39 @@ function check(name: string, ok: boolean, note?: string) {
 // 真项目信封的逐形拷贝(2026-08-23 快照, 只留判定字段; expires 拉长防时效)
 const POLICY_CODER = `---
 record_type: owner_autonomy_policy
-policy_id: pol_cedar_coder_1
+policy_id: pol_comet_coder_1
 mode: PreAuthorized
 status: active
 approved_by_owner: true
-owner_approval_ref: dec_pol_cedar_coder_1
+owner_approval_ref: dec_pol_comet_coder_1
 active_from: '2026-08-23T00:00:00Z'
 expires_at: '2099-09-30T00:00:00Z'
-agent_or_role: hcd-coder.cedar-hillside.kiwiai-dev
+agent_or_role: hcd-coder.comet-hillside.kiwiai-dev
 task_selector_task_mode: code
-task_selector_project: cedar-hillside
+task_selector_project: comet-hillside
 task_selector_task_ids: []
 max_tasks: 30
 ---
-# Owner Autonomy Policy: pol_cedar_coder_1 (F32B TS fixture copy)
+# Owner Autonomy Policy: pol_comet_coder_1 (F32B TS fixture copy)
 `;
 
 const DRAFT = `---
 task_id: HCD-F32B-TS-1
 title: HCD-F32B TS 夹具——门注册表单源信封解析(经bin)
-project: cedar-hillside
+project: comet-hillside
 status: pending
-assigned_to: hcd-coder.cedar-hillside.kiwiai-dev
-agent_instance: hcd-coder.cedar-hillside.kiwiai-dev
-context_bundle: hcd-coder.cedar-hillside.kiwiai-dev
+assigned_to: hcd-coder.comet-hillside.kiwiai-dev
+agent_instance: hcd-coder.comet-hillside.kiwiai-dev
+context_bundle: hcd-coder.comet-hillside.kiwiai-dev
 task_mode: code
 task_class: simple
 priority: high
-created_by: advisor.cedar-hillside.kiwiai-dev
+created_by: advisor.comet-hillside.kiwiai-dev
 needs_owner: false
 output_target: tests/(夹具)
 artifact_policy: formal_write
 audit: required
-audit_by: hcd-auditor.cedar-hillside.kiwiai-dev
+audit_by: hcd-auditor.comet-hillside.kiwiai-dev
 claim_policy: assigned_agent_only
 model_tier: default
 task_type: one_shot
@@ -85,10 +85,10 @@ report_mode: separate_doc
 draft publish --dry-run 只认门注册表(class 真相唯一来源)。
 `;
 
-/** cedar 形门拓扑夹具: home/{lybra-fx(门凭据库: hcd-coder→executor), cedar-fx(发卡工作区)} */
+/** comet 形门拓扑夹具: home/{lybra-fx(门凭据库: hcd-coder→executor), comet-fx(发卡工作区)} */
 function makeGateHome(root: string): { ws: string; registry: string } {
   const home = join(root, "gate-home");
-  const ws = join(home, "cedar-hillside-fx");
+  const ws = join(home, "comet-hillside-fx");
   const regWs = join(home, "lybra-fx");
   for (const w of [ws, regWs]) {
     mkdirSync(join(w, "5_tasks", "queue"), { recursive: true });
@@ -97,9 +97,9 @@ function makeGateHome(root: string): { ws: string; registry: string } {
       join(w, "project.json"),
       JSON.stringify(
         {
-          code_repo: `/tmp/nonexistent/${w === ws ? "cedar-hillside-fx" : "lybra-fx"}`,
+          code_repo: `/tmp/nonexistent/${w === ws ? "comet-hillside-fx" : "lybra-fx"}`,
           config_version: 1,
-          project: w === ws ? "cedar-hillside-fx" : "lybra-fx",
+          project: w === ws ? "comet-hillside-fx" : "lybra-fx",
           ...(w === ws ? { manual_gate_mode: true } : {}), // AIPOS-F73C: 人肉 gate 项目卡面才保留「认领与交回」节(AIPOS-F103 补齐)
           registered_at: "2026-08-10T00:00:00Z",
           registered_by: "kiwi",
@@ -111,7 +111,7 @@ function makeGateHome(root: string): { ws: string; registry: string } {
   }
   mkdirSync(join(ws, "5_tasks", "policies"), { recursive: true });
   mkdirSync(join(ws, "5_tasks", "drafts"), { recursive: true });
-  writeFileSync(join(ws, "5_tasks", "policies", "pol_cedar_coder_1.md"), POLICY_CODER);
+  writeFileSync(join(ws, "5_tasks", "policies", "pol_comet_coder_1.md"), POLICY_CODER);
   writeFileSync(join(ws, "5_tasks", "drafts", "hcd-f32b-ts-1.md"), DRAFT);
   writeFileSync(
     join(ws, ".lybra", "connection.json"),
@@ -129,9 +129,9 @@ function makeGateHome(root: string): { ws: string; registry: string } {
         config_version: 1,
         tokens: [
           {
-            agent_instance: "hcd-coder.cedar-hillside.kiwiai-dev",
+            agent_instance: "hcd-coder.comet-hillside.kiwiai-dev",
             fingerprint: "sha256:f32bts0001",
-            projects: ["cedar-hillside-fx"],
+            projects: ["comet-hillside-fx"],
             projects_enforced: true,
             role: "hcd-coder",
             role_class: "executor",
@@ -192,7 +192,7 @@ function flipRegistryClass(registry: string, newClass: string) {
       const r = runPublishDryRun(ws);
       check(
         "A: project.json 假注册表(hcd-coder→auditor)不生效, 门注册表赢 → 非BLOCK",
-        r.verdict !== "BLOCK" && (r.rendered_markdown || "").includes("pol_cedar_coder_1"),
+        r.verdict !== "BLOCK" && (r.rendered_markdown || "").includes("pol_comet_coder_1"),
         `verdict=${r.verdict} blocking=${JSON.stringify(r.blocking_reasons)}`,
       );
     } catch (e) {
@@ -209,12 +209,12 @@ function flipRegistryClass(registry: string, newClass: string) {
         String(b).includes("cannot resolve policy envelope"),
       );
       check(
-        "B: 门注册表改 class → 信封挑选不变(按卡面实例精确覆盖 pol_cedar_coder_1)",
-        flipped.verdict !== "BLOCK" && !flippedBlocked && (flipped.rendered_markdown || "").split("pol_cedar_coder_1").length - 1 >= 2,
+        "B: 门注册表改 class → 信封挑选不变(按卡面实例精确覆盖 pol_comet_coder_1)",
+        flipped.verdict !== "BLOCK" && !flippedBlocked && (flipped.rendered_markdown || "").split("pol_comet_coder_1").length - 1 >= 2,
         `flipped=${flipped.verdict}`,
       );
     } catch (e) {
-      check("B: 门注册表改 class → 信封挑选不变(按卡面实例精确覆盖 pol_cedar_coder_1)", false, String(e));
+      check("B: 门注册表改 class → 信封挑选不变(按卡面实例精确覆盖 pol_comet_coder_1)", false, String(e));
     }
   } finally {
     rmSync(fx, { recursive: true, force: true });

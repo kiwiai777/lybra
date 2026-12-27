@@ -8,7 +8,7 @@
 件③ 子 agent 卡缺省 harness = 派发顾问现登记(enrollment.dispatch_harness; 起草缺省 / card_harness / next 与 kickoff 不符出口同读)。
 件④ 看板工位页 / workstation-plan 显示登记 harness / 主机 / 来源事件。
 
-靶场: 临时治理根(cedar 形, 自造人肉期样本: 顾问 land 无 harness=、实例槽 codex@他机)/ 临时 HOME; 不读真实凭据、不连真实门、不写真实治理根。
+靶场: 临时治理根(comet 形, 自造人肉期样本: 顾问 land 无 harness=、实例槽 codex@他机)/ 临时 HOME; 不读真实凭据、不连真实门、不写真实治理根。
 """
 from __future__ import annotations
 
@@ -25,16 +25,16 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
-from test_aipos_f187_kickoff_worktree_cleanup import CEDAR, CEDAR_EXEC, _cli, _land_subagent, _update_project  # noqa: E402
+from test_aipos_f187_kickoff_worktree_cleanup import COMET, COMET_EXEC, _cli, _land_subagent, _update_project  # noqa: E402
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402  — 靶场治理仓构件唯一来源
 from tools.aipos_cli.frontmatter import parse_markdown_frontmatter  # noqa: E402
 
 LOCAL = socket.gethostname()
 MAC = "advmac"
-ADV_OTA = f"advisor-ota.{CEDAR}.{MAC}"     # 仍在 Mac Codex 的顾问
-ADV_LAPIS = f"advisor-lapis.{CEDAR}.{MAC}"  # 换到本机 Claude Code 的顾问(实例名主机段只是历史)
-AUDIT = f"audit.{CEDAR}.dev"
-MAC_DIR = "/Users/kiwi/cedar-demo"
+ADV_OAK = f"advisor-oak.{COMET}.{MAC}"     # 仍在 Mac Codex 的顾问
+ADV_LAPIS = f"advisor-lapis.{COMET}.{MAC}"  # 换到本机 Claude Code 的顾问(实例名主机段只是历史)
+AUDIT = f"audit.{COMET}.dev"
+MAC_DIR = "/Users/kiwi/comet-demo"
 
 
 def _show(text: str) -> None:
@@ -45,18 +45,18 @@ def _land(gov: Path, instance: str, role: str, reason: str) -> None:
     from tools.aipos_cli.enrollment import _trail_line, _write_trail_line, enrollment_trail_path
 
     _write_trail_line(enrollment_trail_path(gov), _trail_line(action="land", code_id=f"enroll_fx_{instance.split('.')[0]}", role=role,
-                                                              instance=instance, project=CEDAR, by="(agent-enroll)", reason=reason))
+                                                              instance=instance, project=COMET, by="(agent-enroll)", reason=reason))
 
 
 def _authorize(gov: Path, *, hosts: list[str], launch: list[str]) -> str:
     """项目常设授权 r0001(靶场自造; 渲染 = 产品唯一 build_authorization_markdown, 落点 = authorization_revision_relpath)。"""
     from tools.aipos_cli.autonomy_policy import authorization_id_for, authorization_revision_relpath, build_authorization_markdown
 
-    aid = authorization_id_for(CEDAR)
-    record = {"authorization_id": aid, "revision": 1, "project": CEDAR, "status": "active", "approved_by_owner": True,
+    aid = authorization_id_for(COMET)
+    record = {"authorization_id": aid, "revision": 1, "project": COMET, "status": "active", "approved_by_owner": True,
               "owner_approval_ref": "fixture-owner", "action": "grant", "revised_at": "2026-10-01T00:00:00Z",
               "active_from": "2026-10-01T00:00:00Z", "expires_at": "2999-01-01T00:00:00Z", "max_tasks": 50,
-              "lanes": [{"repo": "android-app", "task_modes": ["code"], "drivers": [ADV_OTA, ADV_LAPIS]}], "hosts": hosts,
+              "lanes": [{"repo": "android-app", "task_modes": ["code"], "drivers": [ADV_OAK, ADV_LAPIS]}], "hosts": hosts,
               "launch_harnesses": launch, "zones_open": [], "supersedes_policies": [], "previous_revision": None, "notes": ""}
     path = gov / authorization_revision_relpath(gov, aid, 1)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -65,25 +65,25 @@ def _authorize(gov: Path, *, hosts: list[str], launch: list[str]) -> str:
 
 
 def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, launch: list[str]) -> Path:
-    """cedar 形治理根: 两顾问(人肉期样本: land 无 harness=, 实例槽 codex@advmac)+ 共享子 agent 执行身份(land mode=subagent harness=codex)
+    """comet 形治理根: 两顾问(人肉期样本: land 无 harness=, 实例槽 codex@advmac)+ 共享子 agent 执行身份(land mode=subagent harness=codex)
     + 执行方式声明(缺省子 agent)+ 项目常设授权(hosts = 本机 + advmac; 拉起方式按参数)。"""
     from tools.aipos_cli.enroll_client import write_role_file
 
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project=CEDAR)
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="comet", project=COMET)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     app = f78._init_product_repo(tmp_path / "repos" / "android-app")
     _update_project(gov, code_repo=str(app), repos={"default": "android-app", "items": {"android-app": str(app)}},
                     test_contract={"runall_path": "tests/run-all.sh", "post_merge_regression": {"timeout_seconds": 1500}},
-                    execution={"default_mode": "subagent", "subagent_executor": CEDAR_EXEC, "auditor": AUDIT, "pi_executor": None,
+                    execution={"default_mode": "subagent", "subagent_executor": COMET_EXEC, "auditor": AUDIT, "pi_executor": None,
                                "pi_allowed_task_modes": []})
     (gov / "5_tasks" / "records" / "sessions").mkdir(parents=True, exist_ok=True)
-    for adv in (ADV_OTA, ADV_LAPIS):
+    for adv in (ADV_OAK, ADV_LAPIS):
         _land(gov, adv, "advisor", f"host={LOCAL} workstation={gov} files=['connection.json', 'role']")
         write_role_file(gov / ".lybra", "advisor", adv, None, harness={"kind": "codex", "dir": MAC_DIR, "host": MAC},
                         slot_by_instance=True)
-    _land_subagent(gov, CEDAR_EXEC, project=CEDAR, harness="codex", host=MAC)
+    _land_subagent(gov, COMET_EXEC, project=COMET, harness="codex", host=MAC)
     _authorize(gov, hosts=[LOCAL, MAC], launch=launch)
     init_governance_repo(gov)
     return gov
@@ -123,7 +123,7 @@ def test_item1_redeclare_codex_mac_to_claude_code_local(tmp_path, monkeypatch):
     _show(f"---- 件①·预演原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "预览" in out
     assert f"kind: codex → claude-code" in out and f"host: {MAC} → {LOCAL}" in out and f"dir: {MAC_DIR} → {gov}" in out
-    assert "第二档" in out and "auth_cedar-demo@r1" in out and "将追加位置事件" in out and "凭据不动、不重发码" in out
+    assert "第二档" in out and "auth_comet-demo@r1" in out and "将追加位置事件" in out and "凭据不动、不重发码" in out
     assert _log_lines(gov) == before, "预演零写入"
 
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)
@@ -134,7 +134,7 @@ def test_item1_redeclare_codex_mac_to_claude_code_local(tmp_path, monkeypatch):
     _show(f"[件①·新位置事件] {after[-1]}")
     assert re.search(r"\sredeclare\s+code_id=enroll_fx_advisor-lapis\s+role=advisor\s", after[-1])
     assert f"harness=claude-code harness_host={LOCAL} harness_dir={gov} from_harness=codex from_host={MAC} from_dir={MAC_DIR}" in after[-1]
-    assert f"authorized_by=auth_cedar-demo@r1 workstation={gov}" in after[-1]
+    assert f"authorized_by=auth_comet-demo@r1 workstation={gov}" in after[-1]
     slot = _role_doc(gov)["instances"][ADV_LAPIS]
     _show(f"[件①·实例槽] {json.dumps(slot, ensure_ascii=False)}")
     assert slot["harness"] == {"kind": "claude-code", "dir": str(gov)} and slot["redeclared_at"] and slot["enrolled_at"]
@@ -179,17 +179,17 @@ def test_item1_refusals_zero_write(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     pi_ws = tmp_path / "ws-pi"
     pi_ws.mkdir()
-    _land(gov, f"hcd-coder.{CEDAR}.dev", "executor", f"host={LOCAL} workstation={pi_ws} files=['connection.json']")
+    _land(gov, f"hcd-coder.{COMET}.dev", "executor", f"host={LOCAL} workstation={pi_ws} files=['connection.json']")
     before = _log_lines(gov)
     cases = [
-        (["--instance", f"ghost.{CEDAR}.x", "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OTA], "REDECLARE_NOT_ENROLLED"),
-        (["--instance", f"hcd-coder.{CEDAR}.dev", "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OTA], "REDECLARE_WORKSTATION"),
-        (["--instance", ADV_LAPIS, "--harness", "claude-code", "--dir", str(gov), "--actor", f"exec.{CEDAR}.x"], "REDECLARE_ACTOR"),
+        (["--instance", f"ghost.{COMET}.x", "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OAK], "REDECLARE_NOT_ENROLLED"),
+        (["--instance", f"hcd-coder.{COMET}.dev", "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OAK], "REDECLARE_WORKSTATION"),
+        (["--instance", ADV_LAPIS, "--harness", "claude-code", "--dir", str(gov), "--actor", f"exec.{COMET}.x"], "REDECLARE_ACTOR"),
         (["--instance", ADV_LAPIS, "--harness", "pi", "--actor", ADV_LAPIS], "REDECLARE_INVALID"),
         # AIPOS-F253 件②: 本机 claude-code 不给 --dir 不再拒(缺省 = 治理根 / 治理根内声明子路径; 见 test_aipos_f253_advisor_session_dir)
         # AIPOS-F243 件③: claude-code 可登记在他机, 但目录仍必给(他机缺 --dir = 拒)
         (["--instance", ADV_LAPIS, "--harness", "claude-code", "--host", MAC, "--actor", ADV_LAPIS], "REDECLARE_INVALID"),
-        (["--instance", CEDAR_EXEC, "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OTA], "REDECLARE_INVALID"),
+        (["--instance", COMET_EXEC, "--harness", "claude-code", "--dir", str(gov), "--actor", ADV_OAK], "REDECLARE_INVALID"),
         (["--instance", ADV_LAPIS, "--actor", ADV_LAPIS], "REDECLARE_INVALID"),
     ]
     for argv, code in cases:
@@ -205,20 +205,20 @@ def test_item1_keep_top_and_subagent_identity(tmp_path, monkeypatch):
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     top_before = {k: v for k, v in _role_doc(gov).items() if k != "instances"}
-    rc, out, err = _cli("roles", "redeclare", "--workspace-root", str(gov), "--instance", ADV_OTA, "--dir", "/Users/kiwi/other",
-                        "--actor", ADV_OTA, "--confirm")
+    rc, out, err = _cli("roles", "redeclare", "--workspace-root", str(gov), "--instance", ADV_OAK, "--dir", "/Users/kiwi/other",
+                        "--actor", ADV_OAK, "--confirm")
     _show(f"---- 件①·只改工作目录(第二档)原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "只改工作目录" in out
     doc = _role_doc(gov)
     assert {k: v for k, v in doc.items() if k != "instances"} == top_before, "顶层不随改登记切换"
-    assert doc["instances"][ADV_OTA]["harness"] == {"kind": "codex", "dir": "/Users/kiwi/other", "host": MAC}
-    rc, out, err = _cli("roles", "redeclare", "--workspace-root", str(gov), "--instance", CEDAR_EXEC, "--harness", "claude-code",
-                        "--host", LOCAL, "--actor", ADV_OTA, "--confirm")
+    assert doc["instances"][ADV_OAK]["harness"] == {"kind": "codex", "dir": "/Users/kiwi/other", "host": MAC}
+    rc, out, err = _cli("roles", "redeclare", "--workspace-root", str(gov), "--instance", COMET_EXEC, "--harness", "claude-code",
+                        "--host", LOCAL, "--actor", ADV_OAK, "--confirm")
     _show(f"---- 件①·子 agent 执行身份改登记原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "子 agent 执行身份无实例槽" in out
-    view = instance_enrollment(gov, CEDAR_EXEC)
+    view = instance_enrollment(gov, COMET_EXEC)
     assert (view["harness"], view["host"], view["mode"], view["governance_root_mode"]) == ("claude-code", LOCAL, "subagent", True)
-    assert CEDAR_EXEC not in doc["instances"] and CEDAR_EXEC not in _role_doc(gov).get("instances", {})
+    assert COMET_EXEC not in doc["instances"] and COMET_EXEC not in _role_doc(gov).get("instances", {})
 
 
 # ===========================================================================
@@ -248,7 +248,7 @@ def test_item2_out_of_authorization_owner_inbox_then_apply(tmp_path, monkeypatch
     assert len(items) == 1 and items[0]["owner_tier"] == 1 and items[0]["owner_reason"]["key"] == "beyond_authority"
     assert [o["key"] for o in items[0]["options"]] == ["approve_redeclare", "deny_redeclare"] and ADV_LAPIS in items[0]["ask"]
 
-    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OTA, owner_words="青石换 Claude Code, 批准",
+    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OAK, owner_words="青石换 Claude Code, 批准",
                     confirm=True)
     assert report["ok"], report
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)
@@ -259,11 +259,11 @@ def test_item2_out_of_authorization_owner_inbox_then_apply(tmp_path, monkeypatch
     assert left == [], "请求生效后不再列"
 
     # 授权外主机 + Owner 不批准 = 拒(零写入)
-    argv = ("roles", "redeclare", "--workspace-root", str(gov), "--instance", ADV_OTA, "--host", "otherhost", "--actor", ADV_OTA)
+    argv = ("roles", "redeclare", "--workspace-root", str(gov), "--instance", ADV_OAK, "--host", "otherhost", "--actor", ADV_OAK)
     rc, out, err = _cli(*argv, "--confirm")
     assert rc == 3 and "host:otherhost" in out
     item = next(i for i in collect_project_inbox(gov, home_root=gov.parent)["items"] if i["category"] == "enrollment_redeclare")
-    assert decide(item["item_id"], "deny_redeclare", home_root=gov.parent, relayed_by=ADV_OTA, owner_words="不换主机", confirm=True)["ok"]
+    assert decide(item["item_id"], "deny_redeclare", home_root=gov.parent, relayed_by=ADV_OAK, owner_words="不换主机", confirm=True)["ok"]
     n = len(_log_lines(gov))
     rc, out, err = _cli(*argv, "--confirm")
     _show(f"[件②·Owner 不批准后重跑] rc={rc} {err.strip()}")
@@ -275,7 +275,7 @@ def test_item2_out_of_authorization_owner_inbox_then_apply(tmp_path, monkeypatch
 # ===========================================================================
 
 def _meta(task_id: str, created_by: str, **extra) -> dict:
-    meta = {"task_id": task_id, "title": f"{task_id} t", "project": CEDAR, "context_bundle": "t", "task_mode": "code", "priority": "high",
+    meta = {"task_id": task_id, "title": f"{task_id} t", "project": COMET, "context_bundle": "t", "task_mode": "code", "priority": "high",
             "status": "pending", "created_by": created_by, "needs_owner": False, "output_target": "app/", "artifact_policy": "formal_write",
             "lane": {"repo": "android-app", "paths": ["app/"]}}
     meta.update(extra)
@@ -286,9 +286,9 @@ def _claimed_card(gov: Path, task_id: str, created_by: str, harness: str) -> Non
     from tools.aipos_cli.agent_profiles import load_agent_profiles
     from tools.aipos_cli.queue_mutation import mutate_queue_task
 
-    f78._card(gov, task_id, "pending", assigned=CEDAR_EXEC,
-              extra={"project": CEDAR, "lane": {"repo": "android-app", "paths": ["app/"]}, "harness": harness, "created_by": created_by})
-    claimed = mutate_queue_task(gov, "claim", task_id=task_id, actor=CEDAR_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    f78._card(gov, task_id, "pending", assigned=COMET_EXEC,
+              extra={"project": COMET, "lane": {"repo": "android-app", "paths": ["app/"]}, "harness": harness, "created_by": created_by})
+    claimed = mutate_queue_task(gov, "claim", task_id=task_id, actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert claimed.get("moved"), claimed
 
@@ -306,25 +306,25 @@ def test_item3_two_advisors_drafts_and_kickoff_follow_registration(tmp_path, mon
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     assert _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)[0] == 0
     got = {}
-    for card, adv in (("HBX-201", ADV_OTA), ("HBX-202", ADV_LAPIS)):
+    for card, adv in (("HBX-201", ADV_OAK), ("HBX-202", ADV_LAPIS)):
         created = create_draft(gov, _meta(card, adv), "## Goal\n\nx\n")
         fm = parse_markdown_frontmatter((gov / created["target_path"]).read_text(encoding="utf-8"))[0]
-        view = dispatch_harness(gov, advisor=adv, executor=CEDAR_EXEC)
+        view = dispatch_harness(gov, advisor=adv, executor=COMET_EXEC)
         got[card] = fm["harness"]
         _show(f"[件③·{adv} 起草 {card}] harness={fm['harness']} assigned_to={fm['assigned_to']} 来源={view['source']} "
               f"(共享执行身份 land harness={view['executor_harness']})")
     assert got == {"HBX-201": "codex", "HBX-202": "claude-code"}
     # 派发顾问无登记 = 兜底共享执行身份 land 事件 harness(行为同修前)
-    assert dispatch_harness(gov, advisor=f"advisor.{CEDAR}.none", executor=CEDAR_EXEC)["harness"] == "codex"
+    assert dispatch_harness(gov, advisor=f"advisor.{COMET}.none", executor=COMET_EXEC)["harness"] == "codex"
 
     lines = {}
-    for card, adv in (("HBX-211", ADV_OTA), ("HBX-212", ADV_LAPIS)):
-        _claimed_card(gov, card, adv, got["HBX-201" if adv == ADV_OTA else "HBX-202"])
+    for card, adv in (("HBX-211", ADV_OAK), ("HBX-212", ADV_LAPIS)):
+        _claimed_card(gov, card, adv, got["HBX-201" if adv == ADV_OAK else "HBX-202"])
         rc, line, err = _runall_line(gov, card)
         _show(f"---- 件③·{adv} 派发卡 {card} 开工稿全量句原文 rc={rc} ----\n{line}{err}")
         assert rc == 0, err
         lines[adv] = line
-    assert "单次工具时限未声明" in lines[ADV_OTA]
+    assert "单次工具时限未声明" in lines[ADV_OAK]
     assert "超过单次工具时限 600 秒" in lines[ADV_LAPIS]
 
 
@@ -332,8 +332,8 @@ def test_item3_mismatch_next_and_kickoff_give_amend_exit(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     assert _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)[0] == 0
     # 已发布未认领: 卡面 codex(换 harness 前起草)≠ 派发顾问现登记 claude-code → next 不派生认领, 给 amend 出口原文
-    f78._card(gov, "HBX-221", "pending", assigned=CEDAR_EXEC,
-              extra={"project": CEDAR, "lane": {"repo": "android-app", "paths": ["app/"]}, "harness": "codex", "created_by": ADV_LAPIS})
+    f78._card(gov, "HBX-221", "pending", assigned=COMET_EXEC,
+              extra={"project": COMET, "lane": {"repo": "android-app", "paths": ["app/"]}, "harness": "codex", "created_by": ADV_LAPIS})
     rc, out, err = _cli("next", "--task-id", "HBX-221", "--workspace-root", str(gov), "--json")
     res = json.loads(out)
     _show(f"---- 件③·next 不符原文 ----\n{json.dumps({k: res[k] for k in ('derivable', 'suggested_action', 'notes')}, ensure_ascii=False, indent=1)}")
@@ -371,12 +371,12 @@ def test_item4_workstation_plan_shows_registration(tmp_path, monkeypatch):
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     assert _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)[0] == 0
-    plan = build_plan(gov, project=CEDAR, home_root=gov.parent)
+    plan = build_plan(gov, project=COMET, home_root=gov.parent)
     rows = dict(status_rows(plan, texts("zh")))
     _show(f"[件④·workstation-plan 现状] 子 agent: {rows['row_subagent']}\n  顾问登记: {rows['row_advisors']}")
     assert f"登记 codex@{MAC}(redeclare" not in rows["row_advisors"]
     assert f"{ADV_LAPIS}(已接入) 登记 claude-code@{LOCAL}:{gov}(redeclare@" in rows["row_advisors"]
-    assert f"{ADV_OTA}(已接入) 登记 codex@{MAC}:{MAC_DIR}({gov / '.lybra' / 'role'})" in rows["row_advisors"]
+    assert f"{ADV_OAK}(已接入) 登记 codex@{MAC}:{MAC_DIR}({gov / '.lybra' / 'role'})" in rows["row_advisors"]
     assert f"登记 codex@{MAC}(land@" in rows["row_subagent"]
     rc, out, err = _cli("project", "workstation-plan", "--workspace-root", str(gov))
     _show(f"---- 件④·lybra project workstation-plan 原文 rc={rc} ----\n{out}{err}")

@@ -1,4 +1,4 @@
-"""AIPOS-F107 — cedar 接入运行时前置(#43/#44): loop 拉起期 SIGHUP 清进程组; 接入事件写工位所属项目 log。
+"""AIPOS-F107 — comet 接入运行时前置(#43/#44): loop 拉起期 SIGHUP 清进程组; 接入事件写工位所属项目 log。
 
 靶场: ①沿用 AIPOS-F95 靶场(tests/test_aipos_f95_harness_launch.py setup_launch / _land; F90 tmp 治理根 + 假 harness
 tests/fake_harness.py), 子进程跑 run_loop_cli 后发信号/断开 stdout; ②tmp home 下两个已建项目 proj-a(签发门)/proj-b,

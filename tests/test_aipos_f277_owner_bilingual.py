@@ -53,9 +53,9 @@ ZH_DIGESTS = {
     "serve_uninstall": "5bfe047723acb8fb7fe96915db3e37af397a8132c8fbbf4957c705411dc24792",
     # AIPOS-F283 件①: 「卡待 Owner」要定改一句话决定、原文降为「详情」行, 选项行给推荐的选项标【推荐】; 另 _norm 归一裸日期(授权请求缺省到期 =
     # 今天 + N 天, 原摘要次日即不成立); inbox / inbox_decided / inbox_stale 三份摘要随之更新(遗留视图除日期归一外逐字不变)
-    "inbox": "d4b9f7c9b0e06b06cb5cfc5848e42a725fdb34793731d23c21a7f92618b3ac1e",
-    "inbox_decided": "a95e629bfeb2a11762eda8ed5d96f25b6d884a78f87ff01331955ef4a3e9934b",
-    "inbox_stale": "45776ecbc1cf02f989b0636c52578531ea21fea6bb3bf2f6f40fd4fe39ecbcb6",
+    "inbox": "52b76ec8dfc22838a34695877b689ac67731dee5d61674246ea8b748702d5242",
+    "inbox_decided": "9d49a10ece93b73e61216541cf587e2bbbcdb5cf3ae0ef5758d7d61340a18615",
+    "inbox_stale": "bd57e0ec4847993b1d4f282f67f8f170dad69f9decf0d9a68a9d9493bb7dcfc8",
 }
 
 

@@ -29,8 +29,8 @@ from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
 PROJECT = "f140probe"
 ADV_MAIN = f"advisor.{PROJECT}.hosta"
-OTA_ROLE = "advisor-ota"
-ADV_OTA = f"{OTA_ROLE}.{PROJECT}.hostb"
+OAK_ROLE = "advisor-oak"
+ADV_OAK = f"{OAK_ROLE}.{PROJECT}.hostb"
 EXEC = f"exec.{PROJECT}.hostc"
 
 
@@ -82,17 +82,17 @@ def _land(gov: Path, instance: str, role: str, workstation: Path) -> None:
 
 
 def _enroll_two_advisors(gov: Path, session: Path) -> None:
-    """先接入 advisor(claude-code, 本机会话目录), 后接入自定义角色 advisor-ota(codex, 他机会话)——enroll 同一写入器 / land writer。"""
+    """先接入 advisor(claude-code, 本机会话目录), 后接入自定义角色 advisor-oak(codex, 他机会话)——enroll 同一写入器 / land writer。"""
     from tools.aipos_cli.custom_roles import register_custom_role
     from tools.aipos_cli.enroll_client import write_role_file
 
-    register_custom_role(gov, OTA_ROLE, "advisor", by="owner", reason="F140 夹具: 第二个顾问角色")
+    register_custom_role(gov, OAK_ROLE, "advisor", by="owner", reason="F140 夹具: 第二个顾问角色")
     write_role_file(gov / ".lybra", "advisor", ADV_MAIN, None, harness={"kind": "claude-code", "dir": str(session)},
                     slot_by_instance=True)
     _land(gov, ADV_MAIN, "advisor", gov)
-    write_role_file(gov / ".lybra", OTA_ROLE, ADV_OTA, None, harness={"kind": "codex", "dir": None, "host": "hostb"},
+    write_role_file(gov / ".lybra", OAK_ROLE, ADV_OAK, None, harness={"kind": "codex", "dir": None, "host": "hostb"},
                     slot_by_instance=True)
-    _land(gov, ADV_OTA, OTA_ROLE, gov)
+    _land(gov, ADV_OAK, OAK_ROLE, gov)
 
 
 # ===========================================================================
@@ -105,21 +105,21 @@ def test_item1_read_role_record_slots_top_and_refusal(tmp_path: Path):
     seat = tmp_path / "seat" / ".lybra"
     seat.mkdir(parents=True)
     write_role_file(seat, "advisor", ADV_MAIN, "pol_main", slot_by_instance=True)
-    write_role_file(seat, OTA_ROLE, ADV_OTA, "pol_ota", slot_by_instance=True)
+    write_role_file(seat, OAK_ROLE, ADV_OAK, "pol_oak", slot_by_instance=True)
     doc = json.loads((seat / "role").read_text(encoding="utf-8"))
-    assert doc["instance"] == ADV_OTA and set(doc["instances"]) == {ADV_MAIN, ADV_OTA}
+    assert doc["instance"] == ADV_OAK and set(doc["instances"]) == {ADV_MAIN, ADV_OAK}
     main = read_role_record(seat, ADV_MAIN)
-    ota = read_role_record(seat, ADV_OTA)
+    oak = read_role_record(seat, ADV_OAK)
     top = read_role_record(seat)
     _show(f"[件① 读口] {ADV_MAIN} → role={main['role']} policy={main['owner_policy_ref']}; "
-          f"{ADV_OTA} → role={ota['role']} policy={ota['owner_policy_ref']}; 未给实例 → 顶层 {top['instance']}")
+          f"{ADV_OAK} → role={oak['role']} policy={oak['owner_policy_ref']}; 未给实例 → 顶层 {top['instance']}")
     assert (main["role"], main["instance"], main["owner_policy_ref"]) == ("advisor", ADV_MAIN, "pol_main")
-    assert (ota["role"], ota["instance"], ota["owner_policy_ref"]) == (OTA_ROLE, ADV_OTA, "pol_ota")
-    assert top["instance"] == ADV_OTA and "instances" not in top and "instances" not in main
+    assert (oak["role"], oak["instance"], oak["owner_policy_ref"]) == (OAK_ROLE, ADV_OAK, "pol_oak")
+    assert top["instance"] == ADV_OAK and "instances" not in top and "instances" not in main
     with pytest.raises(RoleInstanceNotRegistered) as exc:
         read_role_record(seat, f"advisor.{PROJECT}.nowhere")
     _show(f"[件① 未登记实例拒] {exc.value}")
-    assert exc.value.registered == [ADV_OTA, ADV_MAIN] and ADV_MAIN in str(exc.value) and ADV_OTA in str(exc.value)
+    assert exc.value.registered == [ADV_OAK, ADV_MAIN] and ADV_MAIN in str(exc.value) and ADV_OAK in str(exc.value)
 
     # 工位(无 instances 键): 未给实例 / 给顶层实例 = 顶层; 给别的实例 = 拒(列出唯一登记实例)
     ws = tmp_path / "ws" / ".lybra"
@@ -144,7 +144,7 @@ def test_item1_read_role_record_slots_top_and_refusal(tmp_path: Path):
 
 
 # ===========================================================================
-# 验收①: 同一临时治理根先后接入 advisor 与 advisor-ota 两实例, 两者 `lybra charter --instance` 均成功, 渲染上下文各取其槽
+# 验收①: 同一临时治理根先后接入 advisor 与 advisor-oak 两实例, 两者 `lybra charter --instance` 均成功, 渲染上下文各取其槽
 # ===========================================================================
 
 def test_acceptance1_two_advisor_instances_each_get_own_charter(gov: Path, tmp_path: Path):
@@ -156,11 +156,11 @@ def test_acceptance1_two_advisor_instances_each_get_own_charter(gov: Path, tmp_p
     _enroll_two_advisors(gov, session)
     role_doc = json.loads((gov / ".lybra" / "role").read_text(encoding="utf-8"))
     _show(f"[① 治理根 .lybra/role] 顶层实例={role_doc['instance']} 槽={sorted(role_doc['instances'])}")
-    assert role_doc["instance"] == ADV_OTA  # 顶层 = 最近接入实例(修前 charter 只读顶层, 先接入的顾问被拒)
+    assert role_doc["instance"] == ADV_OAK  # 顶层 = 最近接入实例(修前 charter 只读顶层, 先接入的顾问被拒)
 
     outs: dict[str, str] = {}
     for inst, harness, dist_id in ((ADV_MAIN, "claude-code", "advisor-charter-claude-code"),
-                                   (ADV_OTA, "codex", "advisor-charter-codex")):
+                                   (ADV_OAK, "codex", "advisor-charter-codex")):
         rc, out, err = _cli(["charter", "--role", "advisor", "--instance", inst, "--workspace-root", str(gov)])
         _show(f"---- ① `lybra charter --role advisor --instance {inst}` exit {rc}, stderr={err.strip()!r}, stdout 含实例/机器段行 ----\n"
               + "\n".join(l for l in out.splitlines() if inst in l or "lybra:charter-render" in l)[:1200])
@@ -178,13 +178,13 @@ def test_acceptance1_two_advisor_instances_each_get_own_charter(gov: Path, tmp_p
         assert out == res["text"]
         assert "fixture-f140-main-not-a-secret" not in out
         outs[inst] = out
-    assert cr.workstation_identity(gov, instance=ADV_OTA)["role"] == OTA_ROLE
+    assert cr.workstation_identity(gov, instance=ADV_OAK)["role"] == OAK_ROLE
     assert cr.workstation_identity(gov, instance=ADV_MAIN)["role"] == "advisor"
-    assert f"实例 `{ADV_OTA}`" not in outs[ADV_MAIN] and f"实例 `{ADV_MAIN}`" not in outs[ADV_OTA]
+    assert f"实例 `{ADV_OAK}`" not in outs[ADV_MAIN] and f"实例 `{ADV_MAIN}`" not in outs[ADV_OAK]
 
     # 未给 --instance = 现行(顶层 = 最近接入实例)
     rc, out, _ = _cli(["charter", "--role", "advisor", "--workspace-root", str(gov)])
-    assert rc == 0 and out == outs[ADV_OTA]
+    assert rc == 0 and out == outs[ADV_OAK]
 
     # 未登记实例: ① 无 land 事件 = 既有拒因; ② 有 land 事件但 role 文件无其槽 = 读口拒, 列出本治理根已登记实例
     nowhere = f"advisor.{PROJECT}.nowhere"
@@ -196,7 +196,7 @@ def test_acceptance1_two_advisor_instances_each_get_own_charter(gov: Path, tmp_p
     rc, out, err = _cli(["charter", "--role", "advisor", "--instance", ghost, "--workspace-root", str(gov)])
     _show(f"[① 已 land 但 role 未登记实例拒] exit {rc}: {err.strip().splitlines()[-1]}")
     assert rc == _code("refused") and out == ""
-    assert f"≠ '{ghost}'" in err and ADV_MAIN in err and ADV_OTA in err and "已登记实例" in err
+    assert f"≠ '{ghost}'" in err and ADV_MAIN in err and ADV_OAK in err and "已登记实例" in err
 
 
 # ===========================================================================
@@ -253,7 +253,7 @@ def test_item2_my_tasks_workstation_actor_reads_slot(gov: Path, tmp_path: Path):
     _show(f"[② my-tasks --workstation 治理根 --actor {ADV_MAIN}] → {args.workstation_identity}")
     assert args.actor == ADV_MAIN and args.workstation_identity["role"] == "advisor"
     args = argparse.Namespace(workstation=str(gov), actor=None, workspace_root=None, global_workspace_root=None)
-    assert _resolve_my_tasks_workstation(args) is None and args.actor == ADV_OTA  # 未给 actor = 顶层(现行)
+    assert _resolve_my_tasks_workstation(args) is None and args.actor == ADV_OAK  # 未给 actor = 顶层(现行)
 
     ws = _exec_workstation(tmp_path, gov)
     import contextlib
@@ -275,9 +275,9 @@ def test_item2_loop_actor_role_name_without_connection_reads_slot(tmp_path: Path
     root = tmp_path / "gov"
     (root / ".lybra").mkdir(parents=True)
     write_role_file(root / ".lybra", "advisor", ADV_MAIN, None, slot_by_instance=True)
-    write_role_file(root / ".lybra", OTA_ROLE, ADV_OTA, None, slot_by_instance=True)
+    write_role_file(root / ".lybra", OAK_ROLE, ADV_OAK, None, slot_by_instance=True)
     monkeypatch.setattr(next_resolver, "_find_connection_json", lambda _root: None)
-    for actor, want in ((ADV_MAIN, "advisor"), (ADV_OTA, OTA_ROLE), (f"advisor.{PROJECT}.nowhere", "")):
+    for actor, want in ((ADV_MAIN, "advisor"), (ADV_OAK, OAK_ROLE), (f"advisor.{PROJECT}.nowhere", "")):
         monkeypatch.setattr(next_resolver, "_scoped_driver", lambda a=actor: {"actor": a})
         got = next_resolver._driver_role_name(root)
         _show(f"[② loop --actor {actor}(无连接文件)] 驱动方角色名 = {got!r}")
@@ -325,7 +325,7 @@ def test_acceptance3_first_roles_register_log_passes_b2(gov: Path):
 
     log = gov / "governance" / "custom_roles_log.md"
     assert not log.exists()
-    register_custom_role(gov, OTA_ROLE, "advisor", by="owner", reason="F140 首次登记")
+    register_custom_role(gov, OAK_ROLE, "advisor", by="owner", reason="F140 首次登记")
     text = log.read_text(encoding="utf-8")
     _show(f"[③ 首建 custom_roles_log.md]\n{text}")
     assert text.startswith(governance_doc_frontmatter() + "\n# Custom Roles Registry Log (append-only)\n\n")

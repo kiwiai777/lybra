@@ -1,7 +1,7 @@
 """AIPOS-F232 — 收尾清扫(F222R / F223R / F224 / F225 / F225R 审计备注与执行体自报):
 
 ① 顾问撤回本人旧请求 `lybra loop note --retract`(原请求留档, 追加撤回字段); F225 前无第一档事由的旧顾问请求降为第二档告知
-   (不计待定, 列「旧请求, 可撤回」并附撤回命令)——靶场自造 cedar 人肉期样本(HCQT-24BV/35V/37V/39V/31 同形);
+   (不计待定, 列「旧请求, 可撤回」并附撤回命令)——靶场自造 comet 人肉期样本(HCQT-24BV/35V/37V/39V/31 同形);
 ② 审计报告头读不出(F225R 实撞 `model: glm-5.3 (provider: kiwiai)` 未加引号; AIPOS-F233 起声明的自由文本键 model 容错读出, 靶改用非声明键
   `engine: …` 同类错)= 报告格式错例行修法: loop 续接审计会话只修报告头
    (指令含解析错行与原因); 会话不可续接 = audit_report_form_error(advisor_fix, 结束原文带修头指令), 不再 investigate;
@@ -303,9 +303,9 @@ def test_item3_authorization_notice_in_loop_status_brief_inbox(owner):  # noqa: 
     assert rc == 0, out
     cards = ("PROBE-F232-A1", "PROBE-F232-A2", "PROBE-F232-A3", "PROBE-F232-A4")
     for card in cards:
-        f224._card(o.gov, card, "ota")
+        f224._card(o.gov, card, "oak")
     for card in cards:
-        res, text = f224._loop(o, card, f224.ADV_OTA)
+        res, text = f224._loop(o, card, f224.ADV_OAK)
         assert "run claim @" in text, text
     rc, st, _err = _cli(["--workspace-root", str(o.gov), "loop", "status", "--task-id", cards[-1]])
     _show(f"---- ③ loop status(运行用项目授权, 已用 4/5)----\n{st[-1500:]}")
@@ -345,7 +345,7 @@ def test_item3_fresh_project_wiring_no_envelope_dir_message(tmp_path, owner):  #
     # 有项目授权而无信封目录(owner 夹具已删全部信封)= 照常经授权判覆盖
     rc, out = f224._sign_two_lanes(owner, max_tasks=5)
     assert rc == 0, out
-    pid, why = derive_effective_owner_policy_ref(owner.gov, role="advisor", agent_instance=f224.ADV_OTA)
+    pid, why = derive_effective_owner_policy_ref(owner.gov, role="advisor", agent_instance=f224.ADV_OAK)
     _show(f"[③ 有项目授权的项目接入推导] policy={pid} reason={why}")
     assert pid == f224.AUTH and why == "matched"
 

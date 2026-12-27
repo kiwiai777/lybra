@@ -1,17 +1,17 @@
 """AIPOS-F32/F32B 回归夹具: 信封解析认自定义角色——按门注册表 class 匹配。
 
 病根(顾问实撞): 旧信封解析模块的角色匹配只做 agent_or_role 点分量
-对固定词 exec/audit 的直配 → 自定义角色信封(hcd-coder.cedar-hillside.kiwiai-dev)
-永不匹配 → cedar 发卡链 BLOCK "cannot resolve policy envelope"。
+对固定词 exec/audit 的直配 → 自定义角色信封(hcd-coder.comet-hillside.kiwiai-dev)
+永不匹配 → comet 发卡链 BLOCK "cannot resolve policy envelope"。
 
 修法(与 F26C 分发类展开同一修法同一单源): 自定义角色分量经**门注册表**
 (connection.json tokens, 与凭据同源; AIPOS-F32B 从 project.json 归位到此处)
 解析所属内建类后匹配; 既有直配语义(exec↔exec)原样保留。
 
 验收覆盖:
-- ① cedar 形工作区(夹具, 逐形拷贝真项目信封): 自定义角色卡经
+- ① comet 形工作区(夹具, 逐形拷贝真项目信封): 自定义角色卡经
   bin/lybra draft validate + publish --dry-run 通过, 信封解析到
-  pol_cedar_coder_1(exec)/pol_cedar_audit_1(audit);
+  pol_comet_coder_1(exec)/pol_comet_audit_1(audit);
 - ② lybra 工作区内建角色零回归(exec.lybra.kiwiai-dev 直配照常, 活体值不变);
 - ③ 注册表内改某自定义角色的 class → 匹配跟随(验完还原);
 - ④ 单元级: 未注册分量不匹配 / 不越类 / legacy role 字段 / 空目录;
@@ -19,7 +19,7 @@
 
 AIPOS-F103 件④ 改写: 信封挑选只留一个判据 autonomy_policy.match_claim_envelope(唯一挑选 autonomy_policy.select_envelope,
 与门同一判据)——信封 agent_or_role 精确覆盖实例/角色名/角色类才算覆盖; 旧「点分量 + 注册表 class 猜覆盖」的解析模块删除。
-本文件锁的「自定义角色卡发卡链能解析出 cedar 信封」照常成立(卡面实例 = 信封 agent_or_role); 依赖旧猜法的
+本文件锁的「自定义角色卡发卡链能解析出 comet 信封」照常成立(卡面实例 = 信封 agent_or_role); 依赖旧猜法的
 注册表翻转/点分量/legacy role 字段/活体解析用例随模块删除, 改为下方唯一判据断言。
 
 跑法: python3 -m pytest tests/test_aipos_f32_custom_role_envelope.py -v
@@ -37,58 +37,58 @@ BIN_LYBRA = REPO_ROOT / "bin" / "lybra"
 # 真项目工作区两份信封的逐形拷贝(2026-08-23 快照, 只留判定字段)
 POLICY_CODER = """---
 record_type: owner_autonomy_policy
-policy_id: pol_cedar_coder_1
+policy_id: pol_comet_coder_1
 mode: PreAuthorized
 status: active
 approved_by_owner: true
-owner_approval_ref: dec_pol_cedar_coder_1
+owner_approval_ref: dec_pol_comet_coder_1
 active_from: '2026-08-23T00:00:00Z'
 expires_at: '2099-09-30T00:00:00Z'
-agent_or_role: hcd-coder.cedar-hillside.kiwiai-dev
+agent_or_role: hcd-coder.comet-hillside.kiwiai-dev
 task_selector_task_mode: code
-task_selector_project: cedar-hillside
+task_selector_project: comet-hillside
 task_selector_task_ids: []
 max_tasks: 30
 ---
-# Owner Autonomy Policy: pol_cedar_coder_1 (F32 fixture copy)
+# Owner Autonomy Policy: pol_comet_coder_1 (F32 fixture copy)
 """
 
 POLICY_AUDIT = """---
 record_type: owner_autonomy_policy
-policy_id: pol_cedar_audit_1
+policy_id: pol_comet_audit_1
 mode: PreAuthorized
 status: active
 approved_by_owner: true
-owner_approval_ref: dec_pol_cedar_audit_1
+owner_approval_ref: dec_pol_comet_audit_1
 active_from: '2026-08-23T00:00:00Z'
 expires_at: '2099-09-30T00:00:00Z'
-agent_or_role: hcd-auditor.cedar-hillside.kiwiai-dev
+agent_or_role: hcd-auditor.comet-hillside.kiwiai-dev
 task_selector_task_mode: audit
-task_selector_project: cedar-hillside
+task_selector_project: comet-hillside
 task_selector_task_ids: []
 max_tasks: 30
 ---
-# Owner Autonomy Policy: pol_cedar_audit_1 (F32 fixture copy)
+# Owner Autonomy Policy: pol_comet_audit_1 (F32 fixture copy)
 """
 
 # 自定义角色执行卡草稿(F30 草稿同形, assigned_to 换成注册表内自定义角色)
 DRAFT_CUSTOM_ROLE = """---
 task_id: HCD-F32-FX-1
 title: HCD-F32 夹具——自定义角色发卡链信封解析(经bin)
-project: cedar-hillside
+project: comet-hillside
 status: pending
-assigned_to: hcd-coder.cedar-hillside.kiwiai-dev
-agent_instance: hcd-coder.cedar-hillside.kiwiai-dev
-context_bundle: hcd-coder.cedar-hillside.kiwiai-dev
+assigned_to: hcd-coder.comet-hillside.kiwiai-dev
+agent_instance: hcd-coder.comet-hillside.kiwiai-dev
+context_bundle: hcd-coder.comet-hillside.kiwiai-dev
 task_mode: code
 task_class: simple
 priority: high
-created_by: advisor.cedar-hillside.kiwiai-dev
+created_by: advisor.comet-hillside.kiwiai-dev
 needs_owner: false
 output_target: tests/(夹具)
 artifact_policy: formal_write
 audit: required
-audit_by: hcd-auditor.cedar-hillside.kiwiai-dev
+audit_by: hcd-auditor.comet-hillside.kiwiai-dev
 claim_policy: assigned_agent_only
 model_tier: default
 task_type: one_shot
@@ -97,23 +97,23 @@ report_mode: separate_doc
 ---
 # HCD-F32 夹具(自定义角色发卡链)
 
-一句话: cedar 形工作区里自定义角色卡的信封应按注册表 class 解析, 而非点分量写死词。
+一句话: comet 形工作区里自定义角色卡的信封应按注册表 class 解析, 而非点分量写死词。
 
 ## 目标
 
-draft validate + publish --dry-run 全绿, 契约节信封 = pol_cedar_coder_1。
+draft validate + publish --dry-run 全绿, 契约节信封 = pol_comet_coder_1。
 """
 
 # 门注册表形态 = 真项目发卡链目标态(AIPOS-F32B: connection.json tokens,
 # 与凭据同源; hcd-coder→executor, hcd-auditor→auditor, 逐形拷贝真条目字段面,
 # token 全部合成——真凭据永不入夹具)。真拓扑: hcd 条目实际登记在 lybra 工作区
-# 的凭据库, cedar 工作区自己的 connection.json 只有运输凭证——夹具同构复刻。
+# 的凭据库, comet 工作区自己的 connection.json 只有运输凭证——夹具同构复刻。
 GATE_REGISTRY_TOKENS = [
     # lybra 工作区凭据库(门中央库的一员): 内建 + 自定义角色条目
     {
         "agent_instance": "exec.fx.kiwiai-dev",
         "fingerprint": "sha256:fx0000000001",
-        "projects": ["cedar-fx"],
+        "projects": ["comet-fx"],
         "projects_enforced": True,
         "role": "hcd-coder",
         "role_class": "executor",
@@ -124,7 +124,7 @@ GATE_REGISTRY_TOKENS = [
     {
         "agent_instance": "audit.fx.kiwiai-dev",
         "fingerprint": "sha256:fx0000000002",
-        "projects": ["cedar-fx"],
+        "projects": ["comet-fx"],
         "projects_enforced": True,
         "role": "hcd-auditor",
         "role_class": "auditor",
@@ -136,15 +136,15 @@ GATE_REGISTRY_TOKENS = [
 
 
 def make_fixture_workspace(tmp_path: Path, *, custom_roles: dict | None = None) -> Path:
-    """cedar 形门拓扑夹具(AIPOS-F32B): home_root 下两工作区。
+    """comet 形门拓扑夹具(AIPOS-F32B): home_root 下两工作区。
 
     - home/lybra-fx: hcd-* 实际登记处(门凭据库条目在 lybra 工作区, 真拓扑同构)
-    - home/cedar-fx: 发卡工作区——信封/草稿在此; 自身 connection.json 只有
+    - home/comet-fx: 发卡工作区——信封/草稿在此; 自身 connection.json 只有
       运输凭证(真项目工作区同构), project.json 无 custom_roles(空 {})。
     custom_roles 参数: 覆盖门注册表的自定义角色集({name: class}), 默认 hcd 双角色。
     """
     home = tmp_path / "gate-home"
-    ws = home / "cedar-fx"          # 发卡工作区(返回值)
+    ws = home / "comet-fx"          # 发卡工作区(返回值)
     reg_ws = home / "lybra-fx"      # 注册表所在工作区
     for w in (ws, reg_ws):
         (w / "5_tasks" / "policies").mkdir(parents=True)
@@ -152,17 +152,17 @@ def make_fixture_workspace(tmp_path: Path, *, custom_roles: dict | None = None) 
         (w / "5_tasks" / "queue").mkdir(parents=True)
         (w / ".lybra").mkdir()
 
-    # cedar-fx: project.json 无 custom_roles(顾问实测真项目工作区为空 {})
+    # comet-fx: project.json 无 custom_roles(顾问实测真项目工作区为空 {})
     (ws / "project.json").write_text(json.dumps({
-        "code_repo": "/tmp/nonexistent/cedar-fx",
+        "code_repo": "/tmp/nonexistent/comet-fx",
         "config_version": 1,
-        "project": "cedar-fx",
+        "project": "comet-fx",
         "manual_gate_mode": True,  # AIPOS-F73C: 人肉 gate 项目显式声明, 执行类卡面才保留「认领与交回」节
         "registered_at": "2026-08-10T00:00:00Z",
         "registered_by": "kiwi",
     }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    # cedar-fx 自身 connection.json: 只有运输凭证(已过期) + mcp 骨架, 无自定义角色
+    # comet-fx 自身 connection.json: 只有运输凭证(已过期) + mcp 骨架, 无自定义角色
     (ws / ".lybra" / "connection.json").write_text(json.dumps({
         "config_version": 1,
         "mcp": {"rpc_url": "http://127.0.0.1:7999/mcp"},
@@ -179,8 +179,8 @@ def make_fixture_workspace(tmp_path: Path, *, custom_roles: dict | None = None) 
         ],
     }, indent=2) + "\n", encoding="utf-8")
 
-    (ws / "5_tasks" / "policies" / "pol_cedar_coder_1.md").write_text(POLICY_CODER, encoding="utf-8")
-    (ws / "5_tasks" / "policies" / "pol_cedar_audit_1.md").write_text(POLICY_AUDIT, encoding="utf-8")
+    (ws / "5_tasks" / "policies" / "pol_comet_coder_1.md").write_text(POLICY_CODER, encoding="utf-8")
+    (ws / "5_tasks" / "policies" / "pol_comet_audit_1.md").write_text(POLICY_AUDIT, encoding="utf-8")
     (ws / "5_tasks" / "drafts" / "hcd-f32-fx-1.md").write_text(DRAFT_CUSTOM_ROLE, encoding="utf-8")
 
     # lybra-fx: 门注册表(自定义角色真登记处)
@@ -197,7 +197,7 @@ def make_fixture_workspace(tmp_path: Path, *, custom_roles: dict | None = None) 
             {
                 "agent_instance": f"{name}.fx.kiwiai-dev",
                 "fingerprint": f"sha256:fx00{name[:8]}",
-                "projects": ["cedar-fx"],
+                "projects": ["comet-fx"],
                 "projects_enforced": True,
                 "role": name,
                 "role_class": entry["class"],
@@ -228,7 +228,7 @@ def _bin_lybra(*args: str, cwd: Path) -> dict:
         )
 
 
-# ── 验收①: cedar 形工作区, 自定义角色卡经 bin 全链(dry-run 只读) ──────────────
+# ── 验收①: comet 形工作区, 自定义角色卡经 bin 全链(dry-run 只读) ──────────────
 
 
 class TestAcceptance1CustomRoleChainViaBin:
@@ -248,9 +248,9 @@ class TestAcceptance1CustomRoleChainViaBin:
         assert result.get("blocking_reasons") == []
         assert result.get("would_write") is True
         rendered = str(result.get("rendered_markdown") or "")
-        # 契约节信封解析到 pol_cedar_coder_1(claim 与 return 双点)
-        assert "pol_cedar_coder_1" in rendered
-        assert rendered.count("pol_cedar_coder_1") >= 2
+        # 契约节信封解析到 pol_comet_coder_1(claim 与 return 双点)
+        assert "pol_comet_coder_1" in rendered
+        assert rendered.count("pol_comet_coder_1") >= 2
         # 不再撞墙
         assert "cannot resolve policy envelope" not in rendered
         assert not any(
@@ -268,25 +268,25 @@ class TestAcceptance1CustomRoleChainViaBin:
         from tools.aipos_cli.autonomy_policy import select_envelope
 
         ws = make_fixture_workspace(tmp_path)
-        coder, _ = select_envelope(ws, identities=[("hcd-coder.cedar-hillside.kiwiai-dev",) * 2 + (None,)])
-        auditor, _ = select_envelope(ws, identities=[("hcd-auditor.cedar-hillside.kiwiai-dev",) * 2 + (None,)])
-        assert coder["policy_id"] == "pol_cedar_coder_1"
-        assert auditor["policy_id"] == "pol_cedar_audit_1"
+        coder, _ = select_envelope(ws, identities=[("hcd-coder.comet-hillside.kiwiai-dev",) * 2 + (None,)])
+        auditor, _ = select_envelope(ws, identities=[("hcd-auditor.comet-hillside.kiwiai-dev",) * 2 + (None,)])
+        assert coder["policy_id"] == "pol_comet_coder_1"
+        assert auditor["policy_id"] == "pol_comet_audit_1"
         # 未被任何信封 agent_or_role 覆盖的身份(注册表角色名/实例)= 不匹配(零授权), 原因可读
         none, reasons = select_envelope(ws, identities=[("exec.fx.kiwiai-dev", "exec.fx.kiwiai-dev", "hcd-coder")])
         assert none is None and reasons and all("not covered by policy.agent_or_role" in r for r in reasons), reasons
 
     def test_audit_card_contract_section_follows_gate_subject_rule(self, tmp_path):
         """审计 R 卡契约节(auditor)信封 = 覆盖审计实例且覆盖被审卡(门 envelope_subject 规则, AIPOS-F90)的信封。
-        cedar 原样拷贝的审计信封 task_selector_task_mode=audit 不覆盖被审 code 卡 → 出声失败(不烤进门会拒的信封);
+        comet 原样拷贝的审计信封 task_selector_task_mode=audit 不覆盖被审 code 卡 → 出声失败(不烤进门会拒的信封);
         补一张覆盖被审卡的审计信封 → 契约节带它。"""
         from tools.aipos_cli.gate_contract_section import render_gate_contract_section
 
         ws = make_fixture_workspace(tmp_path)
         reviewed = {
-            "task_id": "HCD-F32-FX-1", "task_mode": "code", "audit": "required", "project": "cedar-hillside",
-            "assigned_to": "hcd-coder.cedar-hillside.kiwiai-dev", "agent_instance": "hcd-coder.cedar-hillside.kiwiai-dev",
-            "audit_by": "hcd-auditor.cedar-hillside.kiwiai-dev",
+            "task_id": "HCD-F32-FX-1", "task_mode": "code", "audit": "required", "project": "comet-hillside",
+            "assigned_to": "hcd-coder.comet-hillside.kiwiai-dev", "agent_instance": "hcd-coder.comet-hillside.kiwiai-dev",
+            "audit_by": "hcd-auditor.comet-hillside.kiwiai-dev",
         }
         kwargs = dict(role="auditor", gate_url="http://127.0.0.1:7999", connection_json_rel=".lybra/connection.json",
                       workspace_display=str(ws), task_id="HCD-F32-FX-1R", workspace_root=ws)
@@ -294,11 +294,11 @@ class TestAcceptance1CustomRoleChainViaBin:
             render_gate_contract_section({}, reviewed, **kwargs)
         assert "audit_envelope" in str(exc.value) and "task_mode does not match" in str(exc.value)
 
-        (ws / "5_tasks" / "policies" / "pol_cedar_audit_2.md").write_text(
-            POLICY_AUDIT.replace("pol_cedar_audit_1", "pol_cedar_audit_2").replace("task_selector_task_mode: audit", "task_selector_task_mode: code"),
+        (ws / "5_tasks" / "policies" / "pol_comet_audit_2.md").write_text(
+            POLICY_AUDIT.replace("pol_comet_audit_1", "pol_comet_audit_2").replace("task_selector_task_mode: audit", "task_selector_task_mode: code"),
             encoding="utf-8")
         section = render_gate_contract_section({}, reviewed, **kwargs)
-        assert "pol_cedar_audit_2" in section and "pol_cedar_audit_1" not in section
+        assert "pol_comet_audit_2" in section and "pol_comet_audit_1" not in section
 
 
 # ── 验收③(AIPOS-F103 改写): 门注册表 class 不再参与信封挑选 ───────────────────
@@ -324,10 +324,10 @@ class TestAcceptance3RegistryClassNotACriterion:
         from tools.aipos_cli.autonomy_policy import select_envelope
 
         ws = make_fixture_workspace(tmp_path)
-        ident = [("hcd-coder.cedar-hillside.kiwiai-dev", "hcd-coder.cedar-hillside.kiwiai-dev", None)]
-        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_cedar_coder_1"
+        ident = [("hcd-coder.comet-hillside.kiwiai-dev", "hcd-coder.comet-hillside.kiwiai-dev", None)]
+        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_comet_coder_1"
         _flip_registry_class(ws, "hcd-coder", "auditor")
-        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_cedar_coder_1"
+        assert select_envelope(ws, identities=ident)[0]["policy_id"] == "pol_comet_coder_1"
 
 
 # ── 验收②(AIPOS-F103 改写): 边界语义 ─────────────────────────────────────────
@@ -344,9 +344,9 @@ class TestAcceptance2Boundaries:
         from tools.aipos_cli.autonomy_policy import select_envelope
 
         ws = make_fixture_workspace(tmp_path)
-        (ws / "5_tasks" / "policies" / "pol_cedar_coder_1.md").write_text(
+        (ws / "5_tasks" / "policies" / "pol_comet_coder_1.md").write_text(
             POLICY_CODER.replace("2099-09-30T00:00:00Z", "2026-01-01T00:00:00Z"), encoding="utf-8")
-        policy, reasons = select_envelope(ws, identities=[("hcd-coder.cedar-hillside.kiwiai-dev",) * 2 + (None,)])
+        policy, reasons = select_envelope(ws, identities=[("hcd-coder.comet-hillside.kiwiai-dev",) * 2 + (None,)])
         assert policy is None and any("expired" in r for r in reasons), reasons
 
 

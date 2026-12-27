@@ -157,11 +157,11 @@ def test_item1_lock_shared_across_worktrees_busy_names_holder_and_dry_run_not_lo
 
 def _external_rig(tmp_path: Path, monkeypatch):
     from test_aipos_f73d_loop_driver import _claim_record
-    from test_aipos_f78_engine_agnostic import CEDAR_EXEC
-    from test_aipos_f78b_cedar_zero_migration import _cedar_gov, _n4_pass_records, _slug_card
+    from test_aipos_f78_engine_agnostic import COMET_EXEC
+    from test_aipos_f78b_comet_zero_migration import _comet_gov, _n4_pass_records, _slug_card
 
-    gov = _cedar_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
-    web, lib = tmp_path / "product-cedar", tmp_path / "product-lib"
+    gov = _comet_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    web, lib = tmp_path / "product-comet", tmp_path / "product-lib"
     lib.mkdir()
     project = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     project["repos"] = {"default": "web", "items": {"web": str(web), "lib": str(lib)}}
@@ -169,15 +169,15 @@ def _external_rig(tmp_path: Path, monkeypatch):
     cards = {"HCD-F135-A": "web", "HCD-F135-B": "web", "HCD-F135-C": "lib"}
     for task, lane in cards.items():
         _slug_card(gov, task, "claimed", f"{task.lower()}-slug.md", extra={"lane": {"repo": lane}})
-        _claim_record(gov, task, CEDAR_EXEC)
-        _n4_pass_records(gov, task, CEDAR_EXEC)
+        _claim_record(gov, task, COMET_EXEC)
+        _n4_pass_records(gov, task, COMET_EXEC)
     return gov
 
 
 def test_item1_external_same_repo_pass_pending_other_card_awaits_turn(tmp_path: Path, monkeypatch):
     """验收①(外部): 同 lane 仓 A、B 都 PASS 未落 finalization——A 先(裁决同时按卡号), B 推导 await_repo_turn 点名 A、不派 FINALIZE;
     不同仓 C 不受影响; A 的 FINALIZE Return 落 → B 仍等; A ingest 铸 finalization 记录 → B 轮到(await FINALIZE Return)。"""
-    from test_aipos_f78b_cedar_zero_migration import _finalize_return
+    from test_aipos_f78b_comet_zero_migration import _finalize_return
     from tools.aipos_cli.artifact_ingest import ingest_task_artifact
     from tools.aipos_cli.next_resolver import derive_next_step
 
@@ -205,11 +205,11 @@ def test_item1_external_loop_waits_blocker_finalization_then_moves_on(tmp_path: 
     """loop: B 等 A 的 finalization 记录(不拉起、不派 FINALIZE); A 记录落盘即醒, 转等 B 自己的 FINALIZE Return(超时 exit 3 点名)。"""
     from tools.aipos_cli.artifact_ingest import ingest_task_artifact
     from tools.aipos_cli.loop_driver import exit_code_for, load_loop_contract, run_loop
-    from test_aipos_f78b_cedar_zero_migration import _ExternalGate, _cedar_policy, _finalize_return
+    from test_aipos_f78b_comet_zero_migration import _ExternalGate, _comet_policy, _finalize_return
     from test_aipos_f73d_loop_driver import DRIVER
 
     gov = _external_rig(tmp_path, monkeypatch)
-    _cedar_policy(gov, agent_or_role=DRIVER)
+    _comet_policy(gov, agent_or_role=DRIVER)
     sha = "f" * 40
 
     def finish_a() -> None:  # 外部 A 合入完成: Return 落 + ingest 铸 finalization 记录

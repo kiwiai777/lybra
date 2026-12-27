@@ -623,7 +623,7 @@
         "重定向参数在目标主机只读核验(verify)不过 = BLOCK, 不臆造替代参数"
       ],
       "ios_simulator": {
-        "description": "AIPOS-F194(Owner 10-20 裁定「本次运行专用模拟器(推荐)」; 实撞): iOS 界面测试隔离 = 在 Xcode 缺省设备集中由本 run 新建一台专用模拟器(名含卡与 run-id), 只写该 UDID 的设备目录, 结束删除, 前后比对证明只多出并只删除这一台; 编译产物 / 测试结果 / 临时目录仍全在 run 目录(OTA 原需求「系统管理位置的最小必要范围及验证方式, 不以整个用户目录放行」)。UDID 绑定在 project.json 本 run 记录(validation_roots.declarations[].runs[].simulator, 与 run-id 同一处, 不另立登记文件; 写 = `project validation-root sim-bind` / `run-finish --sim-evidence`); 主机侧建 / 核 / 删 = helper sim-create / sim-verify / sim-delete(只调 simctl create / delete <本 run UDID>, 不 boot / erase / delete 他台); 写判定 = write_boundary.check_access(面 validation_root, scope ios_simulator)。",
+        "description": "AIPOS-F194(Owner 10-20 裁定「本次运行专用模拟器(推荐)」; 实撞): iOS 界面测试隔离 = 在 Xcode 缺省设备集中由本 run 新建一台专用模拟器(名含卡与 run-id), 只写该 UDID 的设备目录, 结束删除, 前后比对证明只多出并只删除这一台; 编译产物 / 测试结果 / 临时目录仍全在 run 目录(原需求「系统管理位置的最小必要范围及验证方式, 不以整个用户目录放行」)。UDID 绑定在 project.json 本 run 记录(validation_roots.declarations[].runs[].simulator, 与 run-id 同一处, 不另立登记文件; 写 = `project validation-root sim-bind` / `run-finish --sim-evidence`); 主机侧建 / 核 / 删 = helper sim-create / sim-verify / sim-delete(只调 simctl create / delete <本 run UDID>, 不 boot / erase / delete 他台); 写判定 = write_boundary.check_access(面 validation_root, scope ios_simulator)。",
         "name_template": "lybra-{task_id}-{run_id}",
         "devices_rel": "Library/Developer/CoreSimulator/Devices",
         "writable": "~/Library/Developer/CoreSimulator/Devices/<本 run UDID>/(仅此一台; 本实例本卡本活动 run 经 sim-bind 绑定的 UDID)",

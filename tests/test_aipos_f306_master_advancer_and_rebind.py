@@ -353,50 +353,50 @@ def test_loop_delegated_gate_and_trace(two, monkeypatch: pytest.MonkeyPatch):
     gov = Path(two.gov)
     project = json.loads((gov / "project.json").read_text(encoding="utf-8"))["project"]
     home_root = _loop_env(two, monkeypatch, token_role_class="advisor")
-    _lane_card(gov, f134.OTA_CARD, "ota")
+    _lane_card(gov, f134.OAK_CARD, "oak")
     not_derivable = exit_code_for(load_loop_contract(), "not_derivable")
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     # 1) 无委托 = exit 4, 未建运行记录(零写入)
     out = io.StringIO()
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_NOT_FOUND]" in res.message and "代位委托不成立" in res.message
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     # 2) 缺 op / 不覆盖项目 同拒
     did_op = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=[project], owner_intent_ref="f306-op",
                                  allowed_ops=["project_new"], issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_OP_NOT_ALLOWED]" in res.message
     assert od.revoke_delegation(home_root, delegation_id=str(did_op), reason="revoke", revoked_by="owner")["ok"]
     did_proj = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=["other-proj"], owner_intent_ref="f306-proj",
                                    issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_PROJECT_NOT_COVERED]" in res.message
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     assert od.revoke_delegation(home_root, delegation_id=str(did_proj), reason="revoke", revoked_by="owner")["ok"]
     # 3) 有效委托 = 起跑, loop_run 记录写 driver_mode + delegation_id
     did = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=[project], owner_intent_ref="f306-loop",
                               issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
-    records = _loop_records(gov, f134.OTA_CARD)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    records = _loop_records(gov, f134.OAK_CARD)
     assert records, res.message
     meta = _fm(records[-1])[0]
     assert meta["driver_mode"] == "delegated_master_advancer" and meta["delegation_id"] == str(did)
     assert meta["driver"] == MASTER_LOOP
     # 4) 撤销后 = 再拒, 无新记录
     assert od.revoke_delegation(home_root, delegation_id=str(did), reason="Owner revoked", revoked_by="owner")["ok"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_REVOKED]" in res.message
-    assert len(_loop_records(gov, f134.OTA_CARD)) == 1
+    assert len(_loop_records(gov, f134.OAK_CARD)) == 1
 
 
 def test_loop_project_advisor_direct_drive_record_unchanged(two, monkeypatch: pytest.MonkeyPatch):
     _loop_env(two, monkeypatch, token_role_class="lybra-advisor")
-    _lane_card(two.gov, f134.OTA_CARD, "ota")
+    _lane_card(two.gov, f134.OAK_CARD, "oak")
     from test_aipos_f73d_loop_driver import init_governance_repo
 
     init_governance_repo(two.gov)
-    res = run_loop(f134.OTA_CARD, two.gov, actor=f134.ADV_OTA, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
-    records = _loop_records(Path(two.gov), f134.OTA_CARD)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=f134.ADV_OAK, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    records = _loop_records(Path(two.gov), f134.OAK_CARD)
     assert records, res.message
     raw = records[-1].read_text(encoding="utf-8")
     assert "driver_mode" not in raw and "delegation_id" not in raw

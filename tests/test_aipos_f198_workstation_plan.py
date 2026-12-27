@@ -8,7 +8,7 @@ AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 看板线程夹具、�
     给项目总顾问 / 各专项顾问两段话术。
 件④ CLI 同源: 看板「完整计划」<pre> = CLI 文本逐字节同一。
 
-靶场 = 临时 HOME + 临时 home 根, 三个项目(三形态): ① 未声明 pi(只有子 agent + 审计); ② 手写章程工位未接入(cedar 现状形: 工位 .lybra/role 在、
+靶场 = 临时 HOME + 临时 home 根, 三个项目(三形态): ① 未声明 pi(只有子 agent + 审计); ② 手写章程工位未接入(comet 现状形: 工位 .lybra/role 在、
 AGENTS.md 是带「禁止 Lybra 分发器覆盖」标记的手写章程、未在本项目接入, 已有覆盖信封); ③ 已切换完成。工位章程用假门 RepoGate 按产品 sync 渲染
 (test_aipos_f82 / f95 同一靶场件)。看板在测试进程线程内起(禁真门 / 真治理根 / 真工位 / 生产看板)。验收原文经 _show 打到 stdout(RETURN 证据);
 F198_SNAPSHOT_DIR 设了 = 各页另存独立 HTML(样式内联)供截图。
@@ -118,7 +118,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # ① 未声明 pi: 审计工位按产品渲染; coder 工位只是夹具副本(未渲染、未接入)
     f95.sync_fixture_workstations(monkeypatch, govs[P1], ws[P1]["auditor"])
     set_project_execution(govs[P1], subagent_executor=_sub(P1), auditor=_aud(P1), dry_run=False)
-    # ② cedar 形: coder 工位是手写章程(带手工维护标记)且未在本项目接入; Owner 已签覆盖它的信封
+    # ② comet 形: coder 工位是手写章程(带手工维护标记)且未在本项目接入; Owner 已签覆盖它的信封
     f95.sync_fixture_workstations(monkeypatch, govs[P2], ws[P2]["auditor"])
     (ws[P2]["coder"] / "AGENTS.md").write_text(HAND, encoding="utf-8")
     _policy(govs[P2], "pol_f198_hand_coder", _coder(P2))

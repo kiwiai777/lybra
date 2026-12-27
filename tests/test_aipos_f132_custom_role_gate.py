@@ -1,9 +1,9 @@
 """AIPOS-F132 件①② 验收夹具 — 门侧角色判定改读角色类单源(custom_roles.authorize_instance_class)。
 
-依据(10-08 首张 loop 试点): 审计实例 hcd-auditor.cedar-hillside.kiwiai-dev 是门注册表自定义角色(hcd-auditor → class
+依据(10-08 首张 loop 试点): 审计实例 hcd-auditor.comet-hillside.kiwiai-dev 是门注册表自定义角色(hcd-auditor → class
 auditor), 独立审计 PASS 后 loop ingest verdict 被门按实例名前缀 {audit, auditor} 拒(ROLE_VIOLATION)。
 
-靶场 = 临时 home 下非 lybra 治理根(cedar 形, 自造人肉期样本; 不读写任何真实治理根): 门注册表(<治理根>/.lybra/connection.json)
+靶场 = 临时 home 下非 lybra 治理根(comet 形, 自造人肉期样本; 不读写任何真实治理根): 门注册表(<治理根>/.lybra/connection.json)
 经产品命令 register_custom_role 登记 hcd-auditor(auditor) / hcd-coder(executor) / hcd-advisor(advisor)。
 件① 裁决提交: 自定义审计类实例 dry-run 预览 + confirm 落裁决记录; 自定义执行体类 / 未注册前缀 / 内建执行体与顾问类被拒(原文);
      MCP 门动词 lybra_audit_verdict_dry_run(Supervised)同口径; 注册表读不出 = 拒(fail-closed)。
@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-PROJECT = "cedar-fx"
+PROJECT = "comet-fx"
 HCD_AUDITOR = f"hcd-auditor.{PROJECT}.fxhost"
 HCD_CODER = f"hcd-coder.{PROJECT}.fxhost"
 HCD_ADVISOR = f"hcd-advisor.{PROJECT}.fxhost"
@@ -32,7 +32,7 @@ RETURN_ID = f"return_{REVIEWED}_20261008_hcd-coder"
 PUBLISH_ID = "publish_hcdfx-1r"
 CLAIM_ID = f"claim_{AUDIT}_20261008_hcd-auditor"
 SESSION_ID = f"session_{AUDIT}_20261008_hcd-auditor"
-SUBJECT = {"repository": "/tmp/nonexistent/cedar-fx-code", "commit_sha": "a" * 40, "tree_hash": "b" * 40}  # 被审卡 code 类必填(F70)
+SUBJECT = {"repository": "/tmp/nonexistent/comet-fx-code", "commit_sha": "a" * 40, "tree_hash": "b" * 40}  # 被审卡 code 类必填(F70)
 
 
 def _fm(meta: dict, body: str = "body\n") -> str:
@@ -46,7 +46,7 @@ def _write(path: Path, text: str) -> None:
 
 @pytest.fixture()
 def gov(tmp_path: Path) -> Path:
-    """临时 home 下 cedar 形治理根 + 门注册表三条自定义角色(经产品登记命令写入)。"""
+    """临时 home 下 comet 形治理根 + 门注册表三条自定义角色(经产品登记命令写入)。"""
     from tools.aipos_cli.custom_roles import load_custom_roles, register_custom_role
 
     root = tmp_path / "home" / PROJECT
@@ -98,7 +98,7 @@ def _verdict(root: Path, instance: str, *, dry_run: bool = True) -> dict:
 
     return audit_verdict_task(
         audit_task_id=AUDIT, reviewed_task_id=REVIEWED, actor=instance, agent_instance=instance,
-        owner_policy_ref="pol_cedar_fx_audit_1", audit_claim_id=CLAIM_ID, audit_session_id=SESSION_ID,
+        owner_policy_ref="pol_comet_fx_audit_1", audit_claim_id=CLAIM_ID, audit_session_id=SESSION_ID,
         reviewed_return_record_ref=RETURN_ID, verdict="PASS", findings_summary="独立审计通过(靶场)",
         artifact_subject=SUBJECT, repo_root=root, dry_run=dry_run)
 
@@ -174,7 +174,7 @@ def test_item1_mcp_gate_verb_supervised_accepts_custom_auditor(gov: Path, monkey
     def call(instance: str) -> dict:
         res = gate.lybra_audit_verdict_dry_run({
             "audit_task_id": AUDIT, "reviewed_task_id": REVIEWED, "actor": instance, "agent_instance": instance,
-            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_cedar_fx_audit_1", "audit_claim_id": CLAIM_ID,
+            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_comet_fx_audit_1", "audit_claim_id": CLAIM_ID,
             "audit_session_id": SESSION_ID, "reviewed_return_record_ref": RETURN_ID, "verdict": "PASS",
             "findings_summary": "独立审计通过(靶场)", "artifact_subject": SUBJECT, "workspace_root": str(gov)})
         return json.loads(res["content"][0]["text"]) if "content" in res else res
@@ -207,7 +207,7 @@ def _rework(root: Path, task_id: str, instance: str, *, dry_run: bool) -> dict:
 
     return queue_rework_task(task_id=task_id, verdict_ref=f"verdict_{task_id}_fail", focus_items=["修 A", "补测 B"],
                              acceptance_criteria="全绿", actor=instance, agent_instance=instance,
-                             owner_policy_ref="pol_cedar_fx_loop_1", dry_run=dry_run, repo_root=root)
+                             owner_policy_ref="pol_comet_fx_loop_1", dry_run=dry_run, repo_root=root)
 
 
 def test_item2_custom_advisor_class_appends_rework_round(gov: Path):

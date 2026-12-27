@@ -1,7 +1,7 @@
 """AIPOS-F210 — 交付主体渲染单源(F208 P0-2, gap #218): 凡点名「分支 / 候选 / 产出清单」的文字只经
 next_resolver.card_report_contract + card_workstation_view 产出(交付主体三态唯一判定 next_resolver.card_delivery_subject)。
 
-靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架: lybra 形 + cedar 形人肉期落点声明)+ 临时产品仓; 三形态卡自造:
+靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架: lybra 形 + comet 形人肉期落点声明)+ 临时产品仓; 三形态卡自造:
 code 卡(卡分支)/ validation 候选卡(固定候选 = 来源卡分支上的提交)/ 治理根 docs 卡(lane.repo = governance_root)。
 不读真实凭据、不碰真实治理根、不对真实门写、不起 pi。
 
@@ -43,7 +43,7 @@ def _show(text: str) -> None:
     sys.__stdout__.flush()
 
 
-@pytest.fixture(params=["lybra", "cedar"])
+@pytest.fixture(params=["lybra", "comet"])
 def rig(request, tmp_path, monkeypatch):
     """三形态卡: code 卡 / validation 固定候选卡(来源卡 SRC 卡分支上的提交)/ 只写治理根 docs 卡; 治理根两种落点声明形。"""
     from tools.schema_loader import clear_cache

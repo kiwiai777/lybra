@@ -665,7 +665,7 @@ def test_declarations_and_single_implementation(tmp_path):
     src = Path(roadmap_drift.__file__).read_text(encoding="utf-8").split('"""', 2)[2]
     assert "write_text(" not in src and "subprocess" not in src and "open(" not in src
     assert src.count("def _criterion_verification(") == 1 and src.count("_criterion_verification(") == 2
-    for literal in ("/home/", "2_projects", "cedar", "kiwiai"):
+    for literal in ("/home/", "2_projects", "comet", "kiwiai"):
         assert literal not in src, literal
     rsrc = Path(roadmap.__file__).read_text(encoding="utf-8").split('"""', 2)[2]
     assert rsrc.count("build_owner_verification_record(") == 2 and rsrc.count("create_draft(") == 1 and "land_written_paths(" in rsrc

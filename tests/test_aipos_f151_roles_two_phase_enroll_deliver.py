@@ -378,8 +378,8 @@ def test_item2_wizard_and_docs_have_no_code_on_command_line(tmp_path):
     shapes = {
         "default": dict(project_name="probe-f151"),
         "codex-subagent": dict(project_name="probe-f151", advisor_harness="codex", advisor_host="mac-probe", executor_mode="subagent"),
-        "cedar-shape": dict(project_name="cedar-x", home_root=str(tmp_path / "h o"), advisor_dir="~/cedar session",
-                            workspace_dir="~/cedar exec", auditor_dir="~/cedar audit"),
+        "comet-shape": dict(project_name="comet-x", home_root=str(tmp_path / "h o"), advisor_dir="~/comet session",
+                            workspace_dir="~/comet exec", auditor_dir="~/comet audit"),
     }
     for name, kw in shapes.items():
         guide = generate_onboarding_guide(**kw)

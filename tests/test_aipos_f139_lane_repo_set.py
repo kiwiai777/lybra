@@ -1,6 +1,6 @@
 """AIPOS-F139 — lane 选择允许仓集合(Owner 10-09 定方案 A): 信封 task_selector_lane_repo 与 --lane 视图接受多仓。
 
-靶场 = 临时治理根(自造人肉期样本: 项目 hcdfx, 4 仓两子项目共用一仓 —— 子项目 OTA = ota-app + ota-contracts + 共用 shared-web;
+靶场 = 临时治理根(自造人肉期样本: 项目 hcdfx, 4 仓两子项目共用一仓 —— 子项目 OAK = oak-app + oak-contracts + 共用 shared-web;
 子项目青石 = lapis-app + 共用 shared-web)。禁真门/真治理根/真工位/真 pi; 夹具不起任何进程。
 复用 F78C 靶场骨架(_gov_skeleton / _product_repo)、F133 卡片构造与 CLI 驱动(_hcard / _cli), 禁第二份靶场。
 
@@ -31,14 +31,14 @@ from test_aipos_f78c_card_repo import _gov_skeleton, _product_repo  # noqa: E402
 from test_aipos_f133_lane_view_dependencies import PROJECT, _cli, _hcard, _show  # noqa: E402
 from tools.aipos_cli import machine_zone as mz  # noqa: E402
 
-ADV_OTA = "advisor-ota.hcdfx.h1"
+ADV_OAK = "advisor-oak.hcdfx.h1"
 ADV_LT = "advisor-lapis.hcdfx.h1"
 ADV_OLD = "advisor-old.hcdfx.h1"
-POL_OTA, POL_LT, POL_OLD = "pol_f139_ota", "pol_f139_lapis", "pol_f139_old"
-OTA_SET = ["ota-app", "ota-contracts", "shared-web"]
+POL_OAK, POL_LT, POL_OLD = "pol_f139_oak", "pol_f139_lapis", "pol_f139_old"
+OAK_SET = ["oak-app", "oak-contracts", "shared-web"]
 LT_SET = ["lapis-app", "shared-web"]
-CARDS = {"HCD-OA1": "ota-app", "HCD-OC1": "ota-contracts", "HCD-SW1": "shared-web", "HCD-LT1": "lapis-app"}
-OLD_ENVELOPE_LANE = "ota-app"
+CARDS = {"HCD-OA1": "oak-app", "HCD-OC1": "oak-contracts", "HCD-SW1": "shared-web", "HCD-LT1": "lapis-app"}
+OLD_ENVELOPE_LANE = "oak-app"
 
 
 def _policy(gov: Path, pid: str, agent: str, lanes: list[str]) -> Path:
@@ -70,9 +70,9 @@ def quad(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     gov = _gov_skeleton(tmp_path / "gov-hcdfx", monkeypatch)
     for sub in ("stage_archive", "governance/decision_log"):  # lybra brief 的最小治理档骨架(F133 夹具同形)
         (gov / sub).mkdir(parents=True)
-    repos = {name: _product_repo(tmp_path / f"repo-{name}") for name in ("ota-app", "ota-contracts", "shared-web", "lapis-app")}
+    repos = {name: _product_repo(tmp_path / f"repo-{name}") for name in ("oak-app", "oak-contracts", "shared-web", "lapis-app")}
     _write(gov / "project.json", json.dumps({"project": PROJECT, "config_version": 1,
-                                             "repos": {"default": "ota-app", "items": {k: str(v) for k, v in repos.items()}}}))
+                                             "repos": {"default": "oak-app", "items": {k: str(v) for k, v in repos.items()}}}))
     for tid, repo in CARDS.items():
         _hcard(gov, tid, "pending", lane_repo=repo, priority="medium", needs_owner=True)
     _hcard(gov, "HCD-X1", "pending", lane_repo="ghost", priority="low", needs_owner=True)  # 未声明仓 → lane 不可解析(不带 --lane 照列; 带 --lane 不混入, 单独计数 AIPOS-F141)
@@ -101,7 +101,7 @@ def test_repo_name_set_single_function():
     from tools.aipos_cli.workspace_config import repo_name_set
 
     assert repo_name_set(None) == [] == repo_name_set("") == repo_name_set([]) == repo_name_set(["", "  "])
-    assert repo_name_set("ota-app") == ["ota-app"]  # 存量单值 = 单元素集合
+    assert repo_name_set("oak-app") == ["oak-app"]  # 存量单值 = 单元素集合
     assert repo_name_set([" a ", "b", "a"]) == ["a", "b"]  # 去空去重保序
     assert repo_name_set("a,b") == ["a,b"]  # 写法 = 可重复参数, 不按逗号拆(仓指称可为路径)
     for bad in ({"a": 1}, 3, ["a", 1]):
@@ -125,27 +125,27 @@ def test_repo_name_set_single_function():
 
 def test_item1_set_envelope_covers_own_subproject_and_shared_repo(quad):
     gov, _ = quad
-    _policy(gov, POL_OTA, ADV_OTA, OTA_SET)
+    _policy(gov, POL_OAK, ADV_OAK, OAK_SET)
     _policy(gov, POL_LT, ADV_LT, LT_SET)
-    text = (gov / "5_tasks" / "policies" / f"{POL_OTA}.md").read_text(encoding="utf-8")
-    _show("[件①·OTA 信封(仓集合)frontmatter]\n" + text.split("\n---\n", 1)[0])
-    assert "task_selector_lane_repo:\n- ota-app\n- ota-contracts\n- shared-web\n" in text
-    assert "resolves to one of `ota-app`, `ota-contracts`, `shared-web` only" in text
+    text = (gov / "5_tasks" / "policies" / f"{POL_OAK}.md").read_text(encoding="utf-8")
+    _show("[件①·OAK 信封(仓集合)frontmatter]\n" + text.split("\n---\n", 1)[0])
+    assert "task_selector_lane_repo:\n- oak-app\n- oak-contracts\n- shared-web\n" in text
+    assert "resolves to one of `oak-app`, `oak-contracts`, `shared-web` only" in text
 
     outcome = {}
-    for actor, pid in ((ADV_OTA, POL_OTA), (ADV_LT, POL_LT)):
+    for actor, pid in ((ADV_OAK, POL_OAK), (ADV_LT, POL_LT)):
         for tid in CARDS:
             pol, reasons = _find(gov, tid, actor)
             outcome[(actor, tid)] = (pol["policy_id"] if pol else None, reasons)
             _show(f"[件①·loop find_envelope] actor={actor} card={tid}(lane.repo={CARDS[tid]}) → "
                   f"{pol['policy_id'] if pol else 'REFUSED'} {reasons if not pol else ''}")
-    # OTA 信封: OTA 各仓卡 + 共用仓卡通过; 青石独有仓卡拒, 原因链列出整个集合
+    # OAK 信封: OAK 各仓卡 + 共用仓卡通过; 青石独有仓卡拒, 原因链列出整个集合
     for tid in ("HCD-OA1", "HCD-OC1", "HCD-SW1"):
-        assert outcome[(ADV_OTA, tid)][0] == POL_OTA
-    pid, reasons = outcome[(ADV_OTA, "HCD-LT1")]
-    assert pid is None and any(r.startswith(f"{POL_OTA}: card lane.repo resolves to")
-                               and f"task_selector.lane_repo={OTA_SET!r}" in r for r in reasons), reasons
-    # 青石信封: 青石仓卡 + 共用仓卡通过; OTA 独有仓卡拒(原因链列集合)
+        assert outcome[(ADV_OAK, tid)][0] == POL_OAK
+    pid, reasons = outcome[(ADV_OAK, "HCD-LT1")]
+    assert pid is None and any(r.startswith(f"{POL_OAK}: card lane.repo resolves to")
+                               and f"task_selector.lane_repo={OAK_SET!r}" in r for r in reasons), reasons
+    # 青石信封: 青石仓卡 + 共用仓卡通过; OAK 独有仓卡拒(原因链列集合)
     for tid in ("HCD-LT1", "HCD-SW1"):
         assert outcome[(ADV_LT, tid)][0] == POL_LT
     for tid in ("HCD-OA1", "HCD-OC1"):
@@ -159,16 +159,16 @@ def test_item1_gate_side_same_judge_and_error_code(quad):
     from tools.mcp_server import tools as gate
 
     gov, _ = quad
-    _policy(gov, POL_OTA, ADV_OTA, OTA_SET)
-    policy = load_policy(gov, POL_OTA)
-    assert policy["task_selector_lane_repo"] == OTA_SET
-    ids = driver_envelope_identities(ADV_OTA, "advisor", "advisor")
+    _policy(gov, POL_OAK, ADV_OAK, OAK_SET)
+    policy = load_policy(gov, POL_OAK)
+    assert policy["task_selector_lane_repo"] == OAK_SET
+    ids = driver_envelope_identities(ADV_OAK, "advisor", "advisor")
     res = {tid: gate._match_envelope_for_identities(gov, policy=policy, snapshot=_card_fm(gov, tid), task_id=tid,
                                                     identities=ids, released_count=0) for tid in CARDS}
     _show("[件①·门侧] " + json.dumps({k: [v[0], v[2]] for k, v in res.items()}, ensure_ascii=False))
     assert all(res[t][0] for t in ("HCD-OA1", "HCD-OC1", "HCD-SW1"))
     assert res["HCD-LT1"][0] is False and res["HCD-LT1"][2] == "ENVELOPE_SELECTOR_LANE_REPO_MISMATCH"
-    assert f"task_selector.lane_repo={OTA_SET!r}" in res["HCD-LT1"][1]
+    assert f"task_selector.lane_repo={OAK_SET!r}" in res["HCD-LT1"][1]
 
 
 def test_item1_legacy_single_value_envelope_unchanged(quad):
@@ -195,34 +195,34 @@ def test_item1_mint_repeatable_set_and_unresolvable_refused(quad):
     from tools.aipos_cli.owner_decision_writer import build_owner_decision_record
 
     gov, repos = quad
-    args = build_parser().parse_args(["envelope", "mint", "--policy-id", "pol_f139_m", "--agent-or-role", ADV_OTA, "--max-tasks", "5",
+    args = build_parser().parse_args(["envelope", "mint", "--policy-id", "pol_f139_m", "--agent-or-role", ADV_OAK, "--max-tasks", "5",
                                       "--task-mode", "code", "--expires-at", "2999-01-01T00:00:00Z", "--decision-summary", "s",
-                                      "--lane-repo", "ota-app", "--lane-repo", "ota-contracts", "--lane-repo", str(repos["shared-web"]),
+                                      "--lane-repo", "oak-app", "--lane-repo", "oak-contracts", "--lane-repo", str(repos["shared-web"]),
                                       "--dry-run"])
-    assert args.lane_repo == ["ota-app", "ota-contracts", str(repos["shared-web"])]
-    payload = _envelope_mint_payload(policy_id="pol_f139_m", agent_or_role=ADV_OTA, max_tasks=5, task_mode="code",
+    assert args.lane_repo == ["oak-app", "oak-contracts", str(repos["shared-web"])]
+    payload = _envelope_mint_payload(policy_id="pol_f139_m", agent_or_role=ADV_OAK, max_tasks=5, task_mode="code",
                                      expires_at="2999-01-01T00:00:00Z", decision_summary="s", actor="owner", lane_repo=args.lane_repo)
     res = build_owner_decision_record(gov, payload, actor="owner", dry_run=False)
     assert not res.get("blocking_reasons"), res
     text = (gov / "5_tasks" / "policies" / "pol_f139_m.md").read_text(encoding="utf-8")
     _show("[件①·mint --lane-repo ×3 落盘信封 frontmatter]\n" + text.split("\n---\n", 1)[0])
     shared = str(repos["shared-web"].resolve())
-    assert f"task_selector_lane_repo:\n- ota-app\n- ota-contracts\n- {shared}\n" in text  # 路径形落 resolve 后绝对路径
-    assert load_policy(gov, "pol_f139_m")["task_selector_lane_repo"] == ["ota-app", "ota-contracts", shared]
-    pol, _ = _find(gov, "HCD-SW1", ADV_OTA)  # 路径形成员经 card_lane_refs(解析路径)命中共用仓卡
+    assert f"task_selector_lane_repo:\n- oak-app\n- oak-contracts\n- {shared}\n" in text  # 路径形落 resolve 后绝对路径
+    assert load_policy(gov, "pol_f139_m")["task_selector_lane_repo"] == ["oak-app", "oak-contracts", shared]
+    pol, _ = _find(gov, "HCD-SW1", ADV_OAK)  # 路径形成员经 card_lane_refs(解析路径)命中共用仓卡
     assert pol and pol["policy_id"] == "pol_f139_m"
 
     # 集合内含不可解析仓名 = 拒(逐个点名, 零写入); CLI --dry-run 原文
-    rc, out, err = _cli(["envelope", "mint", "--workspace-root", str(gov), "--policy-id", "pol_f139_bad", "--agent-or-role", ADV_OTA,
+    rc, out, err = _cli(["envelope", "mint", "--workspace-root", str(gov), "--policy-id", "pol_f139_bad", "--agent-or-role", ADV_OAK,
                          "--max-tasks", "5", "--task-mode", "code", "--expires-at", "2999-01-01T00:00:00Z",
-                         "--decision-summary", "s", "--lane-repo", "ota-app", "--lane-repo", "nope-repo", "--dry-run"])
-    _show(f"[件①·mint --lane-repo ota-app --lane-repo nope-repo --dry-run] rc={rc}\n{out}{err}")
+                         "--decision-summary", "s", "--lane-repo", "oak-app", "--lane-repo", "nope-repo", "--dry-run"])
+    _show(f"[件①·mint --lane-repo oak-app --lane-repo nope-repo --dry-run] rc={rc}\n{out}{err}")
     report = json.loads(out)
     assert rc == 1 and report["verdict"] == "BLOCK"
-    assert "['lapis-app', 'ota-app', 'ota-contracts', 'shared-web']" in json.dumps(report, ensure_ascii=False)  # 判于靶场根仓清单
-    assert any("lane_repo='nope-repo' 不可解析" in r and "LANE_REPO_UNDECLARED" in r and "['ota-app', 'nope-repo']" in r
+    assert "['lapis-app', 'oak-app', 'oak-contracts', 'shared-web']" in json.dumps(report, ensure_ascii=False)  # 判于靶场根仓清单
+    assert any("lane_repo='nope-repo' 不可解析" in r and "LANE_REPO_UNDECLARED" in r and "['oak-app', 'nope-repo']" in r
                for r in report["blocking_reasons"]), report["blocking_reasons"]
-    assert not any("'ota-app' 不可解析" in r for r in report["blocking_reasons"])
+    assert not any("'oak-app' 不可解析" in r for r in report["blocking_reasons"])
     assert not (gov / "5_tasks" / "policies" / "pol_f139_bad.md").exists()
 
 
@@ -236,13 +236,13 @@ def test_item2_four_commands_multi_repo_lane_filter(quad):
 
     gov, repos = quad
     unresolved = mz.lane_view_declaration()["unresolved_lane"]
-    lane_args = ["--lane", "ota-contracts", "--lane", "shared-web"]
-    assert mz.resolve_lane_filter(gov, ["ota-contracts", str(repos["shared-web"])]) == ["ota-contracts", "shared-web"]
+    lane_args = ["--lane", "oak-contracts", "--lane", "shared-web"]
+    assert mz.resolve_lane_filter(gov, ["oak-contracts", str(repos["shared-web"])]) == ["oak-contracts", "shared-web"]
 
     rc, out, err = _cli(["next", "--workspace-root", str(gov), *lane_args])
-    _show("[件②·lybra next --lane ota-contracts --lane shared-web]\n" + out)
+    _show("[件②·lybra next --lane oak-contracts --lane shared-web]\n" + out)
     assert rc == 0, err
-    assert "lane ota-contracts, shared-web" in out.splitlines()[1]  # AIPOS-F144: 首行 = 治理根标注
+    assert "lane oak-contracts, shared-web" in out.splitlines()[1]  # AIPOS-F144: 首行 = 治理根标注
     listed = out.split("未归 lane", 1)[0]  # AIPOS-F141 件②: 不可解析 lane 不混入, 末尾单独计数
     assert "HCD-OC1" in listed and "HCD-SW1" in listed and "HCD-X1" not in listed and "HCD-X1" in out.split("未归 lane", 1)[1]
     assert "HCD-OA1" not in out and "HCD-LT1" not in out
@@ -252,8 +252,8 @@ def test_item2_four_commands_multi_repo_lane_filter(quad):
     _show("[件②·lybra brief --lane ×2 --json queue] " + json.dumps(
         {"lane_filter": queue["lane_filter"], "pending": queue["pending"], "lanes": list(queue["lanes"])}, ensure_ascii=False))
     assert rc == 0, err
-    assert queue["lane_filter"] == ["ota-contracts", "shared-web"] and queue["pending"] == 2  # AIPOS-F141: 不可解析不混入
-    assert list(queue["lanes"]) == ["ota-contracts", "shared-web"]  # 声明序; 未解析 lane 单独成「未归 lane」组
+    assert queue["lane_filter"] == ["oak-contracts", "shared-web"] and queue["pending"] == 2  # AIPOS-F141: 不可解析不混入
+    assert list(queue["lanes"]) == ["oak-contracts", "shared-web"]  # 声明序; 未解析 lane 单独成「未归 lane」组
     assert [u["task_id"] for u in queue["unresolved_lane"]] == ["HCD-X1"]
 
     rc, out, err = _cli(["--workspace-root", str(gov), "needs-owner", *lane_args])
@@ -261,23 +261,23 @@ def test_item2_four_commands_multi_repo_lane_filter(quad):
     assert rc == 0, err
     # AIPOS-F144 件②: 首行 = 解析到的治理根项目与来源; 视图标题顺延到第二行
     assert out.splitlines()[0].startswith("治理根: 项目 ") and str(gov.resolve()) in out.splitlines()[0]
-    assert out.splitlines()[1] == "Needs Owner — lane ota-contracts, shared-web"
+    assert out.splitlines()[1] == "Needs Owner — lane oak-contracts, shared-web"
     listed = out.split("未归 lane", 1)[0]
     assert "HCD-OC1" in listed and "HCD-SW1" in listed and "HCD-X1" not in listed and "HCD-OA1" not in out and "HCD-LT1" not in out
     assert "HCD-X1" in out.split("未归 lane", 1)[1]
     rc, out, err = _cli(["--workspace-root", str(gov), "needs-owner", "--json"])
     lanes = json.loads(out)["lanes"]
-    assert list(lanes) == ["ota-app", "ota-contracts", "shared-web", "lapis-app", unresolved]  # 不带 --lane 分组不变
+    assert list(lanes) == ["oak-app", "oak-contracts", "shared-web", "lapis-app", unresolved]  # 不带 --lane 分组不变
 
     recorders = [LoopRunRecorder(gov, tid, driver=DRIVER, contract=load_loop_contract(), warn=lambda _m: None) for tid in CARDS]
     try:
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), *lane_args])
         _show("[件②·lybra loop status --lane ×2]\n" + out)
         assert rc == 0, err
-        assert "卡 HCD-OC1  lane ota-contracts" in out and "卡 HCD-SW1  lane shared-web" in out
+        assert "卡 HCD-OC1  lane oak-contracts" in out and "卡 HCD-SW1  lane shared-web" in out
         assert "HCD-OA1" not in out and "HCD-LT1" not in out
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), *lane_args, "--json"])
-        assert json.loads(out)["lane_filter"] == ["ota-contracts", "shared-web"]
+        assert json.loads(out)["lane_filter"] == ["oak-contracts", "shared-web"]
     finally:
         for rec in recorders:
             rec.close_log()
@@ -285,9 +285,9 @@ def test_item2_four_commands_multi_repo_lane_filter(quad):
     # 集合内任一未声明 = 拒(点名该值与可选值), 四命令同一出口码
     for argv in (["next", "--workspace-root", str(gov)], ["brief", "--workspace-root", str(gov)],
                  ["--workspace-root", str(gov), "needs-owner"], ["loop", "status", "--workspace-root", str(gov)]):
-        rc, _, err = _cli([*argv, "--lane", "ota-app", "--lane", "ghost"])
+        rc, _, err = _cli([*argv, "--lane", "oak-app", "--lane", "ghost"])
         assert rc == mz.lane_view_declaration()["invalid_lane_exit_code"] and "'ghost'" in err and "可选" in err, (argv, rc, err)
-    _show(f"[件②·--lane ota-app --lane ghost] rc={rc} {err.strip()}")
+    _show(f"[件②·--lane oak-app --lane ghost] rc={rc} {err.strip()}")
 
 
 def test_item2_single_filter_function_and_declaration():

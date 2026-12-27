@@ -1,7 +1,7 @@
 """AIPOS-F252 — 受控发布面在没有 card_policy.json 的项目上不可用 + 阻塞交回被审计 PASS 后当成完成结案。
 
 靶场(禁真门 / 真治理根 / 真工位 / 真 pi / 任何真实生产主机): 复用 F251 夹具骨架(临时治理根 webdemo, 卡号形 WEB-<n>; 模拟主机 = 本机临时目录 +
-PATH 最前的假 ssh), 但治理根**不放** card_policy.json(人肉期接入项目样本: kiwiai-web / cedar / agency 同形, 在临时根自造)。
+PATH 最前的假 ssh), 但治理根**不放** card_policy.json(人肉期接入项目样本: kiwiai-web / comet / agency 同形, 在临时根自造)。
 验收原文经 _show 打到 stdout(RETURN 证据)。
   件① 卡号形状声明: release plan 缺声明拒且出口带声明命令原文; 声明命令正反例(非法正则 / 不匹配现有卡号拒, 正确值写入并落账); 之后 F251 端到端
        (plan → apply → verify)通过; project upgrade 预演列出缺项; onboarding guide 给出命令。

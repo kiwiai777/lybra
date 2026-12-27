@@ -148,8 +148,8 @@ def test_any_role_fallback_skips_retired(tmp_path):
 
     old, new = _tok("hcd-old"), _tok("hcd-new")
     conn = _station(tmp_path, [
-        _entry(old, role="hcd-coder", instance="exec.cedar-hillside.mac", retired=True),
-        _entry(new, role="hcd-coder", instance="exec.cedar-hillside.mac"),
+        _entry(old, role="hcd-coder", instance="exec.comet-hillside.mac", retired=True),
+        _entry(new, role="hcd-coder", instance="exec.comet-hillside.mac"),
     ]) / ".lybra" / "connection.json"
     entry = select_token_entry(load_connection_tokens(conn), any_role=True, source=str(conn))
     tok, role = str(entry[TOKEN_ENTRY_FIELDS["token"]]).strip(), str(entry.get(TOKEN_ENTRY_FIELDS["role"]))
@@ -171,7 +171,7 @@ def test_charter_render_token_projects_from_active_entry(tmp_path):
     from tools.aipos_cli.charter_render import workstation_identity
 
     root = _station(tmp_path, [
-        _entry(_tok("wrong-domain"), retired=True, projects=["cedar-hillside"]),
+        _entry(_tok("wrong-domain"), retired=True, projects=["comet-hillside"]),
         _entry(_tok("right-domain"), projects=["lybra"]),
     ])
     ident = workstation_identity(root)

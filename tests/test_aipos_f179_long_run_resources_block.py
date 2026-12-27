@@ -169,13 +169,13 @@ def test_item1_run_long_segmented_wait_and_evidence_reference_complete_the_card(
 
 
 def test_item1_run_long_refusals_timeout_lost_and_tampered_log(tmp_path, monkeypatch):
-    gov = _make_gov(tmp_path, monkeypatch, shape="cedar", project="lybra")
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet", project="lybra")
     f90._card(gov, AUDIT, "claimed", task_mode="audit", reviewed_task_id=TASK)
     wt = tmp_path / "audit-tree"
     wt.mkdir()
-    # declared paths (cedar shape: verdict_root = 5_tasks/records/audit_verdicts) decide where the run lands
+    # declared paths (comet shape: verdict_root = 5_tasks/records/audit_verdicts) decide where the run lands
     rc, out = _rl(gov, "start", "--task-id", AUDIT, "--name", "quick", "--cwd", str(wt), "--", "echo", "hello world")
-    _show(f"---- item1 start (argv form, cedar-shaped paths) exit {rc} ----\n{out}")
+    _show(f"---- item1 start (argv form, comet-shaped paths) exit {rc} ----\n{out}")
     assert rc == 0 and str(gov / "5_tasks" / "records" / "audit_verdicts" / AUDIT / "run_long" / "quick") in out
     rc, out = _rl(gov, "wait", "--task-id", AUDIT, "--name", "quick", "--timeout", "30")
     assert rc == 0 and "退出码 0" in out, out

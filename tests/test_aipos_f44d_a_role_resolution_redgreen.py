@@ -73,12 +73,12 @@ def test_green_resolve_custom_role():
                 {
                     "role": "hcd-coder",
                     "class": "executor",
-                    "description": "Cedar project custom executor"
+                    "description": "Comet project custom executor"
                 },
                 {
                     "role": "hcd-auditor",
                     "class": "auditor",
-                    "description": "Cedar project custom auditor"
+                    "description": "Comet project custom auditor"
                 }
             ]
         }

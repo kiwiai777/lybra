@@ -1,6 +1,6 @@
 """AIPOS-F337 — 存量文件整理 `lybra project tidy list|move|clean|undo`。
 
-靶场全部在 tmp_path: 自建治理仓(带裸仓远端)+ 自建草稿根; lybra 与 cedar 两种项目形态各走一遍; 时间只用过去的真实日期。
+靶场全部在 tmp_path: 自建治理仓(带裸仓远端)+ 自建草稿根; lybra 与 comet 两种项目形态各走一遍; 时间只用过去的真实日期。
 ① 完整一轮: 预演零写入 → 归位(内容一致、历史可追、同一提交)→ 旧路径查得到新位置(where / 历史查询 / 产品读报告)→ 不再列出 → 整批退回复原。
 ② 中断续做: 移到一半被打断, 再确认一次做完剩下的并补上落账; 移完没落账的也补得上。
 ③ 反向: 正式记录、被引用、在途卡文件与引用、归属不明、有改动、未提交、未推送、目标同名(预演前 / 预演后)、会丢历史、内容变化、摘要不符, 均不误动。
@@ -31,7 +31,7 @@ from tools.aipos_cli import scratch_lifecycle as sl  # noqa: E402
 ADV_A, ADV_B = "advisor-lapis.demo.host-a", "advisor-lilypad.demo.host-a"
 SHAPES = {
     "lybra": {"return_root": "task_cards", "task_cards_root": "task_cards"},
-    "cedar": {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts", "task_cards_root": "5_tasks/records/returns"},
+    "comet": {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts", "task_cards_root": "5_tasks/records/returns"},
 }
 HANDOFF = "governance/lapis/2026-03-01-worker-handoff.md"
 RESEARCH = "governance/platform-assessment-20260302.md"
@@ -111,14 +111,14 @@ def _runs(site: Site) -> list[str]:
 # ① 完整一轮
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("shape", ["lybra", "cedar"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_full_round_moves_resolves_and_undoes(tmp_path, monkeypatch, shape):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
     for key, value in (("user.name", "t"), ("user.email", "t@t")):
         _git(tmp_path, "config", "--global", key, value)
     site = Site(tmp_path, shape)
-    if shape == "cedar":  # 杂散卡目录: 不是声明的卡根, 归到标准卡目录
+    if shape == "comet":  # 杂散卡目录: 不是声明的卡根, 归到标准卡目录
         site.put("5_tasks/task_cards/HCQT-1/RETURN.md", "# 旧交回\n")
     site.start()
     before, head = site.files(), _git(site.gov, "rev-parse", "HEAD")
@@ -128,7 +128,7 @@ def test_full_round_moves_resolves_and_undoes(tmp_path, monkeypatch, shape):
     assert {p for p, i in items.items() if i["category"] == "move"} == {HANDOFF, RESEARCH}
     assert items[HANDOFF]["target"] == NEW_HANDOFF and items[RESEARCH]["target"] == NEW_RESEARCH
     assert items["governance/roadmap.md"]["category"] == "keep" and items["5_tasks/queue"]["category"] == "keep"
-    if shape == "cedar":
+    if shape == "comet":
         stray = items["5_tasks/task_cards/HCQT-1"]
         assert (stray["category"], stray["target"]) == ("ask", "task_cards/HCQT-1") and "move" in stray["can"], stray
     text = site.run("list")

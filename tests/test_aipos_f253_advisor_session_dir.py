@@ -8,7 +8,7 @@
     已有 = 治理根内声明子路径 .advisor-sessions/<实例>(产品建目录 + 忽略文件, 渲染物不进治理落账); 显式 --dir / --advisor-dir 优先(仍受件①拦截)。
     向导缺省改为同一规则(原 ~/<项目>), 治理根经 home 根解析梯(--home-root > LYBRA_HOME_ROOT > ~/.lybra/config.json home_root)定位, 不写死路径。
 
-靶场: AIPOS-F235 cedar 形临时治理根(自造人肉期样本: 两顾问实例槽 codex@他机)+ 临时 HOME / 临时 home 根; 不连门、不读真实凭据、
+靶场: AIPOS-F235 comet 形临时治理根(自造人肉期样本: 两顾问实例槽 codex@他机)+ 临时 HOME / 临时 home 根; 不连门、不读真实凭据、
 不写真实治理根。
 """
 from __future__ import annotations
@@ -26,8 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from test_aipos_f187_kickoff_worktree_cleanup import CEDAR, _cli  # noqa: E402
-from test_aipos_f235_instance_redeclare import ADV_LAPIS, ADV_OTA, MAC, _log_lines, _rig, _role_doc  # noqa: E402  — cedar 形靶场唯一来源
+from test_aipos_f187_kickoff_worktree_cleanup import COMET, _cli  # noqa: E402
+from test_aipos_f235_instance_redeclare import ADV_LAPIS, ADV_OAK, MAC, _log_lines, _rig, _role_doc  # noqa: E402  — comet 形靶场唯一来源
 
 LOCAL = socket.gethostname()
 SUB = ".advisor-sessions"
@@ -51,10 +51,10 @@ def _lapis_at_root(gov: Path) -> None:
 
 
 def _legacy_collision(gov: Path) -> None:
-    """存量相撞样本(本卡前登记入口不拦): OTA 实例槽直写 claude-code@本机:治理根(land 无 harness=, 登记读实例槽)。"""
+    """存量相撞样本(本卡前登记入口不拦): OAK 实例槽直写 claude-code@本机:治理根(land 无 harness=, 登记读实例槽)。"""
     from tools.aipos_cli.enroll_client import write_role_file
 
-    write_role_file(gov / ".lybra", "advisor", ADV_OTA, None, harness={"kind": "claude-code", "dir": str(gov)}, slot_by_instance=True,
+    write_role_file(gov / ".lybra", "advisor", ADV_OAK, None, harness={"kind": "claude-code", "dir": str(gov)}, slot_by_instance=True,
                     keep_top=True)
 
 
@@ -70,18 +70,18 @@ def test_item2_redeclare_default_root_then_secondary_subpath(tmp_path, monkeypat
     _show(f"[声明] secondary_subpath={decl['secondary_subpath']} ignore_file={decl['ignore_file']}")
     _lapis_at_root(gov)
 
-    sub = gov / SUB / ADV_OTA
+    sub = gov / SUB / ADV_OAK
     before = _log_lines(gov)
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code")
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code")
     _show(f"---- 第二个顾问 claude-code 不给 --dir(预演)rc={rc} ----\n{out}{err}")
     assert rc == 0 and "预览" in out and f"dir: {MAC_DIR_OF(gov)} → {sub}" in out
     assert f"会话目录: {sub}(缺省 = 治理根内声明子路径(同机治理根已被 {ADV_LAPIS} 登记)); 将新建 {sub}, {gov / SUB / '.gitignore'}" in out
     assert not (gov / SUB).exists() and _log_lines(gov) == before, "预演零写入(子路径不建)"
 
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", confirm=True)
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code", confirm=True)
     _show(f"---- 第二个顾问 --confirm rc={rc} ----\n{out}{err}")
     assert rc == 0 and "已写入" in out and "落账: verdict=PASS" in out
-    reg = registered_harness(gov, ADV_OTA)
+    reg = registered_harness(gov, ADV_OAK)
     _show(f"[第二个顾问登记] {reg['kind']}@{reg['host']}:{reg['dir']}; 忽略文件 = {(gov / SUB / '.gitignore').read_text(encoding='utf-8')!r}")
     assert (reg["kind"], reg["host"], reg["dir"]) == ("claude-code", LOCAL, str(sub)) and sub.is_dir()
 
@@ -98,10 +98,10 @@ def test_item2_redeclare_default_root_then_secondary_subpath(tmp_path, monkeypat
     monkeypatch.delenv("LYBRA_HOME_ROOT", raising=False)
     rc, out, err = _cli("roles", "list")
     _show(f"---- 在 {sub} 跑 lybra roles list rc={rc} ----\n{out}{err}")
-    assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{sub}" in out and f"claude-code@{LOCAL}:{gov}" in out
-    rc, out, err = _cli("charter", "--role", "advisor", "--instance", ADV_OTA, "--body-only")
+    assert f"{ADV_OAK:<44} claude-code@{LOCAL}:{sub}" in out and f"claude-code@{LOCAL}:{gov}" in out
+    rc, out, err = _cli("charter", "--role", "advisor", "--instance", ADV_OAK, "--body-only")
     _show(f"---- 在子目录跑 lybra charter(章程摘头)rc={rc} ----\n{out[:400]}{err}")
-    assert rc == 0 and "`cedar-demo` 项目的顾问" in out and f"实例 `{ADV_OTA}`" in out
+    assert rc == 0 and "`comet-demo` 项目的顾问" in out and f"实例 `{ADV_OAK}`" in out
 
 
 def MAC_DIR_OF(gov: Path) -> str:  # noqa: N802 — 人肉期样本的他机目录(F235 靶场常量)
@@ -113,9 +113,9 @@ def MAC_DIR_OF(gov: Path) -> str:  # noqa: N802 — 人肉期样本的他机目�
 def test_item2_explicit_dir_wins(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     _lapis_at_root(gov)
-    mine = tmp_path / "ota-session"
+    mine = tmp_path / "oak-session"
     mine.mkdir()
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--dir", str(mine), confirm=True)
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code", "--dir", str(mine), confirm=True)
     _show(f"---- 用户指定 --dir 优先 rc={rc} ----\n{out}{err}")
     assert rc == 0 and f"会话目录: {mine}(用户指定)" in out and not (gov / SUB).exists()
 
@@ -128,22 +128,22 @@ def test_item1_redeclare_refuses_same_host_same_dir(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
     _lapis_at_root(gov)
     before, role_before = _log_lines(gov), _role_doc(gov)
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--dir", str(gov), confirm=True)
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code", "--dir", str(gov), confirm=True)
     _show(f"---- redeclare 同机同目录(--confirm)rc={rc} ----\n{out}{err}")
     assert rc == 1 and "REDECLARE_SESSION_DIR_TAKEN: SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LAPIS} 登记" in err
     assert "章程落点相撞 .claude/rules/lybra-advisor.md" in err and "会话记忆相撞(claude-code" in err
-    sub = gov / SUB / ADV_OTA
-    assert (f"lybra roles redeclare --workspace-root {gov} --instance {ADV_OTA} --actor {ADV_OTA} --harness claude-code "
+    sub = gov / SUB / ADV_OAK
+    assert (f"lybra roles redeclare --workspace-root {gov} --instance {ADV_OAK} --actor {ADV_OAK} --harness claude-code "
             f"--host {LOCAL} --dir {sub}") in err, "出口 = 换目录的命令原文(按缺省规则给声明子路径)"
     assert _log_lines(gov) == before and _role_doc(gov) == role_before and not (gov / SUB).exists(), "拒 = 零写入"
 
     # 他机同路径不拒(会话在 Mac, 路径恰与治理根同字面)
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--host", MAC, "--dir", str(gov))
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "claude-code", "--host", MAC, "--dir", str(gov))
     _show(f"---- 他机同路径(预演)rc={rc} ----\n{out}{err}")
     assert rc == 0 and "SESSION_DIR_TAKEN" not in err
 
     # claude-code 与 codex 同目录(章程落点不同、无共享记忆)不撞
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "codex", "--host", LOCAL, "--dir", str(gov))
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "codex", "--host", LOCAL, "--dir", str(gov))
     _show(f"---- codex 本机会话与 claude-code 同目录(预演)rc={rc} ----\n{out}{err}")
     assert rc == 0 and "SESSION_DIR_TAKEN" not in err
 
@@ -154,7 +154,7 @@ def test_item1_codex_local_sessions_same_dir_refused(tmp_path, monkeypatch):
     shared.mkdir()
     rc, out, err = _redeclare(gov, ADV_LAPIS, "--harness", "codex", "--host", LOCAL, "--dir", str(shared), confirm=True)
     assert rc == 0, out + err
-    rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "codex", "--host", LOCAL, "--dir", str(shared))
+    rc, out, err = _redeclare(gov, ADV_OAK, "--harness", "codex", "--host", LOCAL, "--dir", str(shared))
     _show(f"---- codex 本机会话同机同目录(预演)rc={rc} ----\n{out}{err}")
     assert rc == 1 and "SESSION_DIR_TAKEN" in err and "章程落点相撞 AGENTS.md" in err and "会话记忆相撞" not in err
     assert f"--harness codex --host {LOCAL} --dir {gov}" in err, "出口: 治理根未被占用 = 缺省规则给治理根"
@@ -167,12 +167,12 @@ def test_item1_enroll_and_enroll_deliver_refuse(tmp_path, monkeypatch):
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     _lapis_at_root(gov)
-    sub = gov / SUB / ADV_OTA
+    sub = gov / SUB / ADV_OAK
     conn_before = (gov / ".lybra" / "connection.json").read_bytes() if (gov / ".lybra" / "connection.json").is_file() else None
 
     # 预检唯一实现(enroll 换码前 / enroll-deliver 签码前同用)
     with pytest.raises(RuntimeError) as exc:
-        enroll_preflight(workspace_root=gov, governance_root=str(gov), declared={"role": "advisor", "instance": ADV_OTA, "role_class": "advisor"},
+        enroll_preflight(workspace_root=gov, governance_root=str(gov), declared={"role": "advisor", "instance": ADV_OAK, "role_class": "advisor"},
                          harness_kind="claude-code", harness_dir=str(gov))
     _show(f"[enroll_preflight 拒] {exc.value}")
     assert "SESSION_DIR_TAKEN" in str(exc.value) and f"(--harness-dir)换成 {sub} 后重跑" in str(exc.value)
@@ -184,15 +184,15 @@ def test_item1_enroll_and_enroll_deliver_refuse(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError) as exc:
         enroll_deliver(client=NoGate(), role="advisor", governance_root=str(gov), workspace=str(gov), owner_authorization_ref="fx-owner",
-                       instance=ADV_OTA, harness_kind="claude-code", harness_dir=str(gov))
+                       instance=ADV_OAK, harness_kind="claude-code", harness_dir=str(gov))
     _show(f"[enroll-deliver 拒] {exc.value}")
     assert "SESSION_DIR_TAKEN" in str(exc.value)
-    assert (f"lybra roles enroll-deliver --role advisor --instance {ADV_OTA} --governance-root {gov} --workspace {gov} "
+    assert (f"lybra roles enroll-deliver --role advisor --instance {ADV_OAK} --governance-root {gov} --workspace {gov} "
             f"--harness claude-code --harness-dir {sub} --owner-authorization-ref fx-owner --dry-run") in str(exc.value)
 
     # enroll(CLI): 码内带签发声明 = 换码前拒(不连门、不改凭据)
     code = encode_self_contained_code(gate_url="http://127.0.0.1:9", governance_root=str(gov), transport_token="fx", code="fx",
-                                      role="advisor", instance=ADV_OTA, role_class="advisor")
+                                      role="advisor", instance=ADV_OAK, role_class="advisor")
     rc, out, err = _cli("roles", "enroll", "--code", code, "--workspace", str(gov), "--harness", "claude-code", "--harness-dir", str(gov))
     _show(f"---- roles enroll 同机同目录 rc={rc} ----\n{out}{err}")
     assert rc != 0 and "SESSION_DIR_TAKEN" in (out + err)
@@ -210,7 +210,7 @@ def test_item1_enroll_old_code_rechecked_after_exchange(tmp_path, monkeypatch):
 
     code = encode_self_contained_code(gate_url="http://127.0.0.1:9", governance_root=str(gov), transport_token="fx", code="fx")
     monkeypatch.setattr(ec, "exchange_enrollment_code", lambda *a, **k: {
-        "ok": True, "token_entry": {"role": "advisor", "agent_instance": ADV_OTA, "fingerprint": "fx", "scopes": [], "token": "fx-token"}})
+        "ok": True, "token_entry": {"role": "advisor", "agent_instance": ADV_OAK, "fingerprint": "fx", "scopes": [], "token": "fx-token"}})
     conn = gov / ".lybra" / "connection.json"
     conn_before = conn.read_bytes() if conn.is_file() else None
     with pytest.raises(RuntimeError) as exc:
@@ -238,14 +238,14 @@ def test_item1_sync_guard_and_roles_list_diagnosis(tmp_path, monkeypatch):
 
     rc, out, err = _cli("roles", "--workspace-root", str(gov), "list")
     _show(f"---- roles list(现存相撞诊断)rc={rc} ----\n{out}{err}")
-    assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_LAPIS}" in out
-    assert f"{ADV_LAPIS:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_OTA}" in out
+    assert f"{ADV_OAK:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_LAPIS}" in out
+    assert f"{ADV_LAPIS:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_OAK}" in out
     rc, out, err = _cli("roles", "--workspace-root", str(gov), "list", "--json")
     sessions = {s["instance"]: s for s in json.loads(out)["advisor_sessions"]}
-    assert sessions[ADV_OTA]["conflicts"] == [ADV_LAPIS] and sessions[ADV_LAPIS]["conflicts"] == [ADV_OTA]
+    assert sessions[ADV_OAK]["conflicts"] == [ADV_LAPIS] and sessions[ADV_LAPIS]["conflicts"] == [ADV_OAK]
 
-    identity = workstation_identity(gov, instance=ADV_OTA)
-    harness = workstation_harness(gov, instance=ADV_OTA)
+    identity = workstation_identity(gov, instance=ADV_OAK)
+    harness = workstation_harness(gov, instance=ADV_OAK)
     dists = [{**d, "target_harness": "claude-code"} for d in harness_distributions(declared_role_distributions("advisor", "advisor"), "claude-code")]
     ctx = {"role": "advisor", "gate_url": "http://127.0.0.1:9", "harness_root": gov, "lybra_dir": gov / ".lybra"}
 
@@ -257,7 +257,7 @@ def test_item1_sync_guard_and_roles_list_diagnosis(tmp_path, monkeypatch):
                                scope=None, dry_run=False, governance_root=gov)
     _show(f"[sync 兜底] {json.dumps(result, ensure_ascii=False)}")
     assert result["ok"] is False and result["status"] == "refused" and "落点章程属另一实例" in result["error"]
-    assert f"已被同机顾问实例 {ADV_LAPIS} 登记" in result["error"] and f"--dir {gov / SUB / ADV_OTA}" in result["error"]
+    assert f"已被同机顾问实例 {ADV_LAPIS} 登记" in result["error"] and f"--dir {gov / SUB / ADV_OAK}" in result["error"]
     assert landing.read_text(encoding="utf-8") == "青石顾问的章程渲染物\n", "不覆盖他实例章程"
 
 
@@ -304,15 +304,15 @@ def test_item2_guide_occupied_root_and_explicit_collision(tmp_path, monkeypatch)
     _lapis_at_root(gov)
     home = tmp_path / "home-root"
     home.mkdir()
-    (home / CEDAR).symlink_to(gov, target_is_directory=True)  # home 根/<项目> = 本靶场治理根
+    (home / COMET).symlink_to(gov, target_is_directory=True)  # home 根/<项目> = 本靶场治理根
     kw = _guide_kwargs(tmp_path)
-    guide = generate_onboarding_guide(CEDAR, home_root=str(home), host_segment="guidehost", **kw)
+    guide = generate_onboarding_guide(COMET, home_root=str(home), host_segment="guidehost", **kw)
     inst = guide["instances"]["advisor"]
     sub = gov / SUB / inst
     _show(f"[向导·治理根已被同机顾问登记] advisor={inst} advisor_dir={guide['advisor_dir']}({guide['advisor_dir_source']})")
     assert guide["advisor_dir"] == str(sub) and ADV_LAPIS in guide["advisor_dir_source"]
 
-    rc, out, err = _cli("onboarding", "guide", CEDAR, "--home-root", str(home), "--host-segment", "guidehost", "--advisor-dir", str(gov),
+    rc, out, err = _cli("onboarding", "guide", COMET, "--home-root", str(home), "--host-segment", "guidehost", "--advisor-dir", str(gov),
                         "--code-repo", kw["code_repo"], "--owner-connection-json", kw["owner_connection_json"], "--gate-url", kw["gate_url"])
     _show(f"---- 向导显式 --advisor-dir 相撞 rc={rc} ----\n{out}{err}")
     assert rc == 2 and "SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LAPIS} 登记" in err

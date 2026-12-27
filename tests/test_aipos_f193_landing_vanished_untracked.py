@@ -103,7 +103,7 @@ def test_item1_staged_deletion_not_re_added(rig: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 件③ 队列写族: 未入库卡(cedar 形)迁移落账
+# 件③ 队列写族: 未入库卡(comet 形)迁移落账
 # ---------------------------------------------------------------------------
 
 def test_item3_supersede_carry_branch_on_never_committed_card(rig: dict) -> None:

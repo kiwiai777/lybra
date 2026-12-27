@@ -1,6 +1,6 @@
 """AIPOS-F191 — 验证根首建目录: run 目录链(<base>/<卡ID>/<run-id>)由产品 helper init-run 在目标主机正式初始化。
 
-靶场 = F190 cedar 形靶场(同一 rig: 临时治理根 + Codex 子 agent 执行者在他机 + 本机审计工位; 模拟远端主机 sim-mac = 临时目录);
+靶场 = F190 comet 形靶场(同一 rig: 临时治理根 + Codex 子 agent 执行者在他机 + 本机审计工位; 模拟远端主机 sim-mac = 临时目录);
 目标主机侧 = 对 helper 原文经标准输入起子进程(`python3 - init-run …`, 与开工稿给出的管道形同一运行方式, helper 不落盘)。
 禁真门 / 真治理根 / 真工位 / 真 pi / 真 Mac。
 
@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 cedar 形 rig)
+from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯一来源(F190 comet 形 rig)
     ADVISOR, AUD, AUDIT_CARD, CARD, EXEC, HELPER, HOST, _cli, _declare_both, _fp, _run_start, _show, _vr, _wb, rig,
 )
 
@@ -224,7 +224,7 @@ def test_item4_run_start_output_kickoff_and_charter(rig):
     assert rc == 0 and json.loads(js)["command"] == command and json.loads(js)["run_dir"] == f"{base}/{CARD}/run-1"
 
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    _show(f"---- 件② kickoff(cedar 形, run-1 活动)验证根节 ----\n{brief[brief.index('## 跨机临时验证根'):brief.index('## 验证')]}")
+    _show(f"---- 件② kickoff(comet 形, run-1 活动)验证根节 ----\n{brief[brief.index('## 跨机临时验证根'):brief.index('## 验证')]}")
     assert rc == 0, err
     lines = brief.splitlines()
     first = next(i for i, ln in enumerate(lines) if "当前活动 run: `run-1`" in ln)
