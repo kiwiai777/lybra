@@ -21,7 +21,7 @@ VR_TITLE = "## 跨机临时验证根"
 
 def test_item4_kickoff_and_charter_context_json_sentence(rig):  # noqa: F811
     _declare_both(rig)
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", rig["gov"])
     assert rc == 0, err
     lines = [ln for ln in brief.splitlines() if "context.json" in ln]

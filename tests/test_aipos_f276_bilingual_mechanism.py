@@ -26,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_aipos_f201_owner_relay import ADV_LX, LYBRA_ADV, SEP, _item, rig  # noqa: E402,F401  — F201 靶场(home 根 + 治理根 + 进程内门)唯一来源
+from test_aipos_f201_owner_relay import ADV_LW, LYBRA_ADV, SEP, _item, rig  # noqa: E402,F401  — F201 靶场(home 根 + 治理根 + 进程内门)唯一来源
 # AIPOS-F314(Phase 5-3): 看板 web/ 已整体删除 —— 件② 看板英文段比对、件③ 看板顾问启动稿、件④ 看板缺省语言(看板首页)用例随删;
 # 件①②③ 的 CLI / 数据层 / 守卫用例全部保留。
 from test_aipos_f180_grant_request import _cli, _show  # noqa: E402  — 进程内 CLI 单源
@@ -207,14 +207,14 @@ def test_item2_single_reader_fails_closed_and_migrated_callers_use_it():
 def test_item2_owner_inbox_relay_follows_user_language(rig, clean_lang_env):
     home = rig["home"]
     data = json.loads(_cli("owner", "inbox", "--home-root", str(home), "--json")[1])
-    fork = _item(data, "LX-21B", "loop_owner_needed")
+    fork = _item(data, "LW-21B", "loop_owner_needed")
     rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "continue", "--relayed-by", LYBRA_ADV, "--owner-words",
                    "按方案 A 继续", "--home-root", str(home), "--confirm")
     assert rc == 0, out
 
     def relay(text: str, tell: str) -> str:
         lines = text.splitlines()
-        start = next(i for i, ln in enumerate(lines) if ln == f"  {tell} {ADV_LX}:")
+        start = next(i for i, ln in enumerate(lines) if ln == f"  {tell} {ADV_LW}:")
         block = []
         for ln in lines[start:]:
             if not ln.startswith("  "):
@@ -235,7 +235,7 @@ def test_item2_owner_inbox_relay_follows_user_language(rig, clean_lang_env):
     assert en.splitlines()[0].startswith(en_head) and not zh.splitlines()[0].startswith(en_head)
     # AIPOS-F314: 看板英文段(readonly_pages /owner/inbox?lang=en)已随看板删除, 只核 CLI --lang en 的 JSON 转达段
     js = json.loads(_cli("--lang", "en", "owner", "inbox", "--home-root", str(home), "--json")[1])
-    assert next(g for g in js["relays"] if g["advisor"] == ADV_LX)["lines"][0] == f"Tell {ADV_LX}:"
+    assert next(g for g in js["relays"] if g["advisor"] == ADV_LW)["lines"][0] == f"Tell {ADV_LW}:"
     # 同一解析: 环境变量 / home 配置 / --lang 覆盖
     clean_lang_env.setenv("LYBRA_LANG", "en")
     assert "Tell " in _cli("owner", "inbox", "--home-root", str(home))[1]

@@ -26,7 +26,7 @@ from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯�
     ADVISOR, AUD, AUDIT_CARD, CARD, EXEC, HELPER, HOST, _cli, _declare_both, _fp, _run_start, _show, _vr, _wb, rig,
 )
 
-EXEC_DECL, AUD_DECL = "vr-hbx-60-executor-1", "vr-hbx-60r-auditor-1"
+EXEC_DECL, AUD_DECL = "vr-hcx-60-executor-1", "vr-hcx-60r-auditor-1"
 FETCH_TAIL = " | python3 - init-run "  # AIPOS-F203: 前半段 = 本 run 固定 helper 取用(`… helper --id <声明> --run-id <run>`)
 
 

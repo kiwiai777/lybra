@@ -32,11 +32,11 @@ from test_aipos_f133_lane_view_dependencies import PROJECT, _cli, _hcard, _show 
 from tools.aipos_cli import machine_zone as mz  # noqa: E402
 
 ADV_OAK = "advisor-oak.hcdfx.h1"
-ADV_LT = "advisor-lapis.hcdfx.h1"
+ADV_LU = "advisor-lapis.hcdfx.h1"
 ADV_OLD = "advisor-old.hcdfx.h1"
-POL_OAK, POL_LT, POL_OLD = "pol_f139_oak", "pol_f139_lapis", "pol_f139_old"
+POL_OAK, POL_LU, POL_OLD = "pol_f139_oak", "pol_f139_lapis", "pol_f139_old"
 OAK_SET = ["oak-app", "oak-contracts", "shared-web"]
-LT_SET = ["lapis-app", "shared-web"]
+LU_SET = ["lapis-app", "shared-web"]
 CARDS = {"HCD-OA1": "oak-app", "HCD-OC1": "oak-contracts", "HCD-SW1": "shared-web", "HCD-LT1": "lapis-app"}
 OLD_ENVELOPE_LANE = "oak-app"
 
@@ -126,14 +126,14 @@ def test_repo_name_set_single_function():
 def test_item1_set_envelope_covers_own_subproject_and_shared_repo(quad):
     gov, _ = quad
     _policy(gov, POL_OAK, ADV_OAK, OAK_SET)
-    _policy(gov, POL_LT, ADV_LT, LT_SET)
+    _policy(gov, POL_LU, ADV_LU, LU_SET)
     text = (gov / "5_tasks" / "policies" / f"{POL_OAK}.md").read_text(encoding="utf-8")
     _show("[件①·OAK 信封(仓集合)frontmatter]\n" + text.split("\n---\n", 1)[0])
     assert "task_selector_lane_repo:\n- oak-app\n- oak-contracts\n- shared-web\n" in text
     assert "resolves to one of `oak-app`, `oak-contracts`, `shared-web` only" in text
 
     outcome = {}
-    for actor, pid in ((ADV_OAK, POL_OAK), (ADV_LT, POL_LT)):
+    for actor, pid in ((ADV_OAK, POL_OAK), (ADV_LU, POL_LU)):
         for tid in CARDS:
             pol, reasons = _find(gov, tid, actor)
             outcome[(actor, tid)] = (pol["policy_id"] if pol else None, reasons)
@@ -147,10 +147,10 @@ def test_item1_set_envelope_covers_own_subproject_and_shared_repo(quad):
                                and f"task_selector.lane_repo={OAK_SET!r}" in r for r in reasons), reasons
     # 青石信封: 青石仓卡 + 共用仓卡通过; OAK 独有仓卡拒(原因链列集合)
     for tid in ("HCD-LT1", "HCD-SW1"):
-        assert outcome[(ADV_LT, tid)][0] == POL_LT
+        assert outcome[(ADV_LU, tid)][0] == POL_LU
     for tid in ("HCD-OA1", "HCD-OC1"):
-        pid, reasons = outcome[(ADV_LT, tid)]
-        assert pid is None and any(f"task_selector.lane_repo={LT_SET!r}" in r for r in reasons), reasons
+        pid, reasons = outcome[(ADV_LU, tid)]
+        assert pid is None and any(f"task_selector.lane_repo={LU_SET!r}" in r for r in reasons), reasons
 
 
 def test_item1_gate_side_same_judge_and_error_code(quad):

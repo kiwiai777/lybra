@@ -156,11 +156,11 @@ def test_item1_one_authorization_two_drivers_claim_many_cards_without_envelopes(
     after_chain = _usage(o.gov)
     # 两位驱动方各在自己车道再认领(认领后等待即超时 = 声明退出码 3; 认领已落)
     _card(o.gov, "PROBE-OAK-2", "oak")
-    _card(o.gov, "PROBE-LT-1", "lapis")
-    _card(o.gov, "PROBE-LT-2", "lapis", task_mode="validation", harness="pi", validation_source_task="PROBE-LT-1",  # AIPOS-F256: 非代码卡 = pi
+    _card(o.gov, "PROBE-LU-1", "lapis")
+    _card(o.gov, "PROBE-LU-2", "lapis", task_mode="validation", harness="pi", validation_source_task="PROBE-LU-1",  # AIPOS-F256: 非代码卡 = pi
           validation_candidate=f78._git(o.lapis, "rev-parse", "HEAD"))
     lines = [f"全链后 {after_chain}"]
-    for card, actor in (("PROBE-OAK-2", ADV_OAK), ("PROBE-LT-1", ADV_MAIN), ("PROBE-LT-2", ADV_MAIN)):
+    for card, actor in (("PROBE-OAK-2", ADV_OAK), ("PROBE-LU-1", ADV_MAIN), ("PROBE-LU-2", ADV_MAIN)):
         res, text = _loop(o, card, actor)
         _show(f"---- ① {actor} 推 {card} loop 原文 exit {res.exit_code} ----\n{text}")
         assert f"run claim @" in text and f"envelope={AUTH} driver={actor}" in text, text
@@ -171,7 +171,7 @@ def test_item1_one_authorization_two_drivers_claim_many_cards_without_envelopes(
     assert all(v == [f"PreAuthorized:{AUTH}"] for v in refs.values()) and f"{f134.OAK_CARD}R" in refs  # 审计卡也经授权认领
     usage = ap.envelope_usage(o.gov, AUTH)
     assert "used=1/4" in lines[0] and usage["used"] == 4 and usage["claim_records"] == 5 and usage["state"] == "exhausted"
-    assert usage["released_cards"] == sorted([f134.OAK_CARD, "PROBE-OAK-2", "PROBE-LT-1", "PROBE-LT-2"])
+    assert usage["released_cards"] == sorted([f134.OAK_CARD, "PROBE-OAK-2", "PROBE-LU-1", "PROBE-LU-2"])
     assert list((o.gov / "5_tasks" / "policies").glob("*.md")) == []
 
 
@@ -337,11 +337,11 @@ def _digest(gov: Path) -> dict[str, str]:
 def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authorization(owner, monkeypatch):
     o = owner
     _envelope(o.gov, "pol_mig_oak_1", ADV_OAK, max_tasks=10, lane="oak", expires_at="2999-03-01T00:00:00Z", launch=["pi"])
-    _envelope(o.gov, "pol_mig_lt_1", ADV_MAIN, max_tasks=5, lane="lapis", expires_at="2999-06-01T00:00:00Z")
+    _envelope(o.gov, "pol_mig_lu_1", ADV_MAIN, max_tasks=5, lane="lapis", expires_at="2999-06-01T00:00:00Z")
     _envelope(o.gov, "pol_mig_val_1", ADV_MAIN, max_tasks=3, task_mode="validation", lane="lapis", expires_at="2999-02-01T00:00:00Z")
     f90._card(o.gov, "PROBE-MIG-1", "claimed", lane={"repo": "oak", "paths": ["tests/"], "roles": ["executor"]})
     _legacy_claim(o.gov, "PROBE-MIG-1", "pol_mig_oak_1")  # 在途卡: 旧信封已放行(迁移后由授权承接, 不扣授权额度)
-    _legacy_claim(o.gov, "PROBE-MIG-0", "pol_mig_lt_1")
+    _legacy_claim(o.gov, "PROBE-MIG-0", "pol_mig_lu_1")
     before = _digest(o.gov)
     rc, out = _auth_cli(o, "draft", "--from-envelopes", confirm=False)
     _show(f"---- ④ draft --from-envelopes 预演原文 exit {rc} ----\n{out}")
@@ -349,7 +349,7 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
     assert not (o.gov / "5_tasks" / "authorizations").exists(), "预演零写入"
     assert "max_tasks: 16" in out  # 总卡数 = 在用信封剩余额度和 = (10-1) + (5-1) + (3-0)(用量按根业务卡, 各信封各自计)
     assert "expires_at: '2999-06-01T00:00:00Z'" in out  # 期限取最晚
-    for pid in ("pol_mig_oak_1", "pol_mig_lt_1", "pol_mig_val_1"):
+    for pid in ("pol_mig_oak_1", "pol_mig_lu_1", "pol_mig_val_1"):
         assert f"- {pid}" in out
     rc, out = _auth_cli(o, "draft", "--from-envelopes")
     _show(f"---- ④ Owner 确认迁移草案(经门)原文 exit {rc} ----\n{out}")
@@ -358,7 +358,7 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
     rows = {r["policy_id"]: r for r in ap.envelope_overview(o.gov)["envelopes"]}
     _show("[④ 迁移后信封状态] " + json.dumps({k: (v["status"], v["superseded_by"], v["current"]) for k, v in rows.items()}, ensure_ascii=False))
     assert all(rows[p]["status"] == "superseded" and rows[p]["superseded_by"] == AUTH and not rows[p]["current"]
-               for p in ("pol_mig_oak_1", "pol_mig_lt_1", "pol_mig_val_1"))
+               for p in ("pol_mig_oak_1", "pol_mig_lu_1", "pol_mig_val_1"))
     auth = ap.load_authorization(o.gov, AUTH)
     assert {l["repo"]: sorted(l["drivers"]) for l in auth["lanes"]} == {"oak": [ADV_OAK], "lapis": [ADV_MAIN]}
     assert sorted(next(l for l in auth["lanes"] if l["repo"] == "lapis")["task_modes"]) == ["code", "validation"]
@@ -383,7 +383,7 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
     monkeypatch.setenv(DRIVER_INSTANCE_ENV, ADV_MAIN)  # 薄壳按实例取驱动方凭据(连接文件绑定两位驱动方, 禁取首个)
     _card(o.gov, "PROBE-MIG-3", "lapis")
     rc, cli_out, cli_err = _cli(["queue", "claim", "--task-id", "PROBE-MIG-3", "--actor", f78.EXEC, "--confirm", "--connection-json", o.conn,
-                                 "--agent-instance", f78.EXEC, "--autonomy-mode", "PreAuthorized", "--owner-policy-ref", "pol_mig_lt_1"])
+                                 "--agent-instance", f78.EXEC, "--autonomy-mode", "PreAuthorized", "--owner-policy-ref", "pol_mig_lu_1"])
     text = _quiet(cli_out + cli_err)
     _show(f"---- ④ 门侧直接用已迁移旧信封认领原文 exit {rc} ----\n{text}")
     assert rc != 0 and not (o.gov / "5_tasks" / "records" / "claims" / "PROBE-MIG-3").exists()
@@ -393,16 +393,16 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
 def test_item4_regression_envelope_only_project_unchanged(two):
     """只有旧信封、没有任何项目授权的项目: 挑选 / 认领 / 信封页状态与原规则一致(授权目录不存在, 判定零额外分支)。"""
     o = two
-    f134._lane_card(o.gov, f134.LT_CARD, "lapis")
+    f134._lane_card(o.gov, f134.LU_CARD, "lapis")
     init_governance_repo(o.gov)
     assert ap.authorization_ids(o.gov) == [] and not (o.gov / "5_tasks" / "authorizations").exists()
-    res, text = _loop(o, f134.LT_CARD, ADV_MAIN)
+    res, text = _loop(o, f134.LU_CARD, ADV_MAIN)
     _show(f"---- ④ 回归: 只有旧信封的项目 loop 原文 exit {res.exit_code} ----\n{text}")
     assert f"envelope={f134.POL_MAIN} driver={ADV_MAIN}" in text and "run claim @" in text and "项目授权" not in text
     rows = ap.envelope_overview(o.gov)["envelopes"]
     assert {r["policy_id"]: r["status"] for r in rows} == {f134.POL_MAIN: "active", f134.POL_OAK: "active"}
     policy, reasons = ap.select_envelope(o.gov, identities=[(ADV_OAK, ADV_OAK, "advisor")],
-                                         task={"task_id": f134.LT_CARD, "task_mode": "code", "project": "lybra",
+                                         task={"task_id": f134.LU_CARD, "task_mode": "code", "project": "lybra",
                                                "lane": {"repo": "lapis"}})
     _show(f"[④ 回归: OAK 信封不覆盖 lapis 卡] {reasons}")
     assert policy is None and any("ENVELOPE" in r or "lane" in r for r in reasons)

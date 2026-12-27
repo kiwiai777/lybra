@@ -53,9 +53,10 @@ ZH_DIGESTS = {
     "serve_uninstall": "5bfe047723acb8fb7fe96915db3e37af397a8132c8fbbf4957c705411dc24792",
     # AIPOS-F283 件①: 「卡待 Owner」要定改一句话决定、原文降为「详情」行, 选项行给推荐的选项标【推荐】; 另 _norm 归一裸日期(授权请求缺省到期 =
     # 今天 + N 天, 原摘要次日即不成立); inbox / inbox_decided / inbox_stale 三份摘要随之更新(遗留视图除日期归一外逐字不变)
-    "inbox": "52b76ec8dfc22838a34695877b689ac67731dee5d61674246ea8b748702d5242",
-    "inbox_decided": "9d49a10ece93b73e61216541cf587e2bbbcdb5cf3ae0ef5758d7d61340a18615",
-    "inbox_stale": "bd57e0ec4847993b1d4f282f67f8f170dad69f9decf0d9a68a9d9493bb7dcfc8",
+    # AIPOS-F345: 只换靶场样例卡号, 同三份摘要随之更新(F277_RECORD=1 前后输出换名后逐字相同)
+    "inbox": "e5a7068a7c4998fb0fa4595077ea5afba7860850a1b9a533ac27d9114fdae6fd",
+    "inbox_decided": "25de9d79c36248a71a351148c5e2551471a2fd08be1967fa87702bde511217be",
+    "inbox_stale": "5b7d0ff9841d599e868b975f14dc38a70766e5cf6da4837855a4449438d4c211",
 }
 
 
@@ -167,7 +168,7 @@ def _inbox_scenario(rig_env: dict, lang: str | None, monkeypatch: pytest.MonkeyP
     out: dict[str, str] = {}
     out["inbox"] = _sorted_blocks(_norm(_cli(*lang_args, "owner", "inbox", "--home-root", str(home))[1], tmp))
     data = json.loads(_cli("owner", "inbox", "--home-root", str(home), "--json")[1])
-    fork = _item(data, "LX-21B", "loop_owner_needed")
+    fork = _item(data, "LW-21B", "loop_owner_needed")
     rc, text = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "continue", "--relayed-by", LYBRA_ADV, "--owner-words",
                     "go with plan A", "--home-root", str(home), "--confirm")
     assert rc == 0, text
@@ -256,7 +257,7 @@ def test_owner_recommend_cli_follows_language(rig):
 
     home = rig["home"]
     data = json.loads(_cli("owner", "inbox", "--home-root", str(home), "--json")[1])
-    item = _item(data, "LX-21B", "loop_owner_needed")
+    item = _item(data, "LW-21B", "loop_owner_needed")
     argv = ["owner", "recommend", "--item", item["item_id"], "--choice", "continue", "--reason", "plan A is ready",
             "--actor", "owner", "--home-root", str(home), "--connection-json", str(rig["conn"])]
     rc_zh, zh = _cli(*argv)

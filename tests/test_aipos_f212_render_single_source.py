@@ -199,7 +199,7 @@ def test_item3_timing_sentences_single_producer(tmp_path, monkeypatch):
     from tools.aipos_cli.charter_render import render_charter
 
     seen = {}
-    for card, harness in (("HBX-91", "claude-code"), ("HBX-92", "pi")):
+    for card, harness in (("HCX-91", "claude-code"), ("HCX-92", "pi")):
         gov = f189._kickoff_rig(tmp_path, monkeypatch, card=card, harness=harness)
         rc, brief, err = _cli("kickoff", "--task-id", card, "--workspace-root", gov)
         assert rc == 0, err

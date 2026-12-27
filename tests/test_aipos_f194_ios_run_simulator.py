@@ -31,7 +31,7 @@ from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯�
     ADVISOR, AUD, AUDIT_CARD, CARD, EXEC, HELPER, HOST, _cli, _declare_both, _fp, _run_start, _show, _vr, _wb, rig,
 )
 
-EXEC_DECL, AUD_DECL = "vr-hbx-60-executor-1", "vr-hbx-60r-auditor-1"
+EXEC_DECL, AUD_DECL = "vr-hcx-60-executor-1", "vr-hcx-60r-auditor-1"
 DEVICES_REL = "Library/Developer/CoreSimulator/Devices"
 UDID_RE = re.compile(r"SIM_CREATED udid=([0-9A-F-]{36})")
 
@@ -138,7 +138,7 @@ def test_item1_sim_create_verify_delete_happy(rig):
     from tools.aipos_cli.validation_root_helper import verify_sim_evidence
 
     home = _mac_home(rig)
-    others = sorted([_seed_device(home, "iPhone 15(他人既有)"), _seed_device(home, "lybra-HBX-61-run-1(他卡)")])
+    others = sorted([_seed_device(home, "iPhone 15(他人既有)"), _seed_device(home, "lybra-HCX-61-run-1(他卡)")])
     run_dir = _run_dir(rig)
     rc, out, udid = _create(rig, run_dir)
     _show(f"---- 验收① sim-create(桩)exit {rc} ----\n{out}")
@@ -347,7 +347,7 @@ def test_item3_write_boundary_and_audit_reuse(rig):
         ("本 run UDID(执行)", (EXEC, CARD, own), 0, "ALLOW [OK]"),
         ("审计复用执行 UDID", (AUD, AUDIT_CARD, own), 3, "DENY [SIM_NOT_OWN_RUN]"),
         ("他 run 号", (EXEC, CARD, own, "run-2"), 3, "DENY [SIM_NOT_OWN_RUN]"),
-        ("他卡", (EXEC, "HBX-61", own), 3, "DENY [SIM_NOT_OWN_RUN]"),
+        ("他卡", (EXEC, "HCX-61", own), 3, "DENY [SIM_NOT_OWN_RUN]"),
         ("未绑定 UDID(他人既有设备)", (EXEC, CARD, f"{mac_devices}/AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE/data/x"), 3, "DENY [SIM_NOT_BOUND]"),
         ("整个 Devices 目录", (EXEC, CARD, mac_devices), 3, "DENY [SIM_OUTSIDE_DEVICE]"),
         ("device_set.plist(服务维护项)", (EXEC, CARD, f"{mac_devices}/device_set.plist"), 3, "DENY [SIM_OUTSIDE_DEVICE]"),

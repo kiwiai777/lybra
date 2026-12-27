@@ -306,20 +306,20 @@ def test_item3_two_advisors_drafts_and_kickoff_follow_registration(tmp_path, mon
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     assert _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)[0] == 0
     got = {}
-    for card, adv in (("HBX-201", ADV_OAK), ("HBX-202", ADV_LAPIS)):
+    for card, adv in (("HCX-201", ADV_OAK), ("HCX-202", ADV_LAPIS)):
         created = create_draft(gov, _meta(card, adv), "## Goal\n\nx\n")
         fm = parse_markdown_frontmatter((gov / created["target_path"]).read_text(encoding="utf-8"))[0]
         view = dispatch_harness(gov, advisor=adv, executor=COMET_EXEC)
         got[card] = fm["harness"]
         _show(f"[件③·{adv} 起草 {card}] harness={fm['harness']} assigned_to={fm['assigned_to']} 来源={view['source']} "
               f"(共享执行身份 land harness={view['executor_harness']})")
-    assert got == {"HBX-201": "codex", "HBX-202": "claude-code"}
+    assert got == {"HCX-201": "codex", "HCX-202": "claude-code"}
     # 派发顾问无登记 = 兜底共享执行身份 land 事件 harness(行为同修前)
     assert dispatch_harness(gov, advisor=f"advisor.{COMET}.none", executor=COMET_EXEC)["harness"] == "codex"
 
     lines = {}
-    for card, adv in (("HBX-211", ADV_OAK), ("HBX-212", ADV_LAPIS)):
-        _claimed_card(gov, card, adv, got["HBX-201" if adv == ADV_OAK else "HBX-202"])
+    for card, adv in (("HCX-211", ADV_OAK), ("HCX-212", ADV_LAPIS)):
+        _claimed_card(gov, card, adv, got["HCX-201" if adv == ADV_OAK else "HCX-202"])
         rc, line, err = _runall_line(gov, card)
         _show(f"---- 件③·{adv} 派发卡 {card} 开工稿全量句原文 rc={rc} ----\n{line}{err}")
         assert rc == 0, err
@@ -332,32 +332,32 @@ def test_item3_mismatch_next_and_kickoff_give_amend_exit(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
     assert _redeclare(gov, "--harness", "claude-code", "--dir", str(gov), confirm=True)[0] == 0
     # 已发布未认领: 卡面 codex(换 harness 前起草)≠ 派发顾问现登记 claude-code → next 不派生认领, 给 amend 出口原文
-    f78._card(gov, "HBX-221", "pending", assigned=COMET_EXEC,
+    f78._card(gov, "HCX-221", "pending", assigned=COMET_EXEC,
               extra={"project": COMET, "lane": {"repo": "android-app", "paths": ["app/"]}, "harness": "codex", "created_by": ADV_LAPIS})
-    rc, out, err = _cli("next", "--task-id", "HBX-221", "--workspace-root", str(gov), "--json")
+    rc, out, err = _cli("next", "--task-id", "HCX-221", "--workspace-root", str(gov), "--json")
     res = json.loads(out)
     _show(f"---- 件③·next 不符原文 ----\n{json.dumps({k: res[k] for k in ('derivable', 'suggested_action', 'notes')}, ensure_ascii=False, indent=1)}")
     assert res["derivable"] is False and res["action"]["type"] == "harness_mismatch"
-    assert "queue amend --task-id HBX-221" in res["suggested_action"] and '{"harness": "claude-code"}' in res["suggested_action"]
+    assert "queue amend --task-id HCX-221" in res["suggested_action"] and '{"harness": "claude-code"}' in res["suggested_action"]
     assert "--restricted" not in res["suggested_action"]
     amend = res["suggested_action"].split("lybra ", 1)[1]
     import shlex
     rc, out, err = _cli(*shlex.split(amend))
     _show(f"[件③·按出口 amend(未认领)] rc={rc} {out.strip()[:300]} {err.strip()[:300]}")
     assert rc == 0, err
-    rc, out, err = _cli("next", "--task-id", "HBX-221", "--workspace-root", str(gov), "--json")
+    rc, out, err = _cli("next", "--task-id", "HCX-221", "--workspace-root", str(gov), "--json")
     assert json.loads(out).get("action", {}).get("type") != "harness_mismatch"
 
     # 已认领: kickoff 拒 KICKOFF_HARNESS_MISMATCH, 出口 = 受限 amend(--restricted); 照做后开工稿按新 harness 出
-    _claimed_card(gov, "HBX-222", ADV_LAPIS, "codex")
-    rc, line, err = _runall_line(gov, "HBX-222")
+    _claimed_card(gov, "HCX-222", ADV_LAPIS, "codex")
+    rc, line, err = _runall_line(gov, "HCX-222")
     _show(f"---- 件③·kickoff 不符原文 rc={rc} ----\n{err}")
     assert rc != 0 and "KICKOFF_HARNESS_MISMATCH" in err and "--restricted" in err
     amend = re.search(r"出口: lybra (.+?) —— 改后重出开工稿", err).group(1)
     rc, out, err2 = _cli(*shlex.split(amend))
     _show(f"[件③·按出口受限 amend(已认领)] rc={rc} {out.strip()[:300]} {err2.strip()[:300]}")
     assert rc == 0, err2
-    rc, line, err = _runall_line(gov, "HBX-222")
+    rc, line, err = _runall_line(gov, "HCX-222")
     _show(f"[件③·受限 amend 后开工稿全量句] rc={rc} {line}")
     assert rc == 0 and "单次工具时限 600 秒" in line
 
