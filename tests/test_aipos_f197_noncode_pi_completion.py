@@ -1,4 +1,4 @@
-"""AIPOS-F197 — 非代码交 pi 补完(gap #178 / #201 / #202; Owner 10-20: 两点补掉后统一切换 chris)。
+"""AIPOS-F197 — 非代码交 pi 补完(gap #178 / #201 / #202; Owner 10-20: 两点补掉后统一切换接入项目)。
 
 件① 只写治理根的卡(card_needs_worktree = false, 非固定候选)进 pi 工位开工: my-tasks next_card 入选, 开工提示按
     verbs.schema lybra_my_tasks.kickoff.template_governance_root 渲染(产物落点说明, 不提分支 / 工作树)。
@@ -10,7 +10,7 @@
     在目标主机按 git 规则核送达树 = 候选 tree(混入改动 / 错 sha 拒); ssh 形与本机形同一铸造口。
 
 靶场 = AIPOS-F90/F95/F196 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 假 harness tests/fake_harness.py 替身 pi, 禁起真实 pi)
-+ 本机模拟「目标主机」(假 ssh 把远端命令就地交 sh 执行并记录别名)。禁真门 / 真治理根 / 真工位 / 真 Mac / 真 chris。
++ 本机模拟「目标主机」(假 ssh 把远端命令就地交 sh 执行并记录别名)。禁真门 / 真治理根 / 真工位 / 真 Mac / 真项目。
 验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
@@ -470,21 +470,21 @@ def test_item4_helper_tree_hash_matches_git(tmp_path):
 
 
 # ===========================================================================
-# 件①②: chris 形(code_repo = 治理根且非 git 仓, 落点 5_tasks/records/returns)只写治理根卡: 开工 / 入口不再撞 LANE_REPO_UNDECLARED
+# 件①②: cedar 形(code_repo = 治理根且非 git 仓, 落点 5_tasks/records/returns)只写治理根卡: 开工 / 入口不再撞 LANE_REPO_UNDECLARED
 # ===========================================================================
 
-def test_item1_item2_chris_shape_governance_card_kickoff_and_ingest(tmp_path, monkeypatch):
+def test_item1_item2_cedar_shape_governance_card_kickoff_and_ingest(tmp_path, monkeypatch):
     from tools.aipos_cli.artifact_ingest import validate_task_artifact
 
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="chris", project="chris-demo")
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project="cedar-demo")
     data = json.loads((gov / "project.json").read_text(encoding="utf-8"))
-    data["code_repo"] = str(gov)  # chris 现状形: code_repo 指治理根自身(非 git 仓)
+    data["code_repo"] = str(gov)  # cedar 现状形: code_repo 指治理根自身(非 git 仓)
     _write(gov / "project.json", json.dumps(data))
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     card = "HBX-D1"
-    f78._card(gov, card, "pending", task_mode="docs", extra={"project": "chris-demo", "harness": "pi", "audit": "required",
+    f78._card(gov, card, "pending", task_mode="docs", extra={"project": "cedar-demo", "harness": "pi", "audit": "required",
                                                              "output_target": "docs/p1/", "lane": {"repo": "governance_root",
                                                                                                     "paths": ["docs/p1/"]}})
     _claim(gov, card)
@@ -492,7 +492,7 @@ def test_item1_item2_chris_shape_governance_card_kickoff_and_ingest(tmp_path, mo
     view = nr.card_workstation_view(gov, card, nr._read_frontmatter(path))
     picked = nr.select_next_card([{**view, "task_id": card, "queue_state": "claimed", "kickoff_refusal": None, "card_path": str(path)}])
     kickoff = (picked["next_card"] or {}).get("kickoff")
-    _show(f"---- 件① chris 形只写治理根卡 my-tasks next_card.kickoff ----\n{kickoff}\n  excluded={picked['next_card_excluded']}")
+    _show(f"---- 件① cedar 形只写治理根卡 my-tasks next_card.kickoff ----\n{kickoff}\n  excluded={picked['next_card_excluded']}")
     slot = gov / "5_tasks" / "records" / "returns" / card
     assert kickoff and f"产物落点: 只写治理根——产物写本卡报告落点目录 {slot}/" in kickoff
     assert f"5_tasks/records/returns/{card}/artifacts/" in kickoff
@@ -500,5 +500,5 @@ def test_item1_item2_chris_shape_governance_card_kickoff_and_ingest(tmp_path, mo
     (slot / "RETURN.md").write_text(f"---\noutputs:\n- 5_tasks/records/returns/{card}/artifacts/vendor-readiness-summary.md\n---\n"
                                     "# RETURN\n\n## 一句话结论\n资料包完成。\n", encoding="utf-8")
     got = validate_task_artifact(card, gov)
-    _show(f"[件② chris 形入口] category={got['category']} manifest={json.dumps(got.get('outputs_manifest'), ensure_ascii=False)}")
+    _show(f"[件② cedar 形入口] category={got['category']} manifest={json.dumps(got.get('outputs_manifest'), ensure_ascii=False)}")
     assert got["ok"] and got["category"] == "OK"

@@ -2,7 +2,7 @@
 
 验收断言覆盖:
 - ①登记持久化: 发码→enroll→**重启门**→token仍可用(claim dry正常,非500/401)
-- ②活体修复: hbj-coder/hbj-auditor存量凭据在门重启后仍绿
+- ②活体修复: 自定义角色存量凭据在门重启后仍绿
 - ③查询异常401: 未知token调门=干净401+带路(非500)
 - ④enroll workspace_root: 落盘workspace_root=码内治理根(工位场景夹具)
 - ⑤E2E无人陪跑: 扩自定义角色场景入run-all
@@ -274,16 +274,16 @@ class TestLiveAcceptance:
     """
     活体验收(需要gate运行,非CI环境可跳过)
     
-    验收⑥: chris工位token在门重启后仍绿,Owner/chris亲证
+    验收⑥: 自定义角色工位token在门重启后仍绿,Owner亲证
     """
 
     @pytest.mark.skipif(
         not Path.home().joinpath("ai-project-os").exists(),
         reason="Live acceptance requires governance workspace"
     )
-    def test_live_real_gate_chris_workstation_tokens_survive_restart(self):
+    def test_live_real_gate_cedar_workstation_tokens_survive_restart(self):
         """
-        chris工位凭据(hbj-coder/hbj-auditor)在门重启后仍可用 —— 活工位用例(名含 real_gate, 基线以 -k "not real_gate" 排除)。
+        自定义角色工位凭据在门重启后仍可用 —— 活工位用例(名含 real_gate, 基线以 -k "not real_gate" 排除)。
 
         AIPOS-F78B 件⑤c: 只比对指纹(sha256 指纹 == 注册表记录指纹), 断言消息只带角色名——token 明文永不上屏。
         """
@@ -298,15 +298,15 @@ class TestLiveAcceptance:
         conn_data = json.loads(conn_json.read_text(encoding="utf-8"))
         tokens = conn_data.get("tokens", [])
         
-        # 查找hbj-*角色(只保留非秘密字段进断言)
-        hbj_roles = [t for t in tokens if str(t.get("role") or "").startswith("hbj-")]
+        # 按角色名前缀查找接入项目的自定义角色(只保留非秘密字段进断言)
+        custom_roles = [t for t in tokens if str(t.get("role") or "").startswith("hbj-")]
         
-        for t in hbj_roles:
+        for t in custom_roles:
             role = str(t.get("role"))
             has_token = bool(str(t.get("token") or "").strip())
-            assert has_token, f"hbj role missing token: role={role}"
-            assert str(t.get("role_class") or "").strip(), f"hbj custom role missing role_class: role={role}"
-            assert str(t.get("agent_instance") or "").strip(), f"hbj role missing agent_instance: role={role}"
+            assert has_token, f"custom role missing token: role={role}"
+            assert str(t.get("role_class") or "").strip(), f"custom role missing role_class: role={role}"
+            assert str(t.get("agent_instance") or "").strip(), f"custom role missing agent_instance: role={role}"
             expected_fp = _token_fingerprint(str(t["token"]))
             recorded_fp = str(t.get("fingerprint") or "")
             assert recorded_fp == expected_fp, f"fingerprint mismatch for role={role}: recorded={recorded_fp[:16]}… computed={expected_fp[:16]}…"

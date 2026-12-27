@@ -1,4 +1,4 @@
-"""AIPOS-F240: pi 运行中上下文超限的续接(10-26 chris 理想 HBLX-86 三次运行以 launch_context_overflow 结束, 输入约 96k 词元;
+"""AIPOS-F240: pi 运行中上下文超限的续接(10-26 同一张卡三次运行以 launch_context_overflow 结束, 输入约 96k 词元;
 实为首轮约 9.5k、运行约 20 分钟里整文件读入大材料累积超窗口, pi 退出前已写压缩记录, 原样重跑同一读法同一处再超)。
 
 件① 诊断分两种: 首轮即超 = launch_context_overflow(原义, 不续接); 首轮正常、运行中累积超 = run_context_overflow(诊断记首轮 / 末轮输入、
@@ -7,7 +7,7 @@
      run_context_overflow 结束(结束原文附出口全集); 无压缩 = 新会话拉起一次, 开工稿附上次运行摘要(经打码)与已落产物清单。
 件③ 读法纪律只在 verbs.schema lybra_kickoff.read_discipline 一处声明, 开工稿 / 执行与审计章程 / 续接指令同读。
 件④ lybra next / loop status 对 run_context_overflow 给出口全集原文(续跑 loop 自动续接 / 拆卡 / 换模型), 不再写「续接只会再超」。
-件⑤ `lybra loop status --task-id <卡> --rediagnose` 只读重判(靶场同形样本; 真实 chris 记录的重判原文见交回报告)。
+件⑤ `lybra loop status --task-id <卡> --rediagnose` 只读重判(靶场同形样本; 真实记录的重判原文见交回报告)。
 
 靶场: F95 拉起靶场(lrig: 假 pi → 假 harness, 临时 HOME 下写 pi 会话记录); 不起真实 pi、不连真实门、不碰真实治理根与 ~/.pi。
 """
@@ -309,7 +309,7 @@ def test_item5_rediagnose_cli_read_only(lrig, monkeypatch):
     res, _text = _loop(lrig)
     assert res.reason == "run_context_overflow"
     path = sorted((lrig.gov / "5_tasks" / "records" / "loop_runs" / TASK).glob("looprun_*.md"))[-1]
-    # 造 F240 前的旧判(与 chris HBLX-86 记录同形): 首次拉起诊断记成 context_overflow
+    # 造 F240 前的旧判(与 HCQT-86 记录同形): 首次拉起诊断记成 context_overflow
     text = path.read_text(encoding="utf-8").replace("kind: run_context_overflow", "kind: context_overflow", 1)
     path.write_text(text, encoding="utf-8")
     before = {p: p.read_bytes() for p in (lrig.gov / "5_tasks" / "records").rglob("*") if p.is_file()}

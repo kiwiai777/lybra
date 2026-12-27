@@ -11,7 +11,7 @@ N6 收账清单校验四件齐全:
 
 命令须可由顾问工位 advisor token 使用(无 finalize 权限)。
 
-AIPOS-F79 精确批次提交(chris 总顾问实撞):
+AIPOS-F79 精确批次提交(实撞):
 - 件①: ``--paths``/``--paths-file`` 显式白名单 → 只 ``git add -- <paths>``, 绝不 add -A;
   路径越出治理根或指向他项目 = 拒(fail-closed)。
 - 件②: ``--dry-run`` 输出将提交文件清单(modified/added/deleted/untracked_selected),
@@ -21,7 +21,7 @@ AIPOS-F79 精确批次提交(chris 总顾问实撞):
   --paths 内暂存版 ≠ 工作区版 = 与他人暂存重叠才拒, 见 verbs.schema lybra_governance_commit.concurrent_landing)。
 - 无 --paths 的整根 ``git add -A -- .`` 仅保留给 lybra 自身工作区; 他项目一律 --paths。
 
-AIPOS-F79C push 假阴性热修(chris 总顾问阻塞, 2026-09-21 --json 取证):
+AIPOS-F79C push 假阴性热修(2026-09-21 --json 取证):
 - 件①: 旧判据 ``merge-base(local, remote) != local`` 在本地刚提交后恒真 → 永远 rebase → F69-R2 越界脏树
   检查把共享仓里他项目的未提交修改也算进 → pushed=False。改为 fetch 后双向 ``rev-list --count``:
   远端独有=0 → 直接 fast-forward push, 不 rebase、不做脏树检查。
@@ -240,7 +240,7 @@ def classify_missing_paths(governance_root: Path, selected_paths: list[str]) -> 
 
 
 def _git_ws_prefix(governance_root: Path) -> str:
-    """治理根在 git 仓内的相对前缀(如 ``2_projects/chris-huibojin/``; 仓根即治理根时为 ``""``)。"""
+    """治理根在 git 仓内的相对前缀(如 ``2_projects/<项目>/``; 仓根即治理根时为 ``""``)。"""
     return _git_readonly(["rev-parse", "--show-prefix"], governance_root).strip()
 
 
@@ -414,7 +414,7 @@ def governance_commit_paths_command(paths: list[str], actor: str, governance_roo
 
 
 def _gov_rel(governance_root: Path, path: Path) -> str | None:
-    """治理根内的相对 posix 路径; 声明落在治理根外(chris 形绝对路径)= None(不属本治理根, 不入本根提交)。"""
+    """治理根内的相对 posix 路径; 声明落在治理根外(绝对路径)= None(不属本治理根, 不入本根提交)。"""
     try:
         return Path(path).resolve().relative_to(Path(governance_root).resolve()).as_posix()
     except ValueError:
@@ -743,7 +743,7 @@ def reland_after_write(governance_root: Path, task_id: str, actor: str, *, what:
 
     卡尚未结案 = 不提交: 该记录在本卡落账范围内(events/<卡ID>/ 与已结束的 loop 运行记录入判据), 由本卡 N6 带上。
     AIPOS-F209: 「已结案」= 结案口径唯一判定 task_complexity.closure_state 的 kind 非空(门生 closure 记录 / 顾问复核结案 mark-concluded);
-    原只认 closure 记录 → 顾问复核结案卡的 loop 运行记录终态永不补落账(chris LANTU-ENV3/ENV3B 实撞)。
+    原只认 closure 记录 → 顾问复核结案卡的 loop 运行记录终态永不补落账。
     补落账失败(并发提交撞锁 / 推送被拒等)不吞: 结果行如实带拒因; 记录仍在本卡判据范围内 → state lint GOVERNANCE_UNCOMMITTED
     点名并给 `governance-commit --task-id` 出口, loop 再推该卡时推导核派生 N6 落账步——不丢。
     返回 {relanded, verdict, committed, pushed, line}(line 以 RELAND_MARKER 起头, 调用方原样输出)。"""
@@ -989,7 +989,7 @@ def check_governance_completeness(
 # ---------------------------------------------------------------------------
 # AIPOS-F195 件②: 产物槽内代码文件的 N6 处置(唯一落账实现在此一处; 落账判据 governance_landing 同读)
 #
-# 病根(10-20 chris 岚图 LANTU-SW13F1): 已审结卡报告落点 artifacts/ 里留着执行体临时写的 run.py, N6 落账整批被提交门 B① 拒,
+# 病根(10-20): 已审结卡报告落点 artifacts/ 里留着执行体临时写的 run.py, N6 落账整批被提交门 B① 拒,
 # loop landing_rejected 停在 owner_needed, 无正式出口。处置 = 产物槽(record_file.required_frontmatter_exemptions.artifact_slot 所列
 # project.json 落点 <落点>/<ID>/**)内新增(未跟踪 / 已暂存新增)代码文件不入库(暂存 pathspec 排除), 同槽写清单
 # (config.schema governance_worktree.path_constraints.artifact_slot_code_files.excluded_manifest_name: 路径 / sha256 / 大小 / 原因,
@@ -1151,7 +1151,7 @@ PUSH_NOT_APPLICABLE_REASON = "no remote 'origin' configured on the governance re
 def _commit_hook_env() -> dict[str, str]:
     """AIPOS-F93 件④: 正式提交子进程的环境——补 LYBRA_SCHEMA_DIR, 治理仓 pre-commit 钩子据此定位 schema。
 
-    病根(chris 实撞): 钩子在 LYBRA_SCHEMA_DIR 未设时靠 PATH 上的 `lybra workspace roots --field schema_dir`; 非登录 shell
+    病根(实撞): 钩子在 LYBRA_SCHEMA_DIR 未设时靠 PATH 上的 `lybra workspace roots --field schema_dir`; 非登录 shell
     (ssh 调用 / PATH 无 lybra)以 CLI 绝对路径调 governance-commit 即被钩子 BLOCK「无法定位 schema 目录」。
     值 = governance_guardrails.default_schema_dir()(与钩子同序的唯一实现: 调用方已设 LYBRA_SCHEMA_DIR 则原样尊重, 否则
     schema_loader.code_repo_schema_root()/schema = 本进程运行的 Lybra 代码所在仓)。钩子行为不变; dry-run 判据路径不经此处。"""
@@ -2100,7 +2100,7 @@ def _governance_commit_impl(
         
         if not has_changes:
             operations.append("No changes to commit" + (" (within --paths)" if selected_paths else ""))
-            # AIPOS-F79C 件③: 「治理仓已最新」不能在本地还有未推提交时说出口(chris 8 条未推提交静默的病根)
+            # AIPOS-F79C 件③: 「治理仓已最新」不能在本地还有未推提交时说出口(8 条未推提交静默的病根)
             unpushed = _unpushed_local_count(governance_root) if (push and not dry_run) else None  # AIPOS-F312: 纯本地(push 不适用)= 不判未推
             if unpushed:
                 operations.append(f"Unpushed local commits vs last-fetched origin: {unpushed}")
@@ -2313,7 +2313,7 @@ def _governance_commit_impl(
         }
     
     # AIPOS-F79D 件①: dry-run 与正式提交前对同一「将提交清单」跑同一四检模块(hook 也调它), 拒因文案同源。
-    # 病根: 2026-09-22 chris dry-run PASS 而正式提交被 hook exit 1 —— 预演从不跑 B①–B④。
+    # 病根: 2026-09-22 dry-run PASS 而正式提交被 hook exit 1 —— 预演从不跑 B①–B④。
     guardrail_outcome = _run_guardrails_on_manifest(governance_root, manifest, repo_root, operations, guardrail_sink)
     if guardrail_outcome is not None:
         guardrail_outcome.update({
@@ -2385,7 +2385,7 @@ def _governance_commit_impl(
         """AIPOS-F79C 件④: 拒提交时清掉本次暂存(git reset -- <pathspec>, 范围仍限 --paths), 不留半成品;
         --paths 内原有的预暂存条目从暂存前的索引快照精确还原(不动工作树)。
         AIPOS-F285 件②: 绝不抛——撤回遇 index.lock 竞争按声明重试(_git_index_write); 仍失败 = {ok: False, error, line(只撤本次路径的手工出口)},
-        原先在 except 分支里再抛会把「Commit failed」带着暂存残留返回(11-03 chris 路线图落账残留的病根)。"""
+        原先在 except 分支里再抛会把「Commit failed」带着暂存残留返回(11-03 路线图落账残留的病根)。"""
         try:
             _git_index_write(["reset", "-q", "--"] + stage_pathspec, governance_root)
             operations.append(f"Unstaged this run's staging (git reset -- {' '.join(stage_pathspec)})")
@@ -2588,7 +2588,7 @@ def _governance_commit_impl(
         # ④ Push (N6 语义「漏 push 即未收口」)
         # AIPOS-F79C 件①: fetch 后双向 rev-list 判分歧 — 远端独有=0 → 直接 fast-forward push,
         #   不 rebase、不做脏树检查(F69-R2 的越界脏树检查只对「真需整合」有意义, 且它把共享仓
-        #   里他项目的未提交修改也算进去 → 恒 BLOCK = 2026-09-21 chris 阻塞的病根之一;
+        #   里他项目的未提交修改也算进去 → 恒 BLOCK = 2026-09-21 阻塞的病根之一;
         #   另一病根: 旧判据 merge-base(local, remote) != local 在本地刚提交后恒真 → 永远走 rebase)。
         # AIPOS-F79C 件②: 远端独有>0 → 在仓外临时 linked worktree 上 cherry-pick 本地独有提交并
         #   在该 worktree push; 共享检出的工作树/索引/他项目未提交文件全程不动(禁 stash/禁整根

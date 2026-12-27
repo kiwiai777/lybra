@@ -723,7 +723,7 @@ def _classify_state(
     nonzero_exit = isinstance(returncode, int) and returncode != 0
     terminated = bool(matched_launch.get("termination"))
 
-    # (e) waiting_input: Lantu compaction-finished tail (ready for next input).
+    # (e) waiting_input: compaction-finished tail (ready for next input).
     if compaction_type and last_type == compaction_type:
         if nonzero_exit or terminated:
             return "stalled", reasons

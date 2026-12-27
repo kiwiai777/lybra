@@ -2331,7 +2331,7 @@ def _roles_issuer_root(args: argparse.Namespace) -> tuple[Path, str]:
     """AIPOS-F199 件③(gap #203): 签码命令(roles enroll-code / enroll-deliver)凭据所在治理根的唯一定位 → (治理根, 来源说明)。
     序: 显式 --workspace-root(全局或 roles 级; 原取法不变)> 本命令 --governance-root(enroll_deliver.resolve_local_governance_root:
     本机已建治理根 / 已登记项目名)> --project(AIPOS-F280, 同取法)> F144 治理根唯一解析梯(_find_repo_root_for_args: 环境变量 > 当前目录所在治理根 > 工位声明; board approve
-    F185 同法)。原缺省走 AIPOS-226 home 模型, 在别的项目治理根目录下运行仍取活动项目(lybra)的 connection.json(chris 实撞)。
+    F185 同法)。原缺省走 AIPOS-226 home 模型, 在别的项目治理根目录下运行仍取活动项目(lybra)的 connection.json(实撞)。
     解析不出 = FileNotFoundError / ValueError(拒因原文), 调用方停线报错, 不回落活动项目。"""
     from tools.aipos_cli.enroll_deliver import resolve_local_governance_root
     from tools.aipos_cli.workspace_config import merge_workspace_root_flags
@@ -9047,7 +9047,7 @@ def main(argv: list[str] | None = None) -> int:
         ])
         # AIPOS-SMOKE-LOOP-1 坑①: workspace_root 两分支都要可用 (派生 audit R 卡 task_id)
         # AIPOS-F221 件①: 治理根 = 本命令已经 F144 唯一薄壳解析出的 repo_root(全局 --workspace-root > 环境变量 > 所在治理根 > 工位声明);
-        # 原自发现分支把它重置为 None 再交 resolve_audit_context 走老解析梯, 在 chris 根下撞全局 ~/.lybra/config.json 解析成活动项目
+        # 原自发现分支把它重置为 None 再交 resolve_audit_context 走老解析梯, 在非活动项目的治理根下撞全局 ~/.lybra/config.json 解析成活动项目
         # (去 lybra 根找凭据)。两分支同用这一个根, 不再各自解析。
         workspace_root: Path = Path(repo_root).expanduser().resolve()
         root_hit = getattr(args, "_governance_root_hit", None) or {}

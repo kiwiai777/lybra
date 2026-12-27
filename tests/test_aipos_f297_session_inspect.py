@@ -5,7 +5,7 @@ Zero access to real projects, real sessions, real credentials, or live gate serv
 
 Coverage:
 - All 6 deterministic states & `--json` schema (`running`, `waiting_model`, `waiting_input`
-  [including Lantu post-compaction awaiting-input shape & normal assistant stop], `stalled`
+  [including Lapis post-compaction awaiting-input shape & normal assistant stop], `stalled`
   [both alive-past-stall-threshold via `judge_run` & abnormal early-exit/error/overflow],
   `completed` [valid non-skeleton report on disk & concluded card; rejects claim skeletons],
   `uncertain` [no records, remote host `unprobeable`, missing session file, corrupted JSONL]).
@@ -420,8 +420,8 @@ def test_state_waiting_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert "SENSITIVE_FILE_CONTENT" not in json.dumps(res, ensure_ascii=False)
 
 
-def test_state_waiting_input_lantu_compaction_and_normal_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Covers Lantu LANTU-CUSTOMERINCREMENTALREADY1 shape: session JSONL ends with `compaction` awaiting input."""
+def test_state_waiting_input_lapis_compaction_and_normal_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Covers Lapis LAPIS-CUSTOMERINCREMENTALREADY1 shape: session JSONL ends with `compaction` awaiting input."""
     gov, sessions_dir = _init_gov(tmp_path, monkeypatch)
     _write_card(gov, TASK, "claimed")
 
@@ -430,7 +430,7 @@ def test_state_waiting_input_lantu_compaction_and_normal_stop(tmp_path: Path, mo
     ret_path.parent.mkdir(parents=True, exist_ok=True)
     ret_path.write_text("---\ntask_id: DEMO-42\n---\n## 一句话结论\n(待填写)\n", encoding="utf-8")
 
-    sid_compact = "lybra-demo-42-lantu01"
+    sid_compact = "lybra-demo-42-lapis01"
     _write_session_jsonl(
         sessions_dir,
         sid_compact,

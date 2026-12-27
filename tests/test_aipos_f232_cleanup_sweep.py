@@ -1,7 +1,7 @@
 """AIPOS-F232 — 收尾清扫(F222R / F223R / F224 / F225 / F225R 审计备注与执行体自报):
 
 ① 顾问撤回本人旧请求 `lybra loop note --retract`(原请求留档, 追加撤回字段); F225 前无第一档事由的旧顾问请求降为第二档告知
-   (不计待定, 列「旧请求, 可撤回」并附撤回命令)——靶场自造 chris 人肉期样本(理想 HBLX-24BV/35V/37V/39V/31 同形);
+   (不计待定, 列「旧请求, 可撤回」并附撤回命令)——靶场自造 cedar 人肉期样本(HCQT-24BV/35V/37V/39V/31 同形);
 ② 审计报告头读不出(F225R 实撞 `model: glm-5.3 (provider: kiwiai)` 未加引号; AIPOS-F233 起声明的自由文本键 model 容错读出, 靶改用非声明键
   `engine: …` 同类错)= 报告格式错例行修法: loop 续接审计会话只修报告头
    (指令含解析错行与原因); 会话不可续接 = audit_report_form_error(advisor_fix, 结束原文带修头指令), 不再 investigate;

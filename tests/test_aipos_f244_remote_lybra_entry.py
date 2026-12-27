@@ -1,6 +1,6 @@
 """AIPOS-F244 — 他机会话拉取出口照抄即可执行: 经 ssh 的命令里 lybra = 治理根所在机稳定入口的绝对路径; 主机未声明时同一行给声明命令。
 
-实撞(chris 理想 Mac Claude): 出口 `ssh <治理根主机> 'cd <治理根> && lybra charter …'` 在 Mac 照抄 → 治理根所在机的非登录非交互 ssh
+实撞(他机 Claude 顾问): 出口 `ssh <治理根主机> 'cd <治理根> && lybra charter …'` 在 Mac 照抄 → 治理根所在机的非登录非交互 ssh
 不读 ~/.profile, ~/.local/bin 不进 PATH → `lybra: command not found`, 章程与技能都没落盘。
 
 件① 唯一推导 workstation_wiring.stable_lybra_entry(本进程启动入口 / PATH / 入口缺省目录; 不跟随到部署快照 releases/<版本>, 不取 shebang
@@ -10,7 +10,7 @@
 靶场: 件①③ 出口 = AIPOS-F92 probe_range(临时 HOME / home 根 / 自起临时门, 向导原样走到第 4 步); 「他机经非登录 ssh」= 假 ssh(靶场 bin 下,
 只认声明的门机别名, 以 `env -i HOME=… PATH=/usr/bin:/bin` 执行引号内命令, 同非登录 ssh 不加载 ~/.local/bin); 件① 部署切换 = 临时部署目录
 (releases/<A>、releases/<B> 两份代码快照 + current 链接, 入口由 deploy_runtime.install_entry 写入临时 bin)。禁真门 / 真治理根 / 真工位 / 真 pi;
-不写 chris-huibojin 治理根(改登记靶场 = AIPOS-F235 chris 形临时治理根)。
+不写真实项目治理根(改登记靶场 = AIPOS-F235 cedar 形临时治理根)。
 
 验收(卡面 ★验收): ① 最小环境照抄 sync --dry-run 的章程与技能拉取出口均落盘且与本机渲染一致, codex 出口同样可执行(对照: 裸 lybra = 127);
 ② 稳定路径在一次部署切换(current 指向新版本)后仍有效; ④ 未声明主机时出口行含声明命令原文。
@@ -37,7 +37,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from test_aipos_f92_onboarding_walkthrough import Range, _write, probe_range  # noqa: E402,F401  — 靶场构件唯一来源
 from test_aipos_f136_advisor_follow_through import _run_guide_to_step5  # noqa: E402  — 向导走法唯一来源
-from test_aipos_f235_instance_redeclare import ADV_LANTU, MAC, MAC_DIR, _redeclare, _rig  # noqa: E402  — chris 形改登记靶场
+from test_aipos_f235_instance_redeclare import ADV_LAPIS, MAC, MAC_DIR, _redeclare, _rig  # noqa: E402  — cedar 形改登记靶场
 from test_aipos_f243_claude_code_remote_advisor import _declared_skill_members, _tree  # noqa: E402  — 技能件期望唯一来源
 
 LOCAL = socket.gethostname()
@@ -290,11 +290,11 @@ def test_item3_redeclare_to_remote_host_hints_declaration_once(tmp_path, monkeyp
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR)
     _show(f"---- ③·redeclare 到他机 {MAC}(未声明)预演原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and out.count("提示: 实例 ") == 1 and f"会话登记在他机 {MAC}" in out
-    assert re.search(rf"project set-workstation \S+ --instance {re.escape(ADV_LANTU)} --gate-ssh-alias {re.escape(LOCAL)} ", out)
+    assert re.search(rf"project set-workstation \S+ --instance {re.escape(ADV_LAPIS)} --gate-ssh-alias {re.escape(LOCAL)} ", out)
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR, "--json")
     assert rc == 0 and "set-workstation" in json.loads(out)["host_declaration_hint"]
-    assert remote_host_declaration_hint(gov, ADV_LANTU, LOCAL) is None, "本机 = 不提示"
-    set_project_workstation(gov, ADV_LANTU, gate_ssh_alias="gate-dev", material_access="经 ssh gate-dev 读写治理根", dry_run=False)
+    assert remote_host_declaration_hint(gov, ADV_LAPIS, LOCAL) is None, "本机 = 不提示"
+    set_project_workstation(gov, ADV_LAPIS, gate_ssh_alias="gate-dev", material_access="经 ssh gate-dev 读写治理根", dry_run=False)
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR)
     _show(f"---- ③·已声明后预演原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "提示: 实例 " not in out

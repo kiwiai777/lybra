@@ -1,6 +1,6 @@
 """AIPOS-F142 — 视图提速与去噪。
 
-靶场 = 临时治理根(自造人肉期样本, 项目 hbjfx; 规模读 verbs.schema lane_view.performance.fixture: 300 张卡含 270 冻结、三 lane、
+靶场 = 临时治理根(自造人肉期样本, 项目 hcdfx; 规模读 verbs.schema lane_view.performance.fixture: 300 张卡含 270 冻结、三 lane、
 若干 loop 运行记录 / 信封 / 认领记录)。禁真门/真治理根/真工位/真 pi。复用 F133 / F141 靶场与 CLI 包装(_hcard / _cli / _show)、
 F78C 骨架(_gov_skeleton / _product_repo)、F66B sync 靶场(rig / FakeGate)、F138 信封诊断取样(_trace_sink), 禁第二份靶场。
 
@@ -65,17 +65,17 @@ def big(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
     fx = _perf()["fixture"]
     lanes = list(fx["lanes"])
-    root = _gov_skeleton(tmp_path / "gov-hbjfx", monkeypatch)
+    root = _gov_skeleton(tmp_path / "gov-hcdfx", monkeypatch)
     for sub in ("stage_archive", "governance/decision_log"):
         (root / sub).mkdir(parents=True)
     repos = {name: _product_repo(tmp_path / f"repo-{name}") for name in lanes}
-    _write(root / "project.json", json.dumps({"project": "hbjfx", "config_version": 1,
+    _write(root / "project.json", json.dumps({"project": "hcdfx", "config_version": 1,
                                               "repos": {"default": lanes[0], "items": {k: str(v) for k, v in repos.items()}}}))
     total, frozen_n = int(fx["cards"]), int(fx["frozen"])
     active = total - frozen_n
     cards: list[dict] = []
     for i in range(total):
-        tid = f"HBJ-{i:04d}"
+        tid = f"HCD-{i:04d}"
         lane = lanes[(i // len(_ACTIVE_STATES)) % len(lanes)]  # 与队列状态错开: 每个 lane 都有 pending/claimed/blocked
         if i < active:  # 在办: pending / claimed / blocked 轮转(pending 的一半带 needs_owner)
             queue = _ACTIVE_STATES[i % len(_ACTIVE_STATES)]
@@ -90,17 +90,17 @@ def big(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     plan = {"action": "freeze", "selected": [c for c in cards[active:]]}
     write_freeze_entry(root, plan, reason="人肉期存量(F142 性能夹具)", actor=DRIVER)
     for n in range(int(fx["policies"])):
-        pid = f"pol_hbj_{n:02d}"
+        pid = f"pol_hcd_{n:02d}"
         _write(root / "5_tasks" / "policies" / f"{pid}.md", build_autonomy_policy_markdown(
             policy_id=pid, agent_or_role=DRIVER, active_from="2026-01-01T00:00:00Z", expires_at="2999-01-01T00:00:00Z",
-            max_tasks=1000, owner_approval_ref="f142-fixture", task_selector_project="hbjfx",
+            max_tasks=1000, owner_approval_ref="f142-fixture", task_selector_project="hcdfx",
             task_selector_lane_repo=lanes[n % len(lanes)]))
     for n in range(int(fx["claim_records"])):
         tid = cards[active + (n % frozen_n)]["task_id"]
         _write(root / "5_tasks" / "records" / "claims" / tid / f"claim_{tid}_20260101_{n:06d}_{DRIVER}.md",
                _fm({"record_type": "claim_record", "event_type": "claim", "claim_id": f"claim_{tid}_{n}", "task_id": tid,
                     "agent_instance": DRIVER, "actor": DRIVER, "autonomy_mode": "PreAuthorized",
-                    "owner_policy_ref": f"pol_hbj_{n % int(fx['policies']):02d}", "claimed_at": "2026-01-01T00:00:00Z"}))
+                    "owner_policy_ref": f"pol_hcd_{n % int(fx['policies']):02d}", "claimed_at": "2026-01-01T00:00:00Z"}))
     # loop 运行记录: 一张在办卡已结案(completed → 结案取下一张), 其余未结束(运行中)
     contract = load_loop_contract()
     ended_id = next(c["task_id"] for c in cards[:active] if c["queue_state"] == "claimed")
@@ -139,7 +139,7 @@ def test_item3_single_card_status_fast_and_takes_next(big):
     _show(f"件③ loop status --task-id {ended}(已结束)原文:\n{out}")
     assert rc == 0, err
     assert "[ended]" in out and "顾问下一动作: card_done_take_next(completed)" in out
-    assert "下一张可推进卡: HBJ-" in out  # 结案取下一张仍走 F133 出口(只扫可当选状态)
+    assert "下一张可推进卡: HCD-" in out  # 结案取下一张仍走 F133 出口(只扫可当选状态)
     assert TRACE not in out + err
     _within(f"单卡 loop status(已结束, {perf['fixture']['cards']} 卡治理根)", seconds, float(perf["single_card_status_seconds"]))
 
@@ -163,7 +163,7 @@ def test_item3_full_views_fast(big):
 
 def test_item3_one_pass_per_view_call_not_per_card(big, monkeypatch):
     """与机器快慢无关的回退防线: 一次视图调用内, 队列 frontmatter 索引只建一趟(每文件至多读一次)、冻结清单只重放一次、
-    认领记录只数一趟——原实现逐卡各一趟(lybra 1000+ 卡 / chris 269 冻结 = 70 秒)。"""
+    认领记录只数一趟——原实现逐卡各一趟(lybra 1000+ 卡 / cedar 269 冻结 = 70 秒)。"""
     from tools.aipos_cli import autonomy_policy, legacy_baseline, task_loader
 
     calls = {"index": 0, "replay": 0, "claims": 0}

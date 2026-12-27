@@ -1,6 +1,6 @@
-"""AIPOS-F78B — chris 形零迁移收口三件 + 授权执行实撞(件④) + F73E 顺手实撞(件⑤)夹具(靶场分根: tmp 治理根, schema 从产品根读)。
+"""AIPOS-F78B — cedar 形零迁移收口三件 + 授权执行实撞(件④) + F73E 顺手实撞(件⑤)夹具(靶场分根: tmp 治理根, schema 从产品根读)。
 
-件① 卡查找单一实现 task_loader.find_task_card: 扫 queue 各状态目录按 frontmatter task_id 精确匹配, 文件名不限(chris 形带 slug /
+件① 卡查找单一实现 task_loader.find_task_card: 扫 queue 各状态目录按 frontmatter task_id 精确匹配, 文件名不限(cedar 形带 slug /
     lybra 形 <id>.md 各一), 多义=拒; next / ingest --dry-run / loop 都按此找到卡; 所有 `<id>.md` 拼接查找删除。
 件② project.json paths.finalize_mode(internal|external): external 时 N4 PASS 后不派生 lybra finalize, 等 FINALIZE 卡 Return
     (ID 规则 <ID>-FINALIZE / 卡面 finalize_task_id, 一处声明 transitions artifact_ingest.finalization), ingest 读其 frontmatter
@@ -48,7 +48,7 @@ from test_aipos_f73d_loop_driver import (  # noqa: E402  — 靶场/替身唯一
 )
 from test_aipos_f73e_ledger_identity import _closable_root, _evidence  # noqa: E402
 from test_aipos_f78_engine_agnostic import (  # noqa: E402
-    CHRIS_EXEC,
+    CEDAR_EXEC,
     _branch_with_commit,
     _connection,
     _init_product_repo,
@@ -62,21 +62,21 @@ from tools.aipos_cli.record_writer import CLOSURE_ID_PREFIX  # noqa: E402
 from tools.aipos_cli.task_loader import AmbiguousTaskCard, find_task_by_id, find_task_card  # noqa: E402
 from tools.aipos_cli.workspace_config import project_paths  # noqa: E402
 
-TASK = "HBJ-F78B-1"
-SLUG_FILE = "hbj-f78b-1-mac-module-validation.md"  # chris 形: 文件名带标题 slug
+TASK = "HCD-F78B-1"
+SLUG_FILE = "hcd-f78b-1-mac-module-validation.md"  # cedar 形: 文件名带标题 slug
 FIN = f"{TASK}-FINALIZE"
 SHA_M = "d" * 40
-PROJECT = "chris-huibojin"
+PROJECT = "cedar-hillside"
 
 
 # ---------------------------------------------------------------------------
-# 靶场(chris 形: slug 文件名, Return 在 records/returns, 裁决在 records/audit_verdicts, 可声明 finalize_mode)
+# 靶场(cedar 形: slug 文件名, Return 在 records/returns, 裁决在 records/audit_verdicts, 可声明 finalize_mode)
 # ---------------------------------------------------------------------------
 
-def _chris_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, finalize_mode: str | None = None, git: bool = True) -> Path:
+def _cedar_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, finalize_mode: str | None = None, git: bool = True) -> Path:
     monkeypatch.delenv("LYBRA_CONNECTION_JSON", raising=False)
     monkeypatch.delenv("AIPOS_WORKSPACE_ROOT", raising=False)
-    root = tmp_path / "gov-chris"
+    root = tmp_path / "gov-cedar"
     for sub in ("pending", "claimed", "completed", "blocked", "withdrawn"):
         (root / "5_tasks" / "queue" / sub).mkdir(parents=True)
     for sub in ("claims", "returns", "audit_dispatches", "audit_verdicts", "finalizations", "closures", "events", "owner_decisions"):
@@ -87,7 +87,7 @@ def _chris_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, finalize_mode
     (root / "governance" / "stage_archives").mkdir(parents=True)
     _write(root / "governance" / "decision_log" / "2026-09.md", "# 2026-09\n")
     _write(root / "governance" / "stage_archives" / "2026-09-21_stage.md", "# stage\n")
-    code_repo = _init_product_repo(tmp_path / "product-chris") if git else (tmp_path / "product-chris")
+    code_repo = _init_product_repo(tmp_path / "product-cedar") if git else (tmp_path / "product-cedar")
     code_repo.mkdir(exist_ok=True)
     paths = {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts",
              "queue_root": "5_tasks/queue", "task_cards_root": "task_cards"}
@@ -98,9 +98,9 @@ def _chris_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, finalize_mode
     return root
 
 
-def _slug_card(gov: Path, task_id: str, queue: str, filename: str, *, assigned: str = CHRIS_EXEC, task_mode: str = "code",
+def _slug_card(gov: Path, task_id: str, queue: str, filename: str, *, assigned: str = CEDAR_EXEC, task_mode: str = "code",
                extra: dict | None = None) -> Path:
-    meta = {"task_id": task_id, "harness": "pi", "title": f"{task_id} chris shape", "project": PROJECT, "task_mode": task_mode,
+    meta = {"task_id": task_id, "harness": "pi", "title": f"{task_id} cedar shape", "project": PROJECT, "task_mode": task_mode,
             "assigned_to": assigned, "agent_instance": assigned, "status": queue, "audit": "required", "audit_by": AUDITOR,
             "priority": "high", "created_by": DRIVER, "needs_owner": False, "context_bundle": "t", "artifact_policy": "formal_write",
             "output_target": "Modules/"}
@@ -113,8 +113,8 @@ def _slug_card(gov: Path, task_id: str, queue: str, filename: str, *, assigned: 
     return path
 
 
-def _chris_policy(gov: Path, *, agent_or_role: str) -> None:
-    """chris 真实信封形(pol_chris_loop_1): agent_or_role=自定义角色名, task_selector_project=项目, task_mode 任意。"""
+def _cedar_policy(gov: Path, *, agent_or_role: str) -> None:
+    """cedar 真实信封形(pol_cedar_loop_1): agent_or_role=自定义角色名, task_selector_project=项目, task_mode 任意。"""
     from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
 
     _write(gov / "5_tasks" / "policies" / f"{POLICY}.md", build_autonomy_policy_markdown(
@@ -138,7 +138,7 @@ def _n4_pass_records(gov: Path, task_id: str, executor: str) -> None:
 
 
 def _finalize_return(gov: Path, fin_id: str, meta: dict) -> Path:
-    path = gov / "5_tasks" / "records" / "returns" / fin_id / "return-hbj-advisor-20260921T150000Z.md"
+    path = gov / "5_tasks" / "records" / "returns" / fin_id / "return-hcd-advisor-20260921T150000Z.md"
     _write(path, _fm({"task_id": fin_id, **meta}, f"# {fin_id} Return\n\n## 一句话结论\n已合入并推送。\n"))
     return path
 
@@ -162,21 +162,21 @@ def _error_code(res: dict) -> str:
 # ---------------------------------------------------------------------------
 
 def test_f78b_item1_find_task_card_by_frontmatter_both_filename_shapes_and_ambiguity(tmp_path, monkeypatch):
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     slug = _slug_card(gov, TASK, "claimed", SLUG_FILE)
     plain = _slug_card(gov, "AIPOS-F78B-L", "pending", "aipos-f78b-l.md", assigned=EXEC)
-    assert find_task_card(gov, TASK) == (slug, "claimed")  # chris 形: 文件名 ≠ <id>.md
+    assert find_task_card(gov, TASK) == (slug, "claimed")  # cedar 形: 文件名 ≠ <id>.md
     assert find_task_card(gov, "AIPOS-F78B-L") == (plain, "pending")  # lybra 形
-    assert find_task_card(gov, "HBJ-NOPE") == (None, None)
+    assert find_task_card(gov, "HCD-NOPE") == (None, None)
     assert find_task_card(gov, TASK, states=("pending",)) == (None, None)
     task, matches = find_task_by_id(TASK, gov)  # 字典形同一规则
     assert task and task["path"].endswith(SLUG_FILE) and len(matches) == 1
     # 坏 YAML 卡(queue repair 场景): 仍按 frontmatter task_id 行匹配, 不按文件名
-    bad = gov / "5_tasks" / "queue" / "blocked" / "hbj-f78b-bad-some-slug.md"
-    _write(bad, "---\ntask_id: HBJ-F78B-BAD\ntitle: [unclosed\n---\n# x\n")
-    assert find_task_card(gov, "HBJ-F78B-BAD") == (bad, "blocked")
+    bad = gov / "5_tasks" / "queue" / "blocked" / "hcd-f78b-bad-some-slug.md"
+    _write(bad, "---\ntask_id: HCD-F78B-BAD\ntitle: [unclosed\n---\n# x\n")
+    assert find_task_card(gov, "HCD-F78B-BAD") == (bad, "blocked")
     # 多义 = 拒(推导核不可推导点名两份文件)
-    _slug_card(gov, TASK, "pending", "hbj-f78b-1-duplicate.md")
+    _slug_card(gov, TASK, "pending", "hcd-f78b-1-duplicate.md")
     with pytest.raises(AmbiguousTaskCard):
         find_task_card(gov, TASK)
     d = derive_next_step(TASK, gov)
@@ -186,13 +186,13 @@ def test_f78b_item1_find_task_card_by_frontmatter_both_filename_shapes_and_ambig
 
 
 def test_f78b_item1_next_ingest_loop_all_find_slug_card(tmp_path, monkeypatch):
-    """验收①: chris 形靶场 next / ingest --dry-run / loop 均按 frontmatter 找到卡(原 TASK_NOT_FOUND)。"""
+    """验收①: cedar 形靶场 next / ingest --dry-run / loop 均按 frontmatter 找到卡(原 TASK_NOT_FOUND)。"""
     from tools.aipos_cli.aipos_cli import main
 
-    gov = _chris_gov(tmp_path, monkeypatch)
+    gov = _cedar_gov(tmp_path, monkeypatch)
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov, TASK, CHRIS_EXEC)
-    _chris_policy(gov, agent_or_role=DRIVER)
+    _claim_record(gov, TASK, CEDAR_EXEC)
+    _cedar_policy(gov, agent_or_role=DRIVER)
     code_repo = Path(json.loads((gov / "project.json").read_text())["code_repo"])
     sha, tree = _branch_with_commit(code_repo, TASK, rel="Modules/x.swift")
     _write(gov / "5_tasks" / "records" / "returns" / TASK / "return-kiwiaiops-20260921T132500Z.md", _return_text(TASK, sha, tree))
@@ -201,7 +201,7 @@ def test_f78b_item1_next_ingest_loop_all_find_slug_card(tmp_path, monkeypatch):
     assert d["derivable"] and d["verb"] == "lybra_queue_return_dry_run" and d["current_state"] == "claimed", d
     # AIPOS-F90 件②: 派生命令 = 产物入口(--kind return); 薄壳命令在 shell_command
     assert "--kind return" in d["command"], d["command"]
-    assert f"--actor {CHRIS_EXEC}" in d["shell_command"] and "return-kiwiaiops-20260921T132500Z.md" in d["shell_command"]
+    assert f"--actor {CEDAR_EXEC}" in d["shell_command"] and "return-kiwiaiops-20260921T132500Z.md" in d["shell_command"]
     assert "--autonomy-mode PreAuthorized" in d["shell_command"] and f"--owner-policy-ref {POLICY}" in d["shell_command"]  # 件③ 驱动方信封在
     buf = io.StringIO()
     monkeypatch.setattr(sys, "stdout", buf)
@@ -258,11 +258,11 @@ def test_f78b_item2_declarations_single_source_and_internal_default(tmp_path, mo
     decl = config["configuration_sources"]["project_json"]["schema"]["paths"]["schema"]["finalize_mode"]
     assert decl["default"] == "internal" and decl["enum"] == ["internal", "external"]
     # 缺省 internal = 现行(推导核仍派生 lybra finalize)
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     assert project_paths(gov)["finalize_mode"] == "internal"
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov, TASK, CHRIS_EXEC)
-    _n4_pass_records(gov, TASK, CHRIS_EXEC)
+    _claim_record(gov, TASK, CEDAR_EXEC)
+    _n4_pass_records(gov, TASK, CEDAR_EXEC)
     d = derive_next_step(TASK, gov)
     assert d["derivable"] and d["verb"] == "lybra_finalize" and d["command"].startswith("lybra finalize "), d
     # 值域外 = fail-closed
@@ -273,16 +273,16 @@ def test_f78b_item2_declarations_single_source_and_internal_default(tmp_path, mo
         project_paths(gov)
     # ID 规则: 卡面声明优先, 缺省 <ID>-FINALIZE
     assert finalize_task_id_for(TASK, {}) == FIN
-    assert finalize_task_id_for(TASK, {"finalize_task_id": "HBJ-FIN-9"}) == "HBJ-FIN-9"
+    assert finalize_task_id_for(TASK, {"finalize_task_id": "HCD-FIN-9"}) == "HCD-FIN-9"
 
 
 def test_f78b_item2_external_chain_verdict_await_finalize_return_ingest_record_close(tmp_path, monkeypatch):
     """验收②: external 项目 verdict PASS → 等 FINALIZE Return → ingest 铸 finalization 记录 → close 证据自填。"""
-    gov = _chris_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
     card = _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov, TASK, CHRIS_EXEC)
-    _chris_policy(gov, agent_or_role=DRIVER)
-    _n4_pass_records(gov, TASK, CHRIS_EXEC)
+    _claim_record(gov, TASK, CEDAR_EXEC)
+    _cedar_policy(gov, agent_or_role=DRIVER)
+    _n4_pass_records(gov, TASK, CEDAR_EXEC)
     assert project_paths(gov)["finalize_mode"] == "external"
     assert finalize_task_id_for(TASK, nr._read_frontmatter(card)) == FIN
     # ① 无 FINALIZE Return: 不派生 lybra finalize, await_artifact(kind=finalize_return)
@@ -318,12 +318,12 @@ def test_f78b_item2_external_chain_verdict_await_finalize_return_ingest_record_c
     fm = nr._read_frontmatter(fins[0])
     assert fm["record_type"] == "finalization_record" and fm["merge_commit"] == SHA_M and fm["commit"] == SHA_M
     assert fm["remote_ref"] == f"origin/main@{SHA_M}" and fm["deploy_status"] == "not_attempted" and fm["deployed"] is False
-    assert fm["actor"] == CHRIS_EXEC and fm["authorization_type"] == "verdict_ref" and fm["authorization_ref"] == f"verdict_{TASK}_x"
-    assert fm["finalize_return_ref"] == f"5_tasks/records/returns/{FIN}/return-hbj-advisor-20260921T150000Z.md"
+    assert fm["actor"] == CEDAR_EXEC and fm["authorization_type"] == "verdict_ref" and fm["authorization_ref"] == f"verdict_{TASK}_x"
+    assert fm["finalize_return_ref"] == f"5_tasks/records/returns/{FIN}/return-hcd-advisor-20260921T150000Z.md"
     # ④ 随后 close 证据自填(finalize_commit_hash = merge_commit), 驱动方信封在 → 一阶段形
     d5 = derive_next_step(TASK, gov)
     assert d5["derivable"] and d5["verb"] == "lybra_queue_close_dry_run", d5
-    assert f'"finalize_commit_hash": "{SHA_M}"' in d5["command"] and f"--actor {CHRIS_EXEC}" in d5["command"]
+    assert f'"finalize_commit_hash": "{SHA_M}"' in d5["command"] and f"--actor {CEDAR_EXEC}" in d5["command"]
     assert "--confirm --autonomy-mode PreAuthorized" in d5["command"] and f"--owner-policy-ref {POLICY}" in d5["command"]
     # 幂等: finalization 已在 → 产物入口不再当 finalization 读, 也不重铸
     again = ingest_task_artifact(TASK, gov, dry_run=True)
@@ -363,19 +363,19 @@ class _ExternalGate:
 
 
 def test_f78b_item2_external_chain_loop_waits_finalize_return_then_completed(tmp_path, monkeypatch):
-    gov = _chris_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov, TASK, CHRIS_EXEC)
-    _chris_policy(gov, agent_or_role=DRIVER)
-    _n4_pass_records(gov, TASK, CHRIS_EXEC)
-    # AIPOS-F94: 结案后 N6 落账须有治理仓与上游(chris 治理仓在 dev, 同形); 落账完整性检查要台账条目 task_cards/<卡>/
-    # (本形 return_root=records/returns ≠ task_cards_root, 台账无产品写入口 = F94 产品缺口登记; 真实 chris 台账目录在, 同形)
+    _claim_record(gov, TASK, CEDAR_EXEC)
+    _cedar_policy(gov, agent_or_role=DRIVER)
+    _n4_pass_records(gov, TASK, CEDAR_EXEC)
+    # AIPOS-F94: 结案后 N6 落账须有治理仓与上游(cedar 治理仓在 dev, 同形); 落账完整性检查要台账条目 task_cards/<卡>/
+    # (本形 return_root=records/returns ≠ task_cards_root, 台账无产品写入口 = F94 产品缺口登记; 真实项目台账目录在, 同形)
     _write(gov / "task_cards" / TASK / "RETURN.md", "# ledger\n")
     init_governance_repo(gov)
     gate = _ExternalGate(gov)
     out = io.StringIO()
 
-    def external_finalizer() -> None:  # chris 侧 FINALIZE 卡执行体: loop 等待期间落 Return
+    def external_finalizer() -> None:  # cedar 侧 FINALIZE 卡执行体: loop 等待期间落 Return
         time.sleep(0.15)
         _finalize_return(gov, FIN, {"merge_commit": SHA_M, "remote_ref": f"origin/main@{SHA_M}", "deploy_status": "deployed"})
 
@@ -393,11 +393,11 @@ def test_f78b_item2_external_chain_loop_waits_finalize_return_then_completed(tmp
     assert list((rec / "finalizations" / TASK).glob("finalization_*.md")) and list((rec / "closures" / TASK).glob(f"{CLOSURE_ID_PREFIX}_*.md"))
     assert (gov / "5_tasks" / "queue" / "completed" / SLUG_FILE).is_file()  # 目录/文件名零改动, 只是位置
     # 等待超时: 出口点名 FINALIZE 卡产物(exit 3)
-    gov2 = _chris_gov(tmp_path / "second", monkeypatch, finalize_mode="external", git=False)
+    gov2 = _cedar_gov(tmp_path / "second", monkeypatch, finalize_mode="external", git=False)
     _slug_card(gov2, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov2, TASK, CHRIS_EXEC)
-    _chris_policy(gov2, agent_or_role=DRIVER)
-    _n4_pass_records(gov2, TASK, CHRIS_EXEC)
+    _claim_record(gov2, TASK, CEDAR_EXEC)
+    _cedar_policy(gov2, agent_or_role=DRIVER)
+    _n4_pass_records(gov2, TASK, CEDAR_EXEC)
     res2 = run_loop(TASK, gov2, actor=DRIVER, out=io.StringIO(), execute=_ExternalGate(gov2), interval=0.02, max_wait=0.15, max_steps=3)
     assert res2.exit_code == exit_code_for(load_loop_contract(), "wait_timeout") and FIN in res2.message, res2
 
@@ -409,48 +409,48 @@ def test_f78b_item2_external_chain_loop_waits_finalize_return_then_completed(tmp
 def test_f78b_item3_gate_driver_envelope_matcher_no_envelope_vs_envelope(tmp_path, monkeypatch):
     from tools.mcp_server import tools as gate
 
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _slug_card(gov, "HBJ-F78B-P", "pending", "hbj-f78b-p-next-card.md")
-    cap = {"role": "hbj-advisor", "role_class": "advisor", "agent_instance": DRIVER, "token_ref": "t", "expires_at": "2999-01-01T00:00:00Z"}
+    _slug_card(gov, "HCD-F78B-P", "pending", "hcd-f78b-p-next-card.md")
+    cap = {"role": "hcd-advisor", "role_class": "advisor", "agent_instance": DRIVER, "token_ref": "t", "expires_at": "2999-01-01T00:00:00Z"}
     monkeypatch.setattr(gate, "_capability_token", lambda: cap)
     # 无信封: 每个动词都拒, 出口 = envelope_guards 声明
     for verb in ("return", "verdict", "close"):
         pid, err = gate._match_driver_envelope(gov, owner_policy_ref=POLICY, task_id=TASK, verb=verb)
         assert pid is None and _error_code(err) == "ENVELOPE_POLICY_NOT_FOUND", (verb, err)
-    matched, _s, _e, _q = gate._match_claim_envelope(gov, owner_policy_ref=POLICY, task_id="HBJ-F78B-P", task_path=None,
-                                                    canonical_agent_instance=CHRIS_EXEC, actor=CHRIS_EXEC)
+    matched, _s, _e, _q = gate._match_claim_envelope(gov, owner_policy_ref=POLICY, task_id="HCD-F78B-P", task_path=None,
+                                                    canonical_agent_instance=CEDAR_EXEC, actor=CEDAR_EXEC)
     assert matched is None
-    # 有信封(chris 真实形: agent_or_role=自定义角色名 hbj-advisor, task_selector_project): 四动词各放行
-    _chris_policy(gov, agent_or_role="hbj-advisor")
+    # 有信封(cedar 真实形: agent_or_role=自定义角色名 hcd-advisor, task_selector_project): 四动词各放行
+    _cedar_policy(gov, agent_or_role="hcd-advisor")
     for verb in ("return", "verdict", "close"):
         pid, err = gate._match_driver_envelope(gov, owner_policy_ref=POLICY, task_id=TASK, verb=verb)
         assert pid == POLICY and err is None, (verb, err)
-    matched, _s, _e, _q = gate._match_claim_envelope(gov, owner_policy_ref=POLICY, task_id="HBJ-F78B-P", task_path=None,
-                                                    canonical_agent_instance=CHRIS_EXEC, actor=CHRIS_EXEC)
+    matched, _s, _e, _q = gate._match_claim_envelope(gov, owner_policy_ref=POLICY, task_id="HCD-F78B-P", task_path=None,
+                                                    canonical_agent_instance=CEDAR_EXEC, actor=CEDAR_EXEC)
     assert matched == POLICY
     # allowed_verbs 读 verbs.schema lybra_loop.envelope(唯一声明); 集合外动词拒
     pid, err = gate._match_driver_envelope(gov, owner_policy_ref=POLICY, task_id=TASK, verb="publish")
     assert pid is None and _error_code(err) == "ENVELOPE_VERB_NOT_ALLOWED"
     assert gate._loop_envelope_allowed_verbs() == set(load_loop_contract()["envelope"]["allowed_verbs"])
     # 非驱动方 token(执行体)不得走一阶段
-    monkeypatch.setattr(gate, "_capability_token", lambda: {**cap, "role": "hbj-coder", "role_class": "executor", "agent_instance": CHRIS_EXEC})
+    monkeypatch.setattr(gate, "_capability_token", lambda: {**cap, "role": "hcd-coder", "role_class": "executor", "agent_instance": CEDAR_EXEC})
     pid, err = gate._match_driver_envelope(gov, owner_policy_ref=POLICY, task_id=TASK, verb="return")
     assert pid is None and _error_code(err) == "ENVELOPE_DRIVER_ONLY"
 
 
 def test_f78b_item3_driver_side_envelope_covers_workstation_role_name(tmp_path, monkeypatch):
-    """chris 真实形: 工位 .lybra/role = {role: hbj-advisor, instance: …}, 信封 agent_or_role: hbj-advisor(角色名, 非实例/非类)
+    """cedar 真实形: 工位 .lybra/role = {role: hcd-advisor, instance: …}, 信封 agent_or_role: hcd-advisor(角色名, 非实例/非类)
     → 推导核派生 PreAuthorized 形, loop 找到信封; 身份集合 {实例, 角色名, 角色类} 与门侧同口径。"""
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
-    _write(gov / ".lybra" / "role", json.dumps({"role": "hbj-advisor", "instance": "hbj-advisor.chris-huibojin.mac"}))
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
+    _write(gov / ".lybra" / "role", json.dumps({"role": "hcd-advisor", "instance": "hcd-advisor.cedar-hillside.mac"}))
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
-    _claim_record(gov, TASK, CHRIS_EXEC)
-    _n4_pass_records(gov, TASK, CHRIS_EXEC)
+    _claim_record(gov, TASK, CEDAR_EXEC)
+    _n4_pass_records(gov, TASK, CEDAR_EXEC)
     _write(gov / "5_tasks" / "records" / "finalizations" / TASK / "finalization_x.md",
            _fm({"record_type": "finalization_record", "task_id": TASK, "finalized_at": "2026-09-21T04:00:00Z", "commit": SHA_M, "merge_commit": SHA_M}))
-    assert nr._driver_role_name(gov) == "hbj-advisor" and nr._driver_actor(gov) == "hbj-advisor.chris-huibojin.mac"
-    _chris_policy(gov, agent_or_role="hbj-advisor")
+    assert nr._driver_role_name(gov) == "hcd-advisor" and nr._driver_actor(gov) == "hcd-advisor.cedar-hillside.mac"
+    _cedar_policy(gov, agent_or_role="hcd-advisor")
     d = derive_next_step(TASK, gov)
     assert d["verb"] == "lybra_queue_close_dry_run" and "--autonomy-mode PreAuthorized" in d["command"] and POLICY in d["command"], d
     _write(gov / "task_cards" / TASK / "RETURN.md", "# ledger\n")  # AIPOS-F94: 落账完整性检查的台账条目(同上一用例注)
@@ -458,7 +458,7 @@ def test_f78b_item3_driver_side_envelope_covers_workstation_role_name(tmp_path, 
     res = run_loop(TASK, gov, out=io.StringIO(), execute=_ExternalGate(gov), interval=0.02, max_wait=0.5, max_steps=3)  # 真 close_task(slug 文件名)
     assert res.envelope == POLICY and res.outcome == "completed", res
     # 信封写别的角色名 → 无覆盖 → Supervised 形 + loop exit 5
-    _chris_policy(gov, agent_or_role="hbj-someone-else")
+    _cedar_policy(gov, agent_or_role="hcd-someone-else")
     for f in (gov / "5_tasks" / "records" / "closures").glob("*/*.md"):
         f.unlink()
     d2 = derive_next_step(TASK, gov)
@@ -474,7 +474,7 @@ def test_f78b_item3_gate_close_one_stage_lands_closure_without_owner_confirm_and
     root = _closable_root(tmp_path, task_id)
     cap = {"role": "advisor", "role_class": "advisor", "agent_instance": DRIVER, "token_ref": "t", "expires_at": "2999-01-01T00:00:00Z"}
     monkeypatch.setattr(gate, "_capability_token", lambda: cap)
-    monkeypatch.setattr(gate, "_capability_has_scope", lambda scope: False)  # 驱动方 token 无 queue_close scope(chris 实撞形)
+    monkeypatch.setattr(gate, "_capability_has_scope", lambda scope: False)  # 驱动方 token 无 queue_close scope(实撞形)
     args = {"task_id": task_id, "actor": EXEC, "closure_evidence": _evidence(task_id), "autonomy_mode": "PreAuthorized",
             "owner_policy_ref": POLICY, "workspace_root": str(root)}
     # 无信封 → BLOCK(ENVELOPE_*), 不落记录(CLI 薄壳据此 exit 5)
@@ -574,11 +574,11 @@ def test_f78b_item3_shell_factory_one_stage_exit5_without_envelope_and_lands_wit
 
 
 def test_f78b_item3_next_run_ledger_verbs_without_envelope_exit5(tmp_path, monkeypatch):
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     _slug_card(gov, TASK, "claimed", SLUG_FILE)
     no_env = exit_code_for(load_loop_contract(), "no_envelope")
     # close(无产物入口校验)Supervised 形 → exit 5; return/verdict 的产物校验在前(F78 声明序), 其拒因仍是 INGEST_*(exit 4)
-    cmd = f"lybra queue close --task-id {TASK} --actor {CHRIS_EXEC} --closure-evidence '{{}}'"
+    cmd = f"lybra queue close --task-id {TASK} --actor {CEDAR_EXEC} --closure-evidence '{{}}'"
     res = execute_derived_action({"derivable": True, "task_id": TASK, "current_node": "finalize", "command": cmd}, gov, None)
     assert res["ok"] is False and res["exit_code"] == no_env and "lybra envelope mint" in res["output"], res
     vcmd = f"lybra audit-verdict --reviewed-task-id {TASK} --audit-task-id {TASK}R --actor {AUDITOR} --confirm --agent-instance {AUDITOR} --verdict PASS"
@@ -587,7 +587,7 @@ def test_f78b_item3_next_run_ledger_verbs_without_envelope_exit5(tmp_path, monke
     # PreAuthorized 形 → 放行到薄壳执行(subprocess 替身)
     calls: list = []
     monkeypatch.setattr(subprocess, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "ok", ""))
-    cmd = f"lybra queue close --task-id {TASK} --actor {CHRIS_EXEC} --closure-evidence '{{}}' --confirm --autonomy-mode PreAuthorized --owner-policy-ref {POLICY}"
+    cmd = f"lybra queue close --task-id {TASK} --actor {CEDAR_EXEC} --closure-evidence '{{}}' --confirm --autonomy-mode PreAuthorized --owner-policy-ref {POLICY}"
     res = execute_derived_action({"derivable": True, "task_id": TASK, "current_node": "finalize", "command": cmd}, gov, None)
     assert res["ok"] and calls and "--autonomy-mode" in calls[0], res
 
@@ -625,21 +625,21 @@ def test_f78b_item4a_roles_register_single_verb_cli_shell_and_workspace_root(tmp
     cli_src = (REPO_ROOT / "tools/aipos_cli/aipos_cli.py").read_text(encoding="utf-8")
     assert 'call_tool("lybra_roles_register", {' in cli_src and "lybra_roles_register_dry_run" not in cli_src
     # 动词按 workspace_root 落盘(非 token 默认工作区)
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     monkeypatch.setattr(gate, "_capability_token", lambda: {"role": "advisor", "token_ref": "t", "expires_at": "2999-01-01T00:00:00Z"})
     monkeypatch.setattr(gate, "_repo_root", lambda: tmp_path / "elsewhere")
-    res = _payload(gate.lybra_roles_register({"name": "hbj-advisor", "builtin_class": "advisor", "owner_authorization_ref": "DEC-1",
+    res = _payload(gate.lybra_roles_register({"name": "hcd-advisor", "builtin_class": "advisor", "owner_authorization_ref": "DEC-1",
                                               "workspace_root": str(gov), "actor": "cli:roles-register"}))
-    assert res.get("ok") and res["custom_roles"] == {"hbj-advisor": {"class": "advisor"}}, res
+    assert res.get("ok") and res["custom_roles"] == {"hcd-advisor": {"class": "advisor"}}, res
     registry = json.loads((gov / ".lybra" / "connection.json").read_text(encoding="utf-8"))
-    assert any(t.get("role") == "hbj-advisor" and t.get("role_class") == "advisor" for t in registry["tokens"])
+    assert any(t.get("role") == "hcd-advisor" and t.get("role_class") == "advisor" for t in registry["tokens"])
     assert not (tmp_path / "elsewhere").exists()
 
 
 def test_f78b_item4b_owner_decision_record_lands_in_workspace_root_not_token_default(tmp_path, monkeypatch):
     from tools.mcp_server import tools as gate
 
-    gov = _chris_gov(tmp_path, monkeypatch, git=False)
+    gov = _cedar_gov(tmp_path, monkeypatch, git=False)
     other = tmp_path / "token-default"
     (other / "5_tasks" / "records").mkdir(parents=True)
     monkeypatch.setattr(gate, "_repo_root", lambda: other)
@@ -648,8 +648,8 @@ def test_f78b_item4b_owner_decision_record_lands_in_workspace_root_not_token_def
     payload = {
         "workspace_root": str(gov), "actor": "owner",
         "decision_id": "DEC-F78B-1", "decision_type": "autonomy_policy_grant", "decision": "approved",
-        "rationale": "arm loop envelope for chris", "decided_at": "2026-09-21T00:00:00Z",
-        "autonomy_policy": {"policy_id": "pol_chris_loop_t", "agent_or_role": "hbj-advisor", "active_from": "2026-01-01T00:00:00Z",
+        "rationale": "arm loop envelope for cedar", "decided_at": "2026-09-21T00:00:00Z",
+        "autonomy_policy": {"policy_id": "pol_cedar_loop_t", "agent_or_role": "hcd-advisor", "active_from": "2026-01-01T00:00:00Z",
                             "expires_at": "2999-01-01T00:00:00Z", "max_tasks": 20, "task_selector": {"project": PROJECT}},
     }
     dry = _payload(gate.lybra_owner_decision_record_dry_run(payload))
@@ -658,7 +658,7 @@ def test_f78b_item4b_owner_decision_record_lands_in_workspace_root_not_token_def
     done = _payload(gate.lybra_owner_decision_record_confirm({"dry_run_token": token, "actor": "owner", "owner_confirmation_token": "OWNER_CONFIRMED",
                                                               "workspace_root": str(gov)}))
     assert done.get("ok"), done
-    assert (gov / "5_tasks" / "policies" / "pol_chris_loop_t.md").is_file()
+    assert (gov / "5_tasks" / "policies" / "pol_cedar_loop_t.md").is_file()
     assert list((gov / "5_tasks" / "records" / "owner_decisions").rglob("*.md"))
     assert not list((other / "5_tasks").rglob("*.md")), "禁写进 token 默认工作区"
 
@@ -670,15 +670,15 @@ def test_f78b_item4c_enroll_list_reads_gate_registry_with_governance_root(tmp_pa
     registry_root = tmp_path / "gate-root"
     (registry_root / ".lybra").mkdir(parents=True)
     (registry_root / ".lybra" / "connection.json").write_text(json.dumps({"mcp": {"rpc_url": "http://127.0.0.1:1/mcp"}, "tokens": []}), encoding="utf-8")
-    chris = tmp_path / "chris"
-    (chris / ".lybra").mkdir(parents=True)
-    issued = issue_self_contained_code(registry_root, role="hbj-coder", instance="hbj-coder.chris.mac", ttl_seconds=600,
-                                       gate_url="http://127.0.0.1:1", governance_root=str(chris), by="DEC-1", reason="t")
+    cedar = tmp_path / "cedar"
+    (cedar / ".lybra").mkdir(parents=True)
+    issued = issue_self_contained_code(registry_root, role="hcd-coder", instance="hcd-coder.cedar.mac", ttl_seconds=600,
+                                       gate_url="http://127.0.0.1:1", governance_root=str(cedar), by="DEC-1", reason="t")
     assert issued["ok"]
     codes = list_enrollment_codes(registry_root, include_code=False)
-    assert codes and codes[0]["governance_root"] == str(chris) and "code" not in codes[0]
+    assert codes and codes[0]["governance_root"] == str(cedar) and "code" not in codes[0]
     monkeypatch.setattr(gate, "_repo_root", lambda: registry_root)
-    listed = _payload(gate.lybra_roles_enroll_list({"governance_root": str(chris)}))
+    listed = _payload(gate.lybra_roles_enroll_list({"governance_root": str(cedar)}))
     assert listed["ok"] and [c["code_id"] for c in listed["enrollments"]] == [issued["code_id"]], listed
     assert _payload(gate.lybra_roles_enroll_list({"governance_root": str(tmp_path / "other")}))["enrollments"] == []
     assert "code" not in json.dumps(listed["enrollments"][0]) or listed["enrollments"][0].get("code") is None
@@ -714,9 +714,9 @@ def test_f78b_item5b_finalize_requires_actor_equals_claimer(tmp_path):
 
 def test_f78b_item5c_f28_live_case_compares_fingerprints_only_and_is_marked_real_gate():
     src = (REPO_ROOT / "tests/test_aipos_f28_custom_role_credential_persistence.py").read_text(encoding="utf-8")
-    assert "def test_live_real_gate_chris_workstation_tokens_survive_restart" in src
-    assert "def test_chris_workstation_tokens_survive_restart" not in src
-    live = src[src.index("def test_live_real_gate_chris_workstation_tokens_survive_restart"):]
+    assert "def test_live_real_gate_cedar_workstation_tokens_survive_restart" in src
+    assert "def test_cedar_workstation_tokens_survive_restart" not in src
+    live = src[src.index("def test_live_real_gate_cedar_workstation_tokens_survive_restart"):]
     assert "_token_fingerprint(" in live and "{t}" not in live, "断言消息禁带整条 token 记录"
 
 
@@ -730,7 +730,7 @@ def test_f78b_fixture_registered_in_runall_and_no_swallowed_exceptions():
     runall = (Path(__file__).resolve().parent / "run-all.sh").read_text(encoding="utf-8")
     from tools.aipos_cli.workspace_config import runall_unregistered  # AIPOS-F109 件④: 登记判据 = 门同一实现(清单 discover = 命中式样即登记)
 
-    assert runall_unregistered(["tests/test_aipos_f78b_chris_zero_migration.py"], runall)[0] == []
+    assert runall_unregistered(["tests/test_aipos_f78b_cedar_zero_migration.py"], runall)[0] == []
     for rel in ("tools/aipos_cli/task_loader.py", "tools/aipos_cli/next_resolver.py", "tools/aipos_cli/artifact_ingest.py",
                 "tools/aipos_cli/loop_driver.py", "tools/aipos_cli/two_phase_shell_factory.py", "tools/aipos_cli/finalization_record.py"):
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")

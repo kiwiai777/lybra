@@ -6,7 +6,7 @@ Subprocesses are managed via `tools/aipos_cli/tests/fixture_procs.py` (or guaran
 with zero access to real projects, real sessions, real credentials, real `pi`, or live gates.
 
 Coverage:
-- (a) Lantu `CUSTOMERINCREMENTALREADY1` post-compaction `waiting_input` shape:
+- (a) Lapis `CUSTOMERINCREMENTALREADY1` post-compaction `waiting_input` shape:
       default `--dry-run` zero-write preview -> `--confirm` original `session_id` continuation
       via fake `pi` stub, verifying `--session-id` & feedback text delivery, post-activity
       verification, immutable receipt under `5_tasks/records/session_continuations/<ID>/cont_*.md`,
@@ -63,17 +63,17 @@ from tools.schema_constants import RecordType  # noqa: E402
 
 CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 
-PROJECT = "lantu-demo"
-TASK = "LANTU-CUSTOMERINCREMENTALREADY1"
-AUDIT = "LANTU-CUSTOMERINCREMENTALREADY1R"
-OTHER_TASK = "LANTU-OTHER99"
+PROJECT = "lapis-demo"
+TASK = "LAPIS-CUSTOMERINCREMENTALREADY1"
+AUDIT = "LAPIS-CUSTOMERINCREMENTALREADY1R"
+OTHER_TASK = "LAPIS-OTHER99"
 HOST = "ws-host1"
 EXEC_INSTANCE = f"exec.{PROJECT}.{HOST}"
 AUDIT_INSTANCE = f"audit.{PROJECT}.{HOST}"
 ADVISOR_INSTANCE = f"advisor.{PROJECT}.{HOST}"
 INTRUDER_ADVISOR = f"advisor.{PROJECT}.intruder"
 OTHER_PROJ_ADVISOR = f"advisor.other-proj.{HOST}"
-LANE_REPO_NAME = "lantu-app"
+LANE_REPO_NAME = "lapis-app"
 
 
 def _cli(argv: list[str]) -> tuple[int, str, str]:
@@ -205,7 +205,7 @@ def _init_env(
         + "\n",
         encoding="utf-8",
     )
-    sessions_dir = home / ".pi" / "agent" / "sessions" / "--lantu-ws--"
+    sessions_dir = home / ".pi" / "agent" / "sessions" / "--lapis-ws--"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     return {
         "home": home,
@@ -303,7 +303,7 @@ def _write_project_grant(
 def _write_legacy_envelope(
     gov: Path,
     *,
-    policy_id: str = "policy-lantu-001",
+    policy_id: str = "policy-lapis-001",
     agent_or_role: str = ADVISOR_INSTANCE,
     status: str = "active",
     active_from: str = "2026-01-01T00:00:00Z",
@@ -379,13 +379,13 @@ def _read_invocations(log_file: Path) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# (a) Lantu CUSTOMERINCREMENTALREADY1 post-compaction waiting_input shape
+# (a) Lapis CUSTOMERINCREMENTALREADY1 post-compaction waiting_input shape
 # ---------------------------------------------------------------------------
 
-def test_a_lantu_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_lapis_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-customerincrementalready1-a1b2c3d4e5f6"
+    sid = "lybra-lapis-customerincrementalready1-a1b2c3d4e5f6"
 
     card_path = _write_card(gov, TASK, "claimed")
     _write_project_grant(gov, quota_mode="observe", launch_harnesses=["pi"])
@@ -397,7 +397,7 @@ def test_a_lantu_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Pat
     prior_report_sha = _file_sha(prior_report)
     card_sha = _file_sha(card_path)
 
-    # Lantu compaction-completed tail (waiting_input)
+    # Lapis compaction-completed tail (waiting_input)
     sess_file = _write_session_jsonl(
         sessions_dir,
         sid,
@@ -439,7 +439,7 @@ def test_a_lantu_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Pat
         "--task-id", TASK,
         "--actor", ADVISOR_INSTANCE,
         "--message", feedback_msg,
-        "--request-id", "req-lantu-001",
+        "--request-id", "req-lapis-001",
         "--json",
     ])
     assert rc_dry == 0, (out_dry, err_dry)
@@ -467,7 +467,7 @@ def test_a_lantu_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Pat
         "--task-id", TASK,
         "--actor", ADVISOR_INSTANCE,
         "--message", feedback_msg,
-        "--request-id", "req-lantu-001",
+        "--request-id", "req-lapis-001",
         "--wait", "5",
         "--confirm",
         "--json",
@@ -509,7 +509,7 @@ def test_a_lantu_waiting_input_dry_run_then_confirm_and_invariance(tmp_path: Pat
         "delivery_status", "pid", "post_activity_verified", "dispatched_at",
     ):
         assert key in rmeta, f"missing receipt frontmatter key: {key}"
-    assert rmeta["request_id"] == "req-lantu-001"
+    assert rmeta["request_id"] == "req-lapis-001"
     assert rmeta["actor"] == ADVISOR_INSTANCE
     assert rmeta["project"] == PROJECT
     assert rmeta["task_id"] == TASK
@@ -538,7 +538,7 @@ def test_a_delivered_active_and_legacy_envelope(tmp_path: Path, monkeypatch: pyt
     """Verify `delivered_active` when resumed process remains alive past `wait_seconds`, and legacy envelope support."""
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-active-112233445566"
+    sid = "lybra-lapis-active-112233445566"
 
     _write_card(gov, TASK, "claimed")
     _write_legacy_envelope(gov, launch_harnesses=["pi"])
@@ -603,7 +603,7 @@ def test_a_delivered_active_and_legacy_envelope(tmp_path: Path, monkeypatch: pyt
 def test_b_stalled_exited_resume_mode_succeeds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-stalled-abcdef123456"
+    sid = "lybra-lapis-stalled-abcdef123456"
 
     _write_card(gov, TASK, "claimed")
     _write_project_grant(gov, launch_harnesses=["pi"])
@@ -681,13 +681,13 @@ def test_c_non_preemption_running_waiting_model_and_alive_stalled(tmp_path: Path
         stale_ts = (now - timedelta(seconds=3600)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         cases = [
-            ("LANTU-RUN1", "lybra-run1-111111111111", "tool:bash", fresh_ts,
+            ("LAPIS-RUN1", "lybra-run1-111111111111", "tool:bash", fresh_ts,
              [{"type": "session", "id": "lybra-run1-111111111111"}, {"type": "message", "message": {"role": "assistant", "stopReason": "toolUse"}}],
              "running", "SESSION_ACTIVE_RUNNING"),
-            ("LANTU-WAIT1", "lybra-wait1-222222222222", "tool_end:bash", fresh_ts,
+            ("LAPIS-WAIT1", "lybra-wait1-222222222222", "tool_end:bash", fresh_ts,
              [{"type": "session", "id": "lybra-wait1-222222222222"}, {"type": "message", "message": {"role": "user", "content": "hi"}}],
              "waiting_model", "SESSION_WAITING_MODEL"),
-            ("LANTU-STALLALIVE1", "lybra-stallalive-333333333333", "output", stale_ts,
+            ("LAPIS-STALLALIVE1", "lybra-stallalive-333333333333", "output", stale_ts,
              [{"type": "session", "id": "lybra-stallalive-333333333333"}, {"type": "message", "message": {"role": "user", "content": "hi"}}],
              "stalled", "SESSION_STALLED_PROCESS_ALIVE"),
         ]
@@ -740,7 +740,7 @@ def test_c_completed_and_uncertain_refused_zero_writes(tmp_path: Path, monkeypat
     _install_fake_pi(env["bin"], log_file=log_file, exit_code=0, emit_events=True)
 
     # 1) completed (valid Return artifact on disk)
-    cid_done = "LANTU-DONE1"
+    cid_done = "LAPIS-DONE1"
     sid_done = "lybra-done1-aaaaaaaaaaaa"
     _write_card(gov, cid_done, "completed")
     _write_session_jsonl(sessions_dir, sid_done, [{"type": "compaction", "summary": "done"}])
@@ -761,7 +761,7 @@ def test_c_completed_and_uncertain_refused_zero_writes(tmp_path: Path, monkeypat
     assert _dir_snapshot(gov) == snap
 
     # 2) uncertain (remote unprobeable host)
-    cid_rem = "LANTU-REMOTE1"
+    cid_rem = "LAPIS-REMOTE1"
     sid_rem = "lybra-remote1-bbbbbbbbbbbb"
     _write_card(gov, cid_rem, "claimed")
     _write_run_record(
@@ -787,7 +787,7 @@ def test_c_completed_and_uncertain_refused_zero_writes(tmp_path: Path, monkeypat
 def test_c_concurrent_lock_conflict_and_stale_lock_reclaim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-lock-998877665544"
+    sid = "lybra-lapis-lock-998877665544"
 
     _write_card(gov, TASK, "claimed")
     _write_project_grant(gov, launch_harnesses=["pi"])
@@ -852,7 +852,7 @@ def test_c_concurrent_lock_conflict_and_stale_lock_reclaim(tmp_path: Path, monke
 def test_d_idempotent_replay_does_not_relaunch_or_duplicate_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-idem-123456abcdef"
+    sid = "lybra-lapis-idem-123456abcdef"
 
     _write_card(gov, TASK, "claimed")
     _write_project_grant(gov, launch_harnesses=["pi"])
@@ -885,7 +885,7 @@ def test_d_idempotent_replay_does_not_relaunch_or_duplicate_receipt(tmp_path: Pa
     ret_path = gov / "task_cards" / TASK / "RETURN.md"
     ret_path.parent.mkdir(parents=True, exist_ok=True)
     ret_path.write_text(
-        "---\ncommit_sha: " + "a" * 40 + "\ntree_hash: " + "b" * 40 + "\nbranch: card/LANTU-1\n---\n# Done\nAll tests passed.\n",
+        "---\ncommit_sha: " + "a" * 40 + "\ntree_hash: " + "b" * 40 + "\nbranch: card/LAPIS-1\n---\n# Done\nAll tests passed.\n",
         encoding="utf-8",
     )
 
@@ -917,7 +917,7 @@ def test_d_idempotent_replay_does_not_relaunch_or_duplicate_receipt(tmp_path: Pa
 def test_e_authorization_binding_and_credential_guard_refusals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-auth-fedcba654321"
+    sid = "lybra-lapis-auth-fedcba654321"
 
     _write_card(gov, TASK, "claimed")
     _write_card(gov, OTHER_TASK, "claimed")
@@ -991,7 +991,7 @@ def test_e_auditor_readonly_boundary_shell_consistent_preview_dispatch_receipt(
 ):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    audit_sid = "lybra-lantu-audit-1122aabbccdd"
+    audit_sid = "lybra-lapis-audit-1122aabbccdd"
 
     _write_card(gov, TASK, "claimed")
     _write_card(
@@ -1056,7 +1056,7 @@ def test_e_auditor_readonly_boundary_shell_consistent_preview_dispatch_receipt(
 def test_f_delivery_failed_nonzero_exit_and_uncertain_silent_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-fail-deadbeef1234"
+    sid = "lybra-lapis-fail-deadbeef1234"
 
     _write_card(gov, TASK, "claimed")
     _write_project_grant(gov, launch_harnesses=["pi"])
@@ -1165,8 +1165,8 @@ def test_g_en_zero_cjk_in_schema_and_cli_outputs(tmp_path: Path, monkeypatch: py
     # 2) CLI `--lang en` text outputs across dry-run (executor & auditor), confirm, unauthorized, credential, delivery_failed
     env = _init_env(tmp_path, monkeypatch)
     gov, ws, sessions_dir, log_file = env["gov"], env["ws"], env["sessions_dir"], env["log_file"]
-    sid = "lybra-lantu-en-112233445566"
-    audit_sid = "lybra-lantu-en-aud-665544332211"
+    sid = "lybra-lapis-en-112233445566"
+    audit_sid = "lybra-lapis-en-aud-665544332211"
 
     _write_card(gov, TASK, "claimed")
     _write_card(gov, AUDIT, "claimed", task_mode="audit", instance=AUDIT_INSTANCE, extra={"reviewed_task_id": TASK})
@@ -1236,7 +1236,7 @@ def test_g_en_zero_cjk_in_schema_and_cli_outputs(tmp_path: Path, monkeypatch: py
     # Missing task error in en
     rc6, out6, err6 = _cli([
         "session", "continue", "--workspace-root", str(gov),
-        "--task-id", "LANTU-DOES-NOT-EXIST", "--actor", ADVISOR_INSTANCE,
+        "--task-id", "LAPIS-DOES-NOT-EXIST", "--actor", ADVISOR_INSTANCE,
         "--message", "Hello.", "--lang", "en",
     ])
     assert rc6 == declared_exit_code("lybra_session_continue", "not_found")

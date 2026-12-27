@@ -1,6 +1,6 @@
-"""AIPOS-F219 — 返工重交回须晚于「最新返工轮登记」而非仅晚于裁决(10-23 chris HBLX-31 实撞, F218 引入)。
+"""AIPOS-F219 — 返工重交回须晚于「最新返工轮登记」而非仅晚于裁决(10-23 实撞, F218 引入)。
 
-依据: HBLX-31(docs, 治理根产出)rework_rounds 两轮都针对同一裁决(第 1 轮 03:48:40Z, 第 2 轮 08:57:00Z); 交回报告改于 05:31:24Z(第 1 轮
+依据: 一张卡(docs, 治理根产出)rework_rounds 两轮都针对同一裁决(第 1 轮 03:48:40Z, 第 2 轮 08:57:00Z); 交回报告改于 05:31:24Z(第 1 轮
 期间, 门未重交回)。F218 的 non_branch_re_return 只以裁决时刻为界 → `lybra next` 把第 1 轮期间重写的旧报告误判为「已按第 2 轮返工重写交回」
 (verdict_stale), 顾问此刻重跑 loop 会把旧报告当第 2 轮送审。
 
@@ -10,7 +10,7 @@
 件② 复审说理按交付主体措辞(F218R F-1): audit_derivation 派 R(n+1) 时固定候选 / 治理根产出读 nodes.N4.non_branch_rework.by_subject
     reaudit_ref / reaudit_note, 卡分支措辞不变。
 
-靶场 = F90 进程内门 + loop 全链靶场(临时治理根 + 临时产品仓 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 卡面自造人肉期 HBLX-31
+靶场 = F90 进程内门 + loop 全链靶场(临时治理根 + 临时产品仓 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 卡面自造人肉期 HCQT-31
 形态。同一测试进程内无法真等数小时, 故第 2 轮登记时刻以门同一写入口(queue_mutation.build_rework_round 的 iso_z)取「裁决 +120s」,
 两轮期间的报告改写 / 分支提交时刻分别取「裁决 +60s」与「裁决 +180s」。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
@@ -85,10 +85,10 @@ def _audit_card(gov: Path, audit_id: str) -> tuple[list[str], str]:
 
 
 # ===========================================================================
-# ① 治理根产出卡(HBLX-31 形态): 同一裁决两轮返工, 报告在两轮之间重写 → 等第 2 轮; 第 2 轮后重写 → verdict_stale → R2(④ 治理根产出说理)
+# ① 治理根产出卡(HCQT-31 形态): 同一裁决两轮返工, 报告在两轮之间重写 → 等第 2 轮; 第 2 轮后重写 → verdict_stale → R2(④ 治理根产出说理)
 # ===========================================================================
 
-def test_item1_hblx31_shape_round2_waits_then_rewrite_dispatches_r2(rig, monkeypatch):  # noqa: F811
+def test_item1_hcqt31_shape_round2_waits_then_rewrite_dispatches_r2(rig, monkeypatch):  # noqa: F811
     from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
 
     monkeypatch.setattr(f90, "_finalize_double", f218._real_finalize)

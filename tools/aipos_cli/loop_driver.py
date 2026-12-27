@@ -376,7 +376,7 @@ def find_envelope(
     AIPOS-F103 件④: 挑选唯一实现 = autonomy_policy.select_envelope(判据只有 match_claim_envelope 严格 AND: 有效/时间窗/
     agent_or_role 覆盖驱动方实例或 advisor 角色/task_selector 覆盖本卡/额度未尽), 本函数只组驱动方身份与判定对象。
     返回 (policy | None, 每个候选的未匹配原因)。
-    AIPOS-F78B 件③: 驱动方身份集合 = {实例, 工位角色名(如 chris 的 hbj-advisor), 角色类 advisor}——信封 agent_or_role 写其一即覆盖
+    AIPOS-F78B 件③: 驱动方身份集合 = {实例, 工位角色名(如自定义角色 ops-advisor), 角色类 advisor}——信封 agent_or_role 写其一即覆盖
     (门侧 _match_driver_envelope 同口径; AIPOS-F134 件①: 集合只由 autonomy_policy.driver_envelope_identities 构造, 门与 loop 同一函数)。AIPOS-F90 件①: 判定对象(审计卡 = 被审卡)经 envelope_subject, 与门同一规则。
     """
     from tools.aipos_cli.autonomy_policy import driver_envelope_identities, select_envelope
@@ -2114,7 +2114,7 @@ def _run_enveloped(task_id: str, governance_root: Path, result: LoopResult, *, t
                    watch: Callable[..., int], no_launch: bool, recorder: LoopRunRecorder, guard: Any,
                    wait_reexec: "WaitReexec | None" = None, wait_source: str = "", wait_mode: str | None = None,
                    wait_floor: dict[str, Any] | None = None) -> LoopResult:
-    # 件③ 信封(启动前校验; 无信封 exit 5 带申领出口, 禁裸跑); 身份集合含工位角色名(chris: hbj-advisor)
+    # 件③ 信封(启动前校验; 无信封 exit 5 带申领出口, 禁裸跑); 身份集合含工位角色名(可为自定义角色)
     # AIPOS-F134 件①: 驱动方角色名按本次驱动方实例取(其凭据条目的 role), 故在 driver_scope 内解析(否则取的是工位声明/首个驱动方)
     with driver_scope(actor=driver_actor, policy_id=policy_id):
         driver_role = _driver_role_name(governance_root, connection_json)

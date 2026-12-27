@@ -1,6 +1,6 @@
 """AIPOS-F202 — 审计连续 BLOCK 的正式恢复入口(Owner 收件箱「重新派审」)。
 
-实撞(10-21 chris 理想 HBLX-21B): 审计 HBLX-21BR / HBLX-21BR2 连续 BLOCK(模拟器未绑定 SIM_NOT_BOUND、Mac 审计运行证据当时核不了)
+实撞(10-21): 同一被审卡两轮审计连续 BLOCK(模拟器未绑定 SIM_NOT_BOUND、Mac 审计运行证据当时核不了)
 → owner_needed(audit_blocked_repeated); Owner 经收件箱定「等产品修复」(wait_product), F200 上线后顾问续跑 loop 仍 1 秒即
 audit_blocked_repeated exit 4——连续 BLOCK 计数无视 Owner 裁决, 收件箱无「重新派审」, 产品无正式恢复入口。
 
@@ -42,7 +42,7 @@ from tools.aipos_cli.deploy_runtime import DeployGuard, RunningCode  # noqa: E40
 from tools.aipos_cli.loop_driver import exit_code_for, load_loop_contract, run_loop  # noqa: E402
 
 TASK, AUDIT = f90.TASK, f90.AUDIT
-COMMIT_OLD = "309e7f1fef631bacf427e3401b06851db91b35ef"   # 「等修复」时的运行代码(照 HBLX-21B 形自造)
+COMMIT_OLD = "309e7f1fef631bacf427e3401b06851db91b35ef"   # 「等修复」时的运行代码(照 HCQT-21B 形自造)
 COMMIT_NEW = "30f70e7a38f391e63e45c4beb3195ff55f744d39"   # 修复上线后的运行代码
 
 
@@ -327,7 +327,7 @@ def test_boundary_unreadable_and_declarations(rig, monkeypatch):
 
 
 def test_pinned_option_survives_advisor_options(rig, monkeypatch):
-    """顾问 loop note 写了自定义选项(HBLX-21B 形: product_fix)时 reaudit 仍列在其后; 选 reaudit 走同一出口。"""
+    """顾问 loop note 写了自定义选项(HCQT-21B 形: product_fix)时 reaudit 仍列在其后; 选 reaudit 走同一出口。"""
     _no_auto_reaudit(monkeypatch)
     _two_blocks(rig)
     rc, out, err = _cli(["loop", "note", "--task-id", TASK, "--ask", "请 Lybra 提供恢复入口", "--options", "product_fix=Lybra修复恢复入口后续跑独立审计",

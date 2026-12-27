@@ -1,6 +1,6 @@
-"""AIPOS-F162(gap #146 + chris OTA HBJOTA-57R/58R 实撞) — 审计独立运行证据硬门 + 已结案补充审计入口 + 审计章程「独立核验=审计树重跑」。
+"""AIPOS-F162(gap #146 + 实撞) — 审计独立运行证据硬门 + 已结案补充审计入口 + 审计章程「独立核验=审计树重跑」。
 
-依据: chris HBJOTA-58R 审计只在审计树跑 preflight、完整诊断链仅核执行体原件 hash/退出码即判 PASS_WITH_NOTES 并合入;
+依据: 一次审计只在审计树跑 preflight、完整诊断链仅核执行体原件 hash/退出码即判 PASS_WITH_NOTES 并合入;
 OTA 顾问欲追加重审, `audit dispatch` 以「已有通过裁决」拒, 争议无产品出口。
 
 各件并入点(唯一实现, 禁第二份):
@@ -10,9 +10,9 @@ OTA 顾问欲追加重审, `audit dispatch` 以「已有通过裁决」拒, 争�
   件② 派审 = 同一 audit dispatch(board_adapter._build_audit_dispatch_preview supplementary 分支); 拉起 = 原卡 loop 推导核
       await_artifact(补审卡); 裁决 = 同一 artifact ingest → audit-verdict; FAIL = 同一 derive_repair_card_on_fail;
       链路 = audit_derivation.supplementary_audit_chain(next/brief/loop status/needs-owner 同读)。
-  件③ 审计章程母本 agents/roles/auditor/AGENTS.md(lybra / chris 两种项目上下文同源渲染)。
+  件③ 审计章程母本 agents/roles/auditor/AGENTS.md(lybra / cedar 两种项目上下文同源渲染)。
 
-靶场: F90 进程内真门 + 临时治理根 / 临时产品仓; 人肉期样本(chris 形 HBJOTA-58R 报告: 只跑 preflight + 核执行体原件 hash)自造,
+靶场: F90 进程内真门 + 临时治理根 / 临时产品仓; 人肉期样本(cedar 形 HCDOTA-58R 报告: 只跑 preflight + 核执行体原件 hash)自造,
 不读真实治理根、不连真实门、不碰真实工位。
 """
 from __future__ import annotations
@@ -88,8 +88,8 @@ def _report(rig, audit_id: str, verdict: str, *, evidence: list | None = None, b
     return report
 
 
-def _chris_style_58r(rig, audit_id: str) -> str:
-    """人肉期样本(chris HBJOTA-58R 同形): 审计树只跑 preflight; 完整诊断链只核执行体原件 hash/退出码。"""
+def _cedar_style_58r(rig, audit_id: str) -> str:
+    """人肉期样本(HCDOTA-58R 同形): 审计树只跑 preflight; 完整诊断链只核执行体原件 hash/退出码。"""
     vals = _rendered(rig, audit_id)
     _code, exec_wt = nr.card_worktree_location(rig.gov, TASK)
     return ("\n## 逐项验收\n\n### A1 入口 — PASS\n\n```\npwd: " + vals["worktree"] + "\n命令: python3 tools/run.py --worktree " + vals["worktree"]
@@ -131,13 +131,13 @@ def _loop(rig, task_id: str, watch, **kw):
 # ===========================================================================
 
 def test_item1_declared_card_rejections_original_and_loop_relaunch_cap(rig):
-    """声明 runtime_evidence 的卡: 缺证据节(chris 58R 形) / 工作树为执行体树 / 命令缺一条 依次被裁决入口拒收(原文);
+    """声明 runtime_evidence 的卡: 缺证据节(cedar 58R 形) / 工作树为执行体树 / 命令缺一条 依次被裁决入口拒收(原文);
     loop 让审计体补做(不升 Owner)直到声明上限, 超限 = runtime_evidence_exhausted(loop status 判 owner_needed)。"""
     f90._card(rig.gov, TASK, "pending", audit_runtime_evidence=EVIDENCE)
     init_governance_repo(rig.gov)
     _code, exec_wt = nr.card_worktree_location(rig.gov, TASK)
     script = {AUDIT: [
-        lambda r: _report(r, AUDIT, "PASS_WITH_NOTES", body_extra=_chris_style_58r(r, AUDIT)),
+        lambda r: _report(r, AUDIT, "PASS_WITH_NOTES", body_extra=_cedar_style_58r(r, AUDIT)),
         lambda r: _report(r, AUDIT, "PASS", evidence=[_entry(r, AUDIT, CMD_TESTS, worktree=str(exec_wt), excerpt=True),
                                                      _entry(r, AUDIT, CMD_DIAG, worktree=str(exec_wt), excerpt=True)]),
         lambda r: _report(r, AUDIT, "PASS", evidence=[_entry(r, AUDIT, CMD_TESTS)]),
@@ -145,7 +145,7 @@ def test_item1_declared_card_rejections_original_and_loop_relaunch_cap(rig):
     seen: list[str] = []
     checks: dict[str, list] = {}
     res, text = _loop(rig, TASK, _watch(rig, script, seen, checks))
-    labels = ["缺证据节(chris 58R 形: 只跑 preflight + 核执行体原件)", "工作树为执行体树", "命令缺一条"]
+    labels = ["缺证据节(cedar 58R 形: 只跑 preflight + 核执行体原件)", "工作树为执行体树", "命令缺一条"]
     for label, check in zip(labels, checks[AUDIT]):
         _show(f"[件①·拒收原文·{label}] category={check['category']}\n  " + "\n  ".join(check["reasons"]))
     _show(f"[件①·loop 对拒收的处理] seen={seen}\n{text}")
@@ -404,12 +404,12 @@ def test_item2_supplementary_refused_for_unconcluded_card_and_non_advisor(rig):
 
 
 # ===========================================================================
-# 件③ 审计章程母本(lybra / chris 两种项目上下文同源渲染)
+# 件③ 审计章程母本(lybra / cedar 两种项目上下文同源渲染)
 # ===========================================================================
 
-@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("chris", "chris-huibojin")])
+@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("cedar", "cedar-hillside")])
 def test_item3_auditor_charter_renders_independent_rerun_clause(tmp_path, monkeypatch, shape, project):
-    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_CHRIS, _identity, _make_gov
+    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_CEDAR, _identity, _make_gov
     from tools.aipos_cli.charter_render import charter_render_context, render_charter
 
     gov = _make_gov(tmp_path, monkeypatch, shape=shape)
@@ -418,8 +418,8 @@ def test_item3_auditor_charter_renders_independent_rerun_clause(tmp_path, monkey
     master = (REPO_ROOT / "agents" / "roles" / "auditor" / "AGENTS.md").read_text(encoding="utf-8")
     ctx = charter_render_context(gov, identity=_identity(harness, "auditor", f"audit.{project}.hostx", project), product_commit="fixture")
     text = render_charter(master, ctx)
-    if shape == "chris":
-        assert FOREIGN_TO_CHRIS.findall(text) == []
+    if shape == "cedar":
+        assert FOREIGN_TO_CEDAR.findall(text) == []
     [clause] = [ln for ln in text.splitlines() if ln.startswith("- 自己取证")]
     _show(f"[件③·章程渲染·{project}]\n{clause}")
     assert "{{" not in text

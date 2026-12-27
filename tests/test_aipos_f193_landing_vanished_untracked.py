@@ -1,4 +1,4 @@
-"""AIPOS-F193 — 落账路径清单容忍「从未入库且已不存在」的旧路径(chris 理想 HBLX-20 撤换落账失败实撞)。
+"""AIPOS-F193 — 落账路径清单容忍「从未入库且已不存在」的旧路径(撤换落账失败实撞)。
 
 形态(人肉期接入项目): 卡文件发布 / 认领后直到 N6 结案才入库 → 原卡 claimed/<id>.md 从未被 git 跟踪; 队列写命令把它挪走后,
 落账清单仍列「迁移前路径」, 旧实现对它执行 git add → `fatal: pathspec ... did not match any files`, 整次落账失败。
@@ -103,7 +103,7 @@ def test_item1_staged_deletion_not_re_added(rig: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 件③ 队列写族: 未入库卡(chris 形)迁移落账
+# 件③ 队列写族: 未入库卡(cedar 形)迁移落账
 # ---------------------------------------------------------------------------
 
 def test_item3_supersede_carry_branch_on_never_committed_card(rig: dict) -> None:
@@ -174,7 +174,7 @@ def test_item2_remedy_command_rerun_succeeds(rig: dict) -> None:
     repo, gov = rig["repo"], rig["gov"]
     src = _card(gov, "PROJ-23", "claimed")  # 从未入库
     dst = gov / "5_tasks" / "queue" / "withdrawn" / "proj-23.md"
-    src.rename(dst)  # 写命令已生效、落账未完成的现场(chris HBLX-20 形)
+    src.rename(dst)  # 写命令已生效、落账未完成的现场(HCQT-20 形)
     paths = ["5_tasks/queue/claimed/proj-23.md", "5_tasks/queue/withdrawn/proj-23.md"]
     remedy = gc.governance_commit_paths_command(paths, DRIVER, gov)
     argv = shlex.split(remedy)

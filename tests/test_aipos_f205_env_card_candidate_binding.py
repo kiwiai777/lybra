@@ -1,4 +1,4 @@
-"""AIPOS-F205 — 环境卡(config 等非 validation 卡)绑定固定候选与专用验证根(chris 岚图 LANTU-ENV3 实撞)。
+"""AIPOS-F205 — 环境卡(config 等非 validation 卡)绑定固定候选与专用验证根(实撞)。
 
 实撞: config 卡 lane.repo=governance_root(只写治理根, outputs + 顾问复核), 要在本卡专用验证根准备固定候选 fa5097c1 的构建依赖;
 验证根 run-start 候选按本卡 lane.repo 解析 = 治理根自身 → VR_CANDIDATE_INVALID。
@@ -9,7 +9,7 @@
 件④ 交付契约不变: 只写治理根卡仍 outputs 契约 + 顾问复核(不变成固定候选主体卡)。
 
 靶场 = AIPOS-F196/F197 同一靶场(tmp 治理根 + tmp 产品仓 + 第二产品仓 web6 + tmp HOME; 本机模拟目标主机 sim-mac)。
-禁真门 / 真治理根 / 真工位 / 真 chris / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
+禁真门 / 真治理根 / 真工位 / 真项目 / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ WEB6 = "web6"
 
 @pytest.fixture
 def erig(vrig, tmp_path):  # noqa: F811
-    """F196 靶场 + 多仓声明(产品仓 + web6)+ web6 上的来源卡候选(chris 岚图形: 来源卡 lane.repo 是具名仓, 环境卡只写治理根)。"""
+    """F196 靶场 + 多仓声明(产品仓 + web6)+ web6 上的来源卡候选(cedar 青石形: 来源卡 lane.repo 是具名仓, 环境卡只写治理根)。"""
     web6 = f78._init_product_repo(tmp_path / "repos" / WEB6)
     _write(web6 / "pom.xml", "<project><artifactId>admin</artifactId></project>\n")
     f78._git(web6, "add", "pom.xml")
@@ -146,7 +146,7 @@ def test_item1_item2_env_card_run_start_by_source_repo_delivery_and_kickoff(erig
     assert "跨机临时验证根" not in kick0 and "产物落点: 只写治理根" in kick0
 
     decl = _declare(erig)
-    # 复现 LANTU-ENV3: 未绑定的治理根卡, run-start 候选按本卡 lane.repo = 治理根自身 → 拒
+    # 复现 LAPIS-ENV3: 未绑定的治理根卡, run-start 候选按本卡 lane.repo = 治理根自身 → 拒
     rc, out, err = _vr(gov, "run-start", "--id", decl, "--candidate", erig.web6_candidate, "--actor", DRIVER)
     _show(f"---- 件② 未声明绑定(行为不变)run-start 预演 exit {rc} ----\n{out}{err}")
     assert rc == 1 and "VR_CANDIDATE_INVALID" in err and f"产品仓 {gov}" in err

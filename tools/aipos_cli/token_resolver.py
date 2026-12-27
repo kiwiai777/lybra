@@ -2,7 +2,7 @@
 
 Root cause (AIPOS-F59 anchor): Token selection was "take first match by role" (ignoring
 `projects` domain), and enroll was append-only. This meant stale tokens with wrong project
-domains always got selected first, making chris's 5 re-enrollments ineffective.
+domains always got selected first, making repeated re-enrollments ineffective.
 
 This module provides:
 0. AIPOS-F82: tokens[] 条目声明读 config.schema#identity_resolution.keys.token.entry; `is_token_entry_retired()`
@@ -263,7 +263,7 @@ def get_token_for_role_and_project(
     Args:
         connection_json: Path to .lybra/connection.json
         role: Role name (e.g., "owner", "executor", "planner"); may be None when agent_instance given
-        project: Project domain (e.g., "lybra", "chris-huibojin"). If None, project
+        project: Project domain (e.g., "lybra", "cedar-hillside"). If None, project
                  domain filtering is skipped (back-compat for non-project-aware callers).
         agent_instance: AIPOS-F81 — agent instance id, matched before role (most specific)
         allow_retired: If True, include retired tokens in search (default False)
@@ -377,8 +377,8 @@ def detect_wrong_domain_tokens(
 ) -> list[dict[str, Any]]:
     """AIPOS-F59: Detect tokens with wrong project domain (reconcile).
 
-    This helps identify cases like chris's situation: a planner token with projects:["lybra"]
-    in a chris-huibojin workspace, which should be projects:["chris-huibojin"].
+    This helps identify cases like: a planner token with projects:["lybra"]
+    in a cedar-hillside workspace, which should be projects:["cedar-hillside"].
 
     Args:
         connection_json: Path to .lybra/connection.json
@@ -393,10 +393,10 @@ def detect_wrong_domain_tokens(
             {
                 "role": "planner",
                 "agent_instance": "advisor.lybra.<host>",
-                "projects": ["lybra"],  # Wrong! Should be ["chris-huibojin"]
+                "projects": ["lybra"],  # Wrong! Should be ["cedar-hillside"]
                 "fingerprint": "sha256:3e44d7f190ce",
                 "retired": false,
-                "mismatch_reason": "Token projects ['lybra'] do not include expected 'chris-huibojin'"
+                "mismatch_reason": "Token projects ['lybra'] do not include expected 'cedar-hillside'"
             }
         ]
     """

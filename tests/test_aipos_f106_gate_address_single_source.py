@@ -494,12 +494,12 @@ def test_item4_driver_identity_read_via_connection_resolver(tmp_path, monkeypatc
     """next_resolver 驱动方身份: 治理根 .lybra/role 经 ConnectionResolver 读; env 不冒充工位声明。"""
     from tools.aipos_cli import next_resolver
 
-    gov = _workstation(tmp_path / "gov", {"role": "hbj-advisor", "instance": "adv.f106probe.h"})
+    gov = _workstation(tmp_path / "gov", {"role": "hcd-advisor", "instance": "adv.f106probe.h"})
     monkeypatch.setenv("LYBRA_ACTOR", "env-actor")
     monkeypatch.setenv("LYBRA_ROLE", "env-role")
     monkeypatch.setattr(next_resolver, "_scoped_driver", lambda: {})
     assert next_resolver._driver_actor(gov) == "adv.f106probe.h"
-    assert next_resolver._driver_role_name(gov) == "hbj-advisor"
+    assert next_resolver._driver_role_name(gov) == "hcd-advisor"
     empty = tmp_path / "empty"
     empty.mkdir()
     assert next_resolver._driver_actor(empty, connection_json=None) == ""

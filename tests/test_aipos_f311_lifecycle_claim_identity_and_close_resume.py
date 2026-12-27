@@ -1,6 +1,6 @@
 """AIPOS-F311 — 全生命周期认领身份补正统一收口 + next 本地 finalize 提示文案对齐。
 
-实撞(SKI-001): F308/F310 后, 认领身份经补正(卡面 claimed_by=executor 裸角色名 → exec.<proj>.<host>)的卡走 kickoff → return → audit →
+实撞: F308/F310 后, 认领身份经补正(卡面 claimed_by=executor 裸角色名 → exec.<proj>.<host>)的卡走 kickoff → return → audit →
 本地 finalize 全部通过, 但 `lybra queue close` 被「Task is claimed by another actor」拒。定因: queue_mutation 源卡校验(:1124)与预览校验(:1331)
 调 validate_single_task 未传 claim_identity, 校验器回落卡面 claimed_by(历史错名)。
 

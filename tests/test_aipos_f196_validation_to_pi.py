@@ -389,8 +389,8 @@ def test_item1_config_card_advisor_review_and_code_card_subagent(vrig, monkeypat
 # 件②: 手写工位章程(「禁止 Lybra 分发器覆盖」)sync 拒覆盖; --adopt-hand-charter --owner-ref 正式解除(备份保留)
 # ===========================================================================
 
-HAND = ("# 角色：hbj-coder — 慧泊金项目执行工位（文件制冷启动）\n\n"
-        "<!-- 手工维护：本章程属 chris-huibojin 项目，禁止 Lybra 分发器按角色类别覆盖（2026-09-08 工位维护侧修复） -->\n\n手写章程正文。\n")
+HAND = ("# 角色：hcd-coder — 向阳坡项目执行工位（文件制冷启动）\n\n"
+        "<!-- 手工维护：本章程属 cedar-hillside 项目，禁止 Lybra 分发器按角色类别覆盖（2026-09-08 工位维护侧修复） -->\n\n手写章程正文。\n")
 
 
 def test_item2_hand_maintained_charter_refused_then_adopted_with_backup(vrig, monkeypatch, tmp_path):
@@ -438,32 +438,32 @@ def test_item2_hand_maintained_charter_refused_then_adopted_with_backup(vrig, mo
 
 
 # ===========================================================================
-# 件②⑤: chris 形接入预演(临时 chris 形治理根; 禁写真实 chris)— set-execution 预演 + pi 工位接入步骤
+# 件②⑤: cedar 形接入预演(临时 cedar 形治理根; 禁写真实项目)— set-execution 预演 + pi 工位接入步骤
 # ===========================================================================
 
-def test_item2_chris_shape_set_execution_dry_run(tmp_path, monkeypatch):
+def test_item2_cedar_shape_set_execution_dry_run(tmp_path, monkeypatch):
     from tools.aipos_cli.enrollment import _append_enrollment_trail, subagent_land_detail
 
-    project = "chris-demo"
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="chris", project=project)
+    project = "cedar-demo"
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project=project)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    coder, auditor, sub = f"hbj-coder.{project}.devbox", f"hbj-auditor.{project}.devbox", f"exec.{project}.advmac"
+    coder, auditor, sub = f"hcd-coder.{project}.devbox", f"hcd-auditor.{project}.devbox", f"exec.{project}.advmac"
     _append_enrollment_trail(gov, action="land", code_id="e1", role="executor", instance=sub, by="(agent-enroll)",
                              reason=subagent_land_detail(host="advmac", harness="codex", mode="subagent", files=["connection.json"]))
     _append_enrollment_trail(gov, action="land", code_id="e2", role="auditor", instance=auditor, by="(agent-enroll)",
-                             reason=f"host={socket.gethostname()} workstation={home / 'kiwiai-pi' / 'hbj-auditor'} files=['connection.json']")
+                             reason=f"host={socket.gethostname()} workstation={home / 'kiwiai-pi' / 'hcd-auditor'} files=['connection.json']")
     base = ["project", "set-execution", "--workspace-root", gov, "--subagent-executor", sub, "--auditor", auditor,
             "--pi-executor", coder, "--pi-allowed-task-mode", "validation", "--pi-allowed-task-mode", "config",
             "--pi-allowed-task-mode", "docs", "--dry-run"]
     before = (gov / "project.json").read_text(encoding="utf-8")
     rc, out, err = _cli(*base)
-    _show(f"---- 件⑤ chris 形 set-execution 预演(hbj-coder 未按产品接入)exit {rc} ----\n{out}{err}")
+    _show(f"---- 件⑤ cedar 形 set-execution 预演(hcd-coder 未按产品接入)exit {rc} ----\n{out}{err}")
     assert rc == 1 and "EXECUTION_INSTANCE_NOT_ENROLLED" in (out + err) and coder in (out + err)
     _append_enrollment_trail(gov, action="land", code_id="e3", role="executor", instance=coder, by="(agent-enroll)",
-                             reason=f"host={socket.gethostname()} workstation={home / 'kiwiai-pi' / 'hbj-coder'} files=['connection.json']")
+                             reason=f"host={socket.gethostname()} workstation={home / 'kiwiai-pi' / 'hcd-coder'} files=['connection.json']")
     rc, out, err = _cli(*base)
-    _show(f"---- 件⑤ chris 形 set-execution 预演(接入后)exit {rc} ----\n{out}{err}")
+    _show(f"---- 件⑤ cedar 形 set-execution 预演(接入后)exit {rc} ----\n{out}{err}")
     assert rc == 0 and '"validation"' in out and coder in out
     assert (gov / "project.json").read_text(encoding="utf-8") == before, "预演零写入"

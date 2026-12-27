@@ -1,6 +1,6 @@
-"""AIPOS-F230 — 门只守底线、不规定路线(10-23/24 chris 连续卡在「非正常状态只给一条路」: F211 验证卡 FAIL 只能换候选、F197 快车道
-复核不通过只能结案、返工上限只能找 Owner、多主机只取最后一台; LANTU-DEMO1 config 卡交付 1400 行程序; HBLX-42VC2 只补 host;
-HBLX-31 送审前报告非终版; HBLX-24BV/35V/39V supersede 后审计卡被晾; HBLX-45V 只补材料的返工轮审计仍须完整重跑)。
+"""AIPOS-F230 — 门只守底线、不规定路线(10-23/24 连续卡在「非正常状态只给一条路」: F211 验证卡 FAIL 只能换候选、F197 快车道
+复核不通过只能结案、返工上限只能找 Owner、多主机只取最后一台; LAPIS-DEMO1 config 卡交付 1400 行程序; HCQT-42VC2 只补 host;
+HCQT-31 送审前报告非终版; HCQT-24BV/35V/39V supersede 后审计卡被晾; HCQT-45V 只补材料的返工轮审计仍须完整重跑)。
 
 件① 出口全集: 声明 transitions nodes.N4.legal_exits(底线不变式 + 「非通过状态 × 交付主体」表, 每格 ≥2 出口或写明为何唯一 / 不适用);
     next(legal_exits 键 + 文本 Exits 段)与 loop status(next_action.legal_exits)同读 next_resolver.legal_exits 唯一渲染, 推荐按证据改判。
@@ -48,8 +48,8 @@ from tools.aipos_cli.loop_driver import run_loop  # noqa: E402
 from tools.schema_loader import SchemaLoadError  # noqa: E402
 
 CODE = "PROBE-F230-K"        # 卡分支主体(code 卡)
-GOVC = f221.CARD             # 治理根产出快车道卡(LANTU-DEMO1 形态 config)
-DOCS = f218.GOV              # 治理根产出 + 独立审计 docs 卡(HBLX-31 形态)
+GOVC = f221.CARD             # 治理根产出快车道卡(LAPIS-DEMO1 形态 config)
+DOCS = f218.GOV              # 治理根产出 + 独立审计 docs 卡(HCQT-31 形态)
 
 
 def _exit_lines(exits: dict) -> str:
@@ -231,7 +231,7 @@ def test_item1_fast_lane_review_fail_and_matrix_every_cell(rig):  # noqa: F811
 
 
 # ===========================================================================
-# 件② config / docs 卡交付可执行程序 = 交回入口拒(LANTU-DEMO1 形态)+ 发卡预警
+# 件② config / docs 卡交付可执行程序 = 交回入口拒(LAPIS-DEMO1 形态)+ 发卡预警
 # ===========================================================================
 
 def test_item2_config_card_delivering_program_refused_at_return(rig, tmp_path, monkeypatch):  # noqa: F811
@@ -254,13 +254,13 @@ def test_item2_config_card_delivering_program_refused_at_return(rig, tmp_path, m
     _write(launcher, "#!/usr/bin/env python3\n" + "".join(f"print('step {i}')\n" for i in range(1400)))
     launcher.chmod(0o755)
     got = validate_task_artifact(GOVC, rig.gov)
-    _show(f"---- 件② LANTU-DEMO1 形态交回入口原文 ok={got['ok']} category={got['category']} ----\n" + "\n".join(got.get("reasons") or []))
+    _show(f"---- 件② LAPIS-DEMO1 形态交回入口原文 ok={got['ok']} category={got['category']} ----\n" + "\n".join(got.get("reasons") or []))
     assert not got["ok"] and got["category"] == "INGEST_PROGRAM_IN_NON_CODE_CARD"
     assert "1401 行, 可执行位" in got["reasons"][0] and "改走代码卡" in got["reasons"][0] and "task_mode=code" in got["reasons"][0]
     rc, out, err = _cli(["artifact", "ingest", "--task-id", GOVC, "--kind", "return", "--workspace-root", str(rig.gov), "--dry-run"])
     _show(f"---- 件② lybra artifact ingest --kind return --dry-run exit {rc} ----\n{out}{err}")
     assert rc != 0 and "INGEST_PROGRAM_IN_NON_CODE_CARD" in out + err
-    # 验证根 run 目录里的程序同判(真实 LANTU-DEMO1 落点: <base>/<卡>/run-1/demo-launcher.py)
+    # 验证根 run 目录里的程序同判(实撞落点: <base>/<卡>/run-1/demo-launcher.py)
     launcher.unlink()
     run_dir = tmp_path / "vr" / GOVC / "run-1"
     _write(run_dir / "demo-launcher.py", "".join(f"x{i} = {i}\n" for i in range(1200)))
@@ -312,7 +312,7 @@ def test_item3_host_only_amend_keeps_auto_extension(rig):  # noqa: F811
     amend = {"audit_runtime_evidence": {"required": True, "commands": ["aapt dump badging {run_dir}/evidence/app.apk"], "host": "kiwiai-dev"}}
     rc, out, err = _cli(["--workspace-root", str(rig.gov), "queue", "amend", "--task-id", host_card, "--restricted", "--actor", DRIVER,
                          "--amendments", json.dumps(amend), "--amendment-reason", "按 AIPOS-F223 仅声明运行证据执行主机"])
-    _show(f"---- 件③ HBLX-42VC2 形态: queue amend --restricted 只补 audit_runtime_evidence.host exit {rc} ----\n{out[-600:]}{err}")
+    _show(f"---- 件③ HCQT-42VC2 形态: queue amend --restricted 只补 audit_runtime_evidence.host exit {rc} ----\n{out[-600:]}{err}")
     assert rc == 0, out + err
     assert f218._card_fm(rig.gov, host_card)["audit_runtime_evidence"]["host"] == "kiwiai-dev"
     now = datetime.now(timezone.utc)
@@ -337,7 +337,7 @@ def test_item3_host_only_amend_keeps_auto_extension(rig):  # noqa: F811
 
 
 # ===========================================================================
-# 件④ 同轮补正(HBLX-31 形态: 治理根 docs 卡, 独立审计; 交回后审计卡未认领时顾问发现报告非终版)
+# 件④ 同轮补正(HCQT-31 形态: 治理根 docs 卡, 独立审计; 交回后审计卡未认领时顾问发现报告非终版)
 # ===========================================================================
 
 def _docs_setup(rig, monkeypatch):
@@ -380,7 +380,7 @@ def test_item4_same_round_before_audit_starts(rig, monkeypatch):  # noqa: F811
 
     seen: list[str] = []
     res, text = _docs_loop(rig, seen, lambda r: f218._gov_return(r, "草稿版(非终版)"), {}, max_steps=3)
-    _show(f"---- 件④ HBLX-31 形态首跑(交回 → 门派审 R)exit {res.exit_code} reason {res.reason} ----\n" + _quiet(text))
+    _show(f"---- 件④ HCQT-31 形态首跑(交回 → 门派审 R)exit {res.exit_code} reason {res.reason} ----\n" + _quiet(text))
     recs = nr._read_task_records(rig.gov, DOCS)
     first_return = str(recs["latest_return"]["return_id"])
     _p, r_state = nr._find_task_in_queue(rig.gov, f"{DOCS}R")
@@ -439,7 +439,7 @@ def test_item4_same_round_refused_once_audit_started(rig, monkeypatch):  # noqa:
 
 
 def test_item4_same_round_fast_lane_back_to_review(rig):  # noqa: F811
-    """快车道卡(LANTU-DEMO1 形态, 无独立审计): 复核前发现报告非终版 = 同轮补正, 不占返工轮; 补正重交回后回到顾问复核。"""
+    """快车道卡(LAPIS-DEMO1 形态, 无独立审计): 复核前发现报告非终版 = 同轮补正, 不占返工轮; 补正重交回后回到顾问复核。"""
     from tools.aipos_cli.autonomy_policy import build_autonomy_policy_markdown
 
     _write(rig.gov / "5_tasks" / "policies" / f"{f221.POLICY}.md", build_autonomy_policy_markdown(

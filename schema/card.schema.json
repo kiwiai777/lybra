@@ -1246,7 +1246,7 @@
       "audit_pass": {"record_kind": "audit_verdicts", "requires_pass_verdict": true, "description": "被依赖卡有门生 PASS 裁决记录(PASS 值域 = task_complexity.AUDIT_PASS_VALUES)"}
     },
     "conclusion": {
-      "description": "AIPOS-F207 件①(gap #215, chris 岚图 LANTU-ENV3 实撞): 顾问复核结案(lybra mark-concluded)与门生 closure 在依赖判定上等价——唯一判定 task_complexity.closure_state(AIPOS-F209: 「是否结案 / 结案种类 / 结论」唯一判定——依赖判据 unmet_dependencies、loop 结案出口与收尾补落账 governance_commit.reland_after_write、state lint、开工核验 next_resolver.kickoff_refusal、补充审计派审、路线图核对 roadmap_drift 同读, 各读者禁另判; 棘轮 tests/test_aipos_f209_closure_single_source.py)。被依赖卡在 queue_state 且卡面 marker_field = marker_value(mark-concluded 写入)= 顾问复核结案; 结论 = 卡面 outcome_field(mark-concluded --outcome 写入, 值域 outcomes); 缺(F207 前存量)= conclusion_note 匹配 legacy_block_pattern 判 block, 否则 default_outcome。outcomes.<值>.satisfies = 是否满足 accepts_conclusion 的条件; 不满足 = 拒因 block_refusal(提示改依赖为承接卡或移除: queue amend)。",
+      "description": "AIPOS-F207 件①(gap #215, 实撞): 顾问复核结案(lybra mark-concluded)与门生 closure 在依赖判定上等价——唯一判定 task_complexity.closure_state(AIPOS-F209: 「是否结案 / 结案种类 / 结论」唯一判定——依赖判据 unmet_dependencies、loop 结案出口与收尾补落账 governance_commit.reland_after_write、state lint、开工核验 next_resolver.kickoff_refusal、补充审计派审、路线图核对 roadmap_drift 同读, 各读者禁另判; 棘轮 tests/test_aipos_f209_closure_single_source.py)。被依赖卡在 queue_state 且卡面 marker_field = marker_value(mark-concluded 写入)= 顾问复核结案; 结论 = 卡面 outcome_field(mark-concluded --outcome 写入, 值域 outcomes); 缺(F207 前存量)= conclusion_note 匹配 legacy_block_pattern 判 block, 否则 default_outcome。outcomes.<值>.satisfies = 是否满足 accepts_conclusion 的条件; 不满足 = 拒因 block_refusal(提示改依赖为承接卡或移除: queue amend)。",
       "queue_state": "completed",
       "marker_field": "auto_closed_by",
       "marker_value": "AIPOS-354_mark_concluded",
@@ -1265,7 +1265,7 @@
     }
   },
   "restricted_amend": {
-    "description": "AIPOS-F78 前置零⑤(复用 F75 restricted amend): advisor 对 claimed 卡可受限修改的字段清单, 唯一声明。queue_rework 用其子集 {rework_rounds}; `lybra queue amend --restricted` 读全集。AIPOS-F179 件②: 追加 resources(在办卡补独占资源声明, 不改工作内容; 形校验同出卡 loop_run_record.card_resources)。AIPOS-F205 件③: 追加 validation_source_task / validation_candidate——候选绑定属执行前置(验证根 run-start 候选核对与源码送达的依据), 不改验收与交付契约; 已认领的环境卡(config 等, 如 chris 岚图 LANTU-ENV3)补绑定的正式出口; 值校验与起草 / 发卡同一判据 draft_writer.candidate_subject_refusals(board_adapter.amend_task 同调)。 AIPOS-F235 件③: 追加 harness——子 agent 卡卡面 harness 与派发顾问现登记不符(next_resolver.card_harness_mismatch)时已认领卡的受限更正出口(只影响开工稿时限句与派发说明, 不改验收与交付契约)。",
+    "description": "AIPOS-F78 前置零⑤(复用 F75 restricted amend): advisor 对 claimed 卡可受限修改的字段清单, 唯一声明。queue_rework 用其子集 {rework_rounds}; `lybra queue amend --restricted` 读全集。AIPOS-F179 件②: 追加 resources(在办卡补独占资源声明, 不改工作内容; 形校验同出卡 loop_run_record.card_resources)。AIPOS-F205 件③: 追加 validation_source_task / validation_candidate——候选绑定属执行前置(验证根 run-start 候选核对与源码送达的依据), 不改验收与交付契约; 已认领的环境卡(config 等, 如只写治理根的环境准备卡)补绑定的正式出口; 值校验与起草 / 发卡同一判据 draft_writer.candidate_subject_refusals(board_adapter.amend_task 同调)。 AIPOS-F235 件③: 追加 harness——子 agent 卡卡面 harness 与派发顾问现登记不符(next_resolver.card_harness_mismatch)时已认领卡的受限更正出口(只影响开工稿时限句与派发说明, 不改验收与交付契约)。",
     "actor_role_class": "advisor",
     "claimed_card_fields": [
       "rework_rounds",
@@ -1281,11 +1281,11 @@
       "audit_runtime_evidence": ["host"]
     },
     "render_equivalent_subfields": {
-      "description": "AIPOS-F233 件④(10-25 chris HBLX-52: 只纠正审计命令占位也被 Owner「授权更正并正式撤换」): claimed 卡受限 amend 可「渲染等价时」改的「字段 → 子键」清单(只追加)。所列子键改前改后须按 transitions.schema artifact_ingest.verdict.runtime_evidence.placeholder_vocabulary.equivalence 渲染等价(只改占位名 / 别名规范化; 字面花括号改动不算等价), 不需 Owner、不撤换、不算范围变化(返工自动放行范围判据 queue_mutation.auto_extension_check 同读等价判据); 非等价 = 照旧拒(命令属验收)。判据唯一实现 artifact_ingest.runtime_evidence_amend_problems → evidence_commands_render_equivalent。",
+      "description": "AIPOS-F233 件④(10-25: 只纠正审计命令占位也被 Owner「授权更正并正式撤换」): claimed 卡受限 amend 可「渲染等价时」改的「字段 → 子键」清单(只追加)。所列子键改前改后须按 transitions.schema artifact_ingest.verdict.runtime_evidence.placeholder_vocabulary.equivalence 渲染等价(只改占位名 / 别名规范化; 字面花括号改动不算等价), 不需 Owner、不撤换、不算范围变化(返工自动放行范围判据 queue_mutation.auto_extension_check 同读等价判据); 非等价 = 照旧拒(命令属验收)。判据唯一实现 artifact_ingest.runtime_evidence_amend_problems → evidence_commands_render_equivalent。",
       "audit_runtime_evidence": ["commands"]
     },
     "cross_host_rewrite_subfields": {
-      "description": "AIPOS-F289 件④(11-03 chris HBLX-160 / HBLX-153: 已认领的固定候选验证卡运行证据命令写成 `ssh <主机> '…<执行 run 路径>…'`, 审计补做必然被裁决入口拒): claimed 卡受限 amend 可「跨机改写等价时」改的「字段 → 子键」清单(只追加)。所列子键改后须逐条 = 改前按 transitions.schema artifact_ingest.verdict.runtime_evidence.candidate_subject.cross_host 规则改写的结果(去掉指向卡面 host / 验证根主机的 ssh 前缀、写死的 run 路径换成 {run_dir} / {src_dir}; 再按占位词表渲染等价)且至少一条确有改写; 只对交付主体为固定候选的卡; 执行主机由 host 子键承载(claimed_card_subfields 已允许)。不改验收含义: 同一命令在同一主机执行, 他人 run 路径本就不构成审计证据(F190)。判据唯一实现 artifact_ingest.runtime_evidence_amend_problems(经 cross_host_rewrite_equivalent)。",
+      "description": "AIPOS-F289 件④(11-03: 已认领的固定候选验证卡运行证据命令写成 `ssh <主机> '…<执行 run 路径>…'`, 审计补做必然被裁决入口拒): claimed 卡受限 amend 可「跨机改写等价时」改的「字段 → 子键」清单(只追加)。所列子键改后须逐条 = 改前按 transitions.schema artifact_ingest.verdict.runtime_evidence.candidate_subject.cross_host 规则改写的结果(去掉指向卡面 host / 验证根主机的 ssh 前缀、写死的 run 路径换成 {run_dir} / {src_dir}; 再按占位词表渲染等价)且至少一条确有改写; 只对交付主体为固定候选的卡; 执行主机由 host 子键承载(claimed_card_subfields 已允许)。不改验收含义: 同一命令在同一主机执行, 他人 run 路径本就不构成审计证据(F190)。判据唯一实现 artifact_ingest.runtime_evidence_amend_problems(经 cross_host_rewrite_equivalent)。",
       "audit_runtime_evidence": ["commands"]
     }
   },

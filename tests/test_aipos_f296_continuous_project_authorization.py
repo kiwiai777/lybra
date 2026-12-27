@@ -50,7 +50,7 @@ def _sign_continuous(o, *extra: str, confirm: bool = True) -> tuple[int, str]:
         o,
         "sign",
         "--grant-lane", f"ota:code,validation:{ADV_OTA}",
-        "--grant-lane", f"lantu:code,validation:{ADV_MAIN}",
+        "--grant-lane", f"lapis:code,validation:{ADV_MAIN}",
         "--host", HOST,
         *extra,
         confirm=confirm,
@@ -100,10 +100,10 @@ def test_a_sign_default_observe_continuous_never_blocks_on_quota_or_expiry(owner
     batch = [
         ("PROBE-CONT-1", "ota", ADV_OTA, None),
         ("PROBE-CONT-2", "ota", ADV_OTA, None),
-        ("PROBE-CONT-3", "lantu", ADV_MAIN, None),
-        ("PROBE-CONT-4", "lantu", ADV_MAIN, None),
+        ("PROBE-CONT-3", "lapis", ADV_MAIN, None),
+        ("PROBE-CONT-4", "lapis", ADV_MAIN, None),
         ("PROBE-CONT-5", "ota", ADV_OTA, far_future),
-        ("PROBE-CONT-6", "lantu", ADV_MAIN, far_future),
+        ("PROBE-CONT-6", "lapis", ADV_MAIN, far_future),
     ]
     for card, repo, actor, ts in batch:
         f224._card(o.gov, card, repo)
@@ -205,7 +205,7 @@ def test_c_observe_mode_preserves_all_real_risk_boundaries_fail_closed(owner):
     _expect_refused(o, "PROBE-OB-MODE", ADV_OTA, label="新任务类型", error_code="ENVELOPE_SELECTOR_TASK_MODE_MISMATCH")
 
     # 3) 未授权驱动方
-    f224._card(o.gov, "PROBE-OB-DRV", "lantu")
+    f224._card(o.gov, "PROBE-OB-DRV", "lapis")
     _expect_refused(o, "PROBE-OB-DRV", ADV_OTA, label="驱动方不在本车道授权内", error_code="ENVELOPE_AGENT_NOT_COVERED")
 
     # 4) 未授权主机
@@ -291,7 +291,7 @@ def test_e_grant_upgrade_continuous_preserves_scope_verbatim_and_unblocks_hard_c
         o,
         "sign",
         "--grant-lane", f"ota:code,validation:{ADV_OTA}",
-        "--grant-lane", f"lantu:code:{ADV_MAIN}",
+        "--grant-lane", f"lapis:code:{ADV_MAIN}",
         "--host", HOST,
         "--host", "extra-host",
         "--launch-harness", "pi",

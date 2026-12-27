@@ -420,7 +420,7 @@ def test_program_that_would_block_landing_is_sent_back_in_session(tmp_path, monk
 
 
 def test_case_c_missing_header_is_filled_by_the_product(tmp_path, monkeypatch):
-    gov, _repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "chris", "F333-HEAD")
+    gov, _repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "cedar", "F333-HEAD")
     _write(ret, "# RETURN\n\n## 一句话结论\n完成。\n")
     got = validate_task_artifact("F333-HEAD", gov)
     assert got["ok"], got

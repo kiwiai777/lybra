@@ -35,7 +35,7 @@ from test_aipos_f149_test_audit_hygiene import _checkout_status, _test_files  # 
 from tools.aipos_cli import enrollment  # noqa: E402
 
 THIS = "tests/test_aipos_f153_enrollment_hygiene.py"
-INST = "hbj-auditor.proj-b.hostx"
+INST = "hcd-auditor.proj-b.hostx"
 
 
 def _show(text: str) -> None:
@@ -51,10 +51,10 @@ def _two_logs(two) -> tuple[Path, Path, str]:
     legacy = _log(two.a)
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text("# Enrollment Codes Log (append-only)\n\n"
-                      f"- 2026-08-28T14:50:20Z  create  code_id=enroll_legacy1  role=hbj-auditor  instance={INST}  by=x  reason=t\n"
-                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy1  role=hbj-auditor  instance={INST}  by=(agent-enroll)  "
+                      f"- 2026-08-28T14:50:20Z  create  code_id=enroll_legacy1  role=hcd-auditor  instance={INST}  by=x  reason=t\n"
+                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy1  role=hcd-auditor  instance={INST}  by=(agent-enroll)  "
                       f"reason=workstation={two.ws} files=['connection.json', 'role']\n"
-                      f"- 2026-09-01T09:00:00Z  create  code_id=enroll_legacy2  role=hbj-auditor  instance={INST}  by=x  reason=t\n",
+                      f"- 2026-09-01T09:00:00Z  create  code_id=enroll_legacy2  role=hcd-auditor  instance={INST}  by=x  reason=t\n",
                       encoding="utf-8")
     new_code = _enroll(two, INST, two.ws)
     return legacy, _log(two.b), new_code

@@ -2,7 +2,7 @@
 """AIPOS-F50: 凭据 projects 域按治理根推导 + queue_list 口径统一
 
 验收判据：
-① 签发夹具：以 chris governance_root 发码 → enroll → projects=["chris-huibojin"]（非 lybra）
+① 签发夹具：以 cedar governance_root 发码 → enroll → projects=["cedar-hillside"]（非 lybra）
 ② 负夹具：governance_root 无法反查项目时报错不静默（非 projects=[]）
 ③ queue_list 口径统一：与 claim 走同样的 workspace 寻址
 """
@@ -20,30 +20,30 @@ from mcp_server.tools import lybra_roles_enroll_exchange
 
 
 def test_projects_derivation_from_governance_root():
-    """判据①: 签发夹具 - chris governance_root → projects=["chris-huibojin"]"""
+    """判据①: 签发夹具 - cedar governance_root → projects=["cedar-hillside"]"""
     print("\n=== 测试: projects 从 governance_root 推导 ===")
     
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         
-        # 创建 chris-huibojin 治理根结构
-        chris_gov = tmp / "chris-huibojin"
-        chris_gov.mkdir()
-        write_project_json(chris_gov, "chris-huibojin", code_repo="/fake/chris-huibojin")
+        # 创建 cedar-hillside 治理根结构
+        cedar_gov = tmp / "cedar-hillside"
+        cedar_gov.mkdir()
+        write_project_json(cedar_gov, "cedar-hillside", code_repo="/fake/cedar-hillside")
         
         # 创建最小门结构（用于 enroll 验证）
-        (chris_gov / ".lybra").mkdir()
-        (chris_gov / ".lybra/enrollments.json").write_text("{}")
-        (chris_gov / "5_tasks/queue/pending").mkdir(parents=True)
+        (cedar_gov / ".lybra").mkdir()
+        (cedar_gov / ".lybra/enrollments.json").write_text("{}")
+        (cedar_gov / "5_tasks/queue/pending").mkdir(parents=True)
         
         # 发码（指定 governance_root）
         code_data = issue_self_contained_code(
-            workspace_root=chris_gov,
+            workspace_root=cedar_gov,
             role="test-executor",
-            instance="test.chris.dev",
+            instance="test.cedar.dev",
             ttl_seconds=3600,
             gate_url="http://localhost:7118",
-            governance_root=str(chris_gov),  # ← 关键：指定 chris governance_root
+            governance_root=str(cedar_gov),  # ← 关键：指定 cedar governance_root
             by="test-issuer",
             reason="AIPOS-F50 签发夹具",
         )
@@ -52,8 +52,8 @@ def test_projects_derivation_from_governance_root():
         
         # 解码验证 governance_root
         sc = decode_self_contained_code(code_data["self_contained_code"])
-        assert sc.get("governance_root") == str(chris_gov), \
-            f"governance_root 应为 {chris_gov}, 实际: {sc.get('governance_root')}"
+        assert sc.get("governance_root") == str(cedar_gov), \
+            f"governance_root 应为 {cedar_gov}, 实际: {sc.get('governance_root')}"
         print(f"  ✓ 自包含码携带 governance_root: {sc['governance_root']}")
         
         # 模拟 enroll_exchange（只验证 projects 推导逻辑）
@@ -70,10 +70,10 @@ def test_projects_derivation_from_governance_root():
                     derived_projects = [project_name]
                     print(f"  ✓ 推导出 projects: {derived_projects}")
                     
-                    # 断言：修复后应为 ["chris-huibojin"]
-                    assert derived_projects == ["chris-huibojin"], \
-                        f"修复后 projects 应为 ['chris-huibojin'], 实际: {derived_projects}"
-                    print(f"  ✓✓✓ 判据① 通过: projects 正确推导为 ['chris-huibojin'] (非 lybra)")
+                    # 断言：修复后应为 ["cedar-hillside"]
+                    assert derived_projects == ["cedar-hillside"], \
+                        f"修复后 projects 应为 ['cedar-hillside'], 实际: {derived_projects}"
+                    print(f"  ✓✓✓ 判据① 通过: projects 正确推导为 ['cedar-hillside'] (非 lybra)")
                 else:
                     raise AssertionError(f"project.json 存在但无 project/name 字段")
             except Exception as exc:

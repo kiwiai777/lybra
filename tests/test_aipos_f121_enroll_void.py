@@ -174,17 +174,17 @@ def test_void_rejections_write_nothing(two):
 
 def test_void_legacy_events_in_issuer_log_in_place(two):
     """⑥ 存量事件写在签发方 log(F107 前写侧, 无 project= 字段)→ 就地在该 log 作废; 读取口同样忽略。"""
-    inst = "hbj-coder.proj-b.hostx"
+    inst = "hcd-coder.proj-b.hostx"
     legacy = _log(two.a)
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text("# Enrollment Codes Log (append-only)\n\n"
-                      f"- 2026-08-28T14:50:26Z  create  code_id=enroll_legacy  role=hbj-coder  instance={inst}  by=x  reason=t\n"
-                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy  role=hbj-coder  instance={inst}  by=(agent-enroll)  "
+                      f"- 2026-08-28T14:50:26Z  create  code_id=enroll_legacy  role=hcd-coder  instance={inst}  by=x  reason=t\n"
+                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy  role=hcd-coder  instance={inst}  by=(agent-enroll)  "
                       f"reason=workstation={two.ws} files=['connection.json', 'role']\n", encoding="utf-8")
     assert enrollment.workstation_location(two.a, inst)["found"] is True
     rep = enrollment.void_instance_events(two.a, inst, by="advisor.fixture", reason="存量测试行", dry_run=False, log=str(legacy))
     assert [e["log"] for e in rep["entries"]] == [str(legacy)] and rep["entries"][0]["voids_lines"] == "3-4"
-    assert "project=proj-a" in rep["entries"][0]["line"] and "role=hbj-coder" in rep["entries"][0]["line"]
+    assert "project=proj-a" in rep["entries"][0]["line"] and "role=hcd-coder" in rep["entries"][0]["line"]
     assert enrollment.workstation_location(two.a, inst)["found"] is False
     assert enrollment.enrollment_whereabouts(two.a, inst)["found"][0]["voided_events"] == 2
 

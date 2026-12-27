@@ -1,11 +1,11 @@
 """AIPOS-F233 — 卡面笔误不再拖到 Owner: 审计 / 验证命令占位统一词表 + 发卡规范化 + 声明错立即归顾问 + 占位改名受限 amend +
 runtime_evidence_exhausted 归第三档 advisor_fix + 报告头 YAML 自由文本键冒号容错。
 
-依据(10-25 chris 理想 HBLX-52): 分支卡 audit_runtime_evidence.commands 误用固定候选卡词表 `{src_dir}` / `{candidate}`, 分支卡审计只渲染
+依据(10-25): 分支卡 audit_runtime_evidence.commands 误用固定候选卡词表 `{src_dir}` / `{candidate}`, 分支卡审计只渲染
 `{worktree}` / `{commit_sha}` / `{tree_hash}` → 审计体实跑通过仍逐字不匹配被拒收, loop 白拉起审计体两次 → runtime_evidence_exhausted → Owner 撤换。
 
 验收逐条(原文经 _show 打到 stdout, RETURN 引用):
-  ① 靶场复刻 HBLX-52 形态(分支卡声明 {src_dir}/{candidate}): 审计在审计分配工作树实跑后裁决入门(别名渲染匹配), loop 结案;
+  ① 靶场复刻 HCQT-52 形态(分支卡声明 {src_dir}/{candidate}): 审计在审计分配工作树实跑后裁决入门(别名渲染匹配), loop 结案;
   ② draft create / publish 别名自动改写原文(发布记录 warnings 写明改写前后)+ 词表外花括号按字面不拒(提示相近占位)原文;
   ②' awk '{print $1}' / jq '{a: .b}' / "${HOME}" 三种命令发卡、渲染、裁决入门都通过(字面花括号不是占位);
   ③ 声明本身错(形不合)→ loop 立即 advisor_fix 结束、审计体拉起 0 次原文(字面花括号不算声明错);
@@ -50,8 +50,8 @@ from tools.aipos_cli import next_resolver as nr  # noqa: E402
 from tools.aipos_cli.artifact_ingest import validate_task_artifact  # noqa: E402
 
 TASK, AUDIT = f90.TASK, f90.AUDIT
-# HBLX-52 原形: 分支卡声明误用固定候选词表({src_dir} / {candidate}); 靶场命令在审计分配工作树真实可跑
-HBLX52_CMDS = ["git -C {src_dir} cat-file -e {candidate}",
+# HCQT-52 原形: 分支卡声明误用固定候选词表({src_dir} / {candidate}); 靶场命令在审计分配工作树真实可跑
+HCQT52_CMDS = ["git -C {src_dir} cat-file -e {candidate}",
                "python3 -B {src_dir}/tests/test_probe_f90_1.py --worktree {src_dir} --commit {candidate} --offline"]
 
 
@@ -64,7 +64,7 @@ def _sha(path: Path) -> str:
 
 
 def _real_run_entry(rig, audit_id: str, declared: str) -> dict:
-    """审计体在自己的审计分配工作树按「规范占位」理解实跑一条声明命令(HBLX-52R 审计体就是这么跑的: {src_dir}→工作树, {candidate}→被审 tip)。"""
+    """审计体在自己的审计分配工作树按「规范占位」理解实跑一条声明命令(HCQT-52R 审计体就是这么跑的: {src_dir}→工作树, {candidate}→被审 tip)。"""
     _code, wt = nr.card_worktree_location(rig.gov, audit_id)
     tip = _git(rig.code_repo, "rev-parse", f"card/{TASK}")
     command = declared.replace("{src_dir}", str(wt)).replace("{candidate}", tip)
@@ -89,7 +89,7 @@ def test_item1_vocabulary_declared_guarded_and_aliases_render_per_subject(monkey
     assert table["work_dir"] == (["worktree", "src_dir"], {"branch": "worktree", "candidate": "src_dir"})
     assert table["subject_commit"] == (["commit_sha", "candidate"], {"branch": "commit_sha", "candidate": "candidate"})
     assert table["subject_tree"] == (["tree_hash", "candidate_tree"], {"branch": "tree_hash", "candidate": "candidate_tree"})
-    cmd = HBLX52_CMDS[1]
+    cmd = HCQT52_CMDS[1]
     branch = canonicalize_evidence_command(cmd, "branch")
     _show(f"[① 分支卡规范化] {cmd!r} → {branch['command']!r} pairs={branch['pairs']}")
     assert branch["command"] == "python3 -B {worktree}/tests/test_probe_f90_1.py --worktree {worktree} --commit {commit_sha} --offline"
@@ -125,22 +125,22 @@ def test_item1_vocabulary_declared_guarded_and_aliases_render_per_subject(monkey
 
 
 # ===========================================================================
-# 件① 验收①: 靶场复刻 HBLX-52 形态 —— 审计实跑后裁决入门(别名渲染匹配), loop 结案
+# 件① 验收①: 靶场复刻 HCQT-52 形态 —— 审计实跑后裁决入门(别名渲染匹配), loop 结案
 # ===========================================================================
 
-def test_acceptance1_hblx52_shape_branch_card_candidate_vocab_admitted(rig):
-    f90._card(rig.gov, TASK, "pending", audit_runtime_evidence={"required": True, "commands": list(HBLX52_CMDS)})
+def test_acceptance1_hcqt52_shape_branch_card_candidate_vocab_admitted(rig):
+    f90._card(rig.gov, TASK, "pending", audit_runtime_evidence={"required": True, "commands": list(HCQT52_CMDS)})
     init_governance_repo(rig.gov)
     entries: list[dict] = []
 
     def audit_report(r):
-        entries[:] = [_real_run_entry(r, AUDIT, c) for c in HBLX52_CMDS]
+        entries[:] = [_real_run_entry(r, AUDIT, c) for c in HCQT52_CMDS]
         return f162._report(r, AUDIT, "PASS", evidence=entries)
 
     seen: list[str] = []
     checks: dict[str, list] = {}
     res, text = f162._loop(rig, TASK, f162._watch(rig, {AUDIT: [audit_report]}, seen, checks))
-    _show("---- 验收① HBLX-52 形态: 卡面声明(固定候选词表, 分支卡)----\n" + "\n".join(f"  - {c}" for c in HBLX52_CMDS))
+    _show("---- 验收① HCQT-52 形态: 卡面声明(固定候选词表, 分支卡)----\n" + "\n".join(f"  - {c}" for c in HCQT52_CMDS))
     _show("---- 验收① 审计体在审计分配工作树实跑(运行记录)----\n" + json.dumps(entries, ensure_ascii=False, indent=1))
     _show(f"---- 验收① 裁决入口(artifact ingest 预检同一判据)---- ok={checks[AUDIT][0]['ok']} category={checks[AUDIT][0]['category']}")
     _show(f"---- 验收① lybra loop 输出 ----\n{text}")
@@ -166,7 +166,7 @@ def test_acceptance2_draft_create_publish_rewrite_and_literal_braces_kept(rig, t
     init_governance_repo(rig.gov)
     gov = rig.gov
     rc, out, err = _cli(["--workspace-root", str(gov), "draft", "create", "--from-json",
-                         str(f165._draft(tmp_path, "PROBE-F233-D1", list(HBLX52_CMDS))), "--actor", DRIVER])
+                         str(f165._draft(tmp_path, "PROBE-F233-D1", list(HCQT52_CMDS))), "--actor", DRIVER])
     _show(f"---- 验收② draft create(分支卡声明固定候选词表)rc={rc} ----\n{out}{err}")
     assert rc == 0, out + err
     assert "AIPOS-F233 占位规范化(交付主体 branch)" in out and "{src_dir} → {worktree}, {candidate} → {commit_sha}" in out
@@ -311,9 +311,9 @@ def test_acceptance4_placeholder_rename_restricted_amend_keeps_auto_release(rig)
     task = "PROBE-F233-A"
     rounds = [{"round": n, "verdict_ref": f"verdict_old_{n}", "created_at": f"2026-10-0{n}T00:00:00Z", "created_by": DRIVER,
                "focus_items": ["x"]} for n in (1, 2)]
-    alias = {"required": True, "commands": list(HBLX52_CMDS)}
+    alias = {"required": True, "commands": list(HCQT52_CMDS)}
     pending = f78._card(rig.gov, task, "pending", extra={"audit_runtime_evidence": alias})
-    f225._publish_baseline(rig.gov, task, pending)  # 发布基线 = 别名声明(HBLX-52 原样发布)
+    f225._publish_baseline(rig.gov, task, pending)  # 发布基线 = 别名声明(HCQT-52 原样发布)
     pending.unlink()
     f78._card(rig.gov, task, "claimed", extra={"claimed_by": "exec.lybra.test", "claimed_at": "'2026-10-01T00:00:00Z'",
                                                "rework_rounds": rounds, "audit_runtime_evidence": alias})

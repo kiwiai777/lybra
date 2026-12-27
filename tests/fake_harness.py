@@ -24,7 +24,7 @@
                run directory over `ssh <alias>`, copy it to the report slot artifacts/, write RETURN with the product-given values
                (AIPOS-F197: between init-run and the screenshot, deliver the candidate source with the kickoff's command and run the
                kickoff's src-verify; both outputs go to artifacts/commands.txt)
-    validate_outputs_once  AIPOS-F204 (executor card only): first run as validate, but the RETURN frontmatter is the LANTU-VALID1
+    validate_outputs_once  AIPOS-F204 (executor card only): first run as validate, but the RETURN frontmatter is the LAPIS-VALID1
                shape (outputs list + candidate / tree keys, no commit_sha / tree_hash / branch); on a same-session resume it copies the
                product values out of the resume instruction (FAKE_PI_PROMPT, `key = value(`) and rewrites only the frontmatter
     validate_outputs       AIPOS-F204: first run as validate_outputs_once; on resume rewrites the frontmatter still wrong (adds a key)
@@ -49,13 +49,13 @@
     cred_once          AIPOS-F239 (audit card only): first run as work, but the audit report carries a plaintext Bearer header line; on a
                same-session resume it checks the instruction (category named, value not echoed) and swaps the value for [已打码]
     cred_stay          AIPOS-F239: first run as cred_once; on resume leaves the report untouched and exits 0
-    docs_same_round    AIPOS-F238 (executor card only; chris HBLX-85 shape): first run as docs_program_once, the RETURN body also names the
+    docs_same_round    AIPOS-F238 (executor card only; HCQT-85 shape): first run as docs_program_once, the RETURN body also names the
                wrong verification target (web login) and carries a test credential. Resume with the plain fix-the-artifacts instruction
                (before the advisor's same-round review) = left untouched (exit 0); resume with the same-round instruction (FAKE_PI_PROMPT
                names the rejection and every point in FAKE_SAME_ROUND_EXPECT, `|`-separated) = rewrite RETURN per the points (credential
                redacted, maintenance interface as the verification target) but keep the program (the re-submission is refused again);
                the next fix-the-artifacts resume after that = move the program out of the slot and rewrite RETURN
-    evidence_once  AIPOS-F241 (audit card only; chris LANTU-CLTOOL4R shape): first run writes the PASS report without the「独立运行证据」
+    evidence_once  AIPOS-F241 (audit card only; LAPIS-CLTOOL4R shape): first run writes the PASS report without the「独立运行证据」
                section (runtime evidence rejected); when the instruction (same-session resume FAKE_PI_PROMPT, or a fresh kickoff carrying the
                supplement-only note) lists the commands to supplement (lines `- <backticked command>`), it runs each one (`cd <W> && X` = X with
                cwd W, recorded run-long style as command X + worktree W) and appends only the evidence section (verdict / body untouched)
@@ -177,7 +177,7 @@ def provider_session(mode: str) -> None:
 
 
 def run_overflow_session(compaction_after: bool) -> None:
-    """AIPOS-F240: 模拟运行中上下文累积超限的 pi 会话记录(真实形同 HBLX-86: 首轮小、整文件读入大材料、末轮 stopReason=length、compaction)。"""
+    """AIPOS-F240: 模拟运行中上下文累积超限的 pi 会话记录(真实形同 HCQT-86: 首轮小、整文件读入大材料、末轮 stopReason=length、compaction)。"""
     sid = os.environ.get("FAKE_PI_SESSION_ID") or "no-session"
     cwd = os.getcwd()
     path = Path(os.environ["HOME"]) / ".pi" / "agent" / "sessions" / ("--" + cwd.strip("/").replace("/", "-") + "--") / f"2026-10-26T00-00-00-000Z_{sid}.jsonl"
@@ -412,7 +412,7 @@ def docs_program_mode(task_id: str, kickoff: str, mode: str) -> None:
 
 
 def docs_same_round_mode(task_id: str, kickoff: str) -> None:
-    """AIPOS-F238: HBLX-85 shape (see the module docstring, mode docs_same_round); resume = FAKE_PI_RESUMES >= 1 (set by fake pi)."""
+    """AIPOS-F238: HCQT-85 shape (see the module docstring, mode docs_same_round); resume = FAKE_PI_RESUMES >= 1 (set by fake pi)."""
     report = Path(field(kickoff, "报告落点"))
     program = report.parent / "artifacts" / "demo-launcher"
     log = Path(os.environ.get("FAKE_HARNESS_LOG") or report.parent.parent)

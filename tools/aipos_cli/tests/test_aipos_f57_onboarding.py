@@ -7,7 +7,7 @@
   ③ lybra-onboarding skill 经 C4B 分发、enroll 时落顾问侧、seed_only 不覆盖定制
   ④ skill 内零硬编码命令(命令取自产品输出, grep 断言)
   ⑤ 与 lybra-fallback skill 边界清晰(onboarding=从0接入, fallback=链条卡住时兜底), 二者同一分发通道、禁内容重复
-  ⑥ chris 实录回放:今日 6 个缺口逐一验证不再出现(逐条对照)
+  ⑥ cedar 回放:今日 6 个缺口逐一验证不再出现(逐条对照)
   ⑦ 夹具入 run-all;⑧ 基线零新增失败
 
 跑法: python3 -m pytest tools/aipos_cli/tests/test_aipos_f57_onboarding.py -v
@@ -149,7 +149,7 @@ class TestStepPrerequisitesValidation(unittest.TestCase):
             self.assertIn("connection.json", result["missing"])
 
     def test_step4_missing_lybra_bin(self):
-        """Step 4 前置:connection.json 必须含 lybra_bin(chris 缺口⑤,验收⑥)。"""
+        """Step 4 前置:connection.json 必须含 lybra_bin(cedar 缺口⑤,验收⑥)。"""
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp) / "workspace"
             lybra_dir = ws / ".lybra"
@@ -165,7 +165,7 @@ class TestStepPrerequisitesValidation(unittest.TestCase):
             self.assertTrue(any("lybra_bin" in g for g in result["guidance"]))
 
     def test_step4_workspace_root_mismatch(self):
-        """Step 4 前置:workspace_root 须等于 governance_root(chris 缺口⑥,验收⑥)。"""
+        """Step 4 前置:workspace_root 须等于 governance_root(cedar 缺口⑥,验收⑥)。"""
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp) / "workspace"
             lybra_dir = ws / ".lybra"
@@ -188,7 +188,7 @@ class TestStepPrerequisitesValidation(unittest.TestCase):
             self.assertIn("workspace_root_mismatch", result["missing"])
 
     def test_step6_missing_owner_policy_ref(self):
-        """Step 6 前置:role 文件必须含 owner_policy_ref(chris 缺口④,验收⑥)。"""
+        """Step 6 前置:role 文件必须含 owner_policy_ref(cedar 缺口④,验收⑥)。"""
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp) / "workspace"
             lybra_dir = ws / ".lybra"
@@ -258,25 +258,25 @@ class TestSkillDistribution(unittest.TestCase):
         self.assertIn("lybra-onboarding", skills, "lybra-onboarding 未在 advisor 应得技能集(distribution 声明)")
 
 
-class TestChrisGapsRegression(unittest.TestCase):
-    """⑥ chris 实录回放:今日 6 个缺口逐一验证不再出现(验收⑥)。"""
+class TestCedarGapsRegression(unittest.TestCase):
+    """⑥ cedar 回放:今日 6 个缺口逐一验证不再出现(验收⑥)。"""
 
     def test_gap1_workstation_dir_creation(self):
-        """chris 缺口①:工位目录不存在 — enroll 应指导先创建或自动创建。"""
+        """cedar 缺口①:工位目录不存在 — enroll 应指导先创建或自动创建。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         # 命令应包含 --workspace 参数(指定工位目录)
         self.assertIn("--workspace", step4["command"])
 
     def test_gap2_transport_credential_401(self):
-        """chris 缺口②:运输凭证 401 — enroll 阶段应说明如何处理。"""
+        """cedar 缺口②:运输凭证 401 — enroll 阶段应说明如何处理。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         # 失败出口应说明 401 怎么办
         self.assertIn("401", str(step4["on_fail"]).lower())
 
     def test_gap3_pi_wiring_missing(self):
-        """chris 缺口③:.pi 接线缺失 — F54 应自动落,失败出口说明报 bug。"""
+        """cedar 缺口③:.pi 接线缺失 — F54 应自动落,失败出口说明报 bug。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         # 失败出口应提及 .pi 接线
@@ -284,21 +284,21 @@ class TestChrisGapsRegression(unittest.TestCase):
         self.assertIn(".pi", on_fail_text.lower())
 
     def test_gap4_owner_policy_ref_missing(self):
-        """chris 缺口④:role 缺 owner_policy_ref — Step 2 信封必须生效。"""
+        """cedar 缺口④:role 缺 owner_policy_ref — Step 2 信封必须生效。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         on_fail_text = json.dumps(step4["on_fail"])
         self.assertIn("owner_policy_ref", on_fail_text)
 
     def test_gap5_lybra_bin_missing(self):
-        """chris 缺口⑤:connection.json 缺 lybra_bin — F54-fix1 应自动补。"""
+        """cedar 缺口⑤:connection.json 缺 lybra_bin — F54-fix1 应自动补。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         # 验证说明应提及 lybra_bin
         self.assertIn("lybra_bin", step4["check"])
 
     def test_gap6_workspace_root_wrong(self):
-        """chris 缺口⑥:workspace_root 写成 harness root — F54-fix1 应校正。"""
+        """cedar 缺口⑥:workspace_root 写成 harness root — F54-fix1 应校正。"""
         guide = generate_onboarding_guide("probe-xyz")
         step4 = _workstation_enroll_step(guide)  # AIPOS-F151: 工位接入 = Step 6(enroll-deliver)
         on_fail_text = json.dumps(step4["on_fail"])

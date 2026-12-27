@@ -9,8 +9,8 @@
 2. tools.py L4679: governance_root 空字符串时不回落 str(root), 触发推导失败
 
 验收判据:
-① chris governance_root 发码 → 空临时目录 enroll → projects=["chris-huibojin"]
-② 用该凭据 queue_list 能列出 HBJOTA-1
+① cedar governance_root 发码 → 空临时目录 enroll → projects=["cedar-hillside"]
+② 用该凭据 queue_list 能列出 HCDOTA-1
 ③ 负夹具: 无 governance_root/无 project.json → projects=[], enforced=False
 """
 import sys
@@ -39,15 +39,15 @@ def test_governance_root_no_fallback():
         (lybra_ws / ".lybra/enrollments.json").write_text("{}")
         (lybra_ws / "5_tasks/queue/pending").mkdir(parents=True)
         
-        chris_ws = tmp / "chris-ws"
-        chris_ws.mkdir()
-        write_project_json(chris_ws, "chris-huibojin", code_repo="/fake/chris")
-        (chris_ws / ".lybra").mkdir()
-        (chris_ws / ".lybra/enrollments.json").write_text("{}")
-        (chris_ws / "5_tasks/queue/pending").mkdir(parents=True)
+        cedar_ws = tmp / "cedar-ws"
+        cedar_ws.mkdir()
+        write_project_json(cedar_ws, "cedar-hillside", code_repo="/fake/cedar")
+        (cedar_ws / ".lybra").mkdir()
+        (cedar_ws / ".lybra/enrollments.json").write_text("{}")
+        (cedar_ws / "5_tasks/queue/pending").mkdir(parents=True)
         
         print(f"  lybra 工作区: {lybra_ws}")
-        print(f"  chris 工作区: {chris_ws}")
+        print(f"  cedar 工作区: {cedar_ws}")
         
         # 场景 1: governance_root=None（修复前会回落到 workspace_root=lybra_ws）
         print("\n  场景 1: governance_root=None (发码时未传参数)")
@@ -93,25 +93,25 @@ def test_governance_root_no_fallback():
             f"governance_root='' 应保持为空字符串, 实际: '{gov_root_empty}'"
         print(f"    ✓ governance_root='' 保持为空字符串")
         
-        # 场景 3: governance_root=chris_ws（正确情况）
-        print("\n  场景 3: governance_root=chris_ws (正确指定)")
-        code_chris = issue_self_contained_code(
+        # 场景 3: governance_root=cedar_ws（正确情况）
+        print("\n  场景 3: governance_root=cedar_ws (正确指定)")
+        code_cedar = issue_self_contained_code(
             workspace_root=lybra_ws,  # 即使 workspace_root 是 lybra
             role="test-executor",
             instance="test.fix1.dev",
             ttl_seconds=3600,
             gate_url="http://localhost:7118",
-            governance_root=str(chris_ws),  # ← 正确指定 chris
+            governance_root=str(cedar_ws),  # ← 正确指定 cedar
             by="test-issuer",
             reason="AIPOS-F50-fix1 测试",
         )
         
-        sc_chris = decode_self_contained_code(code_chris["self_contained_code"])
-        gov_root_chris = sc_chris.get("governance_root")
-        print(f"    解码后 governance_root: '{gov_root_chris}'")
-        assert str(chris_ws) in gov_root_chris, \
-            f"governance_root 应包含 chris_ws, 实际: '{gov_root_chris}'"
-        print(f"    ✓ governance_root 正确保留为 chris_ws")
+        sc_cedar = decode_self_contained_code(code_cedar["self_contained_code"])
+        gov_root_cedar = sc_cedar.get("governance_root")
+        print(f"    解码后 governance_root: '{gov_root_cedar}'")
+        assert str(cedar_ws) in gov_root_cedar, \
+            f"governance_root 应包含 cedar_ws, 实际: '{gov_root_cedar}'"
+        print(f"    ✓ governance_root 正确保留为 cedar_ws")
         
         print("\n  ✓✓✓ 判据③ 通过: governance_root 空值不回落 workspace_root")
 
@@ -123,14 +123,14 @@ def test_enroll_exchange_projects_derivation():
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         
-        # 创建 lybra 和 chris 工作区
+        # 创建 lybra 和 cedar 工作区
         lybra_ws = tmp / "lybra-ws"
         lybra_ws.mkdir()
         write_project_json(lybra_ws, "lybra", code_repo="/fake/lybra")
         
-        chris_ws = tmp / "chris-ws"
-        chris_ws.mkdir()
-        write_project_json(chris_ws, "chris-huibojin", code_repo="/fake/chris")
+        cedar_ws = tmp / "cedar-ws"
+        cedar_ws.mkdir()
+        write_project_json(cedar_ws, "cedar-hillside", code_repo="/fake/cedar")
         
         # 模拟修复后的推导逻辑
         from aipos_cli.workspace_config import read_project_json
@@ -162,9 +162,9 @@ def test_enroll_exchange_projects_derivation():
         assert projects_enforced == False, "空 governance_root 应 enforced=False"
         print(f"    ✓ 推导失败: projects=[], enforced=False")
         
-        # 场景 2: governance_root 指向 chris_ws
-        print("\n  场景 2: governance_root=chris_ws (应推导出 chris-huibojin)")
-        governance_root = str(chris_ws)
+        # 场景 2: governance_root 指向 cedar_ws
+        print("\n  场景 2: governance_root=cedar_ws (应推导出 cedar-hillside)")
+        governance_root = str(cedar_ws)
         
         if governance_root:
             try:
@@ -183,7 +183,7 @@ def test_enroll_exchange_projects_derivation():
             projects = []
             projects_enforced = False
         
-        assert projects == ["chris-huibojin"], f"chris 工作区应推导为 ['chris-huibojin'], 实际: {projects}"
+        assert projects == ["cedar-hillside"], f"cedar 工作区应推导为 ['cedar-hillside'], 实际: {projects}"
         assert projects_enforced == True, "成功推导应 enforced=True"
         print(f"    ✓ 推导成功: projects={projects}, enforced={projects_enforced}")
         
@@ -194,16 +194,16 @@ def show_e2e_verification_steps():
     """显示端到端验证步骤（需真实 gate）"""
     print("\n=== 端到端验证步骤（需 Owner 执行）===")
     print("")
-    print("判据①: chris governance_root 发码 → 空临时目录 enroll → projects=['chris-huibojin']")
+    print("判据①: cedar governance_root 发码 → 空临时目录 enroll → projects=['cedar-hillside']")
     print("")
     print("步骤:")
-    print("1. 以 chris governance_root 发码:")
+    print("1. 以 cedar governance_root 发码:")
     print("   cd /home/kiwi/ai-project-os/2_projects/lybra")
     print("   lybra roles enroll-code \\")
     print("     --role test-f50fix1-executor \\")
-    print("     --instance test-f50fix1.chris.kiwiai-dev \\")
+    print("     --instance test-f50fix1.cedar.kiwiai-dev \\")
     print("     --ttl 3600 \\")
-    print("     --governance-root /home/kiwi/ai-project-os/2_projects/chris-huibojin")
+    print("     --governance-root /home/kiwi/ai-project-os/2_projects/cedar-hillside")
     print("")
     print("2. 在空临时目录 enroll:")
     print("   rm -rf /tmp/f50fix1-enroll-test")
@@ -216,9 +216,9 @@ def show_e2e_verification_steps():
     print("")
     print("预期结果:")
     print("  修复前: \"projects\": [\"lybra\"]")
-    print("  修复后: \"projects\": [\"chris-huibojin\"]  ✓")
+    print("  修复后: \"projects\": [\"cedar-hillside\"]  ✓")
     print("")
-    print("判据②: 用该凭据 queue_list 能列出 HBJOTA-1")
+    print("判据②: 用该凭据 queue_list 能列出 HCDOTA-1")
     print("  (验证 queue_list 可见性, 确认凭据真正可用)")
     print("")
 

@@ -3,7 +3,7 @@
 靶场一律临时: 临时 git 仓(两项目共用, 2_projects/alpha + 2_projects/beta)+ 临时远端裸仓 + 临时产品仓; 不连生产门, 不碰真实治理仓 /
 真实产品仓 / 真实工位。夹具子进程(index.lock 持有者)经 tools/aipos_cli/tests/fixture_procs.py 助手起停(整组回收)。
 
-件① 并发落账: 项目 A(alpha)写真相命令落账留下暂存未提交(11-03 chris roadmap add-milestone 实撞形)时, 项目 B(beta)写后落账与 N6 卡范围
+件① 并发落账: 项目 A(alpha)写真相命令落账留下暂存未提交(11-03 roadmap add-milestone 实撞形)时, 项目 B(beta)写后落账与 N6 卡范围
    落账照常提交推送, A 的暂存原文(git diff --cached)前后逐字相同; 两边路径重叠(本次路径内有暂存版 ≠ 工作区版)= 拒 + 出口, 照出口处理后
    重跑即落账; 整根模式根内暂存仍拒; 写索引遇 index.lock 竞争有界重试后照常落账。
 件② 写真相命令自动落账失败(钩子拒)→ 本命令 add 的路径撤出暂存区、工作区保留、他人暂存不动、输出重试落账命令; 撤回本身失败 = 只撤本次
@@ -72,9 +72,9 @@ def shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 
 def _a_leaves_staging(shared: dict) -> str:
-    """项目 A 写真相命令(路线图 add-milestone)写完, 自动落账前被打断: 改动留在暂存区未提交(11-03 chris 现场形)。返回暂存原文。"""
+    """项目 A 写真相命令(路线图 add-milestone)写完, 自动落账前被打断: 改动留在暂存区未提交(11-03 现场形)。返回暂存原文。"""
     alpha, repo = shared["alpha"], shared["repo"]
-    _write(alpha / "governance" / "roadmap.yaml", "project: alpha\nmilestones:\n- id: lantu-media-smbcloud\n")
+    _write(alpha / "governance" / "roadmap.yaml", "project: alpha\nmilestones:\n- id: lapis-media-upload\n")
     _write(alpha / "governance" / "decision_log" / "2026-11" / "2026-11-03-roadmap-add-milestone-auto-pointer.md",
            "---\nstatus: active\ndecision_type: auto_pointer\n---\n## pointer\n")
     _git(repo, "add", "--", "2_projects/alpha/governance")
@@ -251,7 +251,7 @@ def _loc(gov: Path, task_id: str = TASK3) -> tuple[Path, Path]:
 
 def _gate_side_residue(gov: Path, *, shape: str, task_id: str = TASK3) -> tuple[Path, Path]:
     """门侧已建出的半成品(卡仍 pending, 无认领记录): branch = 只有 0 提交卡分支; clean = 分支 + 建完的树; incomplete = 检出被杀的半建树
-    (管理目录无 index、带「初始化」锁 = LANTU-BC3 现场形)。"""
+    (管理目录无 index、带「初始化」锁 = LAPIS-BC3 现场形)。"""
     code_repo, worktree = _loc(gov, task_id)
     _git(code_repo, "branch", f"card/{task_id}", "main")
     if shape != "branch":
@@ -357,7 +357,7 @@ def test_item3_cleanup_preview_then_confirm_removes_only_this_cards_residue(rig:
 
 
 def test_item3_withdrawn_card_residue_listed_by_batch_cleanup(rig: dict) -> None:
-    """LANTU-BC3 现场形: 撤卡后半建树(无 index、带锁)被旧判据判「脏不碰」; 现批量清理判为认领残留, 确认即清。"""
+    """LAPIS-BC3 现场形: 撤卡后半建树(无 index、带锁)被旧判据判「脏不碰」; 现批量清理判为认领残留, 确认即清。"""
     gov = rig["gov"]
     _card(gov, TASK3, "withdrawn")
     code_repo, worktree = _gate_side_residue(gov, shape="incomplete")

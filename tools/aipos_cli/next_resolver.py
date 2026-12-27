@@ -927,7 +927,7 @@ def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_
     """AIPOS-F317 件①: 固定发布零提交卡的唯一判据(产物入口预演 / 实际、execute_derived_action、门交回自检⑤、next 派生 finalize、
     finalize 全问本函数, 禁第二实现)。
 
-    背景(SKI-017 实撞): task_mode=config 的卡 lane.repo 指向产品仓 → 建卡分支 card/<ID>; 卡面只要求把已审计固定版本经
+    背景(实撞): task_mode=config 的卡 lane.repo 指向产品仓 → 建卡分支 card/<ID>; 卡面只要求把已审计固定版本经
     `lybra release plan → apply → verify` 发布, 不写一行工程代码 → 卡分支相对基线零提交; 产物入口预演 PASS, 实际 return 却在
     execute_derived_action 被「分支无提交」拒, 正式交回落不了盘。
 
@@ -1156,7 +1156,7 @@ def _fixed_release_closure_eligible(governance_root: Path | str | None, task_id:
                                     card_frontmatter: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """AIPOS-F319A: 已认领固定发布卡收尾判定(回落读 RETURN.md)。
 
-    背景(SKI-017 实撞): `judge_project_authorization` 调 `fixed_release_zero_commit_card`,
+    背景(实撞): `judge_project_authorization` 调 `fixed_release_zero_commit_card`,
     而后者只读门侧 `latest_return` 记录; 卡停在 `return` 步之前还没有门侧 `return` 记录,
     导致 `next` 仍回退 `Supervised`。
 
@@ -2454,7 +2454,7 @@ DRIVER_ACTOR_MISSING = "驱动方身份(治理根 .lybra/role 的 instance, 或 
 
 
 def _driver_role_name(workspace_root: Path, connection_json: str | None = None) -> str:
-    """AIPOS-F78B 件③: 驱动方的角色名(自定义角色如 chris 的 hbj-advisor)——工位声明 .lybra/role 的 role, 其次 connection.json
+    """AIPOS-F78B 件③: 驱动方的角色名(可为自定义角色)——工位声明 .lybra/role 的 role, 其次 connection.json
     驱动方 token(role_class==driver.role_class)的 role; 解析不到返回 ""(调用方回退角色类 advisor)。信封 agent_or_role 可写角色名。
 
     AIPOS-F134 件①: loop --actor 在 scope 内 = 该实例自己凭据条目的 role(driver_token_entry, 与门侧按请求 token 取角色名同口径);

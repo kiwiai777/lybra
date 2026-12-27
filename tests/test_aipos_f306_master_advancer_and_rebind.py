@@ -197,7 +197,7 @@ DIRECT_REPORT_KEYS = frozenset({
 
 def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-direct-0001"
+    sid = "lybra-lapis-f306-direct-0001"
     f298._write_project_grant(gov, launch_harnesses=["pi"])
     _waiting_input_scene(env, sid=sid)
     msg = "Direct project advisor keeps driving exactly as before."
@@ -226,7 +226,7 @@ def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
 
 def test_b_delegated_continue_succeeds_with_receipt_trace(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-delegated-0001"
+    sid = "lybra-lapis-f306-delegated-0001"
     _waiting_input_scene(env, sid=sid)  # 无项目授权 / 无信封: 直驱顾问必拒, 代位以委托为授权
     assert sc.continue_session(gov, TASK, message="x", actor=ADVISOR_INSTANCE, confirm=True)["error_code"] == "SESSION_CONTINUE_UNAUTHORIZED"
     did = _issue(env)
@@ -259,7 +259,7 @@ def test_b_delegated_continue_succeeds_with_receipt_trace(env):
 
 def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-lock-0001"
+    sid = "lybra-lapis-f306-lock-0001"
     _waiting_input_scene(env, sid=sid)
     did = _issue(env)
     lock_path = sc.session_continue_lock_path(gov, TASK, sid)
@@ -276,7 +276,7 @@ def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
         assert f298._dir_snapshot(gov) == snap and f298._read_invocations(log_file) == []
     lock_path.unlink()
     # 审计只读边界壳: 代位续接审计会话 = 预演 / 投递 / 回执同一壳, 追溯键照写
-    audit_sid = "lybra-lantu-f306-audit-0001"
+    audit_sid = "lybra-lapis-f306-audit-0001"
     _waiting_input_scene(env, sid=audit_sid, role="auditor", run_id="looprun_f306_audit")
     note = "Evidence log is located at artifacts/run-01.txt."
     preview = sc.continue_session(gov, TASK, role="auditor", message=note, actor=MASTER, confirm=False, lang="zh")
@@ -297,7 +297,7 @@ def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
 
 def test_c_fail_closed_matrix_zero_writes_zero_launch(env):
     gov, log_file, home = env["gov"], env["log_file"], env["home_root"]
-    sid = "lybra-lantu-f306-failclosed-0001"
+    sid = "lybra-lapis-f306-failclosed-0001"
     _waiting_input_scene(env, sid=sid)
     past = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
     did_rev = _issue(env, MASTER, intent="will be revoked")
@@ -454,7 +454,7 @@ def test_rebind_core_owner_only_same_instance_not_found_zero_write(env):
     # 同实例 / 不存在 / 目标非 lybra-advisor / 缺意图 / 意图含凭据
     assert _rebind(home, old, to=MASTER)["code"] == "REBIND_SAME_INSTANCE"
     assert _rebind(home, "deleg_does_not_exist")["code"] == "DELEGATION_NOT_FOUND"
-    assert _rebind(home, old, to="advisor.lantu-demo.h9")["code"] == "DELEGATION_TARGET_ROLE_INVALID"
+    assert _rebind(home, old, to="advisor.lapis-demo.h9")["code"] == "DELEGATION_TARGET_ROLE_INVALID"
     assert _rebind(home, old, owner_intent_ref="")["code"] == "OWNER_INTENT_REF_REQUIRED"
     assert _rebind(home, old, owner_intent_ref="token ghp_abcdefghijklmnopqrstuvwxyz0123456789")["code"] == "CREDENTIAL_LEAK_REFUSED"
     assert f298._dir_snapshot(home) == snap, "refusals must be zero-write / zero-revoke"
@@ -593,18 +593,18 @@ def test_rebind_core_supersedes_old_challenges_and_accepts_card_signature(env):
     assert len(pv["handoff_commands"]) == 4 and "<new delegation_id>" in pv["handoff_commands"][1]
     # 确认(卡面签名): 撤旧 → 两个挑战 superseded(delegation_revoked), 新委托立即生效
     res = od.rebind_delegation(home, from_delegation_id=old, to_instance=MASTER2, owner_intent_ref="card signature", dry_run=False,
-                               caller_role="owner", caller_instance="owner.lantu-demo.h0", revoke_old=True)
+                               caller_role="owner", caller_instance="owner.lapis-demo.h0", revoke_old=True)
     assert res["ok"] and res["wrote"] and sorted(res["superseded_challenges"]) == sorted([cid_confirmed, cid_pending]), res
     for cid in (cid_confirmed, cid_pending):
         rec = f303._challenge_rec(home, cid)
         assert rec["status"] == "superseded" and rec["superseded_reason"] == "delegation_revoked"
-    assert od.show_delegation(home, old)["revoked_by"] == "owner.lantu-demo.h0"
+    assert od.show_delegation(home, old)["revoked_by"] == "owner.lapis-demo.h0"
     # 旧挑战不能复活旧委托(F303A 返工 F-1 同款), 新实例凭新委托成立
     assert od.resolve_driver_delegation(home, env["gov"], MASTER)["code"] == "DELEGATION_REVOKED"
     assert od.resolve_driver_delegation(home, env["gov"], MASTER2)["allowed"] is True
     # revoke_old=False 等价 no_revoke_old
     old3 = _issue(env, MASTER2, intent="third")
-    res3 = od.rebind_delegation(home, from_delegation=old3, to_instance="lybra-advisor.lantu-demo.host4", owner_intent_ref="keep old",
+    res3 = od.rebind_delegation(home, from_delegation=old3, to_instance="lybra-advisor.lapis-demo.host4", owner_intent_ref="keep old",
                                 issuer_capability=OWNER_CAP, dry_run=False, revoke_old=False)
     assert res3["ok"] and res3["old_revoked"] is False and od.show_delegation(home, old3)["status"] == "active"
 

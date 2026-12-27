@@ -33,7 +33,7 @@ from tools.schema_loader import load_schema  # noqa: E402
         ({"assigned_to": "audit.lybra.kiwiai-dev"}, "auditor"),
         ({"agent_instance": "advisor.lybra.kiwiai-dev"}, "advisor"),
         ({"assigned_to": "executor"}, "executor"),
-        ({"assigned_to": "auditor.chris.kiwiai-dev"}, "auditor"),
+        ({"assigned_to": "auditor.cedar.kiwiai-dev"}, "auditor"),
     ],
 )
 def test_f73c_item1_role_class_from_registry(metadata, expected):

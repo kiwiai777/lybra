@@ -1,4 +1,4 @@
-"""AIPOS-F223 — 多主机验证审计的运行证据步骤选错主机(chris HBLX-42VC2R 实撞)。
+"""AIPOS-F223 — 多主机验证审计的运行证据步骤选错主机(实撞)。
 
 形态: 验证卡(task_mode=validation, 固定候选)卡面 audit_runtime_evidence 命令只能在治理根所在机(dev)跑; 审计卡同一审计实例有两个有效
 验证根声明——本机(dev, 用于 build / APK 核验)+ 远端(Mac, 用于 UI / 模拟器), 两个都已 run-start。原 validation_root.candidate_evidence_values
@@ -11,7 +11,7 @@
     判据 artifact_ingest.runtime_evidence_amend_problems), 补后派审步骤 / 开工稿立即按新声明渲染。
 
 靶场 = AIPOS-F196/F199/F200 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 「远端主机」sim-mac = 本机模拟, base 在 tmp)。
-禁真门 / 真治理根 / 真工位 / 真 chris / 真 Mac / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
+禁真门 / 真治理根 / 真工位 / 真项目 / 真 Mac / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def _evidence(host: str | None = None) -> dict:
 
 @pytest.fixture
 def twohost(vrig):  # noqa: F811
-    """HBLX-42VC2R 形态: 在途(claimed, 已有返工轮)验证卡 + 审计卡(claimed)同一审计实例本机 + 远端两个声明, 各有活动 run; 卡面命令无 host。"""
+    """HCQT-42VC2R 形态: 在途(claimed, 已有返工轮)验证卡 + 审计卡(claimed)同一审计实例本机 + 远端两个声明, 各有活动 run; 卡面命令无 host。"""
     gov, base = vrig.gov, vrig.base
     _validation_card(vrig, queue="claimed", audit_runtime_evidence=_evidence(), claimed_by=EXEC,
                      rework_rounds=[{"round": 1, "focus_items": ["靶场: 返工轮存在"], "acceptance_criteria": ["靶场"], "cleared_at": None}])

@@ -63,7 +63,7 @@ def _signed_launch(gov: Path) -> list[str] | None:
 
 
 def _sign(o, *extra: str, confirm: bool = True, lang: str | None = None, as_json: bool = False) -> tuple[int, str]:
-    args = ["--grant-lane", f"ota:code,validation:{ADV_OTA}", "--grant-lane", f"lantu:code,validation:{ADV_MAIN}",
+    args = ["--grant-lane", f"ota:code,validation:{ADV_OTA}", "--grant-lane", f"lapis:code,validation:{ADV_MAIN}",
             "--host", HOST, "--quota-mode", "observe", *extra]
     if as_json:
         args += ["--json"]

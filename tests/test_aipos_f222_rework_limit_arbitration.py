@@ -3,7 +3,7 @@
 每个 Owner 裁决只放一轮, 追加的返工轮记 owner_extension_ref, 已消费的裁决不再计入。
 
 靶场 = F90 进程内门 + loop 全链靶场(临时治理根 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 复用 F221 快车道构件(禁第二份):
-件①② 卡面自造人肉期 LANTU-DEMO1 形态(task_mode=config, lane.repo=governance_root, 不声明独立审计 = 快车道): 2 轮打回 → 第 3 轮打回被拒
+件①② 卡面自造人肉期 LAPIS-DEMO1 形态(task_mode=config, lane.repo=governance_root, 不声明独立审计 = 快车道): 2 轮打回 → 第 3 轮打回被拒
 (预演) → loop note owner_ask(运行 manual_required)= 收件箱列 loop 事项(含 extend_rework)→ 第 3 轮打回(正式)= 复核记录落、升返工上限事项,
 owner_ask 并入不重复 → CLI + 看板 API 同列 → Owner decide extend_rework(预演 + 确认)→ loop status / next 顾问侧读到裁决与命令 → 第 3 轮通过
 (owner_extension_ref = 决策记录 ID, 复用复核记录)→ 重交回 → 第 4 轮再拒(裁决已消费)。审计裁决型卡同样走通一遍(queue rework)。
@@ -98,7 +98,7 @@ def _decide(home: Path, item_id: str, *extra: str) -> tuple[int, str]:
 
 
 # ===========================================================================
-# 件①②③ 快车道卡: LANTU-DEMO1 形态全链
+# 件①②③ 快车道卡: LAPIS-DEMO1 形态全链
 # ===========================================================================
 
 def test_fast_lane_limit_reaches_inbox_extend_rework_one_round(rig, monkeypatch):  # noqa: F811

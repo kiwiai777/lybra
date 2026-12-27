@@ -443,7 +443,7 @@ def _may_be_card(stem: str, wanted: str, known: frozenset[str]) -> bool:
 
 
 def find_task_card_matches(repo_root: Path, task_id: str, *, states: tuple[str, ...] | None = None) -> list[Path]:
-    """AIPOS-F78B 件①: 扫 queue 各状态目录, 按 frontmatter task_id 精确匹配(文件名不限, chris 形带 slug 亦可)。"""
+    """AIPOS-F78B 件①: 扫 queue 各状态目录, 按 frontmatter task_id 精确匹配(文件名不限, 带 slug 亦可)。"""
     wanted = str(task_id or "").strip()
     if not wanted:
         return []

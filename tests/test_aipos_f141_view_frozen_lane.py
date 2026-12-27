@@ -1,7 +1,7 @@
 """AIPOS-F141 — 视图尊重冻结与 lane 归属: 四视图(lybra next 项目扫描 / brief / loop status / needs-owner)共用唯一「可见卡」入口
 machine_zone.visible_cards。
 
-靶场 = 临时治理根(自造人肉期样本: 项目 hbjfx, 两仓 web/api 各一 lane + 未声明仓的卡 + 存量冻结卡)。禁真门/真治理根/真工位/真 pi。
+靶场 = 临时治理根(自造人肉期样本: 项目 hcdfx, 两仓 web/api 各一 lane + 未声明仓的卡 + 存量冻结卡)。禁真门/真治理根/真工位/真 pi。
 复用 F133 靶场与 CLI 包装(_hcard / _cli / _show)、F78C 骨架(_gov_skeleton / _product_repo), 禁第二份靶场。
 
 件① 冻结卡不入视图: 是否冻结只调 F122 唯一判定 legacy_baseline.frozen_tasks(经 visible_cards); 缺省不列, 汇总行「冻结 N 张未列」;
@@ -28,7 +28,7 @@ from test_aipos_f78c_card_repo import _gov_skeleton, _product_repo  # noqa: E402
 from test_aipos_f133_lane_view_dependencies import PROJECT, _cli, _hcard, _show  # noqa: E402
 from tools.aipos_cli import machine_zone as mz  # noqa: E402
 
-FROZEN = ["HBJ-F1", "HBJ-F2", "HBJ-F3"]
+FROZEN = ["HCD-F1", "HCD-F2", "HCD-F3"]
 
 
 def _decl() -> dict:
@@ -38,20 +38,20 @@ def _decl() -> dict:
 @pytest.fixture
 def gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """两 lane(web/api)+ 未声明仓卡 + 三张存量冻结卡(均带 needs_owner 原因; F3 同时 lane 不可解析)。"""
-    root = _gov_skeleton(tmp_path / "gov-hbjfx", monkeypatch)
+    root = _gov_skeleton(tmp_path / "gov-hcdfx", monkeypatch)
     for sub in ("stage_archive", "governance/decision_log"):
         (root / sub).mkdir(parents=True)
     repos = {"web": _product_repo(tmp_path / "repo-web"), "api": _product_repo(tmp_path / "repo-api")}
     _write(root / "project.json", json.dumps({"project": PROJECT, "config_version": 1,
                                               "repos": {"default": "web", "items": {k: str(v) for k, v in repos.items()}}}))
-    _hcard(root, "HBJ-W1", "pending", lane_repo="web", priority="medium")
-    _hcard(root, "HBJ-W2", "pending", lane_repo="web", priority="critical", needs_owner=True)
-    _hcard(root, "HBJ-A1", "pending", lane_repo="api", priority="high", needs_owner=True)
-    _hcard(root, "HBJ-X1", "pending", lane_repo="ghost", priority="high", needs_owner=True)  # 未声明仓 → lane 不可解析
+    _hcard(root, "HCD-W1", "pending", lane_repo="web", priority="medium")
+    _hcard(root, "HCD-W2", "pending", lane_repo="web", priority="critical", needs_owner=True)
+    _hcard(root, "HCD-A1", "pending", lane_repo="api", priority="high", needs_owner=True)
+    _hcard(root, "HCD-X1", "pending", lane_repo="ghost", priority="high", needs_owner=True)  # 未声明仓 → lane 不可解析
     # 人肉期历史卡(冻结前在视图里冒出来的那类): 目录/状态不一致 + needs_owner
-    _hcard(root, "HBJ-F1", "claimed", lane_repo="web", needs_owner=True, status="completed")
-    _hcard(root, "HBJ-F2", "blocked", lane_repo="api", needs_owner=True, status="claimed")
-    _hcard(root, "HBJ-F3", "claimed", lane_repo="ghost", needs_owner=True, status="completed")
+    _hcard(root, "HCD-F1", "claimed", lane_repo="web", needs_owner=True, status="completed")
+    _hcard(root, "HCD-F2", "blocked", lane_repo="api", needs_owner=True, status="claimed")
+    _hcard(root, "HCD-F3", "claimed", lane_repo="ghost", needs_owner=True, status="completed")
     init_governance_repo(root)  # AIPOS-F159 件①: freeze-legacy --confirm 写后经同一提交口落账, 治理根须在治理仓(带 origin)内
     rc, out, err = _cli(["project", "freeze-legacy", "--workspace-root", str(root), "--task-ids", *FROZEN,
                          "--reason", "人肉期存量", "--actor", DRIVER, "--confirm"])
@@ -93,7 +93,7 @@ def test_item1_board_needs_owner_same_filter_skips_frozen(gov):
     data = get_needs_owner(gov)["data"]
     _show("件① 看板 get_needs_owner: " + json.dumps({"tasks": [t["task_id"] for t in data["tasks"]],
                                                     "frozen_hidden": data["frozen_hidden"]}, ensure_ascii=False))
-    assert sorted(t["task_id"] for t in data["tasks"]) == ["HBJ-A1", "HBJ-W2", "HBJ-X1"]
+    assert sorted(t["task_id"] for t in data["tasks"]) == ["HCD-A1", "HCD-W2", "HCD-X1"]
     assert sorted(data["frozen_hidden"]) == FROZEN and data["summary"]["needs_owner"] == 3
     src = (REPO_ROOT / "tools/aipos_cli/board_adapter.py").read_text(encoding="utf-8")
     body = src.split("def get_needs_owner(", 1)[1].split("\ndef ", 1)[0]
@@ -122,20 +122,20 @@ def test_item1_brief_and_next_and_loop_status_skip_frozen(gov):
     rc, out, err = _cli(["next", "--workspace-root", str(gov), "--include-frozen", "--json"])
     rows = {r["task_id"]: r for r in json.loads(out)}
     assert all(rows[t]["frozen"] is True and rows[t]["current_state"] == "legacy_frozen" for t in FROZEN)
-    assert rows["HBJ-W2"].get("frozen") is not True
+    assert rows["HCD-W2"].get("frozen") is not True
 
     recorders = [LoopRunRecorder(gov, tid, driver=DRIVER, contract=load_loop_contract(), warn=lambda _m: None)
-                 for tid in ("HBJ-W1", "HBJ-F1")]
+                 for tid in ("HCD-W1", "HCD-F1")]
     try:
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov)])
         _show("件① lybra loop status:\n" + out)
         assert rc == 0, err
-        assert "卡 HBJ-W1" in out and "卡 HBJ-F1" not in out and "冻结 1 张未列" in out
+        assert "卡 HCD-W1" in out and "卡 HCD-F1" not in out and "冻结 1 张未列" in out
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), "--include-frozen"])
-        assert "卡 HBJ-F1" in out and _decl()["visible_cards"]["frozen_marker"] in out
-        rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), "--task-id", "HBJ-F1", "--json"])
+        assert "卡 HCD-F1" in out and _decl()["visible_cards"]["frozen_marker"] in out
+        rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), "--task-id", "HCD-F1", "--json"])
         runs = json.loads(out)["runs"]  # 显式点名一张卡 = 照列(标 frozen), 不按冻结隐藏
-        assert [r["task_id"] for r in runs] == ["HBJ-F1"] and runs[0]["frozen"] is True
+        assert [r["task_id"] for r in runs] == ["HCD-F1"] and runs[0]["frozen"] is True
     finally:
         for rec in recorders:
             rec.close_log()
@@ -169,20 +169,20 @@ def test_item2_lane_filter_sets_aside_unresolved_in_all_four_views(gov):
     _show("件② lybra needs-owner --lane web:\n" + out)
     assert rc == 0, err
     listed = out.split("未归 lane")[0]
-    assert "HBJ-W2" in listed and "HBJ-X1" not in listed and "HBJ-A1" not in listed
-    assert _lines(out, "未归 lane 1 张") and "HBJ-X1" in _lines(out, "未归 lane 1 张")[0]
-    assert "HBJ-F3" not in out  # 冻结在先: 冻结卡不进「未归 lane」组
+    assert "HCD-W2" in listed and "HCD-X1" not in listed and "HCD-A1" not in listed
+    assert _lines(out, "未归 lane 1 张") and "HCD-X1" in _lines(out, "未归 lane 1 张")[0]
+    assert "HCD-F3" not in out  # 冻结在先: 冻结卡不进「未归 lane」组
     payload = json.loads(_cli(["--workspace-root", str(gov), "needs-owner", "--lane", "web", "--json"])[1])
-    assert [t["task_id"] for t in payload["tasks"]] == ["HBJ-W2"]
-    assert [u["task_id"] for u in payload["unresolved_lane"]] == ["HBJ-X1"]
+    assert [t["task_id"] for t in payload["tasks"]] == ["HCD-W2"]
+    assert [u["task_id"] for u in payload["unresolved_lane"]] == ["HCD-X1"]
     assert payload["unresolved_lane"][0]["lane_error"].startswith("LANE_REPO_UNDECLARED")
 
     rc, out, err = _cli(["next", "--workspace-root", str(gov), "--lane", "web"])
     _show("件② lybra next --lane web:\n" + out)
     assert rc == 0, err
     listed = out.split("未归 lane")[0]
-    assert "HBJ-W1" in listed and "HBJ-W2" in listed and "HBJ-X1" not in listed
-    assert "HBJ-X1" in _lines(out, "未归 lane 1 张")[0]
+    assert "HCD-W1" in listed and "HCD-W2" in listed and "HCD-X1" not in listed
+    assert "HCD-X1" in _lines(out, "未归 lane 1 张")[0]
 
     rc, out, err = _cli(["brief", "--workspace-root", str(gov), "--lane", "web", "--json"])
     queue = json.loads(out)["queue"]
@@ -191,19 +191,19 @@ def test_item2_lane_filter_sets_aside_unresolved_in_all_four_views(gov):
         ensure_ascii=False))
     assert rc == 0, err
     assert queue["pending"] == 2 and list(queue["lanes"]) == ["web"]
-    assert [u["task_id"] for u in queue["unresolved_lane"]] == ["HBJ-X1"]
+    assert [u["task_id"] for u in queue["unresolved_lane"]] == ["HCD-X1"]
     rc, out, err = _cli(["brief", "--workspace-root", str(gov), "--lane", "web"])
-    assert "HBJ-X1" in _lines(out, "未归 lane 1 张")[0]
+    assert "HCD-X1" in _lines(out, "未归 lane 1 张")[0]
 
     recorders = [LoopRunRecorder(gov, tid, driver=DRIVER, contract=load_loop_contract(), warn=lambda _m: None)
-                 for tid in ("HBJ-W1", "HBJ-X1")]
+                 for tid in ("HCD-W1", "HCD-X1")]
     try:
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov), "--lane", "web"])
         _show("件② lybra loop status --lane web:\n" + out)
         assert rc == 0, err
-        assert "卡 HBJ-W1" in out and "卡 HBJ-X1" not in out and "HBJ-X1" in _lines(out, "未归 lane 1 张")[0]
+        assert "卡 HCD-W1" in out and "卡 HCD-X1" not in out and "HCD-X1" in _lines(out, "未归 lane 1 张")[0]
         rc, out, err = _cli(["loop", "status", "--workspace-root", str(gov)])
-        assert "卡 HBJ-X1" in out and f"lane {unresolved}" in out  # 不带 --lane: 未解析照列
+        assert "卡 HCD-X1" in out and f"lane {unresolved}" in out  # 不带 --lane: 未解析照列
     finally:
         for rec in recorders:
             rec.close_log()
@@ -214,11 +214,11 @@ def test_item2_without_lane_groups_unchanged(gov):
     rc, out, err = _cli(["--workspace-root", str(gov), "needs-owner"])
     assert rc == 0, err
     tail = out.index(f"== lane {unresolved}")  # 声明序(freeze-legacy 写回 project.json 后的仓序)+ 未解析组末尾, 与 F133 同形
-    assert out.index("== lane web") < out.index("HBJ-W2") < tail and out.index("== lane api") < out.index("HBJ-A1") < tail
-    assert tail < out.index("HBJ-X1")
+    assert out.index("== lane web") < out.index("HCD-W2") < tail and out.index("== lane api") < out.index("HCD-A1") < tail
+    assert tail < out.index("HCD-X1")
     assert "未归 lane" not in out
     payload = json.loads(_cli(["--workspace-root", str(gov), "needs-owner", "--json"])[1])
-    assert payload["lanes"] == {"web": ["HBJ-W2"], "api": ["HBJ-A1"], unresolved: ["HBJ-X1"]}
+    assert payload["lanes"] == {"web": ["HCD-W2"], "api": ["HCD-A1"], unresolved: ["HCD-X1"]}
     assert payload["unresolved_lane"] == []
     queue = json.loads(_cli(["brief", "--workspace-root", str(gov), "--json"])[1])["queue"]
     assert sorted(list(queue["lanes"])[:2]) == ["api", "web"] and list(queue["lanes"])[2:] == [unresolved]
@@ -230,13 +230,13 @@ def test_item2_four_views_same_visible_set(gov):
     from tools.aipos_cli.next_resolver import scan_project_view
 
     view = scan_project_view(gov, lane=["api"])
-    assert [r["task_id"] for r in view["rows"]] == ["HBJ-A1"]
-    assert [u["task_id"] for u in view["unresolved_lane"]] == ["HBJ-X1"] and sorted(view["frozen_hidden"]) == FROZEN
+    assert [r["task_id"] for r in view["rows"]] == ["HCD-A1"]
+    assert [u["task_id"] for u in view["unresolved_lane"]] == ["HCD-X1"] and sorted(view["frozen_hidden"]) == FROZEN
     payload = json.loads(_cli(["--workspace-root", str(gov), "needs-owner", "--lane", "api", "--json"])[1])
     queue = json.loads(_cli(["brief", "--workspace-root", str(gov), "--lane", "api", "--json"])[1])["queue"]
-    assert [t["task_id"] for t in payload["tasks"]] == ["HBJ-A1"] and queue["pending"] == 1 and queue["blocked"] == 0
+    assert [t["task_id"] for t in payload["tasks"]] == ["HCD-A1"] and queue["pending"] == 1 and queue["blocked"] == 0
     for part in (payload, queue):
-        assert [u["task_id"] for u in part["unresolved_lane"]] == ["HBJ-X1"] and sorted(part["frozen_hidden"]) == FROZEN
+        assert [u["task_id"] for u in part["unresolved_lane"]] == ["HCD-X1"] and sorted(part["frozen_hidden"]) == FROZEN
 
 
 # ===========================================================================

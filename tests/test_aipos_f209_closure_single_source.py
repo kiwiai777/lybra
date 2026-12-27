@@ -148,7 +148,7 @@ def test_item1_2_lint_reland_kickoff_supplementary_and_mcp_cli_outcome_agree(rig
             assert not any("断层" in i["message"] for i in res["issues"])
     assert [n["code"] for n in _lint(gov, "CFG-B")[2]["notes"]] == ["CONCLUDED_BLOCK"] and _lint(gov, "CFG-P")[2]["notes"] == []
 
-    # 件① 结案后补落账: loop 运行记录终态(顾问复核结案卡)由 reland_after_write 补齐(原判「未结案」跳过 = chris LANTU-ENV3 形)
+    # 件① 结案后补落账: loop 运行记录终态(顾问复核结案卡)由 reland_after_write 补齐(原判「未结案」跳过 = LAPIS-ENV3 形)
     from tools.aipos_cli.loop_driver import load_loop_contract
     from tools.aipos_cli.loop_run_record import LoopRunRecorder
 
@@ -302,7 +302,7 @@ def test_item1_rerun_loop_lands_unlanded_run_record_of_concluded_card(lrig):
     _policy(gov)
     _l_git(repo, "add", "-A", "--", "2_projects/gov/5_tasks/queue", "2_projects/gov/5_tasks/policies", f"2_projects/gov/task_cards/{tid}")
     _l_git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "fixture: concluded card")
-    # 早先一次 loop 结束时运行记录终态未落账(F209 前 reland 判「未结案」跳过; chris LANTU-ENV3 / ENV3B 形)
+    # 早先一次 loop 结束时运行记录终态未落账(F209 前 reland 判「未结案」跳过; LAPIS-ENV3 / ENV3B 形)
     earlier = LoopRunRecorder(gov, tid, driver=L_DRIVER, contract=load_loop_contract(), warn=lambda _w: None)
     earlier.end(outcome="completed", exit_code=0, reason="completed", message="已结案(顾问复核结案 mark-concluded)")
     assert not task_landing(gov, tid)["landed"]

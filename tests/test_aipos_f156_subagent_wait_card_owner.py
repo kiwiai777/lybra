@@ -12,8 +12,8 @@
   件③ 签发实例 = draft_writer.resolve_publish_signer(核验走 F154 唯一口 two_phase_shell_factory.signer_role_for_actor; 推断只读
       driver_token_instances 条目字段)。
 
-靶场: F134 多顾问靶场 `two`(临时治理根 + 进程内真门 + 双仓 ota / lantu)加第三个顾问实例 ADV_LT(信封限 lane {lantu, ota}; ota = 共用仓,
-同 chris web6); 件① 用 F90 靶场 rig。无真实凭据、不连真门、不读真实治理根。
+靶场: F134 多顾问靶场 `two`(临时治理根 + 进程内真门 + 双仓 ota / lapis)加第三个顾问实例 ADV_LT(信封限 lane {lapis, ota}; ota = 共用仓,
+同 cedar web6); 件① 用 F90 靶场 rig。无真实凭据、不连真门、不读真实治理根。
 """
 from __future__ import annotations
 
@@ -42,9 +42,9 @@ from tools.aipos_cli import loop_run_record as lrr  # noqa: E402
 from tools.aipos_cli.loop_driver import exit_code_for, load_loop_contract, run_loop  # noqa: E402
 from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
-ADV_LT = "advisor-lantu.f134probe.h1"
-TOK_LT = "fixture-adv-lantu"
-POL_LT = "pol_f156_lantu"
+ADV_LT = "advisor-lapis.f134probe.h1"
+TOK_LT = "fixture-adv-lapis"
+POL_LT = "pol_f156_lapis"
 OTA_PUB, LT_PUB, LEGACY, LT_DONE = "PROBE-OTA-52", "PROBE-LT-4", "PROBE-OTA-OLD", "PROBE-LT-3"
 
 
@@ -172,7 +172,7 @@ def three(two, monkeypatch):
     conn["tokens"].append({"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LT, "token": TOK_LT, "scopes": []})
     _write(gov / ".lybra" / "connection.json", json.dumps(conn))
     monkeypatch.setitem(f134.CAPS, TOK_LT, {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LT})
-    f134._policy(gov, POL_LT, ADV_LT, lane=["lantu", "ota"])  # 共用仓 ota 同在两个分顾问的 lane 集合里
+    f134._policy(gov, POL_LT, ADV_LT, lane=["lapis", "ota"])  # 共用仓 ota 同在两个分顾问的 lane 集合里
     return two
 
 
@@ -261,9 +261,9 @@ def test_item2_next_views_split_by_owner(three, tmp_path):
     assert f"[pending/claim] {OTA_PUB}" not in rows_text and f"[pending/claim] {LEGACY}" not in rows_text
     js = json.loads(_cli("next", "--workspace-root", str(gov), "--actor", ADV_LT, "--json")[1])
     assert [r["task_id"] for r in js if r.get("owner_other")] and all(not r.get("next_card") for r in js if r.get("owner_other"))
-    # --lane 且信封恰属一个实例 = 该实例视角(B 的信封 lane {lantu, ota})
-    rc, out, err = _cli("next", "--workspace-root", str(gov), "--lane", "lantu", "--lane", "ota")
-    _show(f"---- 件②·lybra next --lane lantu --lane ota(信封归属 {ADV_LT})原文 ----\n{out}{err}")
+    # --lane 且信封恰属一个实例 = 该实例视角(B 的信封 lane {lapis, ota})
+    rc, out, err = _cli("next", "--workspace-root", str(gov), "--lane", "lapis", "--lane", "ota")
+    _show(f"---- 件②·lybra next --lane lapis --lane ota(信封归属 {ADV_LT})原文 ----\n{out}{err}")
     assert f"下一张可推进卡: {LT_PUB}" in out and f"归属视角 {ADV_LT}(来源 lane_envelope)" in out
     # 只给共用仓 lane: 两个分顾问的信封都覆盖 = 不按归属分(行为不变)
     rc, out, err = _cli("next", "--workspace-root", str(gov), "--lane", "ota")
@@ -294,7 +294,7 @@ def test_item2_loop_refuses_other_owners_card(three, tmp_path):
     _show(f"---- 件②·B({ADV_LT})用 loop 跑 A 的卡原文 ----\n{text}")
     assert res.exit_code == exit_code_for(load_loop_contract(), "not_derivable") == 4 and res.reason == "card_owner_mismatch"
     assert (f"卡归属不符, 拒跑(防跑走别人的卡): {OTA_PUB} 归属 {ADV_OTA}(门侧发布记录签发实例), 驱动方 {ADV_LT} "
-            f"本次信封 {POL_LT} 限 lane ['lantu', 'ota'](非总顾问)") in text
+            f"本次信封 {POL_LT} 限 lane ['lapis', 'ota'](非总顾问)") in text
     assert not f134.TokenGate.calls  # 拒在任何门动词之前(未认领)
     rc, status, err = _cli("loop", "status", "--task-id", OTA_PUB, "--workspace-root", str(gov), "--wait", "5")
     _show(f"---- 件②·被拒运行的顾问下一动作原文 exit {rc} ----\n{status}{err}")
@@ -326,7 +326,7 @@ def test_item2_card_done_take_next_only_own_cards(three, tmp_path):
     assert f"下一张可推进卡: {LT_PUB} lane=ota priority=low" in out and "其他子项目(不取) 2 张" in out
     assert f"lybra loop --task-id {LT_PUB} --workspace-root {gov}" in out
     na = lrr.loop_status(gov, LT_DONE)["next_action"]
-    assert na["next_card"]["task_id"] == LT_PUB and na["owner_view"]["chief_reason"] == f"本次信封 {POL_LT} 限 lane ['lantu', 'ota']"
+    assert na["next_card"]["task_id"] == LT_PUB and na["owner_view"]["chief_reason"] == f"本次信封 {POL_LT} 限 lane ['lapis', 'ota']"
 
 
 # ===========================================================================

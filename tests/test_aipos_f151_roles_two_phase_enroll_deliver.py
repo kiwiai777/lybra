@@ -334,23 +334,23 @@ def test_item4_register_remove_preview_zero_write(tmp_path, monkeypatch):
         return sorted(str(p.relative_to(gov)) for p in gov.rglob("*") if p.is_file())
 
     snap = (_md5(conn), files())
-    rc, out, err = _cli("roles", "--workspace-root", str(gov), "register", "hbj-coder", "--class", "executor",
+    rc, out, err = _cli("roles", "--workspace-root", str(gov), "register", "hcd-coder", "--class", "executor",
                         "--owner-authorization-ref", "dec_f151")
     _show(f"[件④·register 预演] rc={rc}\n{out}{err}")
-    assert rc == 0 and f"roles register hbj-coder: {PREVIEW}" in out and "新建 token 引用 svc-hbj-coder" in out and "类 executor" in out
+    assert rc == 0 and f"roles register hcd-coder: {PREVIEW}" in out and "新建 token 引用 svc-hcd-coder" in out and "类 executor" in out
     assert (_md5(conn), files()) == snap and not log.exists()
-    rc, out, _err = _cli("roles", "--workspace-root", str(gov), "register", "hbj-coder", "--class", "executor",
+    rc, out, _err = _cli("roles", "--workspace-root", str(gov), "register", "hcd-coder", "--class", "executor",
                          "--owner-authorization-ref", "dec_f151", "--json")
     payload = json.loads(out)
     assert payload["dry_run"] is True and payload["written"] is False and payload["plan"]["action"] == "create"
     assert "token" not in json.dumps(payload["plan"]).replace("token_ref", "")
 
-    register_custom_role(gov, "hbj-coder", "executor", by="dec_f151")  # 写入口(门动词 lybra_roles_register 所调的同一实现)
-    fp = next(t["fingerprint"] for t in json.loads(conn.read_text(encoding="utf-8"))["tokens"] if t["role"] == "hbj-coder")
+    register_custom_role(gov, "hcd-coder", "executor", by="dec_f151")  # 写入口(门动词 lybra_roles_register 所调的同一实现)
+    fp = next(t["fingerprint"] for t in json.loads(conn.read_text(encoding="utf-8"))["tokens"] if t["role"] == "hcd-coder")
     snap = (_md5(conn), files())
-    rc, out, err = _cli("roles", "--workspace-root", str(gov), "remove", "hbj-coder", "--owner-authorization-ref", "dec_f151")
+    rc, out, err = _cli("roles", "--workspace-root", str(gov), "remove", "hcd-coder", "--owner-authorization-ref", "dec_f151")
     _show(f"[件④·remove 预演] rc={rc}\n{out}{err}")
-    assert rc == 0 and f"roles remove hbj-coder: {PREVIEW}" in out and f"删 token 引用 svc-hbj-coder(指纹 {fp})" in out
+    assert rc == 0 and f"roles remove hcd-coder: {PREVIEW}" in out and f"删 token 引用 svc-hcd-coder(指纹 {fp})" in out
     assert "类 executor" in out and (_md5(conn), files()) == snap
 
     rc, out, err = _cli("roles", "--workspace-root", str(gov), "remove", "--instance", "exec.rolesprobe.h",
@@ -359,10 +359,10 @@ def test_item4_register_remove_preview_zero_write(tmp_path, monkeypatch):
     assert rc == 0 and "删 token 引用 svc-executor(指纹 sha256:execfp) 角色 executor 类 executor" in out
     assert (_md5(conn), files()) == snap, "预演零写入(不备份、不写删除记录)"
 
-    rc, out, err = _cli("roles", "--workspace-root", str(gov), "remove", "hbj-coder", "--owner-authorization-ref", "dec_f151", "--confirm")
+    rc, out, err = _cli("roles", "--workspace-root", str(gov), "remove", "hcd-coder", "--owner-authorization-ref", "dec_f151", "--confirm")
     _show(f"[件④·remove --confirm] rc={rc}\n{out}{err}")
-    assert rc == 0 and "Removed custom role 'hbj-coder'" in out
-    assert all(t["role"] != "hbj-coder" for t in json.loads(conn.read_text(encoding="utf-8"))["tokens"])
+    assert rc == 0 and "Removed custom role 'hcd-coder'" in out
+    assert all(t["role"] != "hcd-coder" for t in json.loads(conn.read_text(encoding="utf-8"))["tokens"])
     for argv in (("register", "x-role", "--class", "executor"), ("remove", "x-role"), ("enroll-code", "--role", "executor")):
         rc, _out, err = _cli("roles", *argv, "--dry-run", "--confirm")
         assert rc == 2 and "not allowed with argument" in err, argv
@@ -378,8 +378,8 @@ def test_item2_wizard_and_docs_have_no_code_on_command_line(tmp_path):
     shapes = {
         "default": dict(project_name="probe-f151"),
         "codex-subagent": dict(project_name="probe-f151", advisor_harness="codex", advisor_host="mac-probe", executor_mode="subagent"),
-        "chris-shape": dict(project_name="chris-x", home_root=str(tmp_path / "h o"), advisor_dir="~/chris session",
-                            workspace_dir="~/chris exec", auditor_dir="~/chris audit"),
+        "cedar-shape": dict(project_name="cedar-x", home_root=str(tmp_path / "h o"), advisor_dir="~/cedar session",
+                            workspace_dir="~/cedar exec", auditor_dir="~/cedar audit"),
     }
     for name, kw in shapes.items():
         guide = generate_onboarding_guide(**kw)

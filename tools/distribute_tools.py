@@ -10,7 +10,7 @@ HOW = 固定原语(本引擎)。新增分发条目 = 加数据零改代码。
 
 AIPOS-F66B 件①(推送侧与 `lybra sync` 同一规则):
 - 目标工位必须已 enroll(.lybra/role), 其 role 须等于请求角色, 其实例项目段(parse_instance_name)须等于分发项目范围
-  (--project 显式, 缺省 = 工位自身项目); 不符 = 跳过, 零写入, 结果记 skipped_workstation(2026-09-05 chris hbj-coder 实撞根治)。
+  (--project 显式, 缺省 = 工位自身项目); 不符 = 跳过, 零写入, 结果记 skipped_workstation(2026-09-05 实撞根治)。
 - 新原语 render_charter(seed_only 退役): charter = 母本 + 项目声明 → 渲染物(charter_render.render_charter 唯一实现),
   母本变/声明变即重渲染; 工位本地改动 = 声明缺口(覆盖前报 diff); charter 不再有「工位主权文件」例外。
 """

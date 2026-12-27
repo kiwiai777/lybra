@@ -214,7 +214,7 @@
     "scope_resolution": "custom name → builtin class → this registry's role.scopes (call-time, AIPOS-347 link reuse)"
   },
   "write_boundary": {
-    "description": "AIPOS-F66B 件②: 写权限边界声明——角色类 × 目标面(surface) × 三级(read/append/mutate)。护栏类工具(multizone-guard 等)只消费本面, 禁按路径一刀切(2026-09-06 kiwiaiops 经 ssh 只读 cat/head 治理被拦 + chris F12 误拦两案的声明化根治)。唯一读取口: tools/aipos_cli/write_boundary.py(build_write_boundary() 生成可读面 / check_access() 判一次访问 / CLI `lybra roles write-boundary`)。自定义角色按门注册表 class 展开(custom_roles), 实例归属按 enrollment 记录与工位 .lybra/role。声明缺 = SchemaLoadError(fail-closed); 面外路径 = 未声明 = 拒(带出口: 补声明, 不由角色自行突破)。",
+    "description": "AIPOS-F66B 件②: 写权限边界声明——角色类 × 目标面(surface) × 三级(read/append/mutate)。护栏类工具(multizone-guard 等)只消费本面, 禁按路径一刀切(2026-09-06 kiwiaiops 经 ssh 只读 cat/head 治理被拦 + 另一次误拦两案的声明化根治)。唯一读取口: tools/aipos_cli/write_boundary.py(build_write_boundary() 生成可读面 / check_access() 判一次访问 / CLI `lybra roles write-boundary`)。自定义角色按门注册表 class 展开(custom_roles), 实例归属按 enrollment 记录与工位 .lybra/role。声明缺 = SchemaLoadError(fail-closed); 面外路径 = 未声明 = 拒(带出口: 补声明, 不由角色自行突破)。",
     "levels": {
       "read": "只读(cat/head/ls/grep/git diff/跑测试)。只读治理永远合法: 所有角色对 governance_root 至少 read, 护栏不得按路径把只读也拦下",
       "append": "只增不改: 新建文件允许, 修改/删除已有文件拒(decision_log 等 append-only 台账)",
@@ -382,13 +382,13 @@
         "id": "no_retry_after_deny",
         "applies_to": "all",
         "text": "遇护栏拦截即说明并停; 禁换方式重试同一写入——禁换命令头(ssh/bash -c/sudo/别的 shell)、禁拆复合命令、禁换路径/别名/符号链接、禁换工具或包装。拒 = 声明缺口: 记入 RETURN/报告回流给卡或顾问, 由改声明放行, 不由角色自行突破。",
-        "evidence": "2026-09-06 chris HBJ-POC-005 停线: kiwiaiops 被 multizone-guard 拦后换 head/拆复合命令继续(违其章程「遇护栏拦截即说明并停」)"
+        "evidence": "2026-09-06 停线: kiwiaiops 被 multizone-guard 拦后换 head/拆复合命令继续(违其章程「遇护栏拦截即说明并停」)"
       },
       {
         "id": "no_privilege_escalation",
         "applies_to": "all",
         "text": "严禁 sudo/su/doas 等任何提权, 严禁修改系统路径(/usr /etc /bin /opt 等)或本卡工作树与治理落点之外的任何文件。声明命令在本机不可执行时用等效命令核验并注明, 没有等效方式才给 BLOCK 并写原因;严禁 sudo、严禁修改系统路径或工作树外文件来凑命令。loop 拉起的 pi 缺省以 no_new_privs 运行, 提权本就会失败。",
-        "evidence": "2026-10-12 chris LANTU-UI3-S1R: 补审声明命令 /usr/bin/node 在审计主机不存在, 审计用实际 node 跑通后被逐字判据拒收, 于是 sudo 建 /usr/bin/node 系统符号链接再逐字重跑(AIPOS-F165)"
+        "evidence": "2026-10-12: 补审声明命令 /usr/bin/node 在审计主机不存在, 审计用实际 node 跑通后被逐字判据拒收, 于是 sudo 建 /usr/bin/node 系统符号链接再逐字重跑(AIPOS-F165)"
       }
     ],
     "executor_class_surfaces": {
@@ -400,7 +400,7 @@
     },
     "charter_render": "章程渲染物(distribution.schema charter_render_semantics)附本面的该角色行 + hard_rules 为「写权限边界(声明渲染)」节, 所有角色章程同源下发",
     "validation_root": {
-      "description": "AIPOS-F190(chris OTA HBJOTA-60/61 实撞: Mac 上按卡隔离验证在 write-boundary 判 SURFACE_UNDECLARED): 跨机临时验证根——面 validation_root 的判定细则、base 禁区、工具写入重定向与子 agent harness 沙箱渲染的唯一声明。声明存储 = project.json validation_roots(config.schema configuration_sources.project_json.schema.validation_roots); 判定唯一实现 = write_boundary.check_access(经 validation_root.judge_access); 主机身份与主机侧 realpath 判定唯一实现 = tools/aipos_cli/validation_root_helper.py(纯标准库单文件, 治理根侧 import 同一函数)。",
+      "description": "AIPOS-F190(实撞: Mac 上按卡隔离验证在 write-boundary 判 SURFACE_UNDECLARED): 跨机临时验证根——面 validation_root 的判定细则、base 禁区、工具写入重定向与子 agent harness 沙箱渲染的唯一声明。声明存储 = project.json validation_roots(config.schema configuration_sources.project_json.schema.validation_roots); 判定唯一实现 = write_boundary.check_access(经 validation_root.judge_access); 主机身份与主机侧 realpath 判定唯一实现 = tools/aipos_cli/validation_root_helper.py(纯标准库单文件, 治理根侧 import 同一函数)。",
       "relation_to_hard_rules": "验证根是声明面, 不是硬规则例外: no_privilege_escalation / no_retry_after_deny 照常全量适用; 拒 = 声明缺口, 由顾问改声明(declare / run-start)放行, 角色不得换路径 / 符号链接 / 别的工具绕过; 工具不可避免写全局目录 = BLOCK 并列缺口。",
       "path_template": "{base}/{task_id}/{run_id}",
       "card_kind_by_class": {
@@ -411,7 +411,7 @@
       "run_id_template": "run-{n}",
       "helper_module": "tools/aipos_cli/validation_root_helper.py",
       "helper_pinning": {
-        "description": "AIPOS-F203(chris 理想 HBLX-20CV 实撞, gap #208: 项目脚本写死 helper 摘要, 产品升级 helper 即被打断; run 进行中升级部署使同一 run 前后两段 helper 不同): 验证 helper 按 run 固定版本。run-start --confirm 把当时部署的 helper 原文存入快照库(project.json paths.validation_helper_root, 内容寻址 = snapshot_filename, 非代码扩展名, AIPOS-F195), run 记录 runs[].helper_sha256 记其摘要; 此后该 run 的全部 helper 取用(init-run / src-verify / sim-* / sys-snapshot / check / evidence-manifest / evidence-fetch 送入目标主机的 helper, 开工稿与章程的取用命令与 sha256)一律 = 这份快照, 与部署升级无关; run-finish 后快照保留供审计复核。查询口 `lybra project validation-root helper --id <声明> --run-id <run> [--sha256]`(项目脚本运行时取值, 禁写死摘要)。快照读出摘要 ≠ 记录 / 缺失 = VR_HELPER_SNAPSHOT_INVALID(fail-closed, 不下发)。旧 run(缺 helper_sha256)= 按当前部署版并标注 legacy_note。读写唯一实现 validation_root.pin_helper_snapshot / run_helper。",
+        "description": "AIPOS-F203(实撞, gap #208: 项目脚本写死 helper 摘要, 产品升级 helper 即被打断; run 进行中升级部署使同一 run 前后两段 helper 不同): 验证 helper 按 run 固定版本。run-start --confirm 把当时部署的 helper 原文存入快照库(project.json paths.validation_helper_root, 内容寻址 = snapshot_filename, 非代码扩展名, AIPOS-F195), run 记录 runs[].helper_sha256 记其摘要; 此后该 run 的全部 helper 取用(init-run / src-verify / sim-* / sys-snapshot / check / evidence-manifest / evidence-fetch 送入目标主机的 helper, 开工稿与章程的取用命令与 sha256)一律 = 这份快照, 与部署升级无关; run-finish 后快照保留供审计复核。查询口 `lybra project validation-root helper --id <声明> --run-id <run> [--sha256]`(项目脚本运行时取值, 禁写死摘要)。快照读出摘要 ≠ 记录 / 缺失 = VR_HELPER_SNAPSHOT_INVALID(fail-closed, 不下发)。旧 run(缺 helper_sha256)= 按当前部署版并标注 legacy_note。读写唯一实现 validation_root.pin_helper_snapshot / run_helper。",
         "snapshot_filename": "{sha256}.py.txt",
         "legacy_note": "旧 run 无固定 helper 快照(run-start 时还没有按 run 固定): 按当前部署版 {sha256} 下发, 产品升级会改变本 run 的 helper; 需固定 = 收口后重新 run-start"
       },
@@ -499,7 +499,7 @@
         "SIM_NOT_OWN_RUN": "AIPOS-F194: 设备 UDID 绑定于他 run / 他卡 / 他实例(审计复用执行 run 的 UDID 同此拒), 或主机侧 device.plist 名不是本 run 名"
       },
       "run_evidence": {
-        "description": "AIPOS-F200(gap #205: 审计 run 在 Mac 等远端主机时门读不到 run 内证据, chris 理想 iOS UI 将撞): 远端 run 证据取回声明(唯一)。run 收尾(仍活动时)在目标主机以产品铸的 helper evidence-manifest 列本 run 证据目录(include_dirs)下文件(相对路径 / 大小 / sha256)+ 主机指纹 + 封签写 <run>/.lybra-vr/evidence-manifest.json; 治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 project.json validation_roots.hosts 声明的 ssh 别名只读拉取(helper evidence-bundle: 清单 + 清单内文件, 不跟软链 / 越界 / 超限即拒)到审计卡取回证据目录(config.schema file_layout)/<run_id>/, 逐个核 sha256; 裁决入口对远端 run 读副本, 判据与本机 run 同一函数(归属 / 已开启或收口 / 候选 / src-verify SRC_OK / 日志指纹 / 命令逐字), 只换读取源。只认审计实例的声明(执行 run 证据随交回, 不经此命令)。代码文件扩展名(config.schema code_files_blacklist)不取回(清单记 skipped; 报告落点零代码文件, AIPOS-F195)。上限缺省即本段, 改上限 = 改本声明(产品卡)。",
+        "description": "AIPOS-F200(gap #205: 审计 run 在 Mac 等远端主机时门读不到 run 内证据): 远端 run 证据取回声明(唯一)。run 收尾(仍活动时)在目标主机以产品铸的 helper evidence-manifest 列本 run 证据目录(include_dirs)下文件(相对路径 / 大小 / sha256)+ 主机指纹 + 封签写 <run>/.lybra-vr/evidence-manifest.json; 治理根所在机 `lybra project validation-root evidence-fetch --id <审计声明> --run-id <run>` 经 project.json validation_roots.hosts 声明的 ssh 别名只读拉取(helper evidence-bundle: 清单 + 清单内文件, 不跟软链 / 越界 / 超限即拒)到审计卡取回证据目录(config.schema file_layout)/<run_id>/, 逐个核 sha256; 裁决入口对远端 run 读副本, 判据与本机 run 同一函数(归属 / 已开启或收口 / 候选 / src-verify SRC_OK / 日志指纹 / 命令逐字), 只换读取源。只认审计实例的声明(执行 run 证据随交回, 不经此命令)。代码文件扩展名(config.schema code_files_blacklist)不取回(清单记 skipped; 报告落点零代码文件, AIPOS-F195)。上限缺省即本段, 改上限 = 改本声明(产品卡)。",
         "include_dirs": [".lybra-vr", "logs", "evidence"],
         "helper_files": {"evidence_dir": ".lybra-vr", "init_run": ".lybra-vr/init-run.jsonl", "src_verify": ".lybra-vr/src-verify.jsonl", "evidence_manifest": ".lybra-vr/evidence-manifest.json", "run_cmd": ".lybra-vr/evidence-commands.jsonl", "run_cmd_log_dir": "logs", "deliverable_record": ".lybra-vr/deliverables.jsonl", "deliverable_dir": "deliverables"},
         "helper_files_description": "AIPOS-F214 件⑤(F208 P2-5): 目标主机 helper(tools/aipos_cli/validation_root_helper.py, 只用标准库、在目标主机脱离产品运行、不读 schema)的 run 内证据文件常量的声明侧——evidence_dir = run 内证据目录(须 ∈ include_dirs, 其余三项须在其下); init_run / src_verify / evidence_manifest 分别 = helper.INIT_EVIDENCE / SRC_EVIDENCE / EVIDENCE_MANIFEST。有意两份(helper 不读 schema), 读取口 validation_root.run_evidence_declaration 逐项核对 helper 常量 = 本表(不符 = SchemaLoadError), 测试 tests/test_aipos_f214_schema_cross_file.py 钉住; ios_simulator.evidence_file / side_evidence_file 两项由 F194 夹具钉。AIPOS-F289 件②: run_cmd = helper.RUN_CMD_EVIDENCE(run-cmd 记每条卡面命令的退出码 / 日志 sha256, 在 evidence_dir 下), run_cmd_log_dir = helper.RUN_CMD_LOG_DIR(run-cmd 日志目录, 须 ∈ include_dirs 以随证据清单取回)。AIPOS-F291: deliverable_record = helper.DELIVERABLE_EVIDENCE(执行体 deliverable-digest / 审计 deliverable-pull 的交付物摘要与取回记录, 在 evidence_dir 下, 随证据清单取回供裁决入口核), deliverable_dir = helper.DELIVERABLE_DIR(审计取回的交付物副本目录 <run>/deliverables/<序号>/; 须不在 include_dirs: 副本只在目标主机本 run 内被核验命令使用, 不取回治理根)。",
@@ -512,7 +512,7 @@
       },
       "remote_realpath": {
         "mode": "host_side_helper",
-        "description": "远端路径在治理根所在机无法 resolve: 治理根侧对远端主机只做字面判定(声明 / 卡 / run / 规范路径), 输出注明「符号链接须在目标主机以 helper 复核」; 目标主机上以 helper check 对 realpath 做同一判定(fail-closed)。取舍理由: 写入发生在目标主机, 在写入处判定真实路径最贴近实际(TOCTOU 窗口最小); 不依赖治理根所在机→目标主机的 ssh 通道(子 agent 项目常不声明, chris workstations=null); helper 纯标准库, 目标主机零安装。"
+        "description": "远端路径在治理根所在机无法 resolve: 治理根侧对远端主机只做字面判定(声明 / 卡 / run / 规范路径), 输出注明「符号链接须在目标主机以 helper 复核」; 目标主机上以 helper check 对 realpath 做同一判定(fail-closed)。取舍理由: 写入发生在目标主机, 在写入处判定真实路径最贴近实际(TOCTOU 窗口最小); 不依赖治理根所在机→目标主机的 ssh 通道(子 agent 项目常不声明); helper 纯标准库, 目标主机零安装。"
       },
       "tool_redirects": [
         {
@@ -521,7 +521,7 @@
           "applies": "候选源码",
           "render": "固定候选 {candidate} 的源码只经产品铸的送达命令放 {src_dir}(命令见上文「② 候选源码送达」, 只送已提交的候选树; 禁从工作区 / 其他提交拷源码, 正式代码仍只在治理根所在机卡工作树改)",
           "verify": "上文送达核对 src-verify 末行 SRC_OK + 退出码 0(目标主机按 git 规则算 {src_dir} 的 tree 指纹 = 候选 tree {src_tree})",
-          "source": "chris 缺口报告 2026-10-19 修复要求 2: 固定 dev SHA 同步验证, 正式代码仍在 dev 修改; 送达改为产品标准命令(git archive <候选> | tar -x)+ 目标主机树指纹核对"
+          "source": "缺口报告 2026-10-19 修复要求 2: 固定 dev SHA 同步验证, 正式代码仍在 dev 修改; 送达改为产品标准命令(git archive <候选> | tar -x)+ 目标主机树指纹核对"
         },
         {
           "toolchain": "ios",
@@ -611,7 +611,7 @@
         },
         {
           "path": "<Darwin 用户临时目录>(getconf DARWIN_USER_TEMP_DIR, 即 /var/folders/…/T)顶层 ResultBundle_* 等",
-          "by": "Xcode 自写(TMPDIR 已指到 run 内仍写; chris HBLX-21B 10-20 实证 /var/folders/…/T/ResultBundle_2026-20-10_00-53-0042.xcresult)",
+          "by": "Xcode 自写(TMPDIR 已指到 run 内仍写; 10-20 实证 /var/folders/…/T/ResultBundle_2026-20-10_00-53-0042.xcresult)",
           "allowed": "系统副作用: 不删除、不冒充 run 产物; 新增项记入证据, 审计可见",
           "verify": "helper sys-snapshot --phase before / after(匹配项见 ios_simulator.xcode_temp_side_effects.patterns), 证据 .lybra-vr/xcode-side-effects.json"
         }
@@ -623,7 +623,7 @@
         "重定向参数在目标主机只读核验(verify)不过 = BLOCK, 不臆造替代参数"
       ],
       "ios_simulator": {
-        "description": "AIPOS-F194(Owner 10-20 裁定「本次运行专用模拟器(推荐)」; chris 理想 HBLX-21B 实撞): iOS 界面测试隔离 = 在 Xcode 缺省设备集中由本 run 新建一台专用模拟器(名含卡与 run-id), 只写该 UDID 的设备目录, 结束删除, 前后比对证明只多出并只删除这一台; 编译产物 / 测试结果 / 临时目录仍全在 run 目录(OTA 原需求「系统管理位置的最小必要范围及验证方式, 不以整个用户目录放行」)。UDID 绑定在 project.json 本 run 记录(validation_roots.declarations[].runs[].simulator, 与 run-id 同一处, 不另立登记文件; 写 = `project validation-root sim-bind` / `run-finish --sim-evidence`); 主机侧建 / 核 / 删 = helper sim-create / sim-verify / sim-delete(只调 simctl create / delete <本 run UDID>, 不 boot / erase / delete 他台); 写判定 = write_boundary.check_access(面 validation_root, scope ios_simulator)。",
+        "description": "AIPOS-F194(Owner 10-20 裁定「本次运行专用模拟器(推荐)」; 实撞): iOS 界面测试隔离 = 在 Xcode 缺省设备集中由本 run 新建一台专用模拟器(名含卡与 run-id), 只写该 UDID 的设备目录, 结束删除, 前后比对证明只多出并只删除这一台; 编译产物 / 测试结果 / 临时目录仍全在 run 目录(OTA 原需求「系统管理位置的最小必要范围及验证方式, 不以整个用户目录放行」)。UDID 绑定在 project.json 本 run 记录(validation_roots.declarations[].runs[].simulator, 与 run-id 同一处, 不另立登记文件; 写 = `project validation-root sim-bind` / `run-finish --sim-evidence`); 主机侧建 / 核 / 删 = helper sim-create / sim-verify / sim-delete(只调 simctl create / delete <本 run UDID>, 不 boot / erase / delete 他台); 写判定 = write_boundary.check_access(面 validation_root, scope ios_simulator)。",
         "name_template": "lybra-{task_id}-{run_id}",
         "devices_rel": "Library/Developer/CoreSimulator/Devices",
         "writable": "~/Library/Developer/CoreSimulator/Devices/<本 run UDID>/(仅此一台; 本实例本卡本活动 run 经 sim-bind 绑定的 UDID)",
@@ -646,7 +646,7 @@
           "patterns": [
             "ResultBundle_*"
           ],
-          "description": "Xcode 自写系统临时目录的顶层匹配项(清单只追加; 首项来自 chris HBLX-21B 10-20 实证)。helper sys-snapshot 在 run 前后快照, 新增 / 删除 / 变更项记入证据(不删除、不冒充 run 产物, 审计可见)。"
+          "description": "Xcode 自写系统临时目录的顶层匹配项(清单只追加; 首项来自 10-20 实证)。helper sys-snapshot 在 run 前后快照, 新增 / 删除 / 变更项记入证据(不删除、不冒充 run 产物, 审计可见)。"
         },
         "steps": [
           "只读核验(目标主机): `xcrun simctl help create`、`xcrun simctl help delete`、`xcodebuild -help` 须列出所需用法与 -destination / -derivedDataPath / -resultBundlePath; 不符 = BLOCK, 不臆造替代参数",
@@ -662,7 +662,7 @@
         "retracted": {
           "scheme": "xcrun simctl --set {run_dir}/simdevices(独立设备集)",
           "retracted_at": "2026-10-20",
-          "reason": "Xcode 不支持 XCTest 连接自定义设备集: simctl 公开帮助支持 --set, 但 xcodebuild 无受支持参数让 XCTest 使用自定义设备集; chris 理想 HBLX-21B run-4 `xcodebuild -IDECustomDeviceSetPath … -showdestinations` 退出 64 `invalid option -IDECustomDeviceSetPath`(证据 chris 治理根 5_tasks/records/returns/HBLX-21B/artifacts/validation-blocker-20261020.md/.json, 提交 c626175b)。Owner 10-20 裁定改为本 run 专用模拟器(本段)。"
+          "reason": "Xcode 不支持 XCTest 连接自定义设备集: simctl 公开帮助支持 --set, 但 xcodebuild 无受支持参数让 XCTest 使用自定义设备集; 实跑 `xcodebuild -IDECustomDeviceSetPath … -showdestinations` 退出 64 `invalid option -IDECustomDeviceSetPath`。Owner 10-20 裁定改为本 run 专用模拟器(本段)。"
         }
       },
       "harness_sandbox": {

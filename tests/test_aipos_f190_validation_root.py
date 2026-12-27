@@ -1,14 +1,14 @@
 """AIPOS-F190 — 跨机临时验证根声明(按 项目 / 主机 / 实例 / 卡 / run 的有限可写根)。
 
 靶场(禁真门 / 真治理根 / 真工位 / 真 pi / 真 Mac):
-  - chris 形临时治理根(chris 落点声明 + 多仓 repos.items), 执行者 = Codex 子 agent 在他机(land host=advmac), 审计者 = 本机 pi 工位;
+  - cedar 形临时治理根(cedar 落点声明 + 多仓 repos.items), 执行者 = Codex 子 agent 在他机(land host=advmac), 审计者 = 本机 pi 工位;
     临时治理仓 + 临时远端裸仓(写后自动落账可核 git log); 认领走门认领核心 mutate_queue_task claim。
   - 模拟远端主机 = 主机名注入 `sim-mac` + 临时目录 <tmp>/mac/Users/kiwi/...(治理根侧只做字面判定);
     目标主机侧 realpath 判定 = 在临时目录对 helper 原文件起子进程(`python3 validation_root_helper.py check`, 与目标主机同一份)。
   - 本机主机(host = 本机标签)另起一条声明: 治理根侧以 realpath 判符号链接逃逸。
 
 验收原文全部经 _show 打到 stdout(RETURN 证据): ①声明两阶段 / 落账 / 禁区拒; ②run 绑定与跨卡 / 跨 run / 已结束 run / 审计写执行 run 拒;
-③.. 穿越与符号链接逃逸拒; ④撤销 / 到期 / 主机指纹不符拒; ⑤⑥chris 形开工稿与章程(含 Codex 沙箱可写根、iOS / Android / Gradle 重定向)。
+③.. 穿越与符号链接逃逸拒; ④撤销 / 到期 / 主机指纹不符拒; ⑤⑥cedar 形开工稿与章程(含 Codex 沙箱可写根、iOS / Android / Gradle 重定向)。
 """
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f95_harness_launch import _land as _land_ws, _workstation  # noqa: E402
 from test_aipos_f187_kickoff_worktree_cleanup import _land_subagent  # noqa: E402
 
-CHRIS = "chris-demo"
-EXEC = f"exec.{CHRIS}.advmac"
-AUD = f"audit.{CHRIS}.devbox"
-ADVISOR = f"advisor.{CHRIS}.advmac"
+CEDAR = "cedar-demo"
+EXEC = f"exec.{CEDAR}.advmac"
+AUD = f"audit.{CEDAR}.devbox"
+ADVISOR = f"advisor.{CEDAR}.advmac"
 CARD, OTHER = "HBX-60", "HBX-61"
 AUDIT_CARD = f"{CARD}R"
 HOST = "sim-mac"
@@ -80,7 +80,7 @@ def rig(tmp_path, monkeypatch):
     from tools.aipos_cli.agent_profiles import load_agent_profiles
     from tools.aipos_cli.queue_mutation import mutate_queue_task
 
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="chris", project=CHRIS)
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="cedar", project=CEDAR)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -93,17 +93,17 @@ def rig(tmp_path, monkeypatch):
     (gov / "5_tasks" / "records" / "sessions").mkdir(parents=True, exist_ok=True)
     # AIPOS-F256 件③: 验证根只认 pi 执行身份——执行实例为 pi 执行工位(原 F190 靶场为 Mac Codex 子 agent, 子 agent 身份写验证根现拒);
     # 卡面 harness 仍为 codex(本靶场另核开工稿按卡 harness 渲染的沙箱可写根句, 写者身份按认领实例判)
-    ws_exec = _workstation(home, gov, "chris-executor", "executor", EXEC)
+    ws_exec = _workstation(home, gov, "cedar-executor", "executor", EXEC)
     _land_ws(gov, EXEC, "executor", ws_exec)
-    ws = _workstation(home, gov, "chris-auditor", "auditor", AUD)
+    ws = _workstation(home, gov, "cedar-auditor", "auditor", AUD)
     _land_ws(gov, AUD, "auditor", ws)
     for card in (CARD, OTHER):
         f78._card(gov, card, "pending", assigned=EXEC,
-                  extra={"project": CHRIS, "harness": "codex", "audit_by": AUD, "lane": {"repo": "android-app", "paths": ["app/"]}})
+                  extra={"project": CEDAR, "harness": "codex", "audit_by": AUD, "lane": {"repo": "android-app", "paths": ["app/"]}})
     claimed = mutate_queue_task(gov, "claim", task_id=CARD, actor=EXEC, dry_run=False, profiles=load_agent_profiles(gov), with_records=True)
     assert claimed.get("moved"), claimed
     init_governance_repo(gov)
-    mac = tmp_path / "mac" / "Users" / "kiwi" / CHRIS / "scratch"
+    mac = tmp_path / "mac" / "Users" / "kiwi" / CEDAR / "scratch"
     return {"gov": gov, "app": app, "web": web, "home": home, "base": mac / CARD, "mac": mac, "tmp": tmp_path,
             "candidate": f78._git(app, "rev-parse", "main")}
 
@@ -157,10 +157,10 @@ def test_item1_declare_two_phase_landing_list(rig):
     log = _git_log(gov)
     _show(f"---- 件① declare --confirm(执行实例)exit {rc} ----\n{out}{err}---- git log -1 ----\n{log}")
     assert rc == 0 and "已写入" in out and "vr-hbx-60-executor-1" in out and "落账" in out
-    assert "validation-root declare" in log and f"{CHRIS}/project.json" in log or "project.json" in log
+    assert "validation-root declare" in log and f"{CEDAR}/project.json" in log or "project.json" in log
     pj = (gov / "project.json").resolve()
-    assert out.splitlines()[0] == f"目标项目 {CHRIS}(来源: --workspace-root 指定治理根 {gov.resolve()}) · project.json {pj}", out
-    assert out.splitlines()[1].startswith(f"project validation-root declare {CHRIS}: 已写入")
+    assert out.splitlines()[0] == f"目标项目 {CEDAR}(来源: --workspace-root 指定治理根 {gov.resolve()}) · project.json {pj}", out
+    assert out.splitlines()[1].startswith(f"project validation-root declare {CEDAR}: 已写入")
     rc, out, err = _declare(rig, AUD, AUDIT_CARD, "--host-fingerprint", _fp())
     _show(f"---- 件① declare --confirm(审计实例, 审计卡未派生: 按被审卡 audit_by 核)exit {rc} ----\n{out}{err}")
     assert rc == 0 and "vr-hbx-60r-auditor-1" in out and f"{rig['base']}/{AUDIT_CARD}/<run-id>" in out
@@ -194,7 +194,7 @@ def test_item1_forbidden_bases_and_ownership_refused(rig):
         (EXEC, AUDIT_CARD, "VR_TASK_NOT_OWNED", "审计卡"),       # 执行实例不得声明审计卡目录
         (AUD, CARD, "VR_TASK_NOT_OWNED", "不是审计卡"),           # 审计实例不得声明执行卡目录
         (EXEC, "HBX-404", "VR_TASK_NOT_OWNED", "不在队列"),
-        (f"exec.{CHRIS}.ghost", CARD, "VR_INSTANCE_NOT_ENROLLED", "未接入"),
+        (f"exec.{CEDAR}.ghost", CARD, "VR_INSTANCE_NOT_ENROLLED", "未接入"),
     ]
     for inst, task, code, needle in owner_cases:
         rc, _out, err = _declare(rig, inst, task, confirm=False)
@@ -212,7 +212,7 @@ def test_item1_forbidden_bases_and_ownership_refused(rig):
 
 def test_item2_run_binding_and_isolation(rig):
     gov, base = rig["gov"], rig["base"]
-    # 原缺口复现: 未声明主机路径 = SURFACE_UNDECLARED(chris 10-19 实撞同码)
+    # 原缺口复现: 未声明主机路径 = SURFACE_UNDECLARED(10-19 实撞同码)
     rc, out, _ = _wb(gov, "--instance", EXEC, "--task-id", CARD, "--host", "other-mac", "--check", f"{base}/{CARD}/run-1/x", "--level", "mutate")
     _show(f"[件② 未声明主机] exit {rc}: {out.strip()}")
     assert rc == 3 and "DENY [SURFACE_UNDECLARED]" in out
@@ -394,7 +394,7 @@ def test_item4_revoke_expiry_fingerprint(rig, monkeypatch):
 
 
 # ===========================================================================
-# 件④⑤⑥ chris 形开工稿 / 章程同源节(Codex 沙箱可写根 + iOS / Android / Gradle 重定向)
+# 件④⑤⑥ cedar 形开工稿 / 章程同源节(Codex 沙箱可写根 + iOS / Android / Gradle 重定向)
 # ===========================================================================
 
 def test_item5_6_kickoff_and_charter_render(rig):
@@ -410,7 +410,7 @@ def test_item5_6_kickoff_and_charter_render(rig):
     assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
     run_dir = f"{base}/{CARD}/run-1"
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
-    _show(f"---- 件⑤⑥ kickoff(chris 形, run-1 活动)exit {rc} ----\n{brief}")
+    _show(f"---- 件⑤⑥ kickoff(cedar 形, run-1 活动)exit {rc} ----\n{brief}")
     assert rc == 0, err
     from tools.aipos_cli.validation_root import helper_sha256
 
@@ -439,7 +439,7 @@ def test_item5_6_kickoff_and_charter_render(rig):
     assert f"{base}/{AUDIT_CARD}" not in brief, "执行开工稿不列审计声明(执行与审计隔离)"
 
     rc, charter, err = _cli("charter", "--role", "executor", "--instance", EXEC, "--workspace-root", gov)
-    _show(f"---- 件⑤ 执行者章程(chris 形 Codex 子 agent)exit {rc} ----\n{charter}")
+    _show(f"---- 件⑤ 执行者章程(cedar 形 Codex 子 agent)exit {rc} ----\n{charter}")
     assert rc == 0, err
     # AIPOS-F335: 验证根规则、本卡声明 / run / 命令只在开工稿(上文 brief 已核), 章程只留「只写开工材料给出的本卡位置」
     assert "只写开工材料给出的本卡位置" in charter

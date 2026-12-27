@@ -10,7 +10,7 @@
 件③ roles enroll-code / enroll-deliver 凭据: 显式 --workspace-root > --governance-root > F144 解析梯(当前目录所在治理根), 拒因写明文件与来源。
 
 靶场 = AIPOS-F90/F95/F196/F197 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 「目标主机」= 本机模拟, 验证根 base 在 tmp);
-件③ 另起 tmp HOME + 两个 tmp 治理根(活动项目 alpha / 所在目录 beta), 假门客户端只记录所用凭据。禁真门 / 真治理根 / 真工位 / 真 chris / 真 pi。
+件③ 另起 tmp HOME + 两个 tmp 治理根(活动项目 alpha / 所在目录 beta), 假门客户端只记录所用凭据。禁真门 / 真治理根 / 真工位 / 真项目 / 真 pi。
 验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations

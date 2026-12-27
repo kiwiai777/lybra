@@ -11,7 +11,7 @@
   件③ deploy_gate.deploy_mechanism_present(唯一读 project.json repos.no_deploy 声明)。
 
 靶场 = 临时产品仓(无 remote / 临时 bare 远端)+ 临时治理根, 部署桩只在临时产品仓; 绝不动真实 .deploy / 真实产品仓 / 真实治理根。
-卡号用靶场自造前缀 RNG- / HBJ-F135-(证明不写死项目卡号前缀)。
+卡号用靶场自造前缀 RNG- / HCD-F135-(证明不写死项目卡号前缀)。
 """
 from __future__ import annotations
 
@@ -157,86 +157,86 @@ def test_item1_lock_shared_across_worktrees_busy_names_holder_and_dry_run_not_lo
 
 def _external_rig(tmp_path: Path, monkeypatch):
     from test_aipos_f73d_loop_driver import _claim_record
-    from test_aipos_f78_engine_agnostic import CHRIS_EXEC
-    from test_aipos_f78b_chris_zero_migration import _chris_gov, _n4_pass_records, _slug_card
+    from test_aipos_f78_engine_agnostic import CEDAR_EXEC
+    from test_aipos_f78b_cedar_zero_migration import _cedar_gov, _n4_pass_records, _slug_card
 
-    gov = _chris_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
-    web, lib = tmp_path / "product-chris", tmp_path / "product-lib"
+    gov = _cedar_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    web, lib = tmp_path / "product-cedar", tmp_path / "product-lib"
     lib.mkdir()
     project = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     project["repos"] = {"default": "web", "items": {"web": str(web), "lib": str(lib)}}
     (gov / "project.json").write_text(json.dumps(project), encoding="utf-8")
-    cards = {"HBJ-F135-A": "web", "HBJ-F135-B": "web", "HBJ-F135-C": "lib"}
+    cards = {"HCD-F135-A": "web", "HCD-F135-B": "web", "HCD-F135-C": "lib"}
     for task, lane in cards.items():
         _slug_card(gov, task, "claimed", f"{task.lower()}-slug.md", extra={"lane": {"repo": lane}})
-        _claim_record(gov, task, CHRIS_EXEC)
-        _n4_pass_records(gov, task, CHRIS_EXEC)
+        _claim_record(gov, task, CEDAR_EXEC)
+        _n4_pass_records(gov, task, CEDAR_EXEC)
     return gov
 
 
 def test_item1_external_same_repo_pass_pending_other_card_awaits_turn(tmp_path: Path, monkeypatch):
     """验收①(外部): 同 lane 仓 A、B 都 PASS 未落 finalization——A 先(裁决同时按卡号), B 推导 await_repo_turn 点名 A、不派 FINALIZE;
     不同仓 C 不受影响; A 的 FINALIZE Return 落 → B 仍等; A ingest 铸 finalization 记录 → B 轮到(await FINALIZE Return)。"""
-    from test_aipos_f78b_chris_zero_migration import _finalize_return
+    from test_aipos_f78b_cedar_zero_migration import _finalize_return
     from tools.aipos_cli.artifact_ingest import ingest_task_artifact
     from tools.aipos_cli.next_resolver import derive_next_step
 
     gov = _external_rig(tmp_path, monkeypatch)
-    da, db, dc = (derive_next_step(t, gov) for t in ("HBJ-F135-A", "HBJ-F135-B", "HBJ-F135-C"))
+    da, db, dc = (derive_next_step(t, gov) for t in ("HCD-F135-A", "HCD-F135-B", "HCD-F135-C"))
     _show(f"[件①·外部 A] action={da.get('action')}\n[件①·外部 B] action={db.get('action')}\n  notes: {db['notes']}\n"
           f"  suggested: {db['suggested_action']}\n[件①·外部 C(他仓)] action={dc.get('action')}")
-    assert da["action"] == {"type": "await_artifact", "card": "HBJ-F135-A-FINALIZE", "kind": "finalize_return"}
-    assert db["derivable"] is False and db["action"] == {"type": "await_repo_turn", "card": "HBJ-F135-A", "lane": "web"}
-    assert "同仓 lane web 的卡 HBJ-F135-A" in db["notes"] and "FINALIZE" in db["suggested_action"] and db["command"] == ""
-    assert dc["action"] == {"type": "await_artifact", "card": "HBJ-F135-C-FINALIZE", "kind": "finalize_return"}
+    assert da["action"] == {"type": "await_artifact", "card": "HCD-F135-A-FINALIZE", "kind": "finalize_return"}
+    assert db["derivable"] is False and db["action"] == {"type": "await_repo_turn", "card": "HCD-F135-A", "lane": "web"}
+    assert "同仓 lane web 的卡 HCD-F135-A" in db["notes"] and "FINALIZE" in db["suggested_action"] and db["command"] == ""
+    assert dc["action"] == {"type": "await_artifact", "card": "HCD-F135-C-FINALIZE", "kind": "finalize_return"}
 
     sha = "e" * 40
-    _finalize_return(gov, "HBJ-F135-A-FINALIZE", {"merge_commit": sha, "remote_ref": f"origin/main@{sha}", "deploy_status": "not_applicable"})
-    db2 = derive_next_step("HBJ-F135-B", gov)
+    _finalize_return(gov, "HCD-F135-A-FINALIZE", {"merge_commit": sha, "remote_ref": f"origin/main@{sha}", "deploy_status": "not_applicable"})
+    db2 = derive_next_step("HCD-F135-B", gov)
     assert db2["action"]["type"] == "await_repo_turn" and "FINALIZE Return 已落" in db2["notes"], db2
-    res = ingest_task_artifact("HBJ-F135-A", gov)
+    res = ingest_task_artifact("HCD-F135-A", gov)
     assert res["ok"], res
-    db3 = derive_next_step("HBJ-F135-B", gov)
+    db3 = derive_next_step("HCD-F135-B", gov)
     _show(f"[件①·A 落 finalization 后 B] action={db3.get('action')}")
-    assert db3["action"] == {"type": "await_artifact", "card": "HBJ-F135-B-FINALIZE", "kind": "finalize_return"}
+    assert db3["action"] == {"type": "await_artifact", "card": "HCD-F135-B-FINALIZE", "kind": "finalize_return"}
 
 
 def test_item1_external_loop_waits_blocker_finalization_then_moves_on(tmp_path: Path, monkeypatch):
     """loop: B 等 A 的 finalization 记录(不拉起、不派 FINALIZE); A 记录落盘即醒, 转等 B 自己的 FINALIZE Return(超时 exit 3 点名)。"""
     from tools.aipos_cli.artifact_ingest import ingest_task_artifact
     from tools.aipos_cli.loop_driver import exit_code_for, load_loop_contract, run_loop
-    from test_aipos_f78b_chris_zero_migration import _ExternalGate, _chris_policy, _finalize_return
+    from test_aipos_f78b_cedar_zero_migration import _ExternalGate, _cedar_policy, _finalize_return
     from test_aipos_f73d_loop_driver import DRIVER
 
     gov = _external_rig(tmp_path, monkeypatch)
-    _chris_policy(gov, agent_or_role=DRIVER)
+    _cedar_policy(gov, agent_or_role=DRIVER)
     sha = "f" * 40
 
     def finish_a() -> None:  # 外部 A 合入完成: Return 落 + ingest 铸 finalization 记录
         time.sleep(0.2)
-        _finalize_return(gov, "HBJ-F135-A-FINALIZE", {"merge_commit": sha, "remote_ref": f"origin/main@{sha}", "deploy_status": "not_applicable"})
-        ingest_task_artifact("HBJ-F135-A", gov)
+        _finalize_return(gov, "HCD-F135-A-FINALIZE", {"merge_commit": sha, "remote_ref": f"origin/main@{sha}", "deploy_status": "not_applicable"})
+        ingest_task_artifact("HCD-F135-A", gov)
 
     t = threading.Thread(target=finish_a, daemon=True)
     t.start()
     out = io.StringIO()
-    res = run_loop("HBJ-F135-B", gov, actor=DRIVER, out=out, execute=_ExternalGate(gov), interval=0.03, max_wait=1.5, max_steps=3)
+    res = run_loop("HCD-F135-B", gov, actor=DRIVER, out=out, execute=_ExternalGate(gov), interval=0.03, max_wait=1.5, max_steps=3)
     t.join(timeout=10)
     text = out.getvalue()
     _show(f"[件①·外部 loop] exit={res.exit_code}\n{text}")
     waits = [s for s in res.steps if s.kind == "wait"]
-    assert waits[0].card == "HBJ-F135-A" and waits[0].artifacts == ["5_tasks/records/finalizations/HBJ-F135-A/finalization_*.md"]
-    assert waits[0].message == "产物就绪" and waits[1].card == "HBJ-F135-B-FINALIZE"
-    assert res.exit_code == exit_code_for(load_loop_contract(), "wait_timeout") and "HBJ-F135-B-FINALIZE" in res.message
+    assert waits[0].card == "HCD-F135-A" and waits[0].artifacts == ["5_tasks/records/finalizations/HCD-F135-A/finalization_*.md"]
+    assert waits[0].message == "产物就绪" and waits[1].card == "HCD-F135-B-FINALIZE"
+    assert res.exit_code == exit_code_for(load_loop_contract(), "wait_timeout") and "HCD-F135-B-FINALIZE" in res.message
 
 
 def test_item1_external_unresolvable_own_lane_is_not_derivable(tmp_path: Path, monkeypatch):
     from tools.aipos_cli.next_resolver import derive_next_step
 
     gov = _external_rig(tmp_path, monkeypatch)
-    card = next((gov / "5_tasks" / "queue" / "claimed").glob("hbj-f135-b-*.md"))
+    card = next((gov / "5_tasks" / "queue" / "claimed").glob("hcd-f135-b-*.md"))
     card.write_text(card.read_text(encoding="utf-8").replace("'repo': 'web'", "'repo': 'nowhere'"), encoding="utf-8")
-    d = derive_next_step("HBJ-F135-B", gov)
+    d = derive_next_step("HCD-F135-B", gov)
     _show(f"[件①·外部 lane 不可解析] {d['notes']} | {d['missing_records']}")
     assert d["derivable"] is False and "LANE_REPO_UNDECLARED" in d["notes"] and "action" not in d
 

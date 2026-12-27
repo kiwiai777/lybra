@@ -61,14 +61,14 @@ class TestSelfContainedCodeFormat(unittest.TestCase):
 
     def test_round_trip(self):
         code = encode_self_contained_code(
-            gate_url="http://kiwiai-dev.tail6b5218.ts.net:7118",
+            gate_url="http://gate-host.example.ts.net:7118",
             governance_root="/home/kiwi/ai-project-os/2_projects/lybra",
             transport_token="TT-xxx",
             code="PLAIN-CODE",
         )
         self.assertTrue(code.startswith("LYBRAENROLL1."))
         decoded = decode_self_contained_code(code)
-        self.assertEqual(decoded["gate_url"], "http://kiwiai-dev.tail6b5218.ts.net:7118")
+        self.assertEqual(decoded["gate_url"], "http://gate-host.example.ts.net:7118")
         self.assertEqual(decoded["governance_root"], "/home/kiwi/ai-project-os/2_projects/lybra")
         self.assertEqual(decoded["transport_token"], "TT-xxx")
         self.assertEqual(decoded["code"], "PLAIN-CODE")
@@ -137,7 +137,7 @@ class TestIssueSelfContainedCode(unittest.TestCase):
             root = _make_gate_root(tmp)
             conn_path = root / ".lybra" / "connection.json"
             data = json.loads(conn_path.read_text())
-            data["mcp"]["rpc_url"] = "http://kiwiai-dev.tail6b5218.ts.net:7120/mcp"
+            data["mcp"]["rpc_url"] = "http://gate-host.example.ts.net:7120/mcp"
             conn_path.write_text(json.dumps(data))
             result = issue_self_contained_code(root, role="executor", by="x")
             self.assertEqual(result["gate_url"], "http://127.0.0.1:7120")
@@ -285,13 +285,13 @@ class TestRoleFileMergeAndGuards(unittest.TestCase):
         from tools.aipos_cli.enroll_client import enroll
         with tempfile.TemporaryDirectory(prefix="f22d_planner_") as tmp:
             root = _make_gate_root(tmp)
-            result = issue_self_contained_code(root, role="planner", instance="plan.chris", by="t")  # AIPOS-F134 件②: 治理席位类码必须带实例
+            result = issue_self_contained_code(root, role="planner", instance="plan.cedar", by="t")  # AIPOS-F134 件②: 治理席位类码必须带实例
             sc = result["self_contained_code"]
             mock_exchange_result = {
                 "ok": True,
                 "token_entry": {
                     "role": "planner",
-                    "agent_instance": "plan.chris",
+                    "agent_instance": "plan.cedar",
                     "fingerprint": "fp_plan",
                     "scopes": ["planner"],
                     "token": "tok_plan",
@@ -308,13 +308,13 @@ class TestRoleFileMergeAndGuards(unittest.TestCase):
         from tools.aipos_cli.enroll_client import enroll
         with tempfile.TemporaryDirectory(prefix="f22d_advisor_") as tmp:
             root = _make_gate_root(tmp)
-            result = issue_self_contained_code(root, role="advisor", instance="adv.chris", by="t")  # AIPOS-F134 件②
+            result = issue_self_contained_code(root, role="advisor", instance="adv.cedar", by="t")  # AIPOS-F134 件②
             sc = result["self_contained_code"]
             mock_exchange_result = {
                 "ok": True,
                 "token_entry": {
                     "role": "advisor",
-                    "agent_instance": "adv.chris",
+                    "agent_instance": "adv.cedar",
                     "fingerprint": "fp_adv",
                     "scopes": ["advisor"],
                     "token": "tok_adv",
@@ -351,12 +351,12 @@ class TestRoleFileMergeAndGuards(unittest.TestCase):
             self.assertIn("auditor", msg)
 
     def test_enroll_custom_role_executor_class_refused(self):
-        """AIPOS-F22D: 自定义角色按注册表 class 走对应分支(hbj-coder→executor类→被拒)。"""
+        """AIPOS-F22D: 自定义角色按注册表 class 走对应分支(hcd-coder→executor类→被拒)。"""
         # AIPOS-F102 件②: 守卫私有包装 _resolve_role_class_for_guard 退役, 角色类唯一解析 custom_roles.resolve_role_to_class;
         # 未登记的自定义角色 = 拒(UnknownRoleClass), 不再「回落自身按工位类」
         from tools.aipos_cli.custom_roles import UnknownRoleClass, resolve_role_to_class
         with self.assertRaises(UnknownRoleClass):
-            resolve_role_to_class("hbj-coder", Path("/tmp"), required=True)
+            resolve_role_to_class("hcd-coder", Path("/tmp"), required=True)
 
     def test_enroll_planner_in_workstation_still_works(self):
         """AIPOS-F22D: 顾问角色类在工位目录也正常工作(不限制)。"""

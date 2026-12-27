@@ -90,7 +90,7 @@ def _policy(gov: Path, pid: str, agent: str, *, lane: str | None = None) -> None
 @pytest.fixture
 def two(rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """F90 靶场 + 同一治理根两个顾问实例(同角色 advisor, 各自 token; 连接文件首条是角色级 svc 条目 = 「取首个」必错)
-    + 双仓清单(ota = 原产品仓, lantu = 第二仓) + 两张按实例签的信封(OTA 信封限 lane ota)。"""
+    + 双仓清单(ota = 原产品仓, lapis = 第二仓) + 两张按实例签的信封(OTA 信封限 lane ota)。"""
     gov = rig.gov
     _write(gov / ".lybra" / "connection.json", json.dumps({
         "mcp": {"rpc_url": "http://127.0.0.1:1/mcp"}, "governance_root": str(gov),
@@ -103,9 +103,9 @@ def two(rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (gov / ".lybra" / "role").unlink()
     write_role_file(gov / ".lybra", "advisor", ADV_MAIN, POL_MAIN, slot_by_instance=True)
     write_role_file(gov / ".lybra", "advisor", ADV_OTA, POL_OTA, slot_by_instance=True)
-    lantu = f78._init_product_repo(tmp_path / "product-lantu")
+    lapis = f78._init_product_repo(tmp_path / "product-lapis")
     decl = json.loads((gov / "project.json").read_text(encoding="utf-8"))
-    decl["repos"] = {"default": "ota", "items": {"ota": decl["code_repo"], "lantu": str(lantu)}}
+    decl["repos"] = {"default": "ota", "items": {"ota": decl["code_repo"], "lapis": str(lapis)}}
     _write(gov / "project.json", json.dumps(decl))
     (gov / "5_tasks" / "policies" / f"{f90.POLICY}.md").unlink()  # F90 的角色类信封覆盖全部顾问, 本靶场按实例签
     _policy(gov, POL_MAIN, ADV_MAIN)
@@ -114,7 +114,7 @@ def two(rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(two_phase_shell_factory, "GateClient", TokenGate)
     TokenGate.calls = []
-    return SimpleNamespace(**vars(rig), lantu=lantu, conn=str(gov / ".lybra" / "connection.json"))
+    return SimpleNamespace(**vars(rig), lapis=lapis, conn=str(gov / ".lybra" / "connection.json"))
 
 
 def _lane_card(gov: Path, task_id: str, repo: str) -> None:
@@ -186,10 +186,10 @@ def _conn(tmp_path: Path, tokens: list[dict]) -> str:
 
 
 def test_item1_same_instance_planner_before_advisor_picks_advisor(tmp_path):
-    """续做(chris 实况形): 同一实例两条凭据, 文件序 planner 在前、advisor 在后 → 只在驱动方角色类条目中挑, 选中 advisor。"""
+    """续做(cedar 实况形): 同一实例两条凭据, 文件序 planner 在前、advisor 在后 → 只在驱动方角色类条目中挑, 选中 advisor。"""
     from tools.aipos_cli.two_phase_shell_factory import driver_token_entry, resolve_driver_role_from_connection
 
-    inst = "advisor.f134chris.h1"
+    inst = "advisor.f134cedar.h1"
     conn = _conn(tmp_path, [{"role": "planner", "agent_instance": inst, "token": "fixture-planner"},
                             {"role": "advisor", "agent_instance": inst, "token": "fixture-advisor"}])
     entry = driver_token_entry(connection_json_path=conn, agent_instance=inst)
@@ -204,7 +204,7 @@ def test_item1_same_instance_planner_before_advisor_picks_advisor(tmp_path):
 def test_item1_same_instance_only_planner_refused_with_exit(tmp_path):
     from tools.aipos_cli.two_phase_shell_factory import DriverTokenError, driver_token_entry
 
-    inst = "advisor.f134chris.h1"
+    inst = "advisor.f134cedar.h1"
     conn = _conn(tmp_path, [{"role": "planner", "agent_instance": inst, "token": "fixture-planner"}])
     with pytest.raises(DriverTokenError) as exc:
         driver_token_entry(connection_json_path=conn, agent_instance=inst)
@@ -251,7 +251,7 @@ def test_item1_gate_and_loop_share_one_identity_builder():
     """身份口径一致: 驱动方信封身份集合只由 driver_envelope_identities 构造(loop 与门两条驱动方路径同一函数)。"""
     from tools.aipos_cli.autonomy_policy import driver_envelope_identities
 
-    assert driver_envelope_identities(ADV_OTA, "hbj-advisor", "advisor") == [(ADV_OTA, ADV_OTA, "hbj-advisor"), (ADV_OTA, ADV_OTA, "advisor")]
+    assert driver_envelope_identities(ADV_OTA, "hcd-advisor", "advisor") == [(ADV_OTA, ADV_OTA, "hcd-advisor"), (ADV_OTA, ADV_OTA, "advisor")]
     assert driver_envelope_identities("", "advisor", "advisor") == [("advisor", "advisor", "advisor")]  # 角色级 token: 实例缺 = 角色类
     loop_src = (REPO_ROOT / "tools/aipos_cli/loop_driver.py").read_text(encoding="utf-8")
     gate_src = (REPO_ROOT / "tools/mcp_server/tools.py").read_text(encoding="utf-8")
@@ -365,19 +365,19 @@ def test_item3_loop_lane_envelope_passes_own_lane_refuses_other(two):
     from tools.aipos_cli.loop_driver import find_envelope
 
     _lane_card(two.gov, OTA_CARD, "ota")
-    _lane_card(two.gov, LT_CARD, "lantu")
+    _lane_card(two.gov, LT_CARD, "lapis")
     ota_fm = nr._read_frontmatter(nr._find_task_in_queue(two.gov, OTA_CARD)[0])
     lt_fm = nr._read_frontmatter(nr._find_task_in_queue(two.gov, LT_CARD)[0])
     pol, _ = find_envelope(two.gov, task_id=OTA_CARD, task_fm=ota_fm, driver_actor=ADV_OTA, driver_role="advisor")
     assert pol and pol["policy_id"] == POL_OTA and pol["task_selector_lane_repo"] == ["ota"]  # AIPOS-F139: 仓集合
     none, reasons = find_envelope(two.gov, task_id=LT_CARD, task_fm=lt_fm, driver_actor=ADV_OTA, driver_role="advisor")
-    _show(f"[件③·loop OTA 信封推 lantu 卡] 原因链: {reasons}")
+    _show(f"[件③·loop OTA 信封推 lapis 卡] 原因链: {reasons}")
     assert none is None and any(r.startswith(f"{POL_OTA}: card lane.repo resolves to") and "task_selector.lane_repo=['ota']" in r for r in reasons)  # F139: 原因链列集合
     # 无 lane 信封(主顾问)行为不变: 两个 lane 的卡都覆盖
     for fm, tid in ((ota_fm, OTA_CARD), (lt_fm, LT_CARD)):
         pol, _ = find_envelope(two.gov, task_id=tid, task_fm=fm, driver_actor=ADV_MAIN, driver_role="advisor")
         assert pol and pol["policy_id"] == POL_MAIN
-    # loop 端到端: OTA 顾问推 lantu 卡 = exit 5(无信封, 原因链带 lane); 主顾问推同卡 = 经门认领, 卡工作树建在 lantu 仓
+    # loop 端到端: OTA 顾问推 lapis 卡 = exit 5(无信封, 原因链带 lane); 主顾问推同卡 = 经门认领, 卡工作树建在 lapis 仓
     out = io.StringIO()
     res = run_loop(LT_CARD, two.gov, actor=ADV_OTA, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
     _show(f"[件③·loop --actor {ADV_OTA} {LT_CARD}] exit {res.exit_code}\n{out.getvalue()}")
@@ -389,15 +389,15 @@ def test_item3_loop_lane_envelope_passes_own_lane_refuses_other(two):
     assert res.steps and res.steps[0].action_type == "claim" and res.steps[0].ok, out.getvalue()
     assert {inst for _n, inst in TokenGate.calls} == {ADV_MAIN}
     repo, worktree = nr.card_worktree_location(two.gov, LT_CARD)
-    assert Path(repo).resolve() == two.lantu.resolve() and worktree.is_dir()
+    assert Path(repo).resolve() == two.lapis.resolve() and worktree.is_dir()
 
 
 def test_item3_gate_lane_predicate_reason_chain(two):
-    """门侧同一判据: OTA 驱动方 token + OTA 信封 → OTA 卡放行; lantu 卡 ENVELOPE_SELECTOR_LANE_REPO_MISMATCH(声明出口)。"""
+    """门侧同一判据: OTA 驱动方 token + OTA 信封 → OTA 卡放行; lapis 卡 ENVELOPE_SELECTOR_LANE_REPO_MISMATCH(声明出口)。"""
     from tools.mcp_server import tools as gate
 
     _lane_card(two.gov, OTA_CARD, "ota")
-    _lane_card(two.gov, LT_CARD, "lantu")
+    _lane_card(two.gov, LT_CARD, "lapis")
     cap = {**CAPS[TOK_OTA], "token_ref": "r", "expires_at": "2999-01-01T00:00:00Z"}
     with gate.request_capability_scope(cap):
         ok = gate._match_claim_envelope(two.gov, owner_policy_ref=POL_OTA, task_id=OTA_CARD, task_path=None,
@@ -406,8 +406,8 @@ def test_item3_gate_lane_predicate_reason_chain(two):
                                          canonical_agent_instance=f78.EXEC, actor=f78.EXEC)
         drv_ok, drv_err_none = gate._match_driver_envelope(two.gov, owner_policy_ref=POL_OTA, task_id=OTA_CARD, verb="return")
         _pid, drv_err = gate._match_driver_envelope(two.gov, owner_policy_ref=POL_OTA, task_id=LT_CARD, verb="return")
-    _show(f"[件③·门 claim] OTA 卡={ok[0]} / lantu 卡 error_code={bad[2]}")
-    _show(f"[件③·门 return] OTA 卡={drv_ok} / lantu 卡拒: {json.dumps(drv_err, ensure_ascii=False)[:400]}")
+    _show(f"[件③·门 claim] OTA 卡={ok[0]} / lapis 卡 error_code={bad[2]}")
+    _show(f"[件③·门 return] OTA 卡={drv_ok} / lapis 卡拒: {json.dumps(drv_err, ensure_ascii=False)[:400]}")
     assert ok[0] == POL_OTA and bad[0] is None and bad[2] == "ENVELOPE_SELECTOR_LANE_REPO_MISMATCH"
     assert drv_ok == POL_OTA and drv_err_none is None
     # 门拒文案 = transitions envelope_guards 声明(error_message + next_step), 与 claim 路径同一声明源

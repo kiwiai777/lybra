@@ -37,8 +37,8 @@ from tools.aipos_cli.loop_driver import load_loop_contract, run_loop  # noqa: E4
 
 TASK = f90.TASK
 AUDIT = f90.AUDIT
-#: 人肉期手写章程样本(chris hbj-auditor 08-30 形: 无渲染指纹, 写着不依赖门)
-HANDWRITTEN = "# hbj-auditor 章程(08-30 手写)\n\n文件制人工编排, 不依赖 Lybra Gate。\n"
+#: 人肉期手写章程样本(cedar hcd-auditor 08-30 形: 无渲染指纹, 写着不依赖门)
+HANDWRITTEN = "# hcd-auditor 章程(08-30 手写)\n\n文件制人工编排, 不依赖 Lybra Gate。\n"
 RENDER_MARK = "<!-- lybra:charter-render master_sha256="
 
 

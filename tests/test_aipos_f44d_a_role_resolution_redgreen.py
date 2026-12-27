@@ -14,14 +14,14 @@ from pathlib import Path
 def test_red_hardcoded_executor():
     """红测试: 硬编码 role='executor' 在自定义角色连接文件下报错"""
     
-    # 创建自定义角色连接文件 (hbj-coder)
+    # 创建自定义角色连接文件 (hcd-coder)
     with tempfile.TemporaryDirectory() as tmpdir:
         conn_path = Path(tmpdir) / "connection.json"
         conn_data = {
             "tokens": [
                 {
-                    "role": "hbj-coder",
-                    "agent_instance": "code.hbj.local",
+                    "role": "hcd-coder",
+                    "agent_instance": "code.hcd.local",
                     "token": "test-token-123",
                     "scopes": ["queue_claim", "queue_return"]
                 }
@@ -54,9 +54,9 @@ def test_green_resolve_custom_role():
         conn_data = {
             "tokens": [
                 {
-                    "role": "hbj-coder",
+                    "role": "hcd-coder",
                     "role_class": "executor",  # 优先从这里读取
-                    "agent_instance": "code.hbj.local",
+                    "agent_instance": "code.hcd.local",
                     "token": "test-token-123",
                     "scopes": ["queue_claim", "queue_return"]
                 }
@@ -71,14 +71,14 @@ def test_green_resolve_custom_role():
         schema_content = {
             "roles": [
                 {
-                    "role": "hbj-coder",
+                    "role": "hcd-coder",
                     "class": "executor",
-                    "description": "Chris project custom executor"
+                    "description": "Cedar project custom executor"
                 },
                 {
-                    "role": "hbj-auditor",
+                    "role": "hcd-auditor",
                     "class": "auditor",
-                    "description": "Chris project custom auditor"
+                    "description": "Cedar project custom auditor"
                 }
             ]
         }
@@ -93,7 +93,7 @@ def test_green_resolve_custom_role():
             repo_root=tmpdir,
         )
         
-        assert resolved_role == "hbj-coder", f"应该解析为 'hbj-coder'，实际: {resolved_role}"
+        assert resolved_role == "hcd-coder", f"应该解析为 'hcd-coder'，实际: {resolved_role}"
         print(f"✓ 绿测试通过: 解析到自定义角色 '{resolved_role}'")
 
 

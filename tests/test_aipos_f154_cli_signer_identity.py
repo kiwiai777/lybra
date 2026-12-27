@@ -1,7 +1,7 @@
 """AIPOS-F154 夹具: CLI 两阶段薄壳身份单源——签发者即 --actor 的命令按 --actor 实例选凭据并作 agent_instance 交门;
 薄壳按角色取凭据时同角色多实例 = 拒(禁取首个冒名)。
 
-依据(10-11 chris 岚图 LANTU-SW3 返工实撞): `lybra queue rework` 报 AGENT_INSTANCE_REQUIRED(args_dict 不含 agent_instance,
+依据(10-11 返工实撞): `lybra queue rework` 报 AGENT_INSTANCE_REQUIRED(args_dict 不含 agent_instance,
 门 tools.lybra_queue_rework_dry_run 必填), 且薄壳按角色类取连接文件首个 advisor token——同一治理根三个顾问实例会以错误身份签发。
 
 各件唯一并入点(禁第二路径):
@@ -38,14 +38,14 @@ from tools.aipos_cli.token_resolver import token_fingerprint  # noqa: E402
 PROJECT = "f154probe"
 ADV_MAIN = f"advisor.{PROJECT}.h1"
 ADV_OTA = f"advisor-ota.{PROJECT}.h1"
-ADV_LANTU = f"advisor-lantu.{PROJECT}.h1"
+ADV_LAPIS = f"advisor-lapis.{PROJECT}.h1"
 ADV_GHOST = f"advisor-ghost.{PROJECT}.h1"  # 未接入本治理根
-TOK_SVC, TOK_MAIN, TOK_OTA, TOK_LANTU = "fixture-svc-advisor", "fixture-adv-main", "fixture-adv-ota", "fixture-adv-lantu"
+TOK_SVC, TOK_MAIN, TOK_OTA, TOK_LAPIS = "fixture-svc-advisor", "fixture-adv-main", "fixture-adv-ota", "fixture-adv-lapis"
 TOKENS = [  # 首条 = 角色级 svc 条目(「取首个 advisor token」必错); 后三条 = 三个顾问类实例(内建 advisor + 两个自定义顾问角色)
     {"role": "advisor", "role_class": "advisor", "token": TOK_SVC, "token_ref": "svc-advisor", "scopes": []},
     {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_MAIN, "token": TOK_MAIN, "token_ref": "tr-main", "scopes": []},
     {"role": "advisor-ota", "role_class": "advisor", "agent_instance": ADV_OTA, "token": TOK_OTA, "token_ref": "tr-ota", "scopes": []},
-    {"role": "advisor-lantu", "role_class": "advisor", "agent_instance": ADV_LANTU, "token": TOK_LANTU, "token_ref": "tr-lantu",
+    {"role": "advisor-lapis", "role_class": "advisor", "agent_instance": ADV_LAPIS, "token": TOK_LAPIS, "token_ref": "tr-lapis",
      "scopes": []},
 ]
 CAPS = {t["token"]: {k: t[k] for k in ("role", "role_class", "agent_instance") if k in t} for t in TOKENS}
@@ -126,7 +126,7 @@ def test_item1_rework_each_advisor_signs_with_own_credential(three):
     返工节 created_by 与修订记录 amended_by 均为该实例原文; 连接文件首条角色级 svc 条目与其他顾问条目都不被取到。"""
     from tools.aipos_cli.frontmatter import require_frontmatter
 
-    for idx, actor in enumerate((ADV_MAIN, ADV_OTA, ADV_LANTU), start=1):
+    for idx, actor in enumerate((ADV_MAIN, ADV_OTA, ADV_LAPIS), start=1):
         task_id = f"PROBE-F154-{idx}"
         card = _claimed(three.gov, task_id)
         TokenGate.calls = []
@@ -161,7 +161,7 @@ def test_item1_rework_unenrolled_actor_refused_before_gate(three):
     _show(f"[件①·未接入 {ADV_GHOST}] exit {rc}\nstderr 原文: {err.strip()}")
     assert rc == 1 and not TokenGate.calls
     assert ADV_GHOST in err and "无可用凭据" in err and "禁回落首个驱动方 token" in err
-    for inst in (ADV_MAIN, ADV_OTA, ADV_LANTU):
+    for inst in (ADV_MAIN, ADV_OTA, ADV_LAPIS):
         assert inst in err  # 点名该连接文件已绑定的驱动方实例
     assert card.read_bytes() == before and not _amendments(three.gov, task_id)
 

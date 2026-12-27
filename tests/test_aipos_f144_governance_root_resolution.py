@@ -1,6 +1,6 @@
 """AIPOS-F144 — 读类命令治理根解析与写类同一规则: 显式 --workspace-root(全局与子命令均可)> 当前所在治理根 > 拒, 禁回落 home 活动项目。
 
-依据(10-10 chris 岚图分顾问实撞): 在 chris 治理根下 `lybra needs-owner --lane huibojin-web6` 报「--lane 不是本项目声明的 lane;
+依据(10-10 实撞): 在非活动项目的治理根下 `lybra needs-owner --lane <本项目仓名>` 报「--lane 不是本项目声明的 lane;
 可选: ['/home/kiwi/projects/lybra']」—— 读类命令走 AIPOS-226 优先级梯, 自 cwd 向上先撞到 ~/.lybra/config.json(全局配置, 带 home_root)
 即进 home 模型 = 活动项目 lybra, 先于「所在治理根」; needs-owner 子命令也不认 --workspace-root。
 

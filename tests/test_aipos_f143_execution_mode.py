@@ -1,4 +1,4 @@
-"""AIPOS-F143 — 执行方式缺省落地(chris HBJOTA-44 实撞, CONVERGENCE §3e)。
+"""AIPOS-F143 — 执行方式缺省落地(实撞, CONVERGENCE §3e)。
 
 件① loop / next --run 派生 lybra 子命令不依赖调用方 PATH(唯一构造 workstation_wiring.lybra_cli_invocation, 经
     next_resolver._run_product_command); 子进程失败(异常 / 非零退出)真因原文进 loop 输出与运行记录 end_message, 不再吞成「claim 失败: 1」。

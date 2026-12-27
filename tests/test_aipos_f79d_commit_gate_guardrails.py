@@ -1,8 +1,8 @@
-"""AIPOS-F79D: 治理仓提交门·护栏缺口四件(2026-09-22 chris/lybra 实撞四案)
+"""AIPOS-F79D: 治理仓提交门·护栏缺口四件(2026-09-22 实撞四案)
 
 件① 四检单源: tools/aipos_cli/governance_guardrails.py 一份规则, hook bash 壳只取 staged 清单并调它;
     governance-commit 的 dry-run 与正式提交前对同一「将提交清单」跑同一模块 → dry-run 拒 = 正式拒, 文案逐字相同。
-件② hook 工作区根按 staged 文件各自归属判(禁 os.walk 首命中): 共享仓两工作区(lybra 形 + chris 形)交叉不误判, ws_prefix 按文件列。
+件② hook 工作区根按 staged 文件各自归属判(禁 os.walk 首命中): 共享仓两工作区(lybra 形 + cedar 形)交叉不误判, ws_prefix 按文件列。
 件③ hook 拒后清暂存: commit 子进程非零退出也走 _unstage_this_run(预暂存快照精确还原), 结果带 index_restored=true 与被拒清单。
 件④ session 记录只落声明位: CLI 认领(with_records)与 MCP 两跳同走 record_writer.session_record_path;
     0 字节记录拒写; lint RECORD_EMPTY 带出口; repair 按声明位重铸(sessions/ 空文件 + claims/ 下同名正常份)。
@@ -37,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 HOOK_SRC = REPO_ROOT / "tools" / "hooks" / "governance-pre-commit"
 ACTOR = "advisor.test.f79d"
 LYBRA_REL = "2_projects/lybra"
-CHRIS_REL = "2_projects/chris"
+CEDAR_REL = "2_projects/cedar"
 FM = "---\nstatus: active\n---\n"
 
 
@@ -68,16 +68,16 @@ def _make_workspace(ws: Path) -> None:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    """共享治理仓: 2_projects/lybra(lybra 形) + 2_projects/chris(chris 形), 母本 hook 装入 .git/hooks/pre-commit。"""
+    """共享治理仓: 2_projects/lybra(lybra 形) + 2_projects/cedar(cedar 形), 母本 hook 装入 .git/hooks/pre-commit。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.name", "Rig User")
     _git(repo, "config", "user.email", "rig@example.com")
     lybra = repo / LYBRA_REL
-    chris = repo / CHRIS_REL
+    cedar = repo / CEDAR_REL
     _make_workspace(lybra)
-    _make_workspace(chris)
+    _make_workspace(cedar)
     _git(repo, "add", "--", "2_projects")
     _git(repo, "commit", "-q", "-m", "rig: shared governance repo with two workspaces")
 
@@ -96,7 +96,7 @@ def rig(tmp_path, monkeypatch):
         return path_map.get(key, governance_root / key)
 
     monkeypatch.setattr("tools.schema_loader.resolve_governance_path", mock_resolve_governance_path)
-    return {"repo": repo, "lybra": lybra, "chris": chris}
+    return {"repo": repo, "lybra": lybra, "cedar": cedar}
 
 
 def run(rig, ws: Path, **kw):
@@ -219,43 +219,43 @@ def test_piece3_hook_reject_restores_index_and_hook_reason_equals_dry_run(rig, m
 # 件②: 双工作区靶场 B③ 交叉判定 + ws_prefix 按文件
 # ---------------------------------------------------------------------------
 def test_piece2_decision_log_append_only_judged_per_workspace(rig):
-    repo, lybra, chris = rig["repo"], rig["lybra"], rig["chris"]
-    chris_dl = chris / "governance" / "decision_log" / "2026-09" / "2026-09-01-d.md"
+    repo, lybra, cedar = rig["repo"], rig["lybra"], rig["cedar"]
+    cedar_dl = cedar / "governance" / "decision_log" / "2026-09" / "2026-09-01-d.md"
     lybra_dl = lybra / "governance" / "decision_log" / "2026-09" / "2026-09-01-d.md"
-    chris_dl.write_text(FM + "# decision (modified in chris)\n", encoding="utf-8")
+    cedar_dl.write_text(FM + "# decision (modified in cedar)\n", encoding="utf-8")
     lybra_dl.write_text(FM + "# decision (modified in lybra)\n", encoding="utf-8")
 
-    chris_res = run(rig, chris, dry_run=True, paths=["governance/decision_log"])
+    cedar_res = run(rig, cedar, dry_run=True, paths=["governance/decision_log"])
     lybra_res = run(rig, lybra, dry_run=True, paths=["governance/decision_log"])
 
-    chris_file = f"{CHRIS_REL}/governance/decision_log/2026-09/2026-09-01-d.md"
+    cedar_file = f"{CEDAR_REL}/governance/decision_log/2026-09/2026-09-01-d.md"
     lybra_file = f"{LYBRA_REL}/governance/decision_log/2026-09/2026-09-01-d.md"
-    assert chris_res["verdict"] == Verdict.BLOCK
-    assert f"  - {chris_file}: decision_log/ is append-only, modifications forbidden (B③)" in chris_res["message"]
-    assert f"  ws_prefix: {chris_file} → {CHRIS_REL}/" in chris_res["message"]
-    assert chris_res["guardrail_report"]["ws_prefixes"] == {chris_file: f"{CHRIS_REL}/"}
+    assert cedar_res["verdict"] == Verdict.BLOCK
+    assert f"  - {cedar_file}: decision_log/ is append-only, modifications forbidden (B③)" in cedar_res["message"]
+    assert f"  ws_prefix: {cedar_file} → {CEDAR_REL}/" in cedar_res["message"]
+    assert cedar_res["guardrail_report"]["ws_prefixes"] == {cedar_file: f"{CEDAR_REL}/"}
     assert lybra_res["verdict"] == Verdict.BLOCK
     assert f"  - {lybra_file}: decision_log/ is append-only, modifications forbidden (B③)" in lybra_res["message"]
     assert f"  ws_prefix: {lybra_file} → {LYBRA_REL}/" in lybra_res["message"]
 
-    # 真 hook 同判: 直接在临时仓对 chris 形工作区 git commit → 拒, 输出带按文件 ws_prefix(旧 hook 在此处 os.walk 命中 lybra → B③ 漏判)
-    _git(repo, "add", "--", chris_file)
-    proc = _git(repo, "commit", "-q", "-m", "chris: modify decision", check=False)
+    # 真 hook 同判: 直接在临时仓对 cedar 形工作区 git commit → 拒, 输出带按文件 ws_prefix(旧 hook 在此处 os.walk 命中 lybra → B③ 漏判)
+    _git(repo, "add", "--", cedar_file)
+    proc = _git(repo, "commit", "-q", "-m", "cedar: modify decision", check=False)
     hook_out = proc.stdout + proc.stderr  # git 把 hook 的 stdout 接到 stderr
     assert proc.returncode == 1, hook_out
-    assert f"  - {chris_file}: decision_log/ is append-only, modifications forbidden (B③)" in hook_out
-    assert f"  ws_prefix: {chris_file} → {CHRIS_REL}/" in hook_out
-    assert violations_block(hook_out) == violations_block(chris_res["message"])
-    _git(repo, "reset", "-q", "--", chris_file)
+    assert f"  - {cedar_file}: decision_log/ is append-only, modifications forbidden (B③)" in hook_out
+    assert f"  ws_prefix: {cedar_file} → {CEDAR_REL}/" in hook_out
+    assert violations_block(hook_out) == violations_block(cedar_res["message"])
+    _git(repo, "reset", "-q", "--", cedar_file)
 
 
 def test_piece2_cross_workspace_commit_uses_each_files_own_root(rig):
-    """同一提交跨两工作区: chris 的 governance 文档缺 frontmatter 按 chris 根判 B②, lybra 的合规文档不误判; 找不到根的文件 warning。"""
-    repo, lybra, chris = rig["repo"], rig["lybra"], rig["chris"]
-    (chris / "governance" / "NOFM.md").write_text("# no frontmatter\n", encoding="utf-8")
+    """同一提交跨两工作区: cedar 的 governance 文档缺 frontmatter 按 cedar 根判 B②, lybra 的合规文档不误判; 找不到根的文件 warning。"""
+    repo, lybra, cedar = rig["repo"], rig["lybra"], rig["cedar"]
+    (cedar / "governance" / "NOFM.md").write_text("# no frontmatter\n", encoding="utf-8")
     (lybra / "governance" / "README.md").write_text(FM + "# governance (edited)\n", encoding="utf-8")
     (repo / "loose.md").write_text("# loose file at repo root\n", encoding="utf-8")
-    _git(repo, "add", "--", f"{CHRIS_REL}/governance/NOFM.md", f"{LYBRA_REL}/governance/README.md", "loose.md")
+    _git(repo, "add", "--", f"{CEDAR_REL}/governance/NOFM.md", f"{LYBRA_REL}/governance/README.md", "loose.md")
 
     decls = load_guardrail_declarations(REPO_ROOT / "schema")
     entries = read_staged_entries_from_bytes(
@@ -264,15 +264,15 @@ def test_piece2_cross_workspace_commit_uses_each_files_own_root(rig):
     )
     report = check_entries(repo, entries, decls, current_branch="main")
     assert report.ws_prefixes == {
-        f"{CHRIS_REL}/governance/NOFM.md": f"{CHRIS_REL}/",
+        f"{CEDAR_REL}/governance/NOFM.md": f"{CEDAR_REL}/",
         f"{LYBRA_REL}/governance/README.md": f"{LYBRA_REL}/",
         "loose.md": "",
     }
-    assert [v["file"] for v in report.violations] == [f"{CHRIS_REL}/governance/NOFM.md"]
+    assert [v["file"] for v in report.violations] == [f"{CEDAR_REL}/governance/NOFM.md"]
     assert report.violations[0]["reason"] == "Missing frontmatter (B②, required: status)"
     assert any("no governance workspace root found above loose.md" in w for w in report.warnings)
     assert workspace_prefix_for(repo, "loose.md", decls) == ("", False)
-    assert workspace_prefix_for(repo, f"{CHRIS_REL}/governance/NOFM.md", decls) == (f"{CHRIS_REL}/", True)
+    assert workspace_prefix_for(repo, f"{CEDAR_REL}/governance/NOFM.md", decls) == (f"{CEDAR_REL}/", True)
 
     proc = _git(repo, "commit", "-q", "-m", "cross-workspace", check=False)
     assert proc.returncode == 1

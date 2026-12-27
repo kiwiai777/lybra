@@ -342,7 +342,7 @@ def _git_out(repo: Path, *argv: str) -> str | None:
 def _code_repo_for(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any]) -> tuple[Path | None, dict[str, Any]]:
     """AIPOS-F78C 件②③: 卡分支所在仓 = 该卡声明的仓(workspace_config.resolve_card_repo 唯一解析; 卡 lane.repo → project.json
     repos 清单 → code_repo 别名 → 治理根)。返回 (仓路径, 拒因 out 片段); 解析不到/不是 git 仓根 = (None, {category, reasons})。
-    chris 实撞: 卡无 lane.repo、project.json 无 repos、code_repo 指治理根(非 git 仓)→ 这里停在 LANE_REPO_UNDECLARED(声明缺失, 非崩溃)。"""
+    实撞: 卡无 lane.repo、project.json 无 repos、code_repo 指治理根(非 git 仓)→ 这里停在 LANE_REPO_UNDECLARED(声明缺失, 非崩溃)。"""
     from tools.aipos_cli.workspace_config import CardRepoUnresolved, project_repos, resolve_card_repo
 
     try:
@@ -4389,7 +4389,7 @@ def bind_target_record(
     lang: str | None = None,
     now: Any = None,
 ) -> dict[str, Any]:
-    """AIPOS-F299 (P2-1, 收编 HBLX-209) 件②③: Controlled append-only target_branch binding recovery.
+    """AIPOS-F299 (P2-1, 收编存量恢复) 件②③: Controlled append-only target_branch binding recovery.
 
     Verifies caller authorization (`autonomy_policy` or enrolled Owner) and cross-verifies the
     entire gate-born authoritative evidence chain (`card`, `claim_record`, local target Git ref,

@@ -8,7 +8,7 @@ CLI「已定待转达」与声明守卫全部保留(F276 / F277 继续从本文�
 件③ 每个待决项在看板每个选项下有「告诉 <驱动顾问>」可复制话术; Owner 签发 / 定夺后「已定待转达」按顾问合并成段(CLI 与看板同文), 顾问接着做后消失。
 件④ 新签未用信封(used = 0)不报剩余预警(到期临近照报); 用过后剩余 ≤ 3 照报。
 
-靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; 项目名带连字符, 卡形照 chris HBJOTA-61V / HBLX-20CV 自造, 不读不写真实 chris)+ 靶场 Owner
+靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; 项目名带连字符, 卡形照 HCDOTA-61V / HCQT-20CV 自造, 不读不写真实项目)+ 靶场 Owner
 凭据(假 token, 仓外)+ 进程内门替身(F158 InProcessGate, 门侧真实写入实现)+ 测试进程内线程起的看板(测试客户端 urllib)。全程不碰真实治理根 / 真实门。
 设 F201_SNAPSHOT_DIR 时把收件箱页静态 HTML 快照写到该目录(给 Owner 预览; 缺省不写)。
 """
@@ -36,7 +36,7 @@ from test_aipos_f180_grant_request import _cli, _show, _tree_digest
 P = "f201-relay"
 OWNER = "owner"
 ADV_OTA = f"advisor-ota.{P}.mac"      # 61V 形: 卡面 planner_agent / created_by
-ADV_LX = f"advisor-lixiang.{P}.mac"   # 20CV 形: loop 驱动方
+ADV_LX = f"advisor-lilypad.{P}.mac"   # 20CV 形: loop 驱动方
 LYBRA_ADV = f"advisor.{P}.dev"        # 代录的 Lybra 顾问(与驱动顾问不同)
 FIXTURE_TOKEN = "fixture-owner-token-f201-do-not-leak"
 SEP = "已定待转达"
@@ -128,7 +128,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _card(gov, "OTA-62C", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_OTA, needs_owner=True,
           claimed_at="2026-10-20T00:00:00Z", claim_id="claim_OTA-62C_fixture")
     # LX-20CV(20CV 形): 验证卡, 未写 harness / assigned_to(按 execution 派 pi), 驱动顾问只有 code 信封 → no_envelope
-    _card(gov, "LX-20CV", "pending", title="理想Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LX,
+    _card(gov, "LX-20CV", "pending", title="睡莲Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LX,
           planner_agent=ADV_LX, lane={"repo": "android-x", "paths": ["5_tasks/records/returns/LX-20CV/artifacts/"], "roles": ["executor"]})
     _policy(gov, "pol_f201_lx_loop_3", who=ADV_LX, max_tasks=40, task_mode="code", active_from=now - 3 * d, expires_at=now + 6 * d)
     _claims(gov, "pol_f201_lx_loop_3", 5)
@@ -209,8 +209,8 @@ def test_item2_validation_grant_suggests_repo_pi_one_card(rig):
     rc, text = _inbox(rig)
     line = next(ln.strip() for ln in text.splitlines() if "授权请求:" in ln and "LX-20CV" in ln)
     _show(f"[件②·CLI 人话行原文] {line}")
-    assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(理想Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
-                    f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 理想Android固定候选App构建与55项界面验证")
+    assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(睡莲Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
+                    f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 睡莲Android固定候选App构建与55项界面验证")
 
 
 def test_item2_routing_reads_card_execution_mode(rig):

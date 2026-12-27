@@ -11,7 +11,7 @@
     (来源卡修复出新候选 → 另出验证卡 → queue supersede 本卡), 不计连败、不进 Owner 收件箱。
 棘轮: 产品代码 task_mode 与声明模式值的字面比较(R1)、缺值补声明模式值(R2)只减不增(基线 tests/f211_task_mode_literal_baseline.jsonl)。
 
-靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架, lybra 形 + chris 形人肉期落点声明)+ 临时产品仓; 四形态卡自造(code / 写仓 docs /
+靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架, lybra 形 + cedar 形人肉期落点声明)+ 临时产品仓; 四形态卡自造(code / 写仓 docs /
 治理根 docs / 缺 task_mode)。不读真实凭据、不碰真实治理根、不对真实门写、不起 pi。
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _fm_of(gov: Path, task_id: str) -> dict:
     return {**nr._read_frontmatter(path), "task_id": task_id}
 
 
-@pytest.fixture(params=["lybra", "chris"])
+@pytest.fixture(params=["lybra", "cedar"])
 def rig(request, tmp_path, monkeypatch):
     """四形态卡(均已认领、audit: none——是否独立审计只看声明缺省): code / 写仓 docs / 治理根 docs / 缺 task_mode; 产品仓本卡车道内
     有一个未提交文件, 均无卡分支(第一阶段)。"""

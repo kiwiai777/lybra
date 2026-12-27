@@ -33,7 +33,7 @@ from test_aipos_f78c_card_repo import _dual_gov, _executor_commits_in_worktree, 
 from test_aipos_f132_custom_role_gate import (  # noqa: E402,F401  — gov 夹具与 F132 靶场唯一来源
     AUDIT,
     CLAIM_ID,
-    HBJ_AUDITOR,
+    HCD_AUDITOR,
     PROJECT,
     RETURN_ID,
     REVIEWED,
@@ -301,16 +301,16 @@ def test_item3_bare_role_name_verdict_refused_full_instance_passes(gov: Path):
     assert bare["data"]["role_resolution"]["reject_code"] == "INSTANCE_NOT_CANONICAL"
     assert not list((gov / "5_tasks/records/audit_verdicts").rglob("*.md"))  # 零写入
     # 段数不合(存量两段式)同拒
-    for name in ("audit.test", "hbj-auditor.chris-fx", "audit..h"):
+    for name in ("audit.test", "hcd-auditor.cedar-fx", "audit..h"):
         res = authorize_instance_class(name, "auditor", gov)
         assert res["ok"] is False and res["reject_code"] == "INSTANCE_NOT_CANONICAL", (name, res)
     # 完整实例名通过(dry-run 预览 + confirm 落裁决记录)
-    _reviewed_and_derived_audit(gov, HBJ_AUDITOR)
-    ok = _verdict(gov, HBJ_AUDITOR)
+    _reviewed_and_derived_audit(gov, HCD_AUDITOR)
+    ok = _verdict(gov, HCD_AUDITOR)
     _show("件③·完整实例名提交裁决", {k: ok.get(k) for k in ("verdict", "blocking_reasons")})
     assert ok["verdict"] != "BLOCK", ok.get("blocking_reasons")
-    landed = _verdict(gov, HBJ_AUDITOR, dry_run=False)
-    assert landed["verdict"] != "BLOCK" and HBJ_AUDITOR in (gov / str(landed["data"]["audit_verdict_record_path"])).read_text(encoding="utf-8")
+    landed = _verdict(gov, HCD_AUDITOR, dry_run=False)
+    assert landed["verdict"] != "BLOCK" and HCD_AUDITOR in (gov / str(landed["data"]["audit_verdict_record_path"])).read_text(encoding="utf-8")
 
 
 def test_item3_every_builtin_bare_role_refused_and_binding_chain(gov: Path, monkeypatch: pytest.MonkeyPatch):
@@ -322,7 +322,7 @@ def test_item3_every_builtin_bare_role_refused_and_binding_chain(gov: Path, monk
     for role in sorted(_builtin_role_names()):
         res = authorize_instance_class(role, role, gov)
         assert res["ok"] is False and res["reject_code"] == "INSTANCE_NOT_CANONICAL", (role, res)
-    _reviewed_and_derived_audit(gov, HBJ_AUDITOR)
+    _reviewed_and_derived_audit(gov, HCD_AUDITOR)
     # 另一完整审计类实例(非本卡认领者)= 拒: 审计卡 claimed_by 绑定
     other = f"audit.{PROJECT}.otherhost"
     resp = _verdict(gov, other)
@@ -334,19 +334,19 @@ def test_item3_every_builtin_bare_role_refused_and_binding_chain(gov: Path, monk
     def call(actor: str, instance: str) -> dict:
         res = gate.lybra_audit_verdict_dry_run({
             "audit_task_id": AUDIT, "reviewed_task_id": REVIEWED, "actor": actor, "agent_instance": instance,
-            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_chris_fx_audit_1", "audit_claim_id": CLAIM_ID,
+            "autonomy_mode": "Supervised", "owner_policy_ref": "pol_cedar_fx_audit_1", "audit_claim_id": CLAIM_ID,
             "audit_session_id": SESSION_ID, "reviewed_return_record_ref": RETURN_ID, "verdict": "PASS",
             "findings_summary": "靶场", "artifact_subject": SUBJECT, "workspace_root": str(gov)})
         return json.loads(res["content"][0]["text"]) if "content" in res else res
 
-    mismatch = call(other, HBJ_AUDITOR)
+    mismatch = call(other, HCD_AUDITOR)
     _show("件③·MCP actor≠agent_instance", mismatch)
     assert "INSTANCE_MISMATCH" in json.dumps(mismatch, ensure_ascii=False)
     bare = call("auditor", "auditor")
     _show("件③·MCP 裸角色名", bare)
     assert bare.get("verdict") == "BLOCK" or bare.get("ok") is False
     assert "ROLE_VIOLATION" in json.dumps(bare, ensure_ascii=False) or "INSTANCE" in json.dumps(bare, ensure_ascii=False)
-    ok = call(HBJ_AUDITOR, HBJ_AUDITOR)
+    ok = call(HCD_AUDITOR, HCD_AUDITOR)
     assert ok.get("verdict") != "BLOCK" and "ROLE_VIOLATION" not in json.dumps(ok, ensure_ascii=False), ok
 
 

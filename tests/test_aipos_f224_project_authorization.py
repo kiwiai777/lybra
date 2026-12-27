@@ -100,7 +100,7 @@ def _auth_cli(o, sub: str, *args: str, confirm: bool = True) -> tuple[int, str]:
 
 
 def _sign_two_lanes(o, *, max_tasks: int = 4, expires: str = "2999-01-01T00:00:00Z") -> tuple[int, str]:
-    return _auth_cli(o, "sign", "--grant-lane", f"ota:code,validation:{ADV_OTA}", "--grant-lane", f"lantu:code,validation:{ADV_MAIN}",
+    return _auth_cli(o, "sign", "--grant-lane", f"ota:code,validation:{ADV_OTA}", "--grant-lane", f"lapis:code,validation:{ADV_MAIN}",
                      "--host", HOST, "--max-tasks", str(max_tasks), "--expires-at", expires)
 
 
@@ -156,9 +156,9 @@ def test_item1_one_authorization_two_drivers_claim_many_cards_without_envelopes(
     after_chain = _usage(o.gov)
     # 两位驱动方各在自己车道再认领(认领后等待即超时 = 声明退出码 3; 认领已落)
     _card(o.gov, "PROBE-OTA-2", "ota")
-    _card(o.gov, "PROBE-LT-1", "lantu")
-    _card(o.gov, "PROBE-LT-2", "lantu", task_mode="validation", harness="pi", validation_source_task="PROBE-LT-1",  # AIPOS-F256: 非代码卡 = pi
-          validation_candidate=f78._git(o.lantu, "rev-parse", "HEAD"))
+    _card(o.gov, "PROBE-LT-1", "lapis")
+    _card(o.gov, "PROBE-LT-2", "lapis", task_mode="validation", harness="pi", validation_source_task="PROBE-LT-1",  # AIPOS-F256: 非代码卡 = pi
+          validation_candidate=f78._git(o.lapis, "rev-parse", "HEAD"))
     lines = [f"全链后 {after_chain}"]
     for card, actor in (("PROBE-OTA-2", ADV_OTA), ("PROBE-LT-1", ADV_MAIN), ("PROBE-LT-2", ADV_MAIN)):
         res, text = _loop(o, card, actor)
@@ -203,7 +203,7 @@ def test_item2_out_of_bound_cases_owner_needed_inbox_and_one_extension(owner):
     _card(o.gov, "PROBE-DOCS-1", "ota", task_mode="docs", harness="pi")  # 新任务类型(AIPOS-F256: 非代码卡 = pi)
     _card(o.gov, "PROBE-HOST-1", "ota", assigned_to="exec.lybra.otherhost", agent_instance="exec.lybra.otherhost")  # 授权外主机
     _card(o.gov, "PROBE-ZONE-1", "ota", authorization_zones=["production"])  # 禁区(缺省全禁)
-    _card(o.gov, "PROBE-DRV-1", "lantu")  # OTA 顾问推 lantu 卡 = 驱动方不在本车道
+    _card(o.gov, "PROBE-DRV-1", "lapis")  # OTA 顾问推 lapis 卡 = 驱动方不在本车道
     commands = {
         "lane": _expect_out_of_bound(o, "PROBE-GAMMA-1", ADV_OTA, "新车道"),
         "task_mode": _expect_out_of_bound(o, "PROBE-DOCS-1", ADV_OTA, "新任务类型"),
@@ -213,7 +213,7 @@ def test_item2_out_of_bound_cases_owner_needed_inbox_and_one_extension(owner):
     }
     assert "--grant-lane gamma --task-mode code --driver " + ADV_OTA in commands["lane"]
     assert "--grant-lane ota --task-mode docs" in commands["task_mode"] and "--host otherhost" in commands["host"]
-    assert "--open-zone production" in commands["zone"] and f"--grant-lane lantu --task-mode code --driver {ADV_OTA}" in commands["driver"]
+    assert "--open-zone production" in commands["zone"] and f"--grant-lane lapis --task-mode code --driver {ADV_OTA}" in commands["driver"]
     # 总额: 两张范围内卡用掉 2/2, 第三张新卡 = 总额用尽
     for card in ("PROBE-Q-1", "PROBE-Q-2", "PROBE-Q-3"):
         _card(o.gov, card, "ota")
@@ -337,8 +337,8 @@ def _digest(gov: Path) -> dict[str, str]:
 def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authorization(owner, monkeypatch):
     o = owner
     _envelope(o.gov, "pol_mig_ota_1", ADV_OTA, max_tasks=10, lane="ota", expires_at="2999-03-01T00:00:00Z", launch=["pi"])
-    _envelope(o.gov, "pol_mig_lt_1", ADV_MAIN, max_tasks=5, lane="lantu", expires_at="2999-06-01T00:00:00Z")
-    _envelope(o.gov, "pol_mig_val_1", ADV_MAIN, max_tasks=3, task_mode="validation", lane="lantu", expires_at="2999-02-01T00:00:00Z")
+    _envelope(o.gov, "pol_mig_lt_1", ADV_MAIN, max_tasks=5, lane="lapis", expires_at="2999-06-01T00:00:00Z")
+    _envelope(o.gov, "pol_mig_val_1", ADV_MAIN, max_tasks=3, task_mode="validation", lane="lapis", expires_at="2999-02-01T00:00:00Z")
     f90._card(o.gov, "PROBE-MIG-1", "claimed", lane={"repo": "ota", "paths": ["tests/"], "roles": ["executor"]})
     _legacy_claim(o.gov, "PROBE-MIG-1", "pol_mig_ota_1")  # 在途卡: 旧信封已放行(迁移后由授权承接, 不扣授权额度)
     _legacy_claim(o.gov, "PROBE-MIG-0", "pol_mig_lt_1")
@@ -360,8 +360,8 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
     assert all(rows[p]["status"] == "superseded" and rows[p]["superseded_by"] == AUTH and not rows[p]["current"]
                for p in ("pol_mig_ota_1", "pol_mig_lt_1", "pol_mig_val_1"))
     auth = ap.load_authorization(o.gov, AUTH)
-    assert {l["repo"]: sorted(l["drivers"]) for l in auth["lanes"]} == {"ota": [ADV_OTA], "lantu": [ADV_MAIN]}
-    assert sorted(next(l for l in auth["lanes"] if l["repo"] == "lantu")["task_modes"]) == ["code", "validation"]
+    assert {l["repo"]: sorted(l["drivers"]) for l in auth["lanes"]} == {"ota": [ADV_OTA], "lapis": [ADV_MAIN]}
+    assert sorted(next(l for l in auth["lanes"] if l["repo"] == "lapis")["task_modes"]) == ["code", "validation"]
     assert auth["launch_harnesses"] == ["pi"] and HOST in auth["hosts"]
     from tools.aipos_cli.workstation_wiring import derive_effective_owner_policy_ref
 
@@ -381,7 +381,7 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
     from tools.aipos_cli.two_phase_shell_factory import DRIVER_INSTANCE_ENV
 
     monkeypatch.setenv(DRIVER_INSTANCE_ENV, ADV_MAIN)  # 薄壳按实例取驱动方凭据(连接文件绑定两位驱动方, 禁取首个)
-    _card(o.gov, "PROBE-MIG-3", "lantu")
+    _card(o.gov, "PROBE-MIG-3", "lapis")
     rc, cli_out, cli_err = _cli(["queue", "claim", "--task-id", "PROBE-MIG-3", "--actor", f78.EXEC, "--confirm", "--connection-json", o.conn,
                                  "--agent-instance", f78.EXEC, "--autonomy-mode", "PreAuthorized", "--owner-policy-ref", "pol_mig_lt_1"])
     text = _quiet(cli_out + cli_err)
@@ -393,7 +393,7 @@ def test_item4_migration_draft_preview_confirm_supersedes_and_loop_uses_authoriz
 def test_item4_regression_envelope_only_project_unchanged(two):
     """只有旧信封、没有任何项目授权的项目: 挑选 / 认领 / 信封页状态与原规则一致(授权目录不存在, 判定零额外分支)。"""
     o = two
-    f134._lane_card(o.gov, f134.LT_CARD, "lantu")
+    f134._lane_card(o.gov, f134.LT_CARD, "lapis")
     init_governance_repo(o.gov)
     assert ap.authorization_ids(o.gov) == [] and not (o.gov / "5_tasks" / "authorizations").exists()
     res, text = _loop(o, f134.LT_CARD, ADV_MAIN)
@@ -403,8 +403,8 @@ def test_item4_regression_envelope_only_project_unchanged(two):
     assert {r["policy_id"]: r["status"] for r in rows} == {f134.POL_MAIN: "active", f134.POL_OTA: "active"}
     policy, reasons = ap.select_envelope(o.gov, identities=[(ADV_OTA, ADV_OTA, "advisor")],
                                          task={"task_id": f134.LT_CARD, "task_mode": "code", "project": "lybra",
-                                               "lane": {"repo": "lantu"}})
-    _show(f"[④ 回归: OTA 信封不覆盖 lantu 卡] {reasons}")
+                                               "lane": {"repo": "lapis"}})
+    _show(f"[④ 回归: OTA 信封不覆盖 lapis 卡] {reasons}")
     assert policy is None and any("ENVELOPE" in r or "lane" in r for r in reasons)
 
 

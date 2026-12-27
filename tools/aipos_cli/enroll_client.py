@@ -241,7 +241,7 @@ def exchange_enrollment_code(gate_url: str, code: str, bootstrap_token: str | No
     except urllib.error.HTTPError as e:
         error_body = e.read().decode('utf-8', errors='replace')
         # AIPOS-F54 同族并入④: 运输凭证 401 分类——区分码已消费/码过期/运输凭证失效,
-        # 给出"请顾问重签"的可执行出口(chris auditor 实撞笼统 401)。
+        # 给出"请顾问重签"的可执行出口(实撞笼统 401)。
         if e.code == 401:
             lowered = error_body.lower()
             if "expired" in lowered or "过期" in error_body:
@@ -1030,7 +1030,7 @@ def enroll(
             occupants = workstation_occupants(governance_root, workspace_root, instance=(declared or {}).get("instance"))
 
     # FIX-1: 确保目标目录存在(对空目录新机零手工上线)
-    # AIPOS-F54 同族并入③: 目录不存在时自动创建并出声(chris 实撞 cd: No such file or directory)
+    # AIPOS-F54 同族并入③: 目录不存在时自动创建并出声(实撞 cd: No such file or directory)
     created_workspace_dir = not workspace_root.exists()
     workspace_root.mkdir(parents=True, exist_ok=True)
     if pre["session_dir_create"]:

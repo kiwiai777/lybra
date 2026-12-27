@@ -85,7 +85,7 @@ def resolve_role_from_connection(
         repo_root: 治理仓根目录 (用于读取 roles 注册表, 可选)
     
     Returns:
-        实际角色名 (如 "hbj-coder" 而非 "executor")
+        实际角色名 (如 "hcd-coder" 而非 "executor")
     
     Raises:
         ValueError: 无匹配角色, 报错带路 (点名实有角色与期望角色)
@@ -196,7 +196,7 @@ def driver_token_entry(*, connection_json_path: str | Path, agent_instance: str,
                        governance_root: str | Path | None = None) -> dict[str, Any]:
     """AIPOS-F134 件①: 驱动方实例的 token 条目——挑选唯一实现 token_resolver.select_token_entry(只按 agent_instance, 不给 role:
     该实例无可用条目即拒, 禁回落连接文件里首个驱动方 token)。候选集先按角色类过滤(_token_has_role_class = roles.schema
-    driver.role_class): 同一实例可并存多条凭据(如 chris 同实例 planner 在前、advisor 在后), 只在其驱动方角色类条目中挑——
+    driver.role_class): 同一实例可并存多条凭据(如同实例 planner 在前、advisor 在后), 只在其驱动方角色类条目中挑——
     挑选本身仍只在 select_token_entry 一处。同实例无驱动方类条目 = 拒(出口: 接入驱动方角色类凭据)。
     AIPOS-F306: 该实例在驱动方角色类下无条目、但持 roles.schema driver.fallback_driver_roles(lybra-advisor)类条目且持有效 Owner
     委托(governance_root = 目标治理根; 缺省按环境解析, 解析不到 = 不放行)时, 在受托代位类条目中挑(委托即授权); 无委托 = 原拒因不变。

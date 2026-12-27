@@ -8,8 +8,8 @@
     已有 = 治理根内声明子路径 .advisor-sessions/<实例>(产品建目录 + 忽略文件, 渲染物不进治理落账); 显式 --dir / --advisor-dir 优先(仍受件①拦截)。
     向导缺省改为同一规则(原 ~/<项目>), 治理根经 home 根解析梯(--home-root > LYBRA_HOME_ROOT > ~/.lybra/config.json home_root)定位, 不写死路径。
 
-靶场: AIPOS-F235 chris 形临时治理根(自造人肉期样本: 两顾问实例槽 codex@他机)+ 临时 HOME / 临时 home 根; 不连门、不读真实凭据、
-不写真实治理根(禁写 chris-huibojin)。
+靶场: AIPOS-F235 cedar 形临时治理根(自造人肉期样本: 两顾问实例槽 codex@他机)+ 临时 HOME / 临时 home 根; 不连门、不读真实凭据、
+不写真实治理根。
 """
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from test_aipos_f187_kickoff_worktree_cleanup import CHRIS, _cli  # noqa: E402
-from test_aipos_f235_instance_redeclare import ADV_LANTU, ADV_OTA, MAC, _log_lines, _rig, _role_doc  # noqa: E402  — chris 形靶场唯一来源
+from test_aipos_f187_kickoff_worktree_cleanup import CEDAR, _cli  # noqa: E402
+from test_aipos_f235_instance_redeclare import ADV_LAPIS, ADV_OTA, MAC, _log_lines, _rig, _role_doc  # noqa: E402  — cedar 形靶场唯一来源
 
 LOCAL = socket.gethostname()
 SUB = ".advisor-sessions"
@@ -42,12 +42,12 @@ def _redeclare(gov: Path, instance: str, *extra: str, confirm: bool = False) -> 
     return _cli(*argv, *(["--confirm"] if confirm else []))
 
 
-def _lantu_at_root(gov: Path) -> None:
-    """首个顾问(岚图)改登记到本机 Claude Code、不给 --dir = 缺省治理根(件②首例)。"""
-    rc, out, err = _redeclare(gov, ADV_LANTU, "--harness", "claude-code", confirm=True)
+def _lapis_at_root(gov: Path) -> None:
+    """首个顾问(青石)改登记到本机 Claude Code、不给 --dir = 缺省治理根(件②首例)。"""
+    rc, out, err = _redeclare(gov, ADV_LAPIS, "--harness", "claude-code", confirm=True)
     _show(f"---- 首个顾问 claude-code 不给 --dir(--confirm)rc={rc} ----\n{out}{err}")
     assert rc == 0 and f"会话目录: {gov}(缺省 = 治理根)" in out and "已写入" in out
-    assert _role_doc(gov)["instances"][ADV_LANTU]["harness"] == {"kind": "claude-code", "dir": str(gov)}
+    assert _role_doc(gov)["instances"][ADV_LAPIS]["harness"] == {"kind": "claude-code", "dir": str(gov)}
 
 
 def _legacy_collision(gov: Path) -> None:
@@ -68,14 +68,14 @@ def test_item2_redeclare_default_root_then_secondary_subpath(tmp_path, monkeypat
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
     decl = session_dir_declaration()
     _show(f"[声明] secondary_subpath={decl['secondary_subpath']} ignore_file={decl['ignore_file']}")
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
 
     sub = gov / SUB / ADV_OTA
     before = _log_lines(gov)
     rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code")
     _show(f"---- 第二个顾问 claude-code 不给 --dir(预演)rc={rc} ----\n{out}{err}")
     assert rc == 0 and "预览" in out and f"dir: {MAC_DIR_OF(gov)} → {sub}" in out
-    assert f"会话目录: {sub}(缺省 = 治理根内声明子路径(同机治理根已被 {ADV_LANTU} 登记)); 将新建 {sub}, {gov / SUB / '.gitignore'}" in out
+    assert f"会话目录: {sub}(缺省 = 治理根内声明子路径(同机治理根已被 {ADV_LAPIS} 登记)); 将新建 {sub}, {gov / SUB / '.gitignore'}" in out
     assert not (gov / SUB).exists() and _log_lines(gov) == before, "预演零写入(子路径不建)"
 
     rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", confirm=True)
@@ -101,7 +101,7 @@ def test_item2_redeclare_default_root_then_secondary_subpath(tmp_path, monkeypat
     assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{sub}" in out and f"claude-code@{LOCAL}:{gov}" in out
     rc, out, err = _cli("charter", "--role", "advisor", "--instance", ADV_OTA, "--body-only")
     _show(f"---- 在子目录跑 lybra charter(章程摘头)rc={rc} ----\n{out[:400]}{err}")
-    assert rc == 0 and "`chris-demo` 项目的顾问" in out and f"实例 `{ADV_OTA}`" in out
+    assert rc == 0 and "`cedar-demo` 项目的顾问" in out and f"实例 `{ADV_OTA}`" in out
 
 
 def MAC_DIR_OF(gov: Path) -> str:  # noqa: N802 — 人肉期样本的他机目录(F235 靶场常量)
@@ -112,7 +112,7 @@ def MAC_DIR_OF(gov: Path) -> str:  # noqa: N802 — 人肉期样本的他机目�
 
 def test_item2_explicit_dir_wins(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     mine = tmp_path / "ota-session"
     mine.mkdir()
     rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--dir", str(mine), confirm=True)
@@ -126,11 +126,11 @@ def test_item2_explicit_dir_wins(tmp_path, monkeypatch):
 
 def test_item1_redeclare_refuses_same_host_same_dir(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     before, role_before = _log_lines(gov), _role_doc(gov)
     rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "claude-code", "--dir", str(gov), confirm=True)
     _show(f"---- redeclare 同机同目录(--confirm)rc={rc} ----\n{out}{err}")
-    assert rc == 1 and "REDECLARE_SESSION_DIR_TAKEN: SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LANTU} 登记" in err
+    assert rc == 1 and "REDECLARE_SESSION_DIR_TAKEN: SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LAPIS} 登记" in err
     assert "章程落点相撞 .claude/rules/lybra-advisor.md" in err and "会话记忆相撞(claude-code" in err
     sub = gov / SUB / ADV_OTA
     assert (f"lybra roles redeclare --workspace-root {gov} --instance {ADV_OTA} --actor {ADV_OTA} --harness claude-code "
@@ -152,7 +152,7 @@ def test_item1_codex_local_sessions_same_dir_refused(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
     shared = tmp_path / "codex-session"
     shared.mkdir()
-    rc, out, err = _redeclare(gov, ADV_LANTU, "--harness", "codex", "--host", LOCAL, "--dir", str(shared), confirm=True)
+    rc, out, err = _redeclare(gov, ADV_LAPIS, "--harness", "codex", "--host", LOCAL, "--dir", str(shared), confirm=True)
     assert rc == 0, out + err
     rc, out, err = _redeclare(gov, ADV_OTA, "--harness", "codex", "--host", LOCAL, "--dir", str(shared))
     _show(f"---- codex 本机会话同机同目录(预演)rc={rc} ----\n{out}{err}")
@@ -166,7 +166,7 @@ def test_item1_enroll_and_enroll_deliver_refuse(tmp_path, monkeypatch):
     from tools.aipos_cli.enrollment import encode_self_contained_code
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     sub = gov / SUB / ADV_OTA
     conn_before = (gov / ".lybra" / "connection.json").read_bytes() if (gov / ".lybra" / "connection.json").is_file() else None
 
@@ -205,7 +205,7 @@ def test_item1_enroll_old_code_rechecked_after_exchange(tmp_path, monkeypatch):
     import tools.aipos_cli.enroll_client as ec
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     from tools.aipos_cli.enrollment import encode_self_contained_code
 
     code = encode_self_contained_code(gate_url="http://127.0.0.1:9", governance_root=str(gov), transport_token="fx", code="fx")
@@ -216,7 +216,7 @@ def test_item1_enroll_old_code_rechecked_after_exchange(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError) as exc:
         ec.enroll(code=code, gate_url="http://127.0.0.1:9", workspace_root=gov, harness_kind="claude-code", harness_dir=gov)
     _show(f"[enroll 旧码换码后复核 拒] {exc.value}")
-    assert "SESSION_DIR_TAKEN" in str(exc.value) and f"已被同机顾问实例 {ADV_LANTU} 登记" in str(exc.value)
+    assert "SESSION_DIR_TAKEN" in str(exc.value) and f"已被同机顾问实例 {ADV_LAPIS} 登记" in str(exc.value)
     assert (conn.read_bytes() if conn.is_file() else None) == conn_before
 
 
@@ -230,19 +230,19 @@ def test_item1_sync_guard_and_roles_list_diagnosis(tmp_path, monkeypatch):
     from tools.aipos_cli.workstation_wiring import declared_role_distributions
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     _legacy_collision(gov)
     landing = gov / ".claude" / "rules" / "lybra-advisor.md"
     landing.parent.mkdir(parents=True)
-    landing.write_text("岚图顾问的章程渲染物\n", encoding="utf-8")
+    landing.write_text("青石顾问的章程渲染物\n", encoding="utf-8")
 
     rc, out, err = _cli("roles", "--workspace-root", str(gov), "list")
     _show(f"---- roles list(现存相撞诊断)rc={rc} ----\n{out}{err}")
-    assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_LANTU}" in out
-    assert f"{ADV_LANTU:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_OTA}" in out
+    assert f"{ADV_OTA:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_LAPIS}" in out
+    assert f"{ADV_LAPIS:<44} claude-code@{LOCAL}:{gov}  ✗ 相撞: 与 {ADV_OTA}" in out
     rc, out, err = _cli("roles", "--workspace-root", str(gov), "list", "--json")
     sessions = {s["instance"]: s for s in json.loads(out)["advisor_sessions"]}
-    assert sessions[ADV_OTA]["conflicts"] == [ADV_LANTU] and sessions[ADV_LANTU]["conflicts"] == [ADV_OTA]
+    assert sessions[ADV_OTA]["conflicts"] == [ADV_LAPIS] and sessions[ADV_LAPIS]["conflicts"] == [ADV_OTA]
 
     identity = workstation_identity(gov, instance=ADV_OTA)
     harness = workstation_harness(gov, instance=ADV_OTA)
@@ -257,8 +257,8 @@ def test_item1_sync_guard_and_roles_list_diagnosis(tmp_path, monkeypatch):
                                scope=None, dry_run=False, governance_root=gov)
     _show(f"[sync 兜底] {json.dumps(result, ensure_ascii=False)}")
     assert result["ok"] is False and result["status"] == "refused" and "落点章程属另一实例" in result["error"]
-    assert f"已被同机顾问实例 {ADV_LANTU} 登记" in result["error"] and f"--dir {gov / SUB / ADV_OTA}" in result["error"]
-    assert landing.read_text(encoding="utf-8") == "岚图顾问的章程渲染物\n", "不覆盖他实例章程"
+    assert f"已被同机顾问实例 {ADV_LAPIS} 登记" in result["error"] and f"--dir {gov / SUB / ADV_OTA}" in result["error"]
+    assert landing.read_text(encoding="utf-8") == "青石顾问的章程渲染物\n", "不覆盖他实例章程"
 
 
 # ===========================================================================
@@ -301,21 +301,21 @@ def test_item2_guide_occupied_root_and_explicit_collision(tmp_path, monkeypatch)
     from tools.aipos_cli.onboarding import generate_onboarding_guide
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code"])
-    _lantu_at_root(gov)
+    _lapis_at_root(gov)
     home = tmp_path / "home-root"
     home.mkdir()
-    (home / CHRIS).symlink_to(gov, target_is_directory=True)  # home 根/<项目> = 本靶场治理根
+    (home / CEDAR).symlink_to(gov, target_is_directory=True)  # home 根/<项目> = 本靶场治理根
     kw = _guide_kwargs(tmp_path)
-    guide = generate_onboarding_guide(CHRIS, home_root=str(home), host_segment="guidehost", **kw)
+    guide = generate_onboarding_guide(CEDAR, home_root=str(home), host_segment="guidehost", **kw)
     inst = guide["instances"]["advisor"]
     sub = gov / SUB / inst
     _show(f"[向导·治理根已被同机顾问登记] advisor={inst} advisor_dir={guide['advisor_dir']}({guide['advisor_dir_source']})")
-    assert guide["advisor_dir"] == str(sub) and ADV_LANTU in guide["advisor_dir_source"]
+    assert guide["advisor_dir"] == str(sub) and ADV_LAPIS in guide["advisor_dir_source"]
 
-    rc, out, err = _cli("onboarding", "guide", CHRIS, "--home-root", str(home), "--host-segment", "guidehost", "--advisor-dir", str(gov),
+    rc, out, err = _cli("onboarding", "guide", CEDAR, "--home-root", str(home), "--host-segment", "guidehost", "--advisor-dir", str(gov),
                         "--code-repo", kw["code_repo"], "--owner-connection-json", kw["owner_connection_json"], "--gate-url", kw["gate_url"])
     _show(f"---- 向导显式 --advisor-dir 相撞 rc={rc} ----\n{out}{err}")
-    assert rc == 2 and "SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LANTU} 登记" in err
+    assert rc == 2 and "SESSION_DIR_TAKEN" in err and f"已被同机顾问实例 {ADV_LAPIS} 登记" in err
     assert f"--advisor-harness claude-code --advisor-dir {sub}" in err
 
 

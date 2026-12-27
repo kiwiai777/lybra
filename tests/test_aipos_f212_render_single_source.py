@@ -11,7 +11,7 @@
 棘轮 R10: 角色母本 AGENTS.md 不得出现门交互硬规矩条文原文、基线三态标签原文、run-long / 时限数字句(基线 tests/f212_master_static_copy_baseline.jsonl,
     只减不增)。
 
-靶场 = 临时治理根(AIPOS-F190 chris 形验证根 rig / AIPOS-F189 kickoff rig / AIPOS-F80 章程 rig); 不读真实凭据、不碰真实治理根、
+靶场 = 临时治理根(AIPOS-F190 cedar 形验证根 rig / AIPOS-F189 kickoff rig / AIPOS-F80 章程 rig); 不读真实凭据、不碰真实治理根、
 不对真实门写、不起 pi。
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from ratchet_baseline import read_entries  # noqa: E402
-import test_aipos_f190_validation_root as f190  # noqa: E402  — chris 形验证根靶场唯一来源
+import test_aipos_f190_validation_root as f190  # noqa: E402  — cedar 形验证根靶场唯一来源
 from test_aipos_f190_validation_root import AUD, CARD, EXEC, _cli, _declare_both, _show, rig  # noqa: E402,F401
 from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
