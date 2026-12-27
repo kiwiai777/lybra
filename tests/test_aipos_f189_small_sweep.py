@@ -161,8 +161,8 @@ def test_item2_harness_tool_timeout_fails_closed(monkeypatch: pytest.MonkeyPatch
 
 def test_item2_kickoff_runall_timing_by_card_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # claude-code 卡: 全量时限(post_merge_regression.timeout_seconds 1500, 同 lybra 项目声明)> 600 秒 = 一律 run-long, 不写「设足」
-    gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-81", harness="claude-code")
-    line, data = _runall_line(gov, "HBX-81")
+    gov = _kickoff_rig(tmp_path, monkeypatch, card="HCX-81", harness="claude-code")
+    line, data = _runall_line(gov, "HCX-81")
     _show(f"---- 件②·claude-code 卡(全量时限超工具时限)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "run_long" and data["values"]["harness"] == "claude-code"
     assert "1500 秒, 超过单次工具时限 600 秒, 用 run-long 跑" in line and "设足" not in line
@@ -170,21 +170,21 @@ def test_item2_kickoff_runall_timing_by_card_harness(tmp_path: Path, monkeypatch
     # 同卡, 项目把全量时限声明到工具时限内 = 同步跑并写设足秒数
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     _update_project(gov, test_contract={**pj["test_contract"], "post_merge_regression": {"timeout_seconds": 300}})
-    line, data = _runall_line(gov, "HBX-81")
+    line, data = _runall_line(gov, "HCX-81")
     _show(f"---- 件②·claude-code 卡(全量时限 300 秒, 在工具时限内)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "sync"
     assert "300 秒, 在单次工具时限 600 秒内, 同步跑并把工具超时设足" in line
 
     # 未声明工具时限的 harness(codex)= 不写秒数只教 run-long
-    gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-82", harness="codex")
-    line, data = _runall_line(gov, "HBX-82")
+    gov = _kickoff_rig(tmp_path, monkeypatch, card="HCX-82", harness="codex")
+    line, data = _runall_line(gov, "HCX-82")
     _show(f"---- 件②·codex 卡(harness 未声明工具时限)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "undeclared"
     assert "本会话单次工具时限未声明, 用 run-long 跑" in line and "设足" not in line
 
     # 卡面不写 harness = 缺省按 task_mode(card.schema intent_face.harness.default_by_task_mode: code → pi), pi 未声明 = 同上
-    gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-83", harness=None)
-    line, data = _runall_line(gov, "HBX-83")
+    gov = _kickoff_rig(tmp_path, monkeypatch, card="HCX-83", harness=None)
+    line, data = _runall_line(gov, "HCX-83")
     _show(f"---- 件②·卡面无 harness(缺省 pi)全量句原文 ----\n{line}")
     assert data["values"]["harness"] == "pi" and data["sources"]["runall_timing"] == "undeclared"
     assert "用 run-long 跑" in line

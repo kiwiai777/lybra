@@ -259,7 +259,7 @@ def test_item3_close_cleanup_failure_and_dirty_do_not_block_closure(rig, tmp_pat
 
 COMET = "comet-demo"
 COMET_EXEC = f"exec.{COMET}.advmac"
-COMET_CARD = "HBX-7"
+COMET_CARD = "HCX-7"
 
 
 def _comet_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
@@ -338,19 +338,19 @@ def test_item1_governance_only_card_kickoff_without_worktree(tmp_path, monkeypat
     # AIPOS-F256: 非代码卡一律 pi 执行工位做(子 agent 认领即拒)——本卡由 pi 执行工位认领, 开工稿照出(执行方为 pi, 分工判定放行)
     pi_exec = f"ops.{COMET}.devbox"
     _land_ws(gov, pi_exec, "executor", _workstation(tmp_path / "home", gov, "comet-ops", "executor", pi_exec))
-    f78._card(gov, "HBX-G1", "pending", assigned=pi_exec, task_mode="governance", extra={"project": COMET, "harness": "pi"})
-    sub = f78._card(gov, "HBX-G2", "pending", assigned=COMET_EXEC, task_mode="governance", extra={"project": COMET, "harness": "codex"})
-    refused = mutate_queue_task(gov, "claim", task_id="HBX-G2", actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    f78._card(gov, "HCX-G1", "pending", assigned=pi_exec, task_mode="governance", extra={"project": COMET, "harness": "pi"})
+    sub = f78._card(gov, "HCX-G2", "pending", assigned=COMET_EXEC, task_mode="governance", extra={"project": COMET, "harness": "codex"})
+    refused = mutate_queue_task(gov, "claim", task_id="HCX-G2", actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert not refused.get("moved") and "EXECUTOR_DIVISION_REFUSED" in " ".join(refused["blocking_reasons"]), (sub, refused)
-    claimed = mutate_queue_task(gov, "claim", task_id="HBX-G1", actor=pi_exec, dry_run=False, profiles=load_agent_profiles(gov),
+    claimed = mutate_queue_task(gov, "claim", task_id="HCX-G1", actor=pi_exec, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert claimed.get("moved") and not claimed.get("worktree_created"), claimed
-    rc, brief, err = _cli("kickoff", "--task-id", "HBX-G1", "--workspace-root", str(gov))
+    rc, brief, err = _cli("kickoff", "--task-id", "HCX-G1", "--workspace-root", str(gov))
     _show(f"---- 件① 只写治理根的卡 kickoff exit {rc} ----\n{brief}")
     assert rc == 0, err
     assert "3. 不建卡工作树: 本卡只写治理根" in brief and "3. 工作树: " not in brief and "产品仓:" not in brief
-    assert f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / 'HBX-G1' / 'RETURN.md'}`" in brief
+    assert f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / 'HCX-G1' / 'RETURN.md'}`" in brief
 
 
 # ===========================================================================

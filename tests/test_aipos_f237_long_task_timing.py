@@ -252,15 +252,15 @@ def test_item2_kickoff_timing_reads_same_derivation(tmp_path, monkeypatch):
     from test_aipos_f187_kickoff_worktree_cleanup import _update_project
     from test_aipos_f189_small_sweep import _kickoff_rig, _runall_line
 
-    gov = _kickoff_rig(tmp_path, monkeypatch, card="HBX-237", harness="claude-code")
-    line, data = _runall_line(gov, "HBX-237")
+    gov = _kickoff_rig(tmp_path, monkeypatch, card="HCX-237", harness="claude-code")
+    line, data = _runall_line(gov, "HCX-237")
     _show(f"---- 件② 开工稿全量句(未开推导, 行为不变)原文 ----\n{line}")
     assert "时限 1500 秒, " in line
     _samples(gov, [300.0, 320.0, 340.0])
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     _update_project(gov, test_contract={**pj["test_contract"], "post_merge_regression": {
         "timeout_seconds": 100, "timeout_recent_runs": 5, "timeout_factor": 1.5}})
-    line, data = _runall_line(gov, "HBX-237")
+    line, data = _runall_line(gov, "HCX-237")
     _show(f"---- 件② 开工稿全量句(推导: 中位数 320 × 1.5 = 480)原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "sync"  # 480 ≤ claude-code 单次工具时限 600 = 同步(按推导值判)
     assert "时限 480 秒, " in line

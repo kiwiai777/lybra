@@ -30,7 +30,7 @@ from test_aipos_f190_validation_root import (  # noqa: E402,F401  — 靶场唯�
     ADVISOR, AUD, CARD, EXEC, HELPER, _cli, _declare_both, _fp, _run_start, _show, _vr, rig,
 )
 
-EXEC_DECL = "vr-hbx-60-executor-1"
+EXEC_DECL = "vr-hcx-60-executor-1"
 MARK = "HELPER_V2"
 
 
@@ -194,10 +194,10 @@ def test_item2_query_by_run_and_refusals(rig):
     _show(f"[件② 快照缺失] exit {rc}: {err.strip()}")
     assert rc == 1 and out == "" and "VR_HELPER_SNAPSHOT_INVALID" in err and "缺失" in err
     snapshot.write_bytes(b"not the helper\n")
-    rc, out, err = _run_start(rig, "vr-hbx-60r-auditor-1")
+    rc, out, err = _run_start(rig, "vr-hcx-60r-auditor-1")
     _show(f"[件② 快照库同名文件内容不符时 run-start] exit {rc}: {err.strip()}")
     assert rc == 1 and "VR_HELPER_SNAPSHOT_INVALID" in err and "project.json 未改动" in err
-    assert all("run-1" != r["run_id"] for r in _entry(gov, "vr-hbx-60r-auditor-1")["runs"])
+    assert all("run-1" != r["run_id"] for r in _entry(gov, "vr-hcx-60r-auditor-1")["runs"])
     snapshot.write_bytes(original)
     assert _query(gov, "run-1", "--sha256")[1].strip() == sha
 

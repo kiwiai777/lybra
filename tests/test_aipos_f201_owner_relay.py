@@ -36,7 +36,7 @@ from test_aipos_f180_grant_request import _cli, _show, _tree_digest
 P = "f201-relay"
 OWNER = "owner"
 ADV_OAK = f"advisor-oak.{P}.mac"      # 61V 形: 卡面 planner_agent / created_by
-ADV_LX = f"advisor-lilypad.{P}.mac"   # 20CV 形: loop 驱动方
+ADV_LW = f"advisor-lilypad.{P}.mac"   # 20CV 形: loop 驱动方
 LYBRA_ADV = f"advisor.{P}.dev"        # 代录的 Lybra 顾问(与驱动顾问不同)
 FIXTURE_TOKEN = "fixture-owner-token-f201-do-not-leak"
 SEP = "已定待转达"
@@ -127,15 +127,15 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # OAK-62C: 已认领在途卡仍带 needs_owner(选 release = 拒并给原因)
     _card(gov, "OAK-62C", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_OAK, needs_owner=True,
           claimed_at="2026-10-20T00:00:00Z", claim_id="claim_OAK-62C_fixture")
-    # LX-20CV(20CV 形): 验证卡, 未写 harness / assigned_to(按 execution 派 pi), 驱动顾问只有 code 信封 → no_envelope
-    _card(gov, "LX-20CV", "pending", title="睡莲Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LX,
-          planner_agent=ADV_LX, lane={"repo": "android-x", "paths": ["5_tasks/records/returns/LX-20CV/artifacts/"], "roles": ["executor"]})
-    _policy(gov, "pol_f201_lx_loop_3", who=ADV_LX, max_tasks=40, task_mode="code", active_from=now - 3 * d, expires_at=now + 6 * d)
-    _claims(gov, "pol_f201_lx_loop_3", 5)
-    _ended_run(gov, "LX-20CV", ADV_LX, reason="no_envelope", message="无有效 autonomy 信封, 拒绝裸跑。")
-    # LX-21B: 同一驱动顾问另一张卡, loop 停在门拒等 Owner(裁决后与 LX-20CV 的签发合成一段转达)
-    _card(gov, "LX-21B", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_LX)
-    _ended_run(gov, "LX-21B", ADV_LX, reason="gate_rejected", message="GATE_DESIGN_FORK: 方案 A / B 二选一", envelope="pol_f201_lx_loop_3",
+    # LW-20CV(20CV 形): 验证卡, 未写 harness / assigned_to(按 execution 派 pi), 驱动顾问只有 code 信封 → no_envelope
+    _card(gov, "LW-20CV", "pending", title="睡莲Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LW,
+          planner_agent=ADV_LW, lane={"repo": "android-x", "paths": ["5_tasks/records/returns/LW-20CV/artifacts/"], "roles": ["executor"]})
+    _policy(gov, "pol_f201_lw_loop_3", who=ADV_LW, max_tasks=40, task_mode="code", active_from=now - 3 * d, expires_at=now + 6 * d)
+    _claims(gov, "pol_f201_lw_loop_3", 5)
+    _ended_run(gov, "LW-20CV", ADV_LW, reason="no_envelope", message="无有效 autonomy 信封, 拒绝裸跑。")
+    # LW-21B: 同一驱动顾问另一张卡, loop 停在门拒等 Owner(裁决后与 LW-20CV 的签发合成一段转达)
+    _card(gov, "LW-21B", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_LW)
+    _ended_run(gov, "LW-21B", ADV_LW, reason="gate_rejected", message="GATE_DESIGN_FORK: 方案 A / B 二选一", envelope="pol_f201_lw_loop_3",
                owner_reason="direction_fork")  # AIPOS-F225: 门拒设计分叉 = 顾问带第一档事由升 Owner
     remote = init_governance_repo(hroot)
     conn = tmp_path / "owner-vault" / "connection.json"
@@ -197,19 +197,19 @@ def test_item2_validation_grant_suggests_repo_pi_one_card(rig):
     """AIPOS-F314: 原用例后半(看板按建议签发 → 落盘信封 → 已定待转达)依赖已删除的看板签发接口, 随看板删除; 授权建议与 CLI 人话行保留。"""
     gov = rig["gov"]
     data = _inbox_json(rig)
-    item = _item(data, "LX-20CV", "loop_owner_needed")
+    item = _item(data, "LW-20CV", "loop_owner_needed")
     g = item["grant"]
     _show("[件②·20CV 形授权建议] " + json.dumps({k: g[k] for k in ("agent_or_role", "task_mode", "lane_repos", "launch_harnesses", "max_tasks",
                                                                  "policy_id", "sources", "quota_basis")}, ensure_ascii=False, sort_keys=True))
     assert (g["agent_or_role"], g["task_mode"], g["lane_repos"], g["launch_harnesses"], g["max_tasks"]) == (
-        ADV_LX, "validation", ["android-x"], ["pi"], 1)
+        ADV_LW, "validation", ["android-x"], ["pi"], 1)
     assert g["sources"]["launch_harnesses"] == "card_execution" and g["sources"]["lane_repos"] == "card"
-    assert g["sources"]["max_tasks"] == "card_need" and g["previous_policy_id"] == "pol_f201_lx_loop_3"
-    assert g["policy_id"] == "pol_f201_lx_loop_4"
+    assert g["sources"]["max_tasks"] == "card_need" and g["previous_policy_id"] == "pol_f201_lw_loop_3"
+    assert g["policy_id"] == "pol_f201_lw_loop_4"
     rc, text = _inbox(rig)
-    line = next(ln.strip() for ln in text.splitlines() if "授权请求:" in ln and "LX-20CV" in ln)
+    line = next(ln.strip() for ln in text.splitlines() if "授权请求:" in ln and "LW-20CV" in ln)
     _show(f"[件②·CLI 人话行原文] {line}")
-    assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(睡莲Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
+    assert line == (f"授权请求: {ADV_LW} 请求为 LW-20CV(睡莲Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
                     f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 睡莲Android固定候选App构建与55项界面验证")
 
 
@@ -217,9 +217,9 @@ def test_item2_routing_reads_card_execution_mode(rig):
     from tools.aipos_cli.owner_inbox import suggest_grant
 
     base = {"task_id": "X-1", "title": "x", "lane": {"repo": "android-x"}}
-    got = {mode: suggest_grant(rig["gov"], P, task_id="X-1", card_fm={**base, "task_mode": mode}, driver=ADV_LX)["launch_harnesses"]
+    got = {mode: suggest_grant(rig["gov"], P, task_id="X-1", card_fm={**base, "task_mode": mode}, driver=ADV_LW)["launch_harnesses"]
            for mode in ("validation", "config", "docs", "code")}
-    pinned = suggest_grant(rig["gov"], P, task_id="X-1", card_fm={**base, "task_mode": "code", "harness": "pi"}, driver=ADV_LX)
+    pinned = suggest_grant(rig["gov"], P, task_id="X-1", card_fm={**base, "task_mode": "code", "harness": "pi"}, driver=ADV_LW)
     _show(f"[件②·按卡类型的拉起建议] {got} / code+harness=pi → {pinned['launch_harnesses']}({pinned['sources']['launch_harnesses']})")
     # AIPOS-F211 件③(F208 P1-5): 代码卡执行阶段 = 子 agent, 但其审计阶段(独立审计, 审计卡恒 pi)要 loop 拉 pi → 建议含 pi(原 [] 致审计停手工)
     assert got == {"validation": ["pi"], "config": ["pi"], "docs": ["pi"], "code": ["pi"]}
@@ -240,14 +240,14 @@ def test_item3_skip_choices_and_window(rig, monkeypatch: pytest.MonkeyPatch):
     assert rc == 0, out
     data = _inbox_json(rig)
     assert not any(e.get("task_id") == "OAK-62C" for g in data["relays"] for e in g["entries"]), "知悉 = 不需顾问动作, 不进转达"
-    fork = _item(data, "LX-21B", "loop_owner_needed")
-    rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "pause", "--relayed-by", ADV_LX, "--owner-words", "先停",
+    fork = _item(data, "LW-21B", "loop_owner_needed")
+    rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "pause", "--relayed-by", ADV_LW, "--owner-words", "先停",
                    "--home-root", str(rig["home"]), "--confirm")
     assert rc == 0, out
-    assert any(e.get("task_id") == "LX-21B" for g in _inbox_json(rig)["relays"] for e in g["entries"])
+    assert any(e.get("task_id") == "LW-21B" for g in _inbox_json(rig)["relays"] for e in g["entries"])
     later = rig["now"] + timedelta(days=8)
     monkeypatch.setattr(clock, "utc_now", lambda: later)
-    assert not any(e.get("task_id") == "LX-21B" for g in _inbox_json(rig)["relays"] for e in g["entries"]), "窗口(7 天)外不再转达"
+    assert not any(e.get("task_id") == "LW-21B" for g in _inbox_json(rig)["relays"] for e in g["entries"]), "窗口(7 天)外不再转达"
 
 
 # ===========================================================================

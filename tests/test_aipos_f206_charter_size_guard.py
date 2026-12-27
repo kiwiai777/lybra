@@ -52,11 +52,11 @@ def _add_declarations(r: dict, n: int) -> list[str]:
     cards = []
     for i in range(n):
         executor = i % 2 == 0
-        task = f"HBX-{200 + i}" + ("" if executor else "R")
+        task = f"HCX-{200 + i}" + ("" if executor else "R")
         cards.append(task)
         role = "executor" if executor else "auditor"
         section["declarations"].append({
-            "id": f"vr-{task.lower()}-{role}-1", "host": HOST, "host_fingerprint": _fp(), "base": str(r["mac"] / f"HBX-{200 + i}"),
+            "id": f"vr-{task.lower()}-{role}-1", "host": HOST, "host_fingerprint": _fp(), "base": str(r["mac"] / f"HCX-{200 + i}"),
             "task_id": task, "instance": EXEC if executor else AUD, "role_class": role, "owner_ref": f190.OWNER_REF,
             "declared_by": f190.ADVISOR, "declared_at": "2026-10-21T00:00:00Z", "expires_at": "2999-01-01T00:00:00Z",
             "revoked_at": None, "revoked_by": None, "revoke_reason": None,
@@ -80,7 +80,7 @@ def test_item1_charter_section_independent_of_declaration_count(rig):
     guard = _guard()
     zero = {role: _charter(gov, role, inst) for role, inst in (("executor", EXEC), ("auditor", AUD))}
     _declare_both(rig)
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     old_one = len("\n".join(render_section_lines(gov, instance=AUD)).encode("utf-8"))
     others = _add_declarations(rig, N_DECLARATIONS - 2)
     assert len(project_validation_roots(gov)) == N_DECLARATIONS
@@ -123,10 +123,10 @@ def test_item2_kickoff_carries_own_card_only(rig):
 
     gov = rig["gov"]
     _declare_both(rig)
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     others = _add_declarations(rig, N_DECLARATIONS - 2)
     own = render_section_lines(gov, instance=EXEC, task_id=CARD, harness="codex", include_inactive=True)
-    assert own and any(f"- 声明 vr-hbx-60-executor-1" in ln for ln in own)
+    assert own and any(f"- 声明 vr-hcx-60-executor-1" in ln for ln in own)
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     assert rc == 0, err
     rc, out, err = _cli("--workspace-root", gov, "my-tasks", "--actor", EXEC, "--task-id", CARD, "--json")
@@ -139,7 +139,7 @@ def test_item2_kickoff_carries_own_card_only(rig):
           + section[:section.find("\n## ", 1) if "\n## " in section[1:] else len(section)])
     for label, text in (("lybra kickoff", brief), ("my-tasks next_card.kickoff", my_tasks)):
         missing = [ln for ln in own if ln not in text]
-        leaked = [c for c in others if c in text] + (["vr-hbx-60r-auditor-1"] if "vr-hbx-60r-auditor-1" in text else [])
+        leaked = [c for c in others if c in text] + (["vr-hcx-60r-auditor-1"] if "vr-hcx-60r-auditor-1" in text else [])
         _show(f"[② {label}] 本卡验证根行 {len(own)} 行, 缺 {len(missing)}; 他卡({len(others)} 张 + 审计声明)出现 {len(leaked)}")
         assert not missing and not leaked, (missing[:2], leaked[:5])
         assert "当前活动 run: `run-1`" in text and f"{rig['base']}/{CARD}/run-1" in text and f"roles write-boundary --instance {EXEC} --task-id {CARD}" in text

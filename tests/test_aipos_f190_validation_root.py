@@ -37,7 +37,7 @@ COMET = "comet-demo"
 EXEC = f"exec.{COMET}.advmac"
 AUD = f"audit.{COMET}.devbox"
 ADVISOR = f"advisor.{COMET}.advmac"
-CARD, OTHER = "HBX-60", "HBX-61"
+CARD, OTHER = "HCX-60", "HCX-61"
 AUDIT_CARD = f"{CARD}R"
 HOST = "sim-mac"
 HELPER = REPO_ROOT / "tools" / "aipos_cli" / "validation_root_helper.py"
@@ -156,14 +156,14 @@ def test_item1_declare_two_phase_landing_list(rig):
     rc, out, err = _declare(rig, EXEC, CARD, "--host-fingerprint", _fp())
     log = _git_log(gov)
     _show(f"---- 件① declare --confirm(执行实例)exit {rc} ----\n{out}{err}---- git log -1 ----\n{log}")
-    assert rc == 0 and "已写入" in out and "vr-hbx-60-executor-1" in out and "落账" in out
+    assert rc == 0 and "已写入" in out and "vr-hcx-60-executor-1" in out and "落账" in out
     assert "validation-root declare" in log and f"{COMET}/project.json" in log or "project.json" in log
     pj = (gov / "project.json").resolve()
     assert out.splitlines()[0] == f"目标项目 {COMET}(来源: --workspace-root 指定治理根 {gov.resolve()}) · project.json {pj}", out
     assert out.splitlines()[1].startswith(f"project validation-root declare {COMET}: 已写入")
     rc, out, err = _declare(rig, AUD, AUDIT_CARD, "--host-fingerprint", _fp())
     _show(f"---- 件① declare --confirm(审计实例, 审计卡未派生: 按被审卡 audit_by 核)exit {rc} ----\n{out}{err}")
-    assert rc == 0 and "vr-hbx-60r-auditor-1" in out and f"{rig['base']}/{AUDIT_CARD}/<run-id>" in out
+    assert rc == 0 and "vr-hcx-60r-auditor-1" in out and f"{rig['base']}/{AUDIT_CARD}/<run-id>" in out
 
     rc, out, err = _declare(rig, EXEC, CARD, "--host-fingerprint", _fp())
     _show(f"---- 件① 同卡同实例重复声明 exit {rc} ----\n{err}")
@@ -171,7 +171,7 @@ def test_item1_declare_two_phase_landing_list(rig):
 
     rc, out, err = _vr(gov, "list")
     _show(f"---- 件① list exit {rc} ----\n{out}")
-    assert rc == 0 and "vr-hbx-60-executor-1  [active]" in out and "vr-hbx-60r-auditor-1  [active]" in out
+    assert rc == 0 and "vr-hcx-60-executor-1  [active]" in out and "vr-hcx-60r-auditor-1  [active]" in out
     stored = json.loads((gov / "project.json").read_text(encoding="utf-8"))["validation_roots"]["declarations"]
     assert [e["declared_by"] for e in stored] == [ADVISOR, ADVISOR] and stored[0]["owner_ref"] == OWNER_REF
 
@@ -193,7 +193,7 @@ def test_item1_forbidden_bases_and_ownership_refused(rig):
     owner_cases = [
         (EXEC, AUDIT_CARD, "VR_TASK_NOT_OWNED", "审计卡"),       # 执行实例不得声明审计卡目录
         (AUD, CARD, "VR_TASK_NOT_OWNED", "不是审计卡"),           # 审计实例不得声明执行卡目录
-        (EXEC, "HBX-404", "VR_TASK_NOT_OWNED", "不在队列"),
+        (EXEC, "HCX-404", "VR_TASK_NOT_OWNED", "不在队列"),
         (f"exec.{COMET}.ghost", CARD, "VR_INSTANCE_NOT_ENROLLED", "未接入"),
     ]
     for inst, task, code, needle in owner_cases:
@@ -217,16 +217,16 @@ def test_item2_run_binding_and_isolation(rig):
     _show(f"[件② 未声明主机] exit {rc}: {out.strip()}")
     assert rc == 3 and "DENY [SURFACE_UNDECLARED]" in out
     _declare_both(rig)
-    rc, out, err = _run_start(rig, "vr-hbx-60-executor-1")
+    rc, out, err = _run_start(rig, "vr-hcx-60-executor-1")
     _show(f"---- 件② run-start(执行)exit {rc} ----\n{out}{err}")
     assert rc == 0 and "run run-1 候选" in out and f"本次可写目录: {base}/{CARD}/run-1" in out
-    rc, _o, err = _vr(gov, "run-start", "--id", "vr-hbx-60r-auditor-1", "--candidate", "f" * 40, "--actor", ADVISOR)
+    rc, _o, err = _vr(gov, "run-start", "--id", "vr-hcx-60r-auditor-1", "--candidate", "f" * 40, "--actor", ADVISOR)
     _show(f"[件② 候选非卡仓提交] exit {rc}: {err.strip()}")
     assert rc == 1 and "VR_CANDIDATE_INVALID" in err
-    rc, out, err = _run_start(rig, "vr-hbx-60r-auditor-1")
+    rc, out, err = _run_start(rig, "vr-hcx-60r-auditor-1")
     _show(f"---- 件② run-start(审计)exit {rc} ----\n{out}{err}")
     assert rc == 0 and f"{base}/{AUDIT_CARD}/run-1" in out
-    rc, _o, err = _run_start(rig, "vr-hbx-60-executor-1")
+    rc, _o, err = _run_start(rig, "vr-hcx-60-executor-1")
     _show(f"[件② 已有活动 run 再起] exit {rc}: {err.strip()}")
     assert rc == 1 and "VR_STATE_CONFLICT" in err
 
@@ -259,13 +259,13 @@ def test_item2_run_binding_and_isolation(rig):
     rc, out = check(EXEC, CARD, own)
     assert f"目标主机复核(只认退出码 0 + ALLOW): python3 validation_root_helper.py check --run-dir {base}/{CARD}/run-1" in out
     # 收口 → 已结束 run 拒; 新 run 号续铸(同 base/卡 不复用旧号)
-    rc, out, err = _vr(gov, "run-finish", "--id", "vr-hbx-60-executor-1", "--run-id", "run-1", "--actor", ADVISOR, "--confirm")
+    rc, out, err = _vr(gov, "run-finish", "--id", "vr-hcx-60-executor-1", "--run-id", "run-1", "--actor", ADVISOR, "--confirm")
     _show(f"---- 件② run-finish exit {rc} ----\n{out}{err}")
     assert rc == 0 and "收口" in out
     rc, out = check(EXEC, CARD, own)
     _show(f"[件② 已结束 run] exit {rc}: {out}")
     assert rc == 3 and "DENY [RUN_NOT_ACTIVE]" in out
-    rc, out, err = _run_start(rig, "vr-hbx-60-executor-1")
+    rc, out, err = _run_start(rig, "vr-hcx-60-executor-1")
     assert rc == 0 and f"{base}/{CARD}/run-2" in out, out + err
     rc, out = check(EXEC, CARD, f"{base}/{CARD}/run-2/x", "run-2")
     _show(f"[件② 新 run-2] exit {rc}: {out}")
@@ -284,7 +284,7 @@ def test_item3_traversal_and_symlink_escape(rig):
 
     gov, base = rig["gov"], rig["base"]
     _declare_both(rig)
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     run_dir = base / CARD / "run-1"
     rc, out, _ = _wb(gov, "--instance", EXEC, "--task-id", CARD, "--host", HOST, "--run-id", "run-1", "--level", "mutate",
                      "--check", f"{run_dir}/../../{OTHER}/run-1/x")
@@ -318,7 +318,7 @@ def test_item3_traversal_and_symlink_escape(rig):
     rc, out, err = _declare(rig, AUD, f"{OTHER}R", host=host_label(), base=local_base)
     _show(f"---- 件③ 本机主机声明(审计实例, 审计卡未派生)exit {rc} ----\n{out}{err}")
     assert rc == 0, out + err
-    decl_id = "vr-hbx-61r-auditor-1"
+    decl_id = "vr-hcx-61r-auditor-1"
     candidate = rig["candidate"]
     rc, out, err = _vr(gov, "run-start", "--id", decl_id, "--candidate", candidate, "--actor", ADVISOR, "--confirm")
     assert rc == 0, out + err
@@ -344,7 +344,7 @@ def test_item4_revoke_expiry_fingerprint(rig, monkeypatch):
 
     gov, base = rig["gov"], rig["base"]
     _declare_both(rig)
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     own = f"{base}/{CARD}/run-1/x"
     fake = host_fingerprint("another-machine-id")
     rc, out, _ = _wb(gov, "--instance", EXEC, "--task-id", CARD, "--host", HOST, "--run-id", "run-1", "--level", "mutate", "--check", own,
@@ -357,7 +357,7 @@ def test_item4_revoke_expiry_fingerprint(rig, monkeypatch):
     rc, out = _helper("fingerprint")
     _show(f"[件④ helper fingerprint] exit {rc}: {out}")
     assert rc == 0 and out.startswith(_fp()) and f"host={host_label()}" in out
-    rc, _o, err = _run_start(rig, "vr-hbx-60r-auditor-1", "--host-fingerprint", fake)
+    rc, _o, err = _run_start(rig, "vr-hcx-60r-auditor-1", "--host-fingerprint", fake)
     _show(f"[件④ run-start 指纹不符] exit {rc}: {err.strip()}")
     assert rc == 1 and "VR_HOST_FINGERPRINT_MISMATCH" in err
     rc, _o, err = _declare(rig, EXEC, OTHER, "--host-fingerprint", fake, host=host_label(), base=rig["tmp"] / "local-vr2" / OTHER,
@@ -371,20 +371,20 @@ def test_item4_revoke_expiry_fingerprint(rig, monkeypatch):
     rc, out, _ = _wb(gov, "--instance", EXEC, "--task-id", CARD, "--host", HOST, "--run-id", "run-1", "--level", "mutate", "--check", own)
     _show(f"[件④ 到期后] exit {rc}: {out.strip()}")
     assert rc == 3 and "DENY [DECLARATION_EXPIRED]" in out
-    rc, _o, err = _run_start(rig, "vr-hbx-60r-auditor-1")
+    rc, _o, err = _run_start(rig, "vr-hcx-60r-auditor-1")
     assert rc == 1 and "VR_STATE_CONFLICT" in err and "expired" in err
     monkeypatch.setattr(vr, "_now", lambda: real_now)
 
-    rc, out, err = _vr(gov, "revoke", "--id", "vr-hbx-60-executor-1", "--reason", "验证完成提前收回", "--actor", ADVISOR)
+    rc, out, err = _vr(gov, "revoke", "--id", "vr-hcx-60-executor-1", "--reason", "验证完成提前收回", "--actor", ADVISOR)
     _show(f"---- 件④ revoke --dry-run exit {rc} ----\n{out}{err}")
     assert rc == 0 and "预览" in out and '"revoke_reason": "验证完成提前收回"' in out
-    rc, out, err = _vr(gov, "revoke", "--id", "vr-hbx-60-executor-1", "--reason", "验证完成提前收回", "--actor", ADVISOR, "--confirm")
+    rc, out, err = _vr(gov, "revoke", "--id", "vr-hcx-60-executor-1", "--reason", "验证完成提前收回", "--actor", ADVISOR, "--confirm")
     _show(f"---- 件④ revoke --confirm exit {rc} ----\n{out}{err}---- git log -1 ----\n{_git_log(gov)}")
     assert rc == 0 and "已写入" in out and "validation-root revoke" in _git_log(gov)
     rc, out, _ = _wb(gov, "--instance", EXEC, "--task-id", CARD, "--host", HOST, "--run-id", "run-1", "--level", "mutate", "--check", own)
     _show(f"[件④ 撤销后] exit {rc}: {out.strip()}")
     assert rc == 3 and "DENY [DECLARATION_REVOKED]" in out
-    rc, _o, err = _vr(gov, "revoke", "--id", "vr-hbx-60-executor-1", "--reason", "x", "--actor", ADVISOR, "--confirm")
+    rc, _o, err = _vr(gov, "revoke", "--id", "vr-hcx-60-executor-1", "--reason", "x", "--actor", ADVISOR, "--confirm")
     assert rc == 1 and "VR_STATE_CONFLICT" in err
     rc, _o, err = _vr(gov, "run-finish", "--id", "vr-nope", "--run-id", "run-1", "--actor", ADVISOR)
     assert rc == 1 and "VR_NOT_FOUND" in err
@@ -406,8 +406,8 @@ def test_item5_6_kickoff_and_charter_render(rig):
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     _show(f"---- 件⑤ kickoff(声明后、未起 run)exit {rc} ----\n{brief}")
     assert rc == 0 and "当前无活动 run: 写入前须由顾问 / 驱动方铸 run" in brief
-    assert f"project validation-root run-start --id vr-hbx-60-executor-1 --candidate <dev 候选 40 位 sha> --confirm" in brief
-    assert _run_start(rig, "vr-hbx-60-executor-1")[0] == 0
+    assert f"project validation-root run-start --id vr-hcx-60-executor-1 --candidate <dev 候选 40 位 sha> --confirm" in brief
+    assert _run_start(rig, "vr-hcx-60-executor-1")[0] == 0
     run_dir = f"{base}/{CARD}/run-1"
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     _show(f"---- 件⑤⑥ kickoff(comet 形, run-1 活动)exit {rc} ----\n{brief}")
@@ -417,7 +417,7 @@ def test_item5_6_kickoff_and_charter_render(rig):
     for needle in (
         "## 跨机临时验证根(单源 project.json validation_roots; 判定 = write-boundary 面 validation_root, 与章程同源)",
         "与硬规矩衔接: 验证根是声明面, 不是硬规则例外",
-        f"- 声明 vr-hbx-60-executor-1: 主机 {HOST}(指纹 {_fp()}), 卡 {CARD}, 实例 {EXEC}(executor)",
+        f"- 声明 vr-hcx-60-executor-1: 主机 {HOST}(指纹 {_fp()}), 卡 {CARD}, 实例 {EXEC}(executor)",
         f"当前活动 run: `run-1`(候选 {rig['candidate']}",
         f"本次只写 `{run_dir}`",
         f"roles write-boundary --instance {EXEC} --task-id {CARD} --host {HOST} --run-id run-1 --check <目标路径> --level mutate",
@@ -443,10 +443,10 @@ def test_item5_6_kickoff_and_charter_render(rig):
     assert rc == 0, err
     # AIPOS-F335: 验证根规则、本卡声明 / run / 命令只在开工稿(上文 brief 已核), 章程只留「只写开工材料给出的本卡位置」
     assert "只写开工材料给出的本卡位置" in charter
-    assert run_dir not in charter and str(base) not in charter and "vr-hbx-60" not in charter
+    assert run_dir not in charter and str(base) not in charter and "vr-hcx-60" not in charter
     rc, charter, err = _cli("charter", "--role", "auditor", "--instance", AUD, "--workspace-root", gov)
     assert rc == 0 and "固定候选卡用你自己的验证根" in charter and "只写开工材料给出的本卡位置" in charter, err
-    assert "vr-hbx-60r-auditor-1" not in charter and "vr-hbx-60-executor-1" not in charter and str(base) not in charter
+    assert "vr-hcx-60r-auditor-1" not in charter and "vr-hcx-60-executor-1" not in charter and str(base) not in charter
 
 
 # ===========================================================================

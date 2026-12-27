@@ -25,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_aipos_f175_verification_owner_check import PNG, _artifact, _verdict  # noqa: E402  (靶场造物唯一来源)
 from test_aipos_f207_closure_correct import ADVISOR, PROJECT, _card, _cli, _commit, _iso, rig  # noqa: E402,F401  (F207 靶场复用)
 
-SRC = "LT-SRC1"      # 来源卡: 已结案代码卡(产出候选)
-VAL = "LT-VAL1"      # 验证卡: 固定候选, 挂 owner_check 标准
+SRC = "LU-SRC1"      # 来源卡: 已结案代码卡(产出候选)
+VAL = "LU-VAL1"      # 验证卡: 固定候选, 挂 owner_check 标准
 CRIT = "C-UI"
 #: 改前(F214 之前)路线图修复卡承继表 = verbs lybra_roadmap.verify.fix_card.inherit_fields 原 15 项
 PRE_F214_FIX_CARD_FIELDS = ["project", "assigned_to", "agent_instance", "context_bundle", "task_mode", "task_class", "priority",

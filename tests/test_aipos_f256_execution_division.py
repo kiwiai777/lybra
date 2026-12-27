@@ -262,14 +262,14 @@ def test_accept4_subagent_identity_refused_on_validation_root_and_release_target
     gov = vrig["gov"]
     sub = f"exec.{COMET}.subx"
     _land_subagent(gov, sub, project=COMET, harness="codex", host="advmac")
-    f78._card(gov, "HBX-70", "pending", assigned=sub, extra={"project": COMET, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/"]}})
-    rc, out, err = _declare(vrig, sub, "HBX-70", "--host-fingerprint", _fp())
+    f78._card(gov, "HCX-70", "pending", assigned=sub, extra={"project": COMET, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/"]}})
+    rc, out, err = _declare(vrig, sub, "HCX-70", "--host-fingerprint", _fp())
     _show(f"[验收④·子 agent 声明验证根] exit {rc}\n{err.strip()}")
     assert rc == 1 and "SURFACE_EXECUTOR_CLASS" in err
     # pi 执行工位声明 + 开 run 通过; 同一实例改登记为子 agent 后写 run 目录 = 拒(check_access 面判定放行后再核写者类别)
     rc, out, err = _declare(vrig, EXEC, CARD, "--host-fingerprint", _fp())
     assert rc == 0, out + err
-    assert _run_start(vrig, "vr-hbx-60-executor-1")[0] == 0
+    assert _run_start(vrig, "vr-hcx-60-executor-1")[0] == 0
     target = f"{vrig['base']}/{CARD}/run-1/out.txt"
     ok = check_access(gov, role="executor", path=target, level="mutate", host="sim-mac", instance=EXEC, task_id=CARD, run_id="run-1",
                       host_fingerprint=_fp())

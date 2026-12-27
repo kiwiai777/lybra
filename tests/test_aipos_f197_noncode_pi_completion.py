@@ -483,7 +483,7 @@ def test_item1_item2_comet_shape_governance_card_kickoff_and_ingest(tmp_path, mo
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    card = "HBX-D1"
+    card = "HCX-D1"
     f78._card(gov, card, "pending", task_mode="docs", extra={"project": "comet-demo", "harness": "pi", "audit": "required",
                                                              "output_target": "docs/p1/", "lane": {"repo": "governance_root",
                                                                                                     "paths": ["docs/p1/"]}})

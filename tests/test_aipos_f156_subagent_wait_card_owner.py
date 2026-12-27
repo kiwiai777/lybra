@@ -12,7 +12,7 @@
   件③ 签发实例 = draft_writer.resolve_publish_signer(核验走 F154 唯一口 two_phase_shell_factory.signer_role_for_actor; 推断只读
       driver_token_instances 条目字段)。
 
-靶场: F134 多顾问靶场 `two`(临时治理根 + 进程内真门 + 双仓 oak / lapis)加第三个顾问实例 ADV_LT(信封限 lane {lapis, oak}; oak = 共用仓,
+靶场: F134 多顾问靶场 `two`(临时治理根 + 进程内真门 + 双仓 oak / lapis)加第三个顾问实例 ADV_LU(信封限 lane {lapis, oak}; oak = 共用仓,
 同 comet web6); 件① 用 F90 靶场 rig。无真实凭据、不连真门、不读真实治理根。
 """
 from __future__ import annotations
@@ -42,10 +42,10 @@ from tools.aipos_cli import loop_run_record as lrr  # noqa: E402
 from tools.aipos_cli.loop_driver import exit_code_for, load_loop_contract, run_loop  # noqa: E402
 from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
-ADV_LT = "advisor-lapis.f134probe.h1"
-TOK_LT = "fixture-adv-lapis"
-POL_LT = "pol_f156_lapis"
-OAK_PUB, LT_PUB, LEGACY, LT_DONE = "PROBE-OAK-52", "PROBE-LT-4", "PROBE-OAK-OLD", "PROBE-LT-3"
+ADV_LU = "advisor-lapis.f134probe.h1"
+TOK_LU = "fixture-adv-lapis"
+POL_LU = "pol_f156_lapis"
+OAK_PUB, LU_PUB, LEGACY, LU_DONE = "PROBE-OAK-52", "PROBE-LU-4", "PROBE-OAK-OLD", "PROBE-LU-3"
 
 
 def _show(text: str) -> None:
@@ -169,10 +169,10 @@ def test_item1_declaration_fail_closed():
 def three(two, monkeypatch):
     gov = two.gov
     conn = json.loads((gov / ".lybra" / "connection.json").read_text(encoding="utf-8"))
-    conn["tokens"].append({"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LT, "token": TOK_LT, "scopes": []})
+    conn["tokens"].append({"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LU, "token": TOK_LU, "scopes": []})
     _write(gov / ".lybra" / "connection.json", json.dumps(conn))
-    monkeypatch.setitem(f134.CAPS, TOK_LT, {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LT})
-    f134._policy(gov, POL_LT, ADV_LT, lane=["lapis", "oak"])  # 共用仓 oak 同在两个分顾问的 lane 集合里
+    monkeypatch.setitem(f134.CAPS, TOK_LU, {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_LU})
+    f134._policy(gov, POL_LU, ADV_LU, lane=["lapis", "oak"])  # 共用仓 oak 同在两个分顾问的 lane 集合里
     return two
 
 
@@ -202,7 +202,7 @@ def _publish(gov: Path, task_id: str, priority: str, actor: str, tmp: Path) -> s
 def _seed(three, tmp_path: Path) -> None:
     gov = three.gov
     _publish(gov, OAK_PUB, "critical", ADV_OAK, tmp_path)  # OAK 顾问出的卡(优先级更高: 不按归属分时它当选)
-    _publish(gov, LT_PUB, "low", ADV_LT, tmp_path)
+    _publish(gov, LU_PUB, "low", ADV_LU, tmp_path)
     f90._card(gov, LEGACY, "pending", created_by=ADV_OAK, lane={"repo": "oak", "paths": ["tests/"], "roles": ["executor"]})
 
 
@@ -217,14 +217,14 @@ def test_item3_publish_records_actor_and_multi_instance_requires_actor(three, tm
     card = (gov / "5_tasks" / "queue" / "pending" / f"{OAK_PUB.lower()}.md").read_text(encoding="utf-8")
     assert f"\ncreated_by: {ADV_OAK}\n" in card  # create --actor 填卡稿 created_by
     # 多实例缺 --actor = 拒(不落任何文件)
-    _cli("--workspace-root", str(gov), "draft", "create", "--from-json", str(_draft(gov, LT_PUB, "low", tmp_path)), "--actor", ADV_LT)
-    rc, out, err = _cli("--workspace-root", str(gov), "draft", "publish", "--path", f"5_tasks/drafts/{LT_PUB.lower()}.md")
+    _cli("--workspace-root", str(gov), "draft", "create", "--from-json", str(_draft(gov, LU_PUB, "low", tmp_path)), "--actor", ADV_LU)
+    rc, out, err = _cli("--workspace-root", str(gov), "draft", "publish", "--path", f"5_tasks/drafts/{LU_PUB.lower()}.md")
     _show(f"---- 件③·多实例缺 --actor 原文 exit {rc} ----\n{out}{err}")
-    assert rc == 1 and "PUBLISH_ACTOR_REQUIRED: 本治理根接入了 3 个顾问实例" in err and ADV_LT in err and ADV_OAK in err
-    assert not (gov / "5_tasks" / "queue" / "pending" / f"{LT_PUB.lower()}.md").exists()
-    assert not (gov / "5_tasks" / "records" / "publishes" / LT_PUB).exists()
+    assert rc == 1 and "PUBLISH_ACTOR_REQUIRED: 本治理根接入了 3 个顾问实例" in err and ADV_LU in err and ADV_OAK in err
+    assert not (gov / "5_tasks" / "queue" / "pending" / f"{LU_PUB.lower()}.md").exists()
+    assert not (gov / "5_tasks" / "records" / "publishes" / LU_PUB).exists()
     # 签发实例无本人凭据 = 拒(F154 按实例选凭据唯一口)
-    rc, out, err = _cli("--workspace-root", str(gov), "draft", "publish", "--path", f"5_tasks/drafts/{LT_PUB.lower()}.md",
+    rc, out, err = _cli("--workspace-root", str(gov), "draft", "publish", "--path", f"5_tasks/drafts/{LU_PUB.lower()}.md",
                         "--actor", "advisor-ghost.f134probe.h1")
     _show(f"---- 件③·--actor 未接入实例原文 exit {rc} ----\n{err}")
     assert rc == 1 and "PUBLISH_ACTOR_UNVERIFIED: 签发实例 advisor-ghost.f134probe.h1 核不过" in err
@@ -233,9 +233,9 @@ def test_item3_publish_records_actor_and_multi_instance_requires_actor(three, tm
     data = json.loads(path.read_text(encoding="utf-8"))
     data["frontmatter"]["created_by"] = ADV_OAK
     path.write_text(json.dumps(data), encoding="utf-8")
-    rc, out, err = _cli("--workspace-root", str(gov), "draft", "create", "--from-json", str(path), "--actor", ADV_LT)
+    rc, out, err = _cli("--workspace-root", str(gov), "draft", "create", "--from-json", str(path), "--actor", ADV_LU)
     _show(f"---- 件③·created_by 与 --actor 不符原文 exit {rc} ----\n{err}")
-    assert rc == 1 and f"PUBLISH_ACTOR_MISMATCH: 卡稿 created_by={ADV_OAK} 与签发实例 --actor {ADV_LT} 不一致" in err
+    assert rc == 1 and f"PUBLISH_ACTOR_MISMATCH: 卡稿 created_by={ADV_OAK} 与签发实例 --actor {ADV_LU} 不一致" in err
 
 
 def test_item3_single_instance_infers_actor(rig, tmp_path):
@@ -251,20 +251,20 @@ def test_item2_next_views_split_by_owner(three, tmp_path):
     _seed(three, tmp_path)
     rc, out, err = _cli("next", "--workspace-root", str(gov))
     assert rc == 0 and f"下一张可推进卡: {OAK_PUB}" in out, out + err  # 不按归属分(行为不变): 高优先级的别人的卡当选
-    rc, out, err = _cli("next", "--workspace-root", str(gov), "--actor", ADV_LT)
-    _show(f"---- 件②·lybra next --actor {ADV_LT}(分顾问 B)原文 ----\n{out}{err}")
-    assert rc == 0 and f"下一张可推进卡: {LT_PUB} lane=oak priority=low [归属 {ADV_LT}]" in out
-    assert f"归属视角 {ADV_LT}(来源 actor): 只取归属本实例或归属不明的卡" in out
+    rc, out, err = _cli("next", "--workspace-root", str(gov), "--actor", ADV_LU)
+    _show(f"---- 件②·lybra next --actor {ADV_LU}(分顾问 B)原文 ----\n{out}{err}")
+    assert rc == 0 and f"下一张可推进卡: {LU_PUB} lane=oak priority=low [归属 {ADV_LU}]" in out
+    assert f"归属视角 {ADV_LU}(来源 actor): 只取归属本实例或归属不明的卡" in out
     assert (f"其他子项目(不取) 2 张(归属其他实例, 不推荐、不取): {OAK_PUB}(归属 {ADV_OAK}), {LEGACY}(归属 {ADV_OAK}(自报))" in out
             or f"其他子项目(不取) 2 张(归属其他实例, 不推荐、不取): {LEGACY}(归属 {ADV_OAK}(自报)), {OAK_PUB}(归属 {ADV_OAK})" in out)
     rows_text = out.split("其他子项目", 1)[0]
     assert f"[pending/claim] {OAK_PUB}" not in rows_text and f"[pending/claim] {LEGACY}" not in rows_text
-    js = json.loads(_cli("next", "--workspace-root", str(gov), "--actor", ADV_LT, "--json")[1])
+    js = json.loads(_cli("next", "--workspace-root", str(gov), "--actor", ADV_LU, "--json")[1])
     assert [r["task_id"] for r in js if r.get("owner_other")] and all(not r.get("next_card") for r in js if r.get("owner_other"))
     # --lane 且信封恰属一个实例 = 该实例视角(B 的信封 lane {lapis, oak})
     rc, out, err = _cli("next", "--workspace-root", str(gov), "--lane", "lapis", "--lane", "oak")
-    _show(f"---- 件②·lybra next --lane lapis --lane oak(信封归属 {ADV_LT})原文 ----\n{out}{err}")
-    assert f"下一张可推进卡: {LT_PUB}" in out and f"归属视角 {ADV_LT}(来源 lane_envelope)" in out
+    _show(f"---- 件②·lybra next --lane lapis --lane oak(信封归属 {ADV_LU})原文 ----\n{out}{err}")
+    assert f"下一张可推进卡: {LU_PUB}" in out and f"归属视角 {ADV_LU}(来源 lane_envelope)" in out
     # 只给共用仓 lane: 两个分顾问的信封都覆盖 = 不按归属分(行为不变)
     rc, out, err = _cli("next", "--workspace-root", str(gov), "--lane", "oak")
     assert f"下一张可推进卡: {OAK_PUB}" in out and "归属视角" not in out
@@ -273,15 +273,15 @@ def test_item2_next_views_split_by_owner(three, tmp_path):
     _show(f"---- 件②·lybra next --actor {ADV_MAIN}(总顾问)原文 ----\n{out}{err}")
     assert rc == 0 and f"归属视角 {ADV_MAIN}: 总顾问(有效信封不限 lane), 看全量" in out and "其他子项目" not in out
     assert f"下一张可推进卡: {OAK_PUB} lane=oak priority=critical [归属 {ADV_OAK}]" in out
-    assert f"{LEGACY} [lane oak] [归属 {ADV_OAK}(自报)]" in out and f"{LT_PUB} [lane oak] [归属 {ADV_LT}]" in out
+    assert f"{LEGACY} [lane oak] [归属 {ADV_OAK}(自报)]" in out and f"{LU_PUB} [lane oak] [归属 {ADV_LU}]" in out
     # brief / needs-owner 同一判定(经 visible_cards)
     (gov / "governance" / "decision_log").mkdir(parents=True, exist_ok=True)  # brief 读决策日志(空)
-    rc, out, err = _cli("brief", "--workspace-root", str(gov), "--actor", ADV_LT, "--json")
+    rc, out, err = _cli("brief", "--workspace-root", str(gov), "--actor", ADV_LU, "--json")
     assert rc == 0, out + err
     queue = json.loads(out)["queue"]
     assert sorted(o["task_id"] for o in queue["owner_other"]) == sorted([OAK_PUB, LEGACY]) and queue["pending"] == 1
-    payload = json.loads(_cli("--workspace-root", str(gov), "needs-owner", "--actor", ADV_LT, "--json")[1])
-    assert payload["owner_view"]["instance"] == ADV_LT and not payload["owner_view"]["chief"]
+    payload = json.loads(_cli("--workspace-root", str(gov), "needs-owner", "--actor", ADV_LU, "--json")[1])
+    assert payload["owner_view"]["instance"] == ADV_LU and not payload["owner_view"]["chief"]
 
 
 def test_item2_loop_refuses_other_owners_card(three, tmp_path):
@@ -289,12 +289,12 @@ def test_item2_loop_refuses_other_owners_card(three, tmp_path):
     _seed(three, tmp_path)
     init_governance_repo(gov)
     out = io.StringIO()
-    res = run_loop(OAK_PUB, gov, actor=ADV_LT, out=out, watch=_stop_watch, interval=0.05, max_wait=1, max_steps=5)
+    res = run_loop(OAK_PUB, gov, actor=ADV_LU, out=out, watch=_stop_watch, interval=0.05, max_wait=1, max_steps=5)
     text = out.getvalue()
-    _show(f"---- 件②·B({ADV_LT})用 loop 跑 A 的卡原文 ----\n{text}")
+    _show(f"---- 件②·B({ADV_LU})用 loop 跑 A 的卡原文 ----\n{text}")
     assert res.exit_code == exit_code_for(load_loop_contract(), "not_derivable") == 4 and res.reason == "card_owner_mismatch"
-    assert (f"卡归属不符, 拒跑(防跑走别人的卡): {OAK_PUB} 归属 {ADV_OAK}(门侧发布记录签发实例), 驱动方 {ADV_LT} "
-            f"本次信封 {POL_LT} 限 lane ['lapis', 'oak'](非总顾问)") in text
+    assert (f"卡归属不符, 拒跑(防跑走别人的卡): {OAK_PUB} 归属 {ADV_OAK}(门侧发布记录签发实例), 驱动方 {ADV_LU} "
+            f"本次信封 {POL_LU} 限 lane ['lapis', 'oak'](非总顾问)") in text
     assert not f134.TokenGate.calls  # 拒在任何门动词之前(未认领)
     rc, status, err = _cli("loop", "status", "--task-id", OAK_PUB, "--workspace-root", str(gov), "--wait", "5")
     _show(f"---- 件②·被拒运行的顾问下一动作原文 exit {rc} ----\n{status}{err}")
@@ -306,7 +306,7 @@ def test_item2_loop_refuses_other_owners_card(three, tmp_path):
     from tools.aipos_cli.machine_zone import card_owner_refusal
 
     legacy_fm, _ = require_frontmatter(gov / "5_tasks" / "queue" / "pending" / f"{LEGACY.lower()}.md")
-    assert card_owner_refusal(gov, LEGACY, legacy_fm, driver_actor=ADV_LT, policy=load_policy(gov, POL_LT)) == ""
+    assert card_owner_refusal(gov, LEGACY, legacy_fm, driver_actor=ADV_LU, policy=load_policy(gov, POL_LU)) == ""
     assert card_owner_refusal(gov, OAK_PUB, None, driver_actor=ADV_MAIN, policy=load_policy(gov, POL_MAIN)) == ""
     assert card_owner_refusal(gov, OAK_PUB, None, driver_actor=ADV_OAK, policy=load_policy(gov, POL_OAK)) == ""
 
@@ -316,17 +316,17 @@ def test_item2_card_done_take_next_only_own_cards(three, tmp_path):
 
     gov = three.gov
     _seed(three, tmp_path)
-    f90._card(gov, LT_DONE, "completed", lane={"repo": "oak", "paths": ["tests/"], "roles": ["executor"]})
-    rec = LoopRunRecorder(gov, LT_DONE, driver=ADV_LT, contract=load_loop_contract(), warn=lambda _m: None)
-    rec.set_envelope(POL_LT)
-    rec.end(outcome="completed", exit_code=0, reason="completed", message=f"{LT_DONE} 已结案, 治理已落账")
-    rc, out, err = _cli("loop", "status", "--task-id", LT_DONE, "--workspace-root", str(gov), "--wait", "5")
+    f90._card(gov, LU_DONE, "completed", lane={"repo": "oak", "paths": ["tests/"], "roles": ["executor"]})
+    rec = LoopRunRecorder(gov, LU_DONE, driver=ADV_LU, contract=load_loop_contract(), warn=lambda _m: None)
+    rec.set_envelope(POL_LU)
+    rec.end(outcome="completed", exit_code=0, reason="completed", message=f"{LU_DONE} 已结案, 治理已落账")
+    rc, out, err = _cli("loop", "status", "--task-id", LU_DONE, "--workspace-root", str(gov), "--wait", "5")
     _show(f"---- 件②·分顾问 B 结案取下一张原文 exit {rc} ----\n{out}{err}")
     assert rc == 0 and "顾问下一动作: card_done_take_next(completed)" in out
-    assert f"下一张可推进卡: {LT_PUB} lane=oak priority=low" in out and "其他子项目(不取) 2 张" in out
-    assert f"lybra loop --task-id {LT_PUB} --workspace-root {gov}" in out
-    na = lrr.loop_status(gov, LT_DONE)["next_action"]
-    assert na["next_card"]["task_id"] == LT_PUB and na["owner_view"]["chief_reason"] == f"本次信封 {POL_LT} 限 lane ['lapis', 'oak']"
+    assert f"下一张可推进卡: {LU_PUB} lane=oak priority=low" in out and "其他子项目(不取) 2 张" in out
+    assert f"lybra loop --task-id {LU_PUB} --workspace-root {gov}" in out
+    na = lrr.loop_status(gov, LU_DONE)["next_action"]
+    assert na["next_card"]["task_id"] == LU_PUB and na["owner_view"]["chief_reason"] == f"本次信封 {POL_LU} 限 lane ['lapis', 'oak']"
 
 
 # ===========================================================================

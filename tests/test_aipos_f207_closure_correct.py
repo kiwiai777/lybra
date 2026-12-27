@@ -33,7 +33,7 @@ PROJECT = "f207-probe"              # rig project name (not a real project)
 ADVISOR = f"advisor.{PROJECT}.h1"
 EXEC = f"exec.{PROJECT}.h1"
 AUDIT = f"audit.{PROJECT}.h1"
-WORDS = "夹具: 批准纠正 LX-27 的误结案, 按正式流程重新派人补查 GitLab"
+WORDS = "夹具: 批准纠正 LW-27 的误结案, 按正式流程重新派人补查 GitLab"
 
 
 def _cli(*argv: str) -> tuple[int, str, str]:
@@ -115,7 +115,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return {"home": hroot, "gov": gov, "ws": ws}
 
 
-def _closed_docs_card(gov: Path, task_id: str = "LX-27") -> dict[str, Path]:
+def _closed_docs_card(gov: Path, task_id: str = "LW-27") -> dict[str, Path]:
     """已结案的只写治理根 docs 卡(审计 PASS_WITH_NOTES 后门生结案; 挂 M1 / C-SRC, 产物齐 = 标准自动验证通过)。"""
     from tools.aipos_cli.roadmap import card_artifact_dir
 
@@ -209,28 +209,28 @@ def test_item2_queue_correct_preview_confirm_followup(rig):
 
     gov, ws, home = rig["gov"], rig["ws"], rig["home"]
     files = _closed_docs_card(gov)
-    _card(gov, "pending", "LX-28", depends_on=["LX-27"], dependency_condition="closure")
-    _commit(home, "closed LX-27 + dependent LX-28")
+    _card(gov, "pending", "LW-28", depends_on=["LW-27"], dependency_condition="closure")
+    _commit(home, "closed LW-27 + dependent LW-28")
     before = {k: _sha(p) for k, p in files.items()}
     crit = _criterion(gov, "C-SRC")
     _show(f"[②] 纠正前标准 C-SRC: {crit['state_label']} — {crit['basis']}")
     assert crit["state"] == "auto_passed"
-    assert unmet_dependencies({"task_id": "LX-28", "depends_on": ["LX-27"]}, gov) == []
+    assert unmet_dependencies({"task_id": "LW-28", "depends_on": ["LW-27"]}, gov) == []
 
-    argv = (*ws, "queue", "correct", "--task-id", "LX-27", "--relayed-by", ADVISOR, "--owner-words", WORDS,
+    argv = (*ws, "queue", "correct", "--task-id", "LW-27", "--relayed-by", ADVISOR, "--owner-words", WORDS,
             "--reason", "原报告未查 GitLab, 审计误给 PASS_WITH_NOTES")
     rc, out, err = _cli(*argv)
     _show(f"---- ② queue correct 预演 rc={rc} ----\n{out}{err}")
-    assert rc == 0 and out.startswith("预演(零写入): 纠正 LX-27 的结案并出承接卡 LX-27C1")
-    assert "Owner 纠正决策(将写): owner-inbox-" in out and "承接卡(将写): LX-27C1" in out and "推进承接卡(顾问续跑): " in out
+    assert rc == 0 and out.startswith("预演(零写入): 纠正 LW-27 的结案并出承接卡 LW-27C1")
+    assert "Owner 纠正决策(将写): owner-inbox-" in out and "承接卡(将写): LW-27C1" in out and "推进承接卡(顾问续跑): " in out
     assert "路线图标准 C-SRC: 自动验证通过 → (纠正后: 不符·待承接)" in out
-    assert not (gov / "5_tasks" / "queue" / "pending" / "lx-27c1.md").exists()
+    assert not (gov / "5_tasks" / "queue" / "pending" / "lw-27c1.md").exists()
     head = _git(home, "rev-parse", "HEAD")
 
     rc, out, err = _cli(*argv, "--confirm")
     _show(f"---- ② queue correct 确认 rc={rc} ----\n{out}{err}")
     assert rc == 0, out + err
-    assert out.startswith("已纠正: LX-27 的结案已标争议(原记录不改), 承接卡 LX-27C1 已发布")
+    assert out.startswith("已纠正: LW-27 的结案已标争议(原记录不改), 承接卡 LW-27C1 已发布")
     assert "路线图标准 C-SRC: 自动验证通过 → 不符" in out
     assert {k: _sha(p) for k, p in files.items()} == before  # 原 closure / verdict / return / 卡面 / 产物 指纹不变
     # 决策记录(owner decide 同一记录类型)
@@ -243,46 +243,46 @@ def test_item2_queue_correct_preview_confirm_followup(rig):
     # 争议标记
     from tools.aipos_cli.task_complexity import closure_disputes
 
-    disputes = closure_disputes(gov, "LX-27")
+    disputes = closure_disputes(gov, "LW-27")
     _show(f"[②] 争议标记: {json.dumps(disputes, ensure_ascii=False)}")
-    assert len(disputes) == 1 and disputes[0]["followup_task_id"] == "LX-27C1" and disputes[0]["decision_id"] == dfm["decision_id"]
+    assert len(disputes) == 1 and disputes[0]["followup_task_id"] == "LW-27C1" and disputes[0]["decision_id"] == dfm["decision_id"]
     recorded = {d["path"]: d["sha256"] for d in disputes[0]["disputed_records"]}
     assert recorded[str(files["closure"].relative_to(gov))] == before["closure"]
     assert recorded[str(files["verdict"].relative_to(gov))] == before["verdict"]
     # 承接卡: 继承车道 / 标准 / 执行方式, 卡专属落点改指承接卡, 正文含 Owner 原话与原卡正文(旧机器区已去)
-    pfm, pbody = require_frontmatter(gov / "5_tasks" / "queue" / "pending" / "lx-27c1.md")
+    pfm, pbody = require_frontmatter(gov / "5_tasks" / "queue" / "pending" / "lw-27c1.md")
     face = {k: pfm.get(k) for k in ("task_mode", "harness", "lane", "output_target", "milestone", "criteria", "owner_check_ref",
                                     "assigned_to", "audit_by", "artifacts", "created_by")}
     _show(f"[②] 承接卡卡面: {json.dumps(face, ensure_ascii=False)}")
     assert face["task_mode"] == "docs" and face["harness"] == "claude-code" and face["created_by"] == ADVISOR
-    assert face["lane"]["repo"] == "governance_root" and face["lane"]["paths"] == ["task_cards/LX-27C1/"]
-    assert face["output_target"] == "task_cards/LX-27C1/artifacts/" and face["milestone"] == "M1" and face["criteria"] == ["C-SRC"]
+    assert face["lane"]["repo"] == "governance_root" and face["lane"]["paths"] == ["task_cards/LW-27C1/"]
+    assert face["output_target"] == "task_cards/LW-27C1/artifacts/" and face["milestone"] == "M1" and face["criteria"] == ["C-SRC"]
     assert face["owner_check_ref"] == dfm["decision_id"] and face["artifacts"] == [{"criterion": "C-SRC", "path_glob": "review.md",
                                                                                        "kind": "report"}]
     assert f"Owner 原话: 「{WORDS}」" in pbody and "原卡正文(承接范围)" in pbody and "通过 GitLab 核查平台侧资料领取链路" in pbody
     # AIPOS-F210 件①: 承接卡只写治理根(docs + lane.repo governance_root)= 机器区按本卡交付主体重新派生(治理根产出清单, 不写建卡分支)
-    assert "card/X(旧卡机器区" not in pbody and pbody.count("## 工作纪律") == 1 and "task_cards/LX-27C1/RETURN.md" in pbody
-    assert "card/LX-27C1" not in pbody and "outputs" in pbody.split("## 工作纪律")[1]
+    assert "card/X(旧卡机器区" not in pbody and pbody.count("## 工作纪律") == 1 and "task_cards/LW-27C1/RETURN.md" in pbody
+    assert "card/LW-27C1" not in pbody and "outputs" in pbody.split("## 工作纪律")[1]
     # 标准状态退回「不符·待承接」(承接卡在队列)
     crit = _criterion(gov, "C-SRC")
     _show(f"[②] 纠正后标准 C-SRC: {crit['state_label']} — {crit['reason']}")
     assert crit["state"] == "mismatch" and not crit["satisfied"]
-    assert crit["fix_cards"] == [{"task_id": "LX-27C1", "queue_state": "pending", "draft": False, "text": "LX-27C1(pending)"}]
-    assert "Owner 纠正卡 LX-27 的结案(不符·待承接" in crit["reason"] and "承接卡 LX-27C1(pending)" in crit["reason"]
-    assert crit["reason"].count("Owner 纠正卡 LX-27 的结案") == 1
+    assert crit["fix_cards"] == [{"task_id": "LW-27C1", "queue_state": "pending", "draft": False, "text": "LW-27C1(pending)"}]
+    assert "Owner 纠正卡 LW-27 的结案(不符·待承接" in crit["reason"] and "承接卡 LW-27C1(pending)" in crit["reason"]
+    assert crit["reason"].count("Owner 纠正卡 LW-27 的结案") == 1
     # 依赖该卡的卡不再认原结案
-    dep = unmet_dependencies({"task_id": "LX-28", "depends_on": ["LX-27"]}, gov)
-    _show(f"[②] 依赖 LX-27 拒因: {dep}")
-    assert dep and dep[0].startswith("DEPENDENCY_CLOSURE_DISPUTED: 依赖卡 LX-27 的结案已被 Owner 纠正")
-    assert "'{\"depends_on\": [\"LX-27C1\"]}'" in dep[0]
+    dep = unmet_dependencies({"task_id": "LW-28", "depends_on": ["LW-27"]}, gov)
+    _show(f"[②] 依赖 LW-27 拒因: {dep}")
+    assert dep and dep[0].startswith("DEPENDENCY_CLOSURE_DISPUTED: 依赖卡 LW-27 的结案已被 Owner 纠正")
+    assert "'{\"depends_on\": [\"LW-27C1\"]}'" in dep[0]
     # 落账: 一次提交, 已推送
     log = _git(home, "log", "-1", "--format=%s")
     changed = _git(home, "show", "--name-only", "--format=", "HEAD").splitlines()
     _show(f"[②] 落账提交: {log}; 文件: {changed}")
-    assert log == "chore(governance): 队列写落账 correct LX-27" and _git(home, "rev-parse", "HEAD") != head
+    assert log == "chore(governance): 队列写落账 correct LW-27" and _git(home, "rev-parse", "HEAD") != head
     assert _git(home, "rev-parse", "HEAD") == _git(home, "rev-parse", "origin/main")
-    assert any("owner_decisions" in f for f in changed) and any("closure_disputed_LX-27_" in f for f in changed)
-    assert any(f.endswith("queue/pending/lx-27c1.md") for f in changed)
+    assert any("owner_decisions" in f for f in changed) and any("closure_disputed_LW-27_" in f for f in changed)
+    assert any(f.endswith("queue/pending/lw-27c1.md") for f in changed)
     # 收件箱「已定待转达」: 承接卡未开跑 = 转达话术
     from tools.aipos_cli.owner_inbox import collect_project_inbox, relay_groups, relay_lines
 
@@ -290,31 +290,31 @@ def test_item2_queue_correct_preview_confirm_followup(rig):
     relays = [r for r in inbox["relays"] if r.get("choice") == "closed_card_correction"]
     text = "\n".join(line for g in relay_groups(relays) for line in relay_lines(g))
     _show(f"[②] 已定待转达话术:\n{text}")
-    assert relays and relays[0]["advisor"] == ADVISOR and "LX-27 → LX-27C1" in text and "loop" in text and "LX-27C1" in relays[0]["advisor_next"]
-    assert not any(i.get("task_id") == "LX-27" for i in inbox["items"])
+    assert relays and relays[0]["advisor"] == ADVISOR and "LW-27 → LW-27C1" in text and "loop" in text and "LW-27C1" in relays[0]["advisor_next"]
+    assert not any(i.get("task_id") == "LW-27" for i in inbox["items"])
 
     # 重复纠正 = 拒(零写入)
     rc, out, err = _cli(*argv, "--confirm")
     _show(f"[②] 重复纠正 rc={rc}: {out.strip()}")
-    assert rc == 1 and "CORRECT_ALREADY: 卡 LX-27 已纠正过" in out and "承接卡 LX-27C1" in out
+    assert rc == 1 and "CORRECT_ALREADY: 卡 LW-27 已纠正过" in out and "承接卡 LW-27C1" in out
 
 
 def test_item2_queue_correct_refusals(rig):
     gov, ws, home = rig["gov"], rig["ws"], rig["home"]
     _closed_docs_card(gov)
-    _card(gov, "pending", "LX-40")
+    _card(gov, "pending", "LW-40")
     _commit(home, "closed + pending")
     head = _git(home, "rev-parse", "HEAD")
-    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LX-27", "--relayed-by", ADVISOR, "--confirm")
+    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LW-27", "--relayed-by", ADVISOR, "--confirm")
     _show(f"[②] 缺 --owner-words rc={rc}: {err.strip()}")
     assert rc == 2 and "--owner-words" in err
-    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LX-27", "--relayed-by", EXEC, "--owner-words", "x", "--confirm")
+    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LW-27", "--relayed-by", EXEC, "--owner-words", "x", "--confirm")
     _show(f"[②] 非顾问转达 rc={rc}: {out.strip()}")
     assert rc == 1 and out.startswith("纠正被拒(零写入): ROLE_VIOLATION")
-    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LX-40", "--relayed-by", ADVISOR, "--owner-words", "x", "--confirm")
+    rc, out, err = _cli(*ws, "queue", "correct", "--task-id", "LW-40", "--relayed-by", ADVISOR, "--owner-words", "x", "--confirm")
     _show(f"[②] 未结案卡 rc={rc}: {out.strip()}")
-    assert rc == 1 and "CORRECT_NOT_CLOSED: 卡 LX-40 在 pending" in out and "lybra queue supersede" in out
-    assert _git(home, "rev-parse", "HEAD") == head and not (gov / "5_tasks" / "records" / "events" / "LX-27").exists()
+    assert rc == 1 and "CORRECT_NOT_CLOSED: 卡 LW-40 在 pending" in out and "lybra queue supersede" in out
+    assert _git(home, "rev-parse", "HEAD") == head and not (gov / "5_tasks" / "records" / "events" / "LW-27").exists()
 
 
 # ===========================================================================

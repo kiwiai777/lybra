@@ -48,7 +48,7 @@ ADV_OAK = "advisor-oak.f134probe.h1"
 TOK_MAIN, TOK_OAK, TOK_SVC = "fixture-adv-main", "fixture-adv-oak", "fixture-svc-advisor"
 POL_MAIN, POL_OAK = "pol_f134_main", "pol_f134_oak"
 OAK_CARD = f90.TASK  # 全链卡沿用 F90 靶场卡号(其模拟执行体/审计体按此卡号落产物)
-LT_CARD = "PROBE-LT-1"
+LU_CARD = "PROBE-LU-1"
 CAPS = {
     TOK_MAIN: {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_MAIN},
     TOK_OAK: {"role": "advisor", "role_class": "advisor", "agent_instance": ADV_OAK},
@@ -365,30 +365,30 @@ def test_item3_loop_lane_envelope_passes_own_lane_refuses_other(two):
     from tools.aipos_cli.loop_driver import find_envelope
 
     _lane_card(two.gov, OAK_CARD, "oak")
-    _lane_card(two.gov, LT_CARD, "lapis")
+    _lane_card(two.gov, LU_CARD, "lapis")
     oak_fm = nr._read_frontmatter(nr._find_task_in_queue(two.gov, OAK_CARD)[0])
-    lt_fm = nr._read_frontmatter(nr._find_task_in_queue(two.gov, LT_CARD)[0])
+    lu_fm = nr._read_frontmatter(nr._find_task_in_queue(two.gov, LU_CARD)[0])
     pol, _ = find_envelope(two.gov, task_id=OAK_CARD, task_fm=oak_fm, driver_actor=ADV_OAK, driver_role="advisor")
     assert pol and pol["policy_id"] == POL_OAK and pol["task_selector_lane_repo"] == ["oak"]  # AIPOS-F139: 仓集合
-    none, reasons = find_envelope(two.gov, task_id=LT_CARD, task_fm=lt_fm, driver_actor=ADV_OAK, driver_role="advisor")
+    none, reasons = find_envelope(two.gov, task_id=LU_CARD, task_fm=lu_fm, driver_actor=ADV_OAK, driver_role="advisor")
     _show(f"[件③·loop OAK 信封推 lapis 卡] 原因链: {reasons}")
     assert none is None and any(r.startswith(f"{POL_OAK}: card lane.repo resolves to") and "task_selector.lane_repo=['oak']" in r for r in reasons)  # F139: 原因链列集合
     # 无 lane 信封(主顾问)行为不变: 两个 lane 的卡都覆盖
-    for fm, tid in ((oak_fm, OAK_CARD), (lt_fm, LT_CARD)):
+    for fm, tid in ((oak_fm, OAK_CARD), (lu_fm, LU_CARD)):
         pol, _ = find_envelope(two.gov, task_id=tid, task_fm=fm, driver_actor=ADV_MAIN, driver_role="advisor")
         assert pol and pol["policy_id"] == POL_MAIN
     # loop 端到端: OAK 顾问推 lapis 卡 = exit 5(无信封, 原因链带 lane); 主顾问推同卡 = 经门认领, 卡工作树建在 lapis 仓
     out = io.StringIO()
-    res = run_loop(LT_CARD, two.gov, actor=ADV_OAK, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
-    _show(f"[件③·loop --actor {ADV_OAK} {LT_CARD}] exit {res.exit_code}\n{out.getvalue()}")
+    res = run_loop(LU_CARD, two.gov, actor=ADV_OAK, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
+    _show(f"[件③·loop --actor {ADV_OAK} {LU_CARD}] exit {res.exit_code}\n{out.getvalue()}")
     assert res.exit_code == exit_code_for(load_loop_contract(), "no_envelope") and "lane_repo=['oak']" in res.message
     assert not TokenGate.calls
     out = io.StringIO()
-    res = run_loop(LT_CARD, two.gov, actor=ADV_MAIN, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
-    _show(f"[件③·loop --actor {ADV_MAIN} {LT_CARD}] exit {res.exit_code} 门动词: {TokenGate.calls}")
+    res = run_loop(LU_CARD, two.gov, actor=ADV_MAIN, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
+    _show(f"[件③·loop --actor {ADV_MAIN} {LU_CARD}] exit {res.exit_code} 门动词: {TokenGate.calls}")
     assert res.steps and res.steps[0].action_type == "claim" and res.steps[0].ok, out.getvalue()
     assert {inst for _n, inst in TokenGate.calls} == {ADV_MAIN}
-    repo, worktree = nr.card_worktree_location(two.gov, LT_CARD)
+    repo, worktree = nr.card_worktree_location(two.gov, LU_CARD)
     assert Path(repo).resolve() == two.lapis.resolve() and worktree.is_dir()
 
 
@@ -397,15 +397,15 @@ def test_item3_gate_lane_predicate_reason_chain(two):
     from tools.mcp_server import tools as gate
 
     _lane_card(two.gov, OAK_CARD, "oak")
-    _lane_card(two.gov, LT_CARD, "lapis")
+    _lane_card(two.gov, LU_CARD, "lapis")
     cap = {**CAPS[TOK_OAK], "token_ref": "r", "expires_at": "2999-01-01T00:00:00Z"}
     with gate.request_capability_scope(cap):
         ok = gate._match_claim_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=OAK_CARD, task_path=None,
                                         canonical_agent_instance=f78.EXEC, actor=f78.EXEC)
-        bad = gate._match_claim_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=LT_CARD, task_path=None,
+        bad = gate._match_claim_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=LU_CARD, task_path=None,
                                          canonical_agent_instance=f78.EXEC, actor=f78.EXEC)
         drv_ok, drv_err_none = gate._match_driver_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=OAK_CARD, verb="return")
-        _pid, drv_err = gate._match_driver_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=LT_CARD, verb="return")
+        _pid, drv_err = gate._match_driver_envelope(two.gov, owner_policy_ref=POL_OAK, task_id=LU_CARD, verb="return")
     _show(f"[件③·门 claim] OAK 卡={ok[0]} / lapis 卡 error_code={bad[2]}")
     _show(f"[件③·门 return] OAK 卡={drv_ok} / lapis 卡拒: {json.dumps(drv_err, ensure_ascii=False)[:400]}")
     assert ok[0] == POL_OAK and bad[0] is None and bad[2] == "ENVELOPE_SELECTOR_LANE_REPO_MISMATCH"

@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f207_closure_correct import ADVISOR, AUDIT, EXEC, PROJECT, _card, _cli, _commit, _iso, _record, rig  # noqa: E402,F401
 
-SRC = "LX-40"     # 依赖的来源卡(已结案)
-CARD = "LX-40V"   # 依赖卡(complex): 首稿漏 dependency_condition
-DRAFT_REL = "5_tasks/drafts/lx-40v.md"
+SRC = "LW-40"     # 依赖的来源卡(已结案)
+CARD = "LW-40V"   # 依赖卡(complex): 首稿漏 dependency_condition
+DRAFT_REL = "5_tasks/drafts/lw-40v.md"
 
 
 def _show(text: str) -> None:
@@ -67,7 +67,7 @@ def drig(rig, tmp_path):  # noqa: F811
     _record(gov, "closures", SRC, {"record_type": "closure", "closure_id": f"close_{SRC}_probe", "task_id": SRC, "actor": EXEC,
                                    "closed_at": _iso(-1)})
     _commit(rig["home"], "fixture: closed source card")
-    inp = _input(tmp_path / "lx-40v-input.json", _frontmatter())
+    inp = _input(tmp_path / "lw-40v-input.json", _frontmatter())
     rc, text = _run(ws, "draft", "create", "--from-json", str(inp), "--actor", ADVISOR)
     _show(f"---- 首稿 draft create(漏 dependency_condition)----\n{text}")
     assert rc == 0, text
@@ -104,7 +104,7 @@ def test_acceptance1_hcqt40v_shape_revise_then_publish(drig):
     _show(f"---- ① draft create --replace --dry-run ----\n{text}")
     assert rc == 0 and "would_write: True" in text
     assert f"修订差异(旧稿 {DRAFT_REL} → 新稿):" in text and '+ dependency_condition: "closure"' in text
-    assert "旧稿留档(将写): 5_tasks/draft_history/lx-40v/" in text
+    assert "旧稿留档(将写): 5_tasks/draft_history/lw-40v/" in text
     assert draft.read_bytes() == old_bytes and not _history_dir(gov).exists()  # 预演零写入
 
     rc, out, err = _cli(*ws, "draft", "create", "--from-json", str(drig["inp"]), "--actor", ADVISOR, "--replace", "--json")
@@ -173,7 +173,7 @@ def test_acceptance2_published_draft_replace_refused(drig):
         _show(f"---- ② 已发布卡 draft create --replace {' '.join(extra)} ----\n{text}")
         assert rc == 1 and f"DRAFT_REVISION_PUBLISHED: 卡 {CARD} 已发布或已入队" in text
         assert f"lybra --workspace-root {gov} queue amend --task-id {CARD} --actor <你的顾问实例> --amendments '<JSON>'" in text
-        assert "队列 5_tasks/queue/pending/lx-40v.md" in text and f"发布记录 5_tasks/records/publishes/{CARD}/publish_lx-40v.md" in text
+        assert "队列 5_tasks/queue/pending/lw-40v.md" in text and f"发布记录 5_tasks/records/publishes/{CARD}/publish_lw-40v.md" in text
     assert draft.read_bytes() == before and sorted(p.name for p in _history_dir(gov).iterdir()) == history_before  # 零写入
     rc, text = _run(ws, "draft", "create", "--from-json", str(drig["inp"]), "--actor", ADVISOR)
     _show(f"---- ② 已发布卡 draft create(不带 --replace)----\n{text}")
@@ -188,7 +188,7 @@ def test_acceptance2_queued_without_publish_record_refused(rig, tmp_path):  # no
     _card(gov, "claimed", CARD, claimed_by=EXEC, claim_id=f"claim_{CARD}_x")
     rc, text = _run(ws, "draft", "create", "--from-json", str(inp), "--actor", ADVISOR, "--replace", "--dry-run")
     _show(f"---- ② 已入队(claimed, 无发布记录)draft create --replace --dry-run ----\n{text}")
-    assert rc == 1 and "DRAFT_REVISION_PUBLISHED" in text and "队列 5_tasks/queue/claimed/lx-40v.md" in text and "发布记录" not in text
+    assert rc == 1 and "DRAFT_REVISION_PUBLISHED" in text and "队列 5_tasks/queue/claimed/lw-40v.md" in text and "发布记录" not in text
     assert not _history_dir(gov).exists()
 
 
@@ -220,9 +220,9 @@ def test_replace_refused_when_other_same_id_draft_or_mismatch(drig, tmp_path):
     assert rc == 1 and "DRAFT_REVISION_AMBIGUOUS" in text and "5_tasks/drafts/external_intake/x.md" in text
     extra.unlink()
     # 落点文件 task_id 与输入不同(slug 相同): 不覆盖
-    draft.write_text(draft.read_text(encoding="utf-8").replace(f"task_id: {CARD}", "task_id: LX.40V"), encoding="utf-8")
+    draft.write_text(draft.read_text(encoding="utf-8").replace(f"task_id: {CARD}", "task_id: LW.40V"), encoding="utf-8")
     state = draft_revision_state(gov, CARD)
-    assert state["state"] == "mismatch" and state["existing_task_id"] == "LX.40V"
+    assert state["state"] == "mismatch" and state["existing_task_id"] == "LW.40V"
 
 
 # ===========================================================================

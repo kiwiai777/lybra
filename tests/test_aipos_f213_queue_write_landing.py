@@ -467,14 +467,14 @@ def test_item2_correct_references_inbox_ruling_single_decision(crig: dict) -> No
     from tools.aipos_cli.task_loader import find_task_card
 
     home, gov, ws = crig["home"], crig["gov"], crig["ws"]
-    f207._closed_docs_card(gov, "LX-27")
+    f207._closed_docs_card(gov, "LW-27")
     choice = str(correct_declaration()["decision_choice"])
     from tools.aipos_cli.board_adapter import execute_dry_run, record_owner_decision
     from tools.aipos_cli.clock import iso_z
     from tools.aipos_cli.controlled_execute import OWNER_CONFIRMATION_TOKEN
     from tools.aipos_cli.owner_inbox import queue_ruling_payload
 
-    payload = queue_ruling_payload(gov, choice=choice, task_id="LX-27", anchor="inbox", subject="LX-27 [completed]", relayed_by=f207.ADVISOR,
+    payload = queue_ruling_payload(gov, choice=choice, task_id="LW-27", anchor="inbox", subject="LW-27 [completed]", relayed_by=f207.ADVISOR,
                                    owner_words=f207.WORDS, owner_ref=None, decided_at=iso_z())
     dry = record_owner_decision(payload, dry_run=True, repo_root=gov, actor="owner")
     assert execute_dry_run(str(dry["dry_run_token"]), "owner", owner_confirmation_token=OWNER_CONFIRMATION_TOKEN, repo_root=gov).get("ok")
@@ -482,29 +482,29 @@ def test_item2_correct_references_inbox_ruling_single_decision(crig: dict) -> No
     f207._commit(home, "Owner 在收件箱定纠正")
     relay = [r for r in collect_project_inbox(gov)["relays"] if r.get("decision_id") == did]
     _show(f"[件②·已定待转达·纠正] {[r['advisor_next'] for r in relay]}")
-    assert relay and f"queue correct --task-id LX-27 --decision-id {did} --relayed-by" in relay[0]["advisor_next"]
-    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LX-27", "--relayed-by", f207.ADVISOR, "--decision-id", did, "--confirm")
+    assert relay and f"queue correct --task-id LW-27 --decision-id {did} --relayed-by" in relay[0]["advisor_next"]
+    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LW-27", "--relayed-by", f207.ADVISOR, "--decision-id", did, "--confirm")
     _show(f"[件②·correct --decision-id 确认] rc={rc}\n{out.strip()}")
     assert rc == 0, (out, err)
     decisions = _decisions(gov)
-    dispute = closure_disputes(gov, "LX-27")
-    path, state = find_task_card(gov, "LX-27C1")
+    dispute = closure_disputes(gov, "LW-27")
+    path, state = find_task_card(gov, "LW-27C1")
     ref_field = str(correct_declaration()["followup"]["ref_field"])
     fm, _ = require_frontmatter(path)
     _show(f"[件②·correct] 决策记录 {[p.name for p in decisions]}; 争议标记 decision_id={dispute[-1]['decision_id']}; "
-          f"承接卡 LX-27C1[{state}] {ref_field}={fm.get(ref_field)}")
+          f"承接卡 LW-27C1[{state}] {ref_field}={fm.get(ref_field)}")
     assert len(decisions) == 1 and dispute[-1]["decision_id"] == did and fm.get(ref_field) == did and state == "pending"
     assert "引用收件箱已有裁决: " + did in out
-    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LX-27", "--relayed-by", f207.ADVISOR, "--decision-id", did)
+    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LW-27", "--relayed-by", f207.ADVISOR, "--decision-id", did)
     _show(f"[件②·同一裁决再用] rc={rc}: {out.strip()}")
     assert rc == 1 and "DECISION_REF_CONSUMED" in out
 
 
 def test_item2_correct_reference_choice_mismatch_refused(crig: dict) -> None:
     gov, ws = crig["gov"], crig["ws"]
-    f207._closed_docs_card(gov, "LX-28")
-    did = _inbox_ruling(gov, choice="supersede", task_id="LX-28", anchor="x", words="夹具: 撤换(不是纠正)")
-    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LX-28", "--relayed-by", f207.ADVISOR, "--decision-id", did, "--confirm")
+    f207._closed_docs_card(gov, "LW-28")
+    did = _inbox_ruling(gov, choice="supersede", task_id="LW-28", anchor="x", words="夹具: 撤换(不是纠正)")
+    rc, out, err = f207._cli(*ws, "queue", "correct", "--task-id", "LW-28", "--relayed-by", f207.ADVISOR, "--decision-id", did, "--confirm")
     _show(f"[件②·correct 选项不符] rc={rc}: {out.strip()}")
     assert rc == 1 and "DECISION_REF_CHOICE" in out and len(_decisions(gov)) == 1
 
