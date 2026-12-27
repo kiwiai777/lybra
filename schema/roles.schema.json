@@ -745,7 +745,7 @@
     }
   },
   "rule_registry": {
-    "description": "AIPOS-F335: 规则登记, 每条硬规则的唯一声明(读取口 rule_registry.rule_registry)。charter_roles = 哪些角色类的章程要写出这条(章程「红线」节只由此渲染); category = Owner 裁定的红线类(空 = 其他硬规则); incident = 防的是哪次真实事故(空 = 没有查到); basis = 出处与现状说明; enforced_by = 执行它的代码位置(`文件:名字`); tests = 去掉执行后会失败的测试。非红线类而 incident 或 enforced_by 为空 = 退役候选, 交 Owner 定去留, 定之前照常渲染。required_categories = 执行 / 审计 / 顾问章程必须齐全的红线类, 缺一类拒绝渲染。",
+    "description": "AIPOS-F335: 规则登记, 每条硬规则的唯一声明(读取口 rule_registry.rule_registry)。charter_roles = 哪些角色类的章程要写出这条(章程「红线」节只由此渲染); category = Owner 裁定的红线类(空 = 其他硬规则); incident = 防的是哪次真实事故(空 = 没有查到); basis = 出处与现状说明; enforced_by = 执行它的代码位置(`文件:名字`); tests = 去掉执行后会失败的测试。owner_ruling = Owner 已定的去留 {in_charter: true = 保留在章程, false = 只留登记; source: 依据}, 没有裁定 = 不写; 裁定退役的规则直接删掉。非红线类、incident 或 enforced_by 为空、又没有 owner_ruling = 退役候选, 交 Owner 定去留, 定之前照常渲染。required_categories = 执行 / 审计 / 顾问章程必须齐全的红线类, 缺一类拒绝渲染。",
     "required_categories": [
       "production",
       "credentials",
@@ -908,6 +908,7 @@
         ],
         "incident": "",
         "basis": "没有查到具体事故; AIPOS-F170 起口头裁决必须写明转达人和 Owner 原话",
+        "owner_ruling": {"in_charter": true, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [
           "tools/mcp_server/tools.py:_verb_scope_allowed",
           "tools/aipos_cli/owner_inbox.py:relay_fields"
@@ -942,6 +943,7 @@
         ],
         "incident": "2026-09-06 AIPOS-F66B: 工位被护栏拦下后换命令头、拆命令继续写",
         "basis": "没有代码能识别「换方式重试」; 每一次写入仍由写边界各自判断",
+        "owner_ruling": {"in_charter": true, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [],
         "tests": []
       },
@@ -955,6 +957,7 @@
         ],
         "incident": "2026-08-28 AIPOS-F66C: 共用仓里一次 stash -u 抹掉了五个工位的接入文件",
         "basis": "没有代码拦下这些 git 命令; 接入文件已登记进 git 排除清单, 不会再被同样抹掉",
+        "owner_ruling": {"in_charter": true, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [],
         "tests": []
       },
@@ -967,17 +970,17 @@
         ],
         "incident": "",
         "basis": "没有查到具体事故, 也没有代码执行; 随 AIPOS-F187 开工稿引入",
+        "owner_ruling": {"in_charter": true, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [],
         "tests": []
       },
       {
         "id": "not_the_owner",
         "category": "",
-        "charter_roles": [
-          "lybra-advisor"
-        ],
+        "charter_roles": [],
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 防止委托身份自我扩权",
+        "owner_ruling": {"in_charter": false, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [
           "tools/aipos_cli/owner_delegation.py:_validate_delegate"
         ],
@@ -988,11 +991,10 @@
       {
         "id": "tier3_owner_only",
         "category": "",
-        "charter_roles": [
-          "lybra-advisor"
-        ],
+        "charter_roles": [],
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 防止委托身份代批高风险操作",
+        "owner_ruling": {"in_charter": false, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [
           "tools/aipos_cli/owner_delegation.py:confirm_challenge"
         ],
@@ -1003,11 +1005,10 @@
       {
         "id": "obey_revocation",
         "category": "",
-        "charter_roles": [
-          "lybra-advisor"
-        ],
+        "charter_roles": [],
         "incident": "",
         "basis": "没有发生过事故; AIPOS-F303 设计时写入, 保证 Owner 撤销立即生效",
+        "owner_ruling": {"in_charter": false, "source": "Owner 2026-12-27 裁定(governance/decision_log/2026-12/2026-12-27-f335-rules-disposition.md)"},
         "enforced_by": [
           "tools/aipos_cli/owner_delegation.py:_judge_delegation"
         ],
@@ -1053,33 +1054,6 @@
         "tests": [
           "tests/test_aipos_f215_report_placeholder_wording.py::test_item1_return_with_body_placeholder_rejected_with_line_numbers_then_passes"
         ]
-      },
-      {
-        "id": "product_is_black_box",
-        "category": "",
-        "charter_roles": [],
-        "incident": "",
-        "basis": "没有查到具体事故, 也没有代码执行; AIPOS-R6I 引入, 且与 Lybra 自身项目执行体的工作相冲突",
-        "enforced_by": [],
-        "tests": []
-      },
-      {
-        "id": "no_sleep_polling",
-        "category": "",
-        "charter_roles": [],
-        "incident": "2026-07-31 AIPOS-284: 自写等待脚本反复误报",
-        "basis": "没有代码能识别自写轮询; 产品已给出 run-long wait 与 loop status --wait",
-        "enforced_by": [],
-        "tests": []
-      },
-      {
-        "id": "no_direct_gate_connection",
-        "category": "",
-        "charter_roles": [],
-        "incident": "2026-08-24 AIPOS-F41: 审计直接连门接口挂起 292 秒",
-        "basis": "没有代码拦下直连; 说明里已不再给出门地址, 执行体与审计体也拿不到凭据",
-        "enforced_by": [],
-        "tests": []
       }
     ],
     "texts": {
@@ -1102,10 +1076,7 @@
         "obey_revocation": "**委托撤销即停**:遇 `DELEGATION_REVOKED` 立即停下并报告。",
         "start_by_product": "工位开工只由产品选卡并核验,已结案或已交回的卡不能重开。",
         "no_code_files_in_report_slot": "报告目录不放代码文件。",
-        "report_written_last": "报告最后落盘,正文不留占位。",
-        "product_is_black_box": "只运行产品命令,不读产品源码推测行为。",
-        "no_sleep_polling": "不用 until / sleep 自写轮询等待。",
-        "no_direct_gate_connection": "不直接连接门接口(包括 `curl /mcp` 与手写 JSON-RPC)。"
+        "report_written_last": "报告最后落盘,正文不留占位。"
       },
       "en": {
         "production": "**Production and irreversible actions**: without Owner authorization never touch production, real devices or real data, and do nothing irreversible; release only through `lybra release`.",
@@ -1126,10 +1097,7 @@
         "obey_revocation": "**Stop on revocation**: on `DELEGATION_REVOKED` stop immediately and report.",
         "start_by_product": "A workstation starts only the card the product selected and checked; finished or returned cards cannot be restarted.",
         "no_code_files_in_report_slot": "No code files in the report directory.",
-        "report_written_last": "The report is written last and contains no placeholders.",
-        "product_is_black_box": "Run product commands; do not read product source to guess behaviour.",
-        "no_sleep_polling": "No hand-written until / sleep polling.",
-        "no_direct_gate_connection": "Never connect to the gate interface directly (including `curl /mcp` and hand-written JSON-RPC)."
+        "report_written_last": "The report is written last and contains no placeholders."
       }
     }
   },
