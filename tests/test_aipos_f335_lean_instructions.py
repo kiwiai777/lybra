@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import json
 import re
@@ -34,6 +35,7 @@ from test_aipos_f196_validation_to_pi import vrig  # noqa: E402,F401  — pi 靶
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import AUDITOR, DRIVER, EXEC  # noqa: E402
 from test_aipos_f90_loop_one_stage import AUDIT, TASK, rig  # noqa: E402,F401
+import tools.schema_loader as sl  # noqa: E402
 from tools.aipos_cli import card_requirements as cr  # noqa: E402
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
 from tools.aipos_cli.loop_driver import run_loop  # noqa: E402
@@ -123,16 +125,12 @@ def test_owner_red_lines_are_spelled_out_in_every_role(tmp_path):
 
 def test_missing_red_line_refuses_to_render(monkeypatch):
     """反向: 登记里拿掉一类红线 = 拒绝渲染, 不出缺红线的章程。"""
-    import copy
+    def drop(decl: dict) -> None:
+        for rule in decl["rules"]:
+            if rule["category"] == "no_self_audit":
+                rule["charter_roles"] = [r for r in rule["charter_roles"] if r != "auditor"]
 
-    import tools.schema_loader as sl
-
-    decl = copy.deepcopy(load_schema("roles"))
-    for rule in decl["rule_registry"]["rules"]:
-        if rule["category"] == "no_self_audit":
-            rule["charter_roles"] = [r for r in rule["charter_roles"] if r != "auditor"]
-    real = sl.load_schema
-    monkeypatch.setattr(sl, "load_schema", lambda name, *a, **k: decl if name == "roles" else real(name, *a, **k))
+    _declare(monkeypatch, drop)
     assert render_red_lines("executor", "zh")
     with pytest.raises(SchemaLoadError, match="no_self_audit"):
         render_red_lines("auditor", "zh")
@@ -189,20 +187,59 @@ def test_role_credentials_cannot_move_the_ledger():
 
 
 def _retire_candidates() -> set[str]:
-    return {r["id"] for r in rule_registry()["rules"] if not r["category"] and not (r["incident"] and r["enforced_by"])}
+    return {r["id"] for r in rule_registry()["rules"] if not r["category"] and not (r["incident"] and r["enforced_by"]) and "owner_ruling" not in r}
 
 
-def test_retirement_candidates_follow_from_the_registry_and_stay_in_force():
-    """写不出事故或执行代码 = 退役候选; 候选只列给 Owner, 去留未定前照常写在章程里; 红线类永远不是候选。"""
-    candidates = _retire_candidates()
-    _show(f"[②] 退役候选 {sorted(candidates)}")
-    assert candidates == {"owner_decides", "no_retry_after_deny", "shared_checkout", "own_processes", "not_the_owner", "tier3_owner_only",
-                          "obey_revocation", "product_is_black_box", "no_sleep_polling", "no_direct_gate_connection"}
-    table = rule_registry()["texts"]["zh"]
-    for rule in rule_registry()["rules"]:
-        assert not (rule["category"] and rule["id"] in candidates)
-        for role in rule["charter_roles"]:
-            assert table[rule["id"]] in render_red_lines(role, "zh"), (rule["id"], role)
+def _declare(monkeypatch, change) -> None:
+    """登记换成改过的副本(change 就地改 rule_registry)。"""
+    decl = copy.deepcopy(load_schema("roles"))
+    change(decl["rule_registry"])
+    real = sl.load_schema
+    monkeypatch.setattr(sl, "load_schema", lambda name, *a, **k: decl if name == "roles" else real(name, *a, **k))
+
+
+def test_owner_rulings_are_applied_and_no_candidate_is_left():
+    """Owner 裁定(AIPOS-F343): 保留的照常写进原有角色的章程, 只留登记的哪份章程都不写, 退役的连文字一起删掉; 没有待定的候选。"""
+    rules, texts = {r["id"]: r for r in rule_registry()["rules"]}, rule_registry()["texts"]
+    assert _retire_candidates() == set()
+    assert len(rules) == 19 and all(set(table) == set(rules) for table in texts.values())
+    kept = {"owner_decides": {"advisor", "lybra-advisor"}, "no_retry_after_deny": {"executor", "auditor"},
+            "shared_checkout": {"executor", "auditor", "advisor"}, "own_processes": {"executor", "auditor"}}
+    registry_only = {"not_the_owner", "tier3_owner_only", "obey_revocation"}
+    assert {i: r["owner_ruling"]["in_charter"] for i, r in rules.items() if "owner_ruling" in r} == {**dict.fromkeys(kept, True), **dict.fromkeys(registry_only, False)}
+    assert {i: set(rules[i]["charter_roles"]) for i in (*kept, *registry_only)} == {**dict.fromkeys(registry_only, set()), **kept}
+    for role in ROLES:
+        for lang, table in texts.items():
+            block = render_red_lines(role, lang)
+            assert {i for i in rules if table[i] in block} == {i for i, r in rules.items() if role in r["charter_roles"]}, (role, lang)
+
+
+def test_new_rule_without_ruling_is_a_candidate_and_stays_in_force(monkeypatch):
+    """写不出事故或执行代码、Owner 又没裁定 = 退役候选, 去留未定前照常写在章程里; 有裁定的与红线类不是候选。"""
+    def add(decl: dict) -> None:
+        base = {"category": "", "charter_roles": ["executor"], "incident": "", "basis": "x", "enforced_by": [], "tests": []}
+        decl["rules"] += [{**base, "id": "undecided"}, {**base, "id": "decided", "owner_ruling": {"in_charter": True, "source": "Owner"}},
+                          {**base, "id": "red_line", "category": "boundary"}]
+        for table in decl["texts"].values():
+            table.update({i: f"text of {i}" for i in ("undecided", "decided", "red_line")})
+
+    _declare(monkeypatch, add)
+    assert _retire_candidates() == {"undecided"}
+    assert "text of undecided" in render_red_lines("executor", "zh")
+
+
+@pytest.mark.parametrize("rule_id,change", [
+    ("own_processes", {"owner_ruling": "保留"}),
+    ("own_processes", {"owner_ruling": {"in_charter": "yes", "source": "Owner"}}),
+    ("own_processes", {"owner_ruling": {"in_charter": True, "source": " "}}),
+    ("own_processes", {"charter_roles": []}),             # 裁定保留, 却没有角色写它
+    ("not_the_owner", {"charter_roles": ["advisor"]}),    # 裁定只留登记, 却又写进章程
+    ("not_the_owner", {"enforced_by": []}),               # 不写进章程, 也没有代码执行
+])
+def test_ruling_that_does_not_match_the_registry_is_refused(monkeypatch, rule_id, change):
+    _declare(monkeypatch, lambda decl: next(r for r in decl["rules"] if r["id"] == rule_id).update(change))
+    with pytest.raises(SchemaLoadError, match=f"{rule_id} owner_ruling"):
+        rule_registry()
 
 
 # ---------------------------------------------------------------------------

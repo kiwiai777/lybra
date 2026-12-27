@@ -1,7 +1,7 @@
 """AIPOS-F335: 规则登记的唯一读取口(声明 roles.schema rule_registry)。
 
 每条硬规则写明: 防的是哪次事故、由哪段代码执行、哪个测试会因此失败。角色章程的「红线」节只由本登记渲染,
-说明文字里不再写出处。事故或执行位置写不出的规则 = 退役候选, 仍照常渲染, 去留由 Owner 定。
+说明文字里不再写出处。事故或执行位置写不出、Owner 又没有裁定(owner_ruling)的规则 = 退役候选, 仍照常渲染, 去留由 Owner 定。
 """
 from __future__ import annotations
 
@@ -28,9 +28,23 @@ def rule_registry() -> dict[str, Any]:
             problems.append(f"{rule.get('id')} 缺 charter_roles / incident 或 basis")
         if not isinstance(rule.get("enforced_by"), list) or not isinstance(rule.get("tests"), list):
             problems.append(f"{rule.get('id')} 缺 enforced_by / tests")
+        if "owner_ruling" in rule and (why := _ruling_problem(rule)):
+            problems.append(f"{rule.get('id')} owner_ruling {why}")
     if problems:
         raise SchemaLoadError(f"{_WHERE}: " + "; ".join(sorted(set(problems))))
     return decl
+
+
+def _ruling_problem(rule: dict[str, Any]) -> str:
+    """Owner 裁定的形状与登记现状是否相符(空串 = 相符)。"""
+    ruling = rule["owner_ruling"]
+    if not isinstance(ruling, dict) or not isinstance(ruling.get("in_charter"), bool) or not str(ruling.get("source") or "").strip():
+        return "须写 in_charter(true / false)与 source"
+    if ruling["in_charter"] != bool(rule.get("charter_roles")):
+        return "与 charter_roles 不符"
+    if not ruling["in_charter"] and not rule.get("enforced_by"):
+        return "只留登记须有执行代码"
+    return ""
 
 
 def charter_rules(role_class: str) -> list[dict[str, Any]]:
