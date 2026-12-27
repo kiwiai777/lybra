@@ -186,7 +186,7 @@ class TestLiveAgencyWorkspace(unittest.TestCase):
 
         section = render_gate_contract_section(
             profile, task_fields, role="executor",
-            gate_url="http://kiwiai-dev.tail6b5218.ts.net:7118",
+            gate_url="http://gate-host.example.ts.net:7118",
             connection_json_rel=".lybra/connection.json",
             workspace_display=str(agency_root),
             task_id="TEST-LIVE-1",

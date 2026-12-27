@@ -1,7 +1,7 @@
 """AIPOS-F78 — 引擎无关: 意图渲染 + 产物入口 + harness/lane 声明 + 落点全读项目声明(0 迁移接入)。
 
 靶场分根: tmp 治理根(队列/记录/落点) + tmp 产品 git 仓; schema 只从产品根(本仓)读。
-两种项目形: lybra 形(project.json 无 paths → 缺省 task_cards/<ID>/RETURN.md) 与 chris 形
+两种项目形: lybra 形(project.json 无 paths → 缺省 task_cards/<ID>/RETURN.md) 与 comet 形
 (paths.return_root=5_tasks/records/returns, verdict_root=5_tasks/records/audit_verdicts, 目录一字不改)。
 
 覆盖(每条对应卡面前置零①–⑨ / 件①–④ / 验收①–⑤; 在 main 上逐条先红——见 RETURN.md 原文):
@@ -42,7 +42,7 @@ EXEC = "exec.lybra.test"
 AUDITOR = "audit.lybra.test"
 DRIVER = "advisor.lybra.test"
 POLICY = "pol_lybra_loop_f78"
-CHRIS_EXEC = "hbj-coder.chris-huibojin.test"
+COMET_EXEC = "hcd-coder.comet-hillside.test"
 SHA_A = "a" * 40
 
 
@@ -93,7 +93,7 @@ def strict_gate(gov: Path) -> Path:
 
 
 def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str, project: str = "lybra") -> Path:
-    """shape=lybra: 无 paths 段(缺省); shape=chris: chris 现行 resource-locations 落点声明(目录一字不改)。"""
+    """shape=lybra: 无 paths 段(缺省); shape=comet: comet 现行 resource-locations 落点声明(目录一字不改)。"""
     monkeypatch.delenv("LYBRA_CONNECTION_JSON", raising=False)
     monkeypatch.delenv("AIPOS_WORKSPACE_ROOT", raising=False)
     root = tmp_path / f"gov-{shape}"
@@ -105,7 +105,7 @@ def _make_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, shape: str, pr
     (root / "task_cards").mkdir()
     code_repo = _init_product_repo(tmp_path / f"product-{shape}")
     decl = {"project": project, "code_repo": str(code_repo), "config_version": 1}
-    if shape == "chris":
+    if shape == "comet":
         decl["paths"] = {
             "return_root": "5_tasks/records/returns",
             "verdict_root": "5_tasks/records/audit_verdicts",
@@ -214,7 +214,7 @@ def test_f78_item4_declarations_exist_in_schema_single_source():
     assert verbs["lybra_artifact_ingest"]["cli_command"] == "lybra artifact ingest"
 
 
-def test_f78_item4_project_paths_reader_defaults_and_chris_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_f78_item4_project_paths_reader_defaults_and_comet_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from tools.aipos_cli.workspace_config import project_paths
 
     lybra = _make_gov(tmp_path, monkeypatch, shape="lybra")
@@ -222,16 +222,16 @@ def test_f78_item4_project_paths_reader_defaults_and_chris_shape(tmp_path: Path,
     assert p["return_root"] == lybra / "task_cards" and p["verdict_root"] == lybra / "task_cards"
     assert p["queue_root"] == lybra / "5_tasks" / "queue" and p["manual_gate_mode"] is False
     assert p["declared"]["return_root"] is False
-    chris = _make_gov(tmp_path, monkeypatch, shape="chris")
-    c = project_paths(chris)
-    assert c["return_root"] == chris / "5_tasks" / "records" / "returns"
-    assert c["verdict_root"] == chris / "5_tasks" / "records" / "audit_verdicts"
+    comet = _make_gov(tmp_path, monkeypatch, shape="comet")
+    c = project_paths(comet)
+    assert c["return_root"] == comet / "5_tasks" / "records" / "returns"
+    assert c["verdict_root"] == comet / "5_tasks" / "records" / "audit_verdicts"
     assert c["declared"]["return_root"] is True
 
 
 def test_f78_item4_next_resolver_return_judgement_reads_declaration_both_shapes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """验收④: 「RETURN 已落盘」判断改读声明后, 对 lybra 形与 chris 形都成立。"""
-    for shape, rel in (("lybra", "task_cards/{id}/RETURN.md"), ("chris", "5_tasks/records/returns/{id}/return-hbj-coder-20260921T000000Z.md")):
+    """验收④: 「RETURN 已落盘」判断改读声明后, 对 lybra 形与 comet 形都成立。"""
+    for shape, rel in (("lybra", "task_cards/{id}/RETURN.md"), ("comet", "5_tasks/records/returns/{id}/return-hcd-coder-20260921T000000Z.md")):
         gov = _make_gov(tmp_path, monkeypatch, shape=shape)
         task_id = f"F78-{shape.upper()}-1"
         _card(gov, task_id, "claimed")
@@ -267,14 +267,14 @@ def _ingest_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str, t
     _claim_record(gov, task_id, EXEC)
     code_repo = Path(json.loads((gov / "project.json").read_text())["code_repo"])
     sha, tree = _branch_with_commit(code_repo, task_id)
-    if shape == "chris":
-        ret = gov / "5_tasks" / "records" / "returns" / task_id / "return-hbj-coder-20260921T010000Z.md"
+    if shape == "comet":
+        ret = gov / "5_tasks" / "records" / "returns" / task_id / "return-hcd-coder-20260921T010000Z.md"
     else:
         ret = gov / "task_cards" / task_id / "RETURN.md"
     return gov, code_repo, sha, tree, ret
 
 
-@pytest.mark.parametrize("shape", ["lybra", "chris"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_f78_item3_ingest_two_project_shapes_mints_return_via_existing_shell(tmp_path, monkeypatch, shape):
     """验收①: Return 落盘 → artifact ingest → 走既有 queue return 薄壳(靶场注入执行体记录命令), 记录落地。"""
     from tools.aipos_cli.artifact_ingest import ingest_task_artifact, validate_task_artifact
@@ -312,7 +312,7 @@ def test_f78_item3_ingest_rejects_missing_commit_sha_and_tip_mismatch(tmp_path, 
     from tools.aipos_cli.artifact_ingest import INGEST_EXIT_REJECTED, ingest_task_artifact, validate_task_artifact
 
     task_id = "F78-ING-REJ"
-    gov, code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     # 缺 commit_sha → 拒, 出口点名
     _write(ret, _return_text(task_id, sha, tree, drop={"commit_sha"}))
@@ -341,10 +341,10 @@ def test_f78_item3_ingest_verdict_requires_reviewed_tip_match(tmp_path, monkeypa
 
     task_id = "F78-ING-V"
     audit = f"{task_id}R"
-    gov, code_repo, sha, tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, code_repo, sha, tree, _ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     _card(gov, audit, "claimed", assigned=AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
-    report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "audit-hbj-auditor-20260921T020000Z.md"
+    report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "audit-hcd-auditor-20260921T020000Z.md"
     _write(report, _fm({"verdict": "PASS", "reviewed_task_id": task_id, "commit_sha": SHA_A}, "# audit\n\n## 一句话结论\nPASS\n"))
     bad = validate_task_artifact(audit, gov)
     assert bad["ok"] is False and bad["category"] == "INGEST_TIP_MISMATCH", bad
@@ -378,7 +378,7 @@ def test_f78_item3_cli_entry_parses_and_dry_run_reports(tmp_path, monkeypatch):
 def test_f78_item2_single_renderer_three_outputs_zero_gate_verbs(tmp_path, monkeypatch):
     from tools.aipos_cli.card_render import render_card
 
-    gov = _make_gov(tmp_path, monkeypatch, shape="chris")
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet")
     task_id = "F78-RND1"
     body = ("# card\n\n## Goal\n把渲染做对。\n\n## 验收\n- 三输出\n\n## 硬约束\n- 禁 lybra_queue_claim_dry_run 之类门动词出现在渲染物\n\n## 里程碑\n1. 写\n2. 测\n")
     _card(gov, task_id, "claimed", extra={"governance_refs": ["依据: pol_lybra_dev_9 信封; 见 lybra_governance_commit 声明"]}, body=body)
@@ -391,7 +391,7 @@ def test_f78_item2_single_renderer_three_outputs_zero_gate_verbs(tmp_path, monke
             assert "fixture-not-a-secret" not in content and "token" not in content.lower()
     pi = outputs["pi"]["stdout"]
     assert len(pi.strip().splitlines()) == 3 and pi.startswith("工作树: ") and "报告落点: " in pi and "卡路径: " in pi
-    assert "5_tasks/records/returns/F78-RND1" in pi  # 落点读 chris 形声明
+    assert "5_tasks/records/returns/F78-RND1" in pi  # 落点读 comet 形声明
     # AIPOS-F93 件①: 必填清单 = 声明单源渲染(model 移出必填)
     assert "`commit_sha`" in pi and "`tree_hash`" in pi and "`branch`" in pi and "`model`" not in pi
     assert set(outputs["codex"]) == {"Prompt.md", "Plan.md"} and "## 车道(lane)" in outputs["codex"]["Prompt.md"]

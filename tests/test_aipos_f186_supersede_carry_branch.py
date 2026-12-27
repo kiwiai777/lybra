@@ -1,4 +1,4 @@
-"""AIPOS-F186 — 撤换承继分支: `lybra queue supersede --carry-branch`(gap #190, chris 理想 HBLX-16/17 实撞)。
+"""AIPOS-F186 — 撤换承继分支: `lybra queue supersede --carry-branch`(gap #190, 实撞)。
 
 靶场 = F184 同一夹具(临时治理仓 + 临时远端裸仓 + 临时产品仓; 不连生产门, 不碰真实治理仓 / 真实产品仓); 认领走门认领核心
 mutate_queue_task claim(与门受控执行 / 文件 CLI 同一实现, 建树 = next_resolver._ensure_worktree 唯一建树实现)。

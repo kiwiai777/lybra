@@ -255,14 +255,14 @@ def test_accept3_code_card_empty_lane_diff_refused(tmp_path, monkeypatch):
 
 def test_accept4_subagent_identity_refused_on_validation_root_and_release_target(vrig):
     from test_aipos_f187_kickoff_worktree_cleanup import _land_subagent
-    from test_aipos_f190_validation_root import CARD, CHRIS, EXEC, _declare, _fp, _run_start
+    from test_aipos_f190_validation_root import CARD, COMET, EXEC, _declare, _fp, _run_start
     from tools.aipos_cli.execution_division import surface_class_problem
     from tools.aipos_cli.write_boundary import _executor_class_gate, check_access
 
     gov = vrig["gov"]
-    sub = f"exec.{CHRIS}.subx"
-    _land_subagent(gov, sub, project=CHRIS, harness="codex", host="advmac")
-    f78._card(gov, "HBX-70", "pending", assigned=sub, extra={"project": CHRIS, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/"]}})
+    sub = f"exec.{COMET}.subx"
+    _land_subagent(gov, sub, project=COMET, harness="codex", host="advmac")
+    f78._card(gov, "HBX-70", "pending", assigned=sub, extra={"project": COMET, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/"]}})
     rc, out, err = _declare(vrig, sub, "HBX-70", "--host-fingerprint", _fp())
     _show(f"[验收④·子 agent 声明验证根] exit {rc}\n{err.strip()}")
     assert rc == 1 and "SURFACE_EXECUTOR_CLASS" in err
@@ -275,7 +275,7 @@ def test_accept4_subagent_identity_refused_on_validation_root_and_release_target
                       host_fingerprint=_fp())
     _show(f"[验收④·pi 执行工位写 run 目录] allowed={ok['allowed']} code={ok['code']}")
     assert ok["allowed"], ok
-    _land_subagent(gov, EXEC, project=CHRIS, harness="codex", host="advmac")
+    _land_subagent(gov, EXEC, project=COMET, harness="codex", host="advmac")
     denied = check_access(gov, role="executor", path=target, level="mutate", host="sim-mac", instance=EXEC, task_id=CARD, run_id="run-1",
                           host_fingerprint=_fp())
     _show(f"[验收④·子 agent 身份写验证根] allowed={denied['allowed']} code={denied['code']}\n  {denied['reason']}")
@@ -285,7 +285,7 @@ def test_accept4_subagent_identity_refused_on_validation_root_and_release_target
     rt = _executor_class_gate(gov, granted, want_rank=1, instance=sub, task_id=None)
     _show(f"[验收④·子 agent 身份写发布目标] allowed={rt['allowed']} code={rt['code']}\n  {rt['reason']}")
     assert not rt["allowed"] and rt["code"] == "SURFACE_EXECUTOR_CLASS"
-    assert surface_class_problem(gov, surface="release_target", instance=f"audit.{CHRIS}.devbox", task_id=None) is None
+    assert surface_class_problem(gov, surface="release_target", instance=f"audit.{COMET}.devbox", task_id=None) is None
     assert _executor_class_gate(gov, granted, want_rank=0, instance=sub, task_id=None)["allowed"]  # 只读不受限
 
 

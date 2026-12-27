@@ -228,5 +228,5 @@ def test_declarations_and_single_drafting_function():
     src = Path(roadmap.__file__).read_text(encoding="utf-8").split('"""', 2)[2]
     assert src.count("def _fix_draft_payload(") == 1 and src.count("_fix_draft_payload(") == 2
     assert src.count("create_draft(") == 1 and src.count("build_owner_verification_record(") == 2
-    for literal in ("/home/", "2_projects", "chris", "kiwiai", "HBLX"):
+    for literal in ("/home/", "2_projects", "comet", "kiwiai", "HCQT"):
         assert literal not in src, literal

@@ -1,6 +1,6 @@
-"""AIPOS-F165(10-12 chris 岚图 LANTU-UI3-S1R 实撞) — 运行证据命令派发前可执行核查 + 拒收文案引导 BLOCK + 拉起 pi 禁提权。
+"""AIPOS-F165(10-12 实撞) — 运行证据命令派发前可执行核查 + 拒收文案引导 BLOCK + 拉起 pi 禁提权。
 
-依据: 顾问补审声明 `cd {worktree} && /usr/bin/node tools/lantu/test-pages.js`, 审计主机上 /usr/bin/node 不存在; 审计用实际 node 跑通后
+依据: 顾问补审声明 `cd {worktree} && /usr/bin/node tools/lapis/test-pages.js`, 审计主机上 /usr/bin/node 不存在; 审计用实际 node 跑通后
 被 F162 逐字判据拒收(RUNTIME_EVIDENCE_MISSING), 于是 sudo 建 /usr/bin/node 系统符号链接再逐字重跑——越过写权限边界改系统。
 
 各件并入点(唯一实现, 禁第二份):
@@ -41,8 +41,8 @@ from tools.aipos_cli.artifact_ingest import validate_task_artifact  # noqa: E402
 
 TASK, AUDIT, SUP1 = f162.TASK, f162.AUDIT, f162.SUP1
 MISSING_EXE = "/usr/bin/lybra-f165-no-such-node"
-CMD_MISSING = f"cd {{worktree}} && {MISSING_EXE} tools/lantu/test-pages.js"
-CMD_PRESENT = f"cd {{worktree}} && env -i PATH=/usr/bin:/bin {sys.executable} tools/lantu/test-pages.py"
+CMD_MISSING = f"cd {{worktree}} && {MISSING_EXE} tools/lapis/test-pages.js"
+CMD_PRESENT = f"cd {{worktree}} && env -i PATH=/usr/bin:/bin {sys.executable} tools/lapis/test-pages.py"
 CMD_PRIVILEGED = "cd {worktree} && sudo -n ln -s /opt/node /usr/bin/node"
 GUIDANCE = "声明命令在本机不可执行时用等效命令核验并注明, 没有等效方式才给 BLOCK 并写原因;严禁 sudo、严禁修改系统路径或工作树外文件来凑命令"
 
@@ -147,7 +147,7 @@ def test_item1_supplementary_dispatch_preview_and_confirm_refused_present_passes
 
 def test_item2_rejection_lists_per_command_diff_and_block_guidance(rig):
     """逐字判据不放松: 实跑把声明的 /usr/bin/node 换成实际 node 路径 = 照旧拒收; 拒因附声明 vs 实跑差异与 BLOCK 指引原文。"""
-    declared = "cd {worktree} && /usr/bin/node tools/lantu/test-pages.js"
+    declared = "cd {worktree} && /usr/bin/node tools/lapis/test-pages.js"
     f90._card(rig.gov, TASK, "pending", audit_runtime_evidence={"required": True, "commands": [declared]})
     init_governance_repo(rig.gov)
     outcome: dict = {}
@@ -155,7 +155,7 @@ def test_item2_rejection_lists_per_command_diff_and_block_guidance(rig):
     def watch(args, expect_ready, deploy_guard=None):
         if f"/{AUDIT}/" in " ".join(args.expect):
             vals = f162._rendered(rig, AUDIT)
-            ran = {"command": f"cd {vals['worktree']} && /home/u/.local/bin/node tools/lantu/test-pages.js", "worktree": vals["worktree"],
+            ran = {"command": f"cd {vals['worktree']} && /home/u/.local/bin/node tools/lapis/test-pages.js", "worktree": vals["worktree"],
                    "exit_code": 0, "log_excerpt": "PASS: actual JavaScript requests"}
             f162._report(rig, AUDIT, "PASS", evidence=[ran])
             outcome.update(validate_task_artifact(AUDIT, rig.gov))
@@ -171,9 +171,9 @@ def test_item2_rejection_lists_per_command_diff_and_block_guidance(rig):
     assert "固定指引(硬条款 no_privilege_escalation)" in text and GUIDANCE in text
 
 
-@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("chris", "chris-huibojin")])
+@pytest.mark.parametrize("shape,project", [("lybra", "lybra"), ("comet", "comet-hillside")])
 def test_item2_executor_and_auditor_charters_render_same_hard_clause(tmp_path, monkeypatch, shape, project):
-    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_CHRIS, _identity, _make_gov
+    from test_aipos_f80_zero_gate_charter import FOREIGN_TO_COMET, _identity, _make_gov
     from tools.aipos_cli.charter_render import charter_render_context, render_charter
 
     gov = _make_gov(tmp_path, monkeypatch, shape=shape)
@@ -186,8 +186,8 @@ def test_item2_executor_and_auditor_charters_render_same_hard_clause(tmp_path, m
         line = next(l for l in text.splitlines() if "**不提权**" in l)
         _show(f"[件②·章程渲染·{project}·{role}] {line}")
         assert "不用 sudo / su,不改系统路径" in line and "用等效命令,并写明" in line and "{{" not in text  # AIPOS-F335 短版(登记 no_privilege_escalation)
-        if shape == "chris":
-            assert FOREIGN_TO_CHRIS.findall(text) == []
+        if shape == "comet":
+            assert FOREIGN_TO_COMET.findall(text) == []
 
 
 # ===========================================================================

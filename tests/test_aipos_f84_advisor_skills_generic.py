@@ -29,7 +29,7 @@ from test_aipos_f83_skills_zero_gate import _distributed_skill_files  # noqa: E4
 #: 卡面靶场 grep(原文) + 项目字面扩展(他项目名/本项目信封与实例前缀/旧示例卡号)
 CARD_PATTERN = re.compile(r"advisor\.lybra\.|kiwiai-dev|/home/kiwi|~/projects/lybra|/claim")
 PROJECT_LITERAL_PATTERN = re.compile(
-    r"exec\.lybra\.|audit(or)?\.lybra\.|pol_lybra|--project lybra|chris|AIPOS-XXX|lybra 项目|advisor\.<project>"
+    r"exec\.lybra\.|audit(or)?\.lybra\.|pol_lybra|--project lybra|comet|AIPOS-XXX|lybra 项目|advisor\.<project>"
 )
 #: 说明性反例白名单: {相对路径: [行内片段, ...]}; 命中行须同时带「反例」或「禁止」标注。当前为空 = 零命中。
 WHITELIST: dict[str, list[str]] = {}

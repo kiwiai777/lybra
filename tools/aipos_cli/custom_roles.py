@@ -4,12 +4,12 @@ AIPOS-F32B 来源修真: 角色 → builtin class 的真相只在**门注册表*
 即 serve 所读的凭据库(``<workspace>/.lybra/connection.json`` 的 ``tokens[]``,
 经 ``load_unified_service_role_registry`` 按 home_root 统一加载, 与凭据
 projects 归属同源)。自定义角色 = 注册表里带 ``role_class`` 的非内建 token 条目
-(例: ``hbj-coder`` → ``executor``)。enroll(exchange 登记落盘)与
+(例: ``hcd-coder`` → ``executor``)。enroll(exchange 登记落盘)与
 ``lybra_roles_register`` 都写入这份注册表。
 
 历史(AIPOS-352 时代): 注册表曾落 ``project.json`` 的 ``custom_roles`` 字段。
-AIPOS-F32B 已废止该来源——角色是**门级**概念不是项目级(chris 工作区
-project.json 为空 {}, hbj-* 实际登记在 lybra 工作区的门凭据库)。本模块
+AIPOS-F32B 已废止该来源——角色是**门级**概念不是项目级(接入项目工作区
+project.json 为空 {}, 其自定义角色实际登记在 lybra 工作区的门凭据库)。本模块
 的加载路径不再读 project.json(防碎片化铁律: 角色→class 真相只有门注册表
 一处; 禁 project.json / 自建映射表 / 调用方参数喂三种变体)。
 
@@ -277,7 +277,7 @@ def resolve_instance_role_class(
       1. 无点的候选本身即角色名(executor/auditor/advisor… 或自定义角色名; 角色名禁含点, validate_custom_role_name);
       2. 实例名首段(roles.schema naming.template 唯一解析 parse_instance_name; 非三段式存量 audit.test 等取首段)
          按注册表 naming.prefix 反查角色名(exec→executor / audit→auditor), 首段不是任何前缀则首段即角色名
-         (自定义角色实例 = <角色名>.<项目>.<机器>, 如 hbj-auditor.<项目>.<机器>)。
+         (自定义角色实例 = <角色名>.<项目>.<机器>, 如 hcd-auditor.<项目>.<机器>)。
     角色名 → 角色类只经 resolve_role_to_class(内建 = 自身; 自定义 = 门注册表 role_class)。
     解析不到 → None; required=True → UnknownRoleClass(拒因列实例与试过的角色名)。注册表读不出 = RoleRegistryReadError 照抛。
     """

@@ -1,6 +1,6 @@
 """AIPOS-F179: long verification runs, exclusive resources, audit BLOCK = fix environment then re-audit.
 
-Source incident (10-16, chris HBLX-8): the auditor verified module tests / builds / new UI tests in its own tree, but the
+Source incident (10-16): the auditor verified module tests / builds / new UI tests in its own tree, but the
 full UI suite (38 items, ~600s) exceeded the timeout it passed to its bash tool (420s), then hit an iOS simulator conflict
 with another card; it gave BLOCK, the derivation had no path for BLOCK ("handle verdict BLOCK" not derivable) and the
 runs chained into consecutive_failures -> owner_needed.
@@ -169,13 +169,13 @@ def test_item1_run_long_segmented_wait_and_evidence_reference_complete_the_card(
 
 
 def test_item1_run_long_refusals_timeout_lost_and_tampered_log(tmp_path, monkeypatch):
-    gov = _make_gov(tmp_path, monkeypatch, shape="chris", project="lybra")
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet", project="lybra")
     f90._card(gov, AUDIT, "claimed", task_mode="audit", reviewed_task_id=TASK)
     wt = tmp_path / "audit-tree"
     wt.mkdir()
-    # declared paths (chris shape: verdict_root = 5_tasks/records/audit_verdicts) decide where the run lands
+    # declared paths (comet shape: verdict_root = 5_tasks/records/audit_verdicts) decide where the run lands
     rc, out = _rl(gov, "start", "--task-id", AUDIT, "--name", "quick", "--cwd", str(wt), "--", "echo", "hello world")
-    _show(f"---- item1 start (argv form, chris-shaped paths) exit {rc} ----\n{out}")
+    _show(f"---- item1 start (argv form, comet-shaped paths) exit {rc} ----\n{out}")
     assert rc == 0 and str(gov / "5_tasks" / "records" / "audit_verdicts" / AUDIT / "run_long" / "quick") in out
     rc, out = _rl(gov, "wait", "--task-id", AUDIT, "--name", "quick", "--timeout", "30")
     assert rc == 0 and "退出码 0" in out, out
@@ -390,7 +390,7 @@ def test_item2_card_field_shape_single_check_and_declarations(rig):
     bad_reasons = [r for r in bad["blocking_reasons"] if "CARD_RESOURCES_INVALID" in r]
     _show(f"[item2] draft validator on resources=['xcode']: {bad_reasons}")
     assert bad_reasons and not [r for r in good["blocking_reasons"] if "CARD_RESOURCES_INVALID" in r]
-    # a card already claimed (HBLX-8 shape) gets the declaration through restricted amend; bad values are refused the same way
+    # a card already claimed (same shape as the source incident) gets the declaration through restricted amend; bad values are refused the same way
     from tools.aipos_cli.board_adapter import amend_task, restricted_amend_fields
 
     f90._card(rig.gov, "AMEND-1", "claimed", claimed_by=EXEC, claim_id="c1")

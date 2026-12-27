@@ -1,10 +1,10 @@
 """AIPOS-F79D 件①②: 治理仓提交门四检——单源校验模块(hook 与 governance-commit 共用)。
 
-病根(2026-09-22 chris/lybra 实撞):
+病根(2026-09-22 实撞):
   件① `lybra governance-commit --dry-run` PASS 而正式提交 exit 1 —— dry-run 只查 status/清单/台账,
       B①–B④ 四检只在 pre-commit hook 的 bash 里执行, 预演与执行判据不对称。
   件② hook 定位治理工作区根用 os.walk 取仓内第一个含 governance/+5_tasks/ 的目录, 共享仓永远命中
-      2_projects/lybra, chris 提交时 B②/B③ 前缀指错。
+      2_projects/lybra, 他项目提交时 B②/B③ 前缀指错。
 
 本模块 = 四检规则的唯一实现:
   B① 代码文件禁止            (声明: config.schema governance_worktree.path_constraints.code_files_blacklist)
@@ -337,7 +337,7 @@ def _load_b4_exemptions(file_decls: dict[str, Any], schema_path: Path) -> tuple[
 
 def workspace_prefix_for(repo_root: Path, repo_rel_path: str, decls: GuardrailDeclarations,
                          _cache: dict[str, tuple[str, bool]] | None = None) -> tuple[str, bool]:
-    """返回 (ws_prefix, found)。ws_prefix 形如 ``2_projects/chris/``, 仓根即工作区根时为 ``""``。
+    """返回 (ws_prefix, found)。ws_prefix 形如 ``2_projects/<项目>/``, 仓根即工作区根时为 ``""``。
 
     自文件所在目录向上(含仓根)找最近的同时含 <gov 首段>/ 与 <tasks 首段>/ 的目录。
     """

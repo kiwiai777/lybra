@@ -79,7 +79,7 @@ def _cli(argv: list[str], capsys) -> tuple[int, str, str]:
 
 def _ensure_governance_repo(gov: Path) -> None:
     """AIPOS-F159 件①: freeze-legacy --confirm 写后经同一提交口落账 → 靶场治理根须在治理仓(带 origin)内。仓根 = 治理根的上级
-    (治理根是仓内子目录, 同 chris 形; .git 不进治理根, _tree_digest 不受影响); 构件唯一来源 f73d.init_governance_repo, 已建 = 不重复。"""
+    (治理根是仓内子目录, 同 comet 形; .git 不进治理根, _tree_digest 不受影响); 构件唯一来源 f73d.init_governance_repo, 已建 = 不重复。"""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_aipos_f73d_loop_driver import init_governance_repo
 

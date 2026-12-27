@@ -791,7 +791,7 @@ def test_b_find_gate_pass_verdict_9_key_contract_and_zero_keyerror(
             artifact_subject=v_subj,
         )
 
-    # 2. missing_target (HBLX-209 exact KeyError crash branch!)
+    # 2. missing_target (exact KeyError crash branch of the source incident)
     vp_missing = setup_target_case("ACME-B1", return_target=None)
     r_missing = find_gate_pass_verdict_for_task("ACME-B1", gov, required_commit_sha=sha_a)
     assert_nine_keys(r_missing, expect_found=False, expect_file=True)
@@ -921,7 +921,7 @@ def test_c_fixed_candidate_new_return_binds_source_branch_and_target_branch_sepa
 
 
 # ===========================================================================
-# (d) & (e) HBLX-209 isomorphic recovery + full anti-forgery negative suite
+# (d) & (e) isomorphic recovery + full anti-forgery negative suite
 # ===========================================================================
 
 

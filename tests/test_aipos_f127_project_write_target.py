@@ -1,6 +1,6 @@
 """AIPOS-F127 — project 写命令目标项目解析 fail-closed + 输出首行标明目标 + set-meta(phase/note)写入口。
 
-依据: chris 总顾问在 chris 治理根下不写项目名预演 `lybra project set-paths`, 目标被解析成 home 级活动项目 lybra
+依据: 顾问在非活动项目的治理根下不写项目名预演 `lybra project set-paths`, 目标被解析成 home 级活动项目 lybra
 (缺省走 resolve_active_project; 带 --confirm 即会改写 lybra 的 project.json)。
 
 件① project 族写命令(set-paths / set-meta / set-repo / set-repos / set-workstation / freeze-legacy / dispatch-mode set)目标解析唯一实现

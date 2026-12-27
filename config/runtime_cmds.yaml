@@ -13,7 +13,7 @@ pi:
   cmd: "pi --append-system-prompt {kickoff}"
   # 示例:executor 实际 cd 到的工作目录(非产品仓)。
   # 部署时按实际环境修改此值。
-  workdir: /home/kiwi/projects/kiwiai-pi/lybra-executor
+  workdir: /path/to/executor-workstation
 
 cc:
   cmd: "cc {kickoff}"

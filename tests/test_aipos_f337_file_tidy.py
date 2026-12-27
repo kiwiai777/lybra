@@ -1,6 +1,6 @@
 """AIPOS-F337 — 存量文件整理 `lybra project tidy list|move|clean|undo`。
 
-靶场全部在 tmp_path: 自建治理仓(带裸仓远端)+ 自建草稿根; lybra 与 chris 两种项目形态各走一遍; 时间只用过去的真实日期。
+靶场全部在 tmp_path: 自建治理仓(带裸仓远端)+ 自建草稿根; lybra 与 comet 两种项目形态各走一遍; 时间只用过去的真实日期。
 ① 完整一轮: 预演零写入 → 归位(内容一致、历史可追、同一提交)→ 旧路径查得到新位置(where / 历史查询 / 产品读报告)→ 不再列出 → 整批退回复原。
 ② 中断续做: 移到一半被打断, 再确认一次做完剩下的并补上落账; 移完没落账的也补得上。
 ③ 反向: 正式记录、被引用、在途卡文件与引用、归属不明、有改动、未提交、未推送、目标同名(预演前 / 预演后)、会丢历史、内容变化、摘要不符, 均不误动。
@@ -28,14 +28,14 @@ from tools.aipos_cli import file_tidy as ft  # noqa: E402
 from tools.aipos_cli import moved_files as mf  # noqa: E402
 from tools.aipos_cli import scratch_lifecycle as sl  # noqa: E402
 
-ADV_A, ADV_B = "advisor-lantu.demo.host-a", "advisor-lixiang.demo.host-a"
+ADV_A, ADV_B = "advisor-lapis.demo.host-a", "advisor-lilypad.demo.host-a"
 SHAPES = {
     "lybra": {"return_root": "task_cards", "task_cards_root": "task_cards"},
-    "chris": {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts", "task_cards_root": "5_tasks/records/returns"},
+    "comet": {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts", "task_cards_root": "5_tasks/records/returns"},
 }
-HANDOFF = "governance/lantu/2026-03-01-worker-handoff.md"
+HANDOFF = "governance/lapis/2026-03-01-worker-handoff.md"
 RESEARCH = "governance/platform-assessment-20260302.md"
-NEW_HANDOFF = "governance/handoff/lantu/2026-03-01-worker-handoff.md"
+NEW_HANDOFF = "governance/handoff/lapis/2026-03-01-worker-handoff.md"
 NEW_RESEARCH = "governance/research/platform-assessment-20260302.md"
 
 
@@ -46,9 +46,9 @@ class Site:
         self.put("project.json", json.dumps({"project": "demo", "paths": {**SHAPES[shape], "scratch_root": str(self.drafts)}}))
         self.put(".gitignore", "/task_cards/\n/5_tasks/task_cards/\n*.log\n")
         self.put("AGENTS.md", "# 契约\n")
-        self.card("LANTU-1", "completed")
-        self.card("HBLX-1", "completed", owner=ADV_B)
-        self.card("LANTU-9", "claimed")
+        self.card("LAPIS-1", "completed")
+        self.card("HCQT-1", "completed", owner=ADV_B)
+        self.card("LAPIS-9", "claimed")
         self.put(HANDOFF, "---\nstatus: done\n---\n# 交接\n")
         self.put(RESEARCH, "# 没有 frontmatter 的旧研究\n")
         self.put("governance/roadmap.md", "---\nstatus: live\n---\n# 常用文档\n")
@@ -111,15 +111,15 @@ def _runs(site: Site) -> list[str]:
 # ① 完整一轮
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("shape", ["lybra", "chris"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_full_round_moves_resolves_and_undoes(tmp_path, monkeypatch, shape):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
     for key, value in (("user.name", "t"), ("user.email", "t@t")):
         _git(tmp_path, "config", "--global", key, value)
     site = Site(tmp_path, shape)
-    if shape == "chris":  # 杂散卡目录: 不是声明的卡根, 归到标准卡目录
-        site.put("5_tasks/task_cards/HBLX-1/RETURN.md", "# 旧交回\n")
+    if shape == "comet":  # 杂散卡目录: 不是声明的卡根, 归到标准卡目录
+        site.put("5_tasks/task_cards/HCQT-1/RETURN.md", "# 旧交回\n")
     site.start()
     before, head = site.files(), _git(site.gov, "rev-parse", "HEAD")
     index = (site.gov / ".git/index").stat().st_mtime_ns
@@ -128,9 +128,9 @@ def test_full_round_moves_resolves_and_undoes(tmp_path, monkeypatch, shape):
     assert {p for p, i in items.items() if i["category"] == "move"} == {HANDOFF, RESEARCH}
     assert items[HANDOFF]["target"] == NEW_HANDOFF and items[RESEARCH]["target"] == NEW_RESEARCH
     assert items["governance/roadmap.md"]["category"] == "keep" and items["5_tasks/queue"]["category"] == "keep"
-    if shape == "chris":
-        stray = items["5_tasks/task_cards/HBLX-1"]
-        assert (stray["category"], stray["target"]) == ("ask", "task_cards/HBLX-1") and "move" in stray["can"], stray
+    if shape == "comet":
+        stray = items["5_tasks/task_cards/HCQT-1"]
+        assert (stray["category"], stray["target"]) == ("ask", "task_cards/HCQT-1") and "move" in stray["can"], stray
     text = site.run("list")
     preview = site.run("move")
     assert "归位: 2 项" in text and NEW_HANDOFF in preview and "--confirm ft1." in preview
@@ -167,18 +167,18 @@ def test_named_card_directory_move_keeps_reports_readable(site):
     from tools.aipos_cli.next_resolver import verdict_report
     from tools.aipos_cli.state_recovery import _path_status
 
-    old = "5_tasks/task_cards/HBLX-1"
-    site.put(f"{old}/RETURN.md", "---\ntask_id: HBLX-1\n---\n正文\n")
+    old = "5_tasks/task_cards/HCQT-1"
+    site.put(f"{old}/RETURN.md", "---\ntask_id: HCQT-1\n---\n正文\n")
     site.put("governance/decision_log/2026-02/2026-02-02-a.md", f"---\nstatus: decided\n---\n见 {old}/RETURN.md\n")
     site.start()
     item = site.list()[old]
     assert item["category"] == "ask" and "referenced" in item["reason_codes"] and item["cited_by"]
     site.do("move", "--path", old)
-    assert (site.gov / "task_cards/HBLX-1/RETURN.md").is_file() and not (site.gov / old).exists()
+    assert (site.gov / "task_cards/HCQT-1/RETURN.md").is_file() and not (site.gov / old).exists()
     report = verdict_report(site.gov, {"report_source_ref": f"{old}/RETURN.md"})
-    assert report["path"] == site.gov / "task_cards/HBLX-1/RETURN.md" and report["body"].strip() == "正文"
+    assert report["path"] == site.gov / "task_cards/HCQT-1/RETURN.md" and report["body"].strip() == "正文"
     assert _path_status(site.gov, f"{old}/RETURN.md")["status"] == "ok"
-    rows = [{**ft._row("task_cards/HBLX-1", "misplaced"), "kind": "report"}]
+    rows = [{**ft._row("task_cards/HCQT-1", "misplaced"), "kind": "report"}]
     ft._find_citations(site.gov, rows, ft._Git(site.gov), time.monotonic() + 60)
     assert rows[0]["citations"] == ["governance/decision_log/2026-02/2026-02-02-a.md"]
 
@@ -187,9 +187,9 @@ def test_works_the_same_after_adopting_the_standard(site):
     """采用标准后(旧卡在旧位置)归位、清理工作根、退回照常。"""
     from tools.aipos_cli import file_layout as fl
 
-    stray = "5_tasks/task_cards/HBLX-1"
+    stray = "5_tasks/task_cards/HCQT-1"
     site.put(f"{stray}/RETURN.md")
-    work = fl.work_root("demo") / "LANTU-1"
+    work = fl.work_root("demo") / "LAPIS-1"
     _cache(work / "scratch")
     site.start()
     assert "还没采用" in site.run("list") and fl.layout_upgrade_step(site.gov, dry_run=False)["written"]
@@ -199,7 +199,7 @@ def test_works_the_same_after_adopting_the_standard(site):
     site.do("move")
     site.do("move", "--path", stray)
     site.do("clean")
-    assert not work.exists() and (site.gov / "task_cards/HBLX-1/RETURN.md").is_file()
+    assert not work.exists() and (site.gov / "task_cards/HCQT-1/RETURN.md").is_file()
     for run in reversed(_runs(site)):
         site.do("undo", "--run", run)
     assert (site.gov / HANDOFF).is_file() and (site.gov / stray / "RETURN.md").is_file()
@@ -279,8 +279,8 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
     site.put("governance/2026-03-03-cited-handoff.md", dated)
     site.put("governance/roadmap.md", "---\nstatus: live\n---\n[交接](2026-03-03-cited-handoff.md)\n")
     site.put("governance/2026-03-04-open-handoff.md", dated)
-    site.card("LANTU-8", "pending", body="先读 governance/2026-03-04-open-handoff.md")
-    site.put("governance/2026-03-05-lantu-9-handoff.md", dated)
+    site.card("LAPIS-8", "pending", body="先读 governance/2026-03-04-open-handoff.md")
+    site.put("governance/2026-03-05-lapis-9-handoff.md", dated)
     site.put("governance/2026-03-06-taken-handoff.md", dated)
     site.put("governance/handoff/2026-03-06-taken-handoff.md", "---\nstatus: x\n---\n别的内容\n")
     site.put("governance/2026-03-07-mystery.md", dated)
@@ -288,36 +288,36 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
     site.put("governance/authorizations/2026-03-08-a.yml")
     site.put("governance/2026-03-09-build-progress.md", dated)
     site.put("governance/2026-03-10-research-handoff.md", dated)
-    site.put("governance/lantu/2026-03-11-lantu-1-readback.json", "{}")
+    site.put("governance/lapis/2026-03-11-lapis-1-readback.json", "{}")
     site.put("deliverables/current/manual.md")
-    site.put("governance/deliverables/LANTU-1/v1/manual.md")
+    site.put("governance/deliverables/LAPIS-1/v1/manual.md")
     site.put("odd-directory/a.txt")
     site.put("governance/enrollment_log.md", "---\nstatus: live\n---\n")
-    site.put("5_tasks/drafts/lantu-1.md", dated)
-    site.put("5_tasks/drafts/lantu-1-input.json", "{}")
+    site.put("5_tasks/drafts/lapis-1.md", dated)
+    site.put("5_tasks/drafts/lapis-1-input.json", "{}")
     site.put("5_tasks/drafts/unrelated.json", "{}")
     site.put("5_tasks/task_cards/NOBODY-7/RETURN.md")
-    site.put("5_tasks/task_cards/LANTU-1/RETURN.md")
-    site.put("task_cards/LANTU-1/RETURN.md")
+    site.put("5_tasks/task_cards/LAPIS-1/RETURN.md")
+    site.put("task_cards/LAPIS-1/RETURN.md")
     site.put("governance/2026-03-12-dirty-handoff.md", dated)
     site.put("governance/2026-03-15-linking-handoff.md", dated + "[路线](roadmap.md) [外部](https://example.com/a)\n")
     return {
         "governance/2026-03-03-cited-handoff.md": ("ask", "referenced", True),
         "governance/2026-03-04-open-handoff.md": ("keep", "cited_in_flight", False),
-        "governance/2026-03-05-lantu-9-handoff.md": ("keep", "in_flight", False),
+        "governance/2026-03-05-lapis-9-handoff.md": ("keep", "in_flight", False),
         "governance/2026-03-06-taken-handoff.md": ("ask", "target_exists", False),
         "governance/2026-03-07-mystery.md": ("ask", "dated_unknown", False),
         "governance/2026-03-08-customer-handoff.md": ("ask", "restricted", False),
         "governance/authorizations": ("ask", "restricted", False),
         "governance/2026-03-09-build-progress.md": ("ask", "stage_note", True),
         "governance/2026-03-10-research-handoff.md": ("ask", "several_kinds", False),
-        "governance/lantu/2026-03-11-lantu-1-readback.json": ("ask", "card_material", False),
+        "governance/lapis/2026-03-11-lapis-1-readback.json": ("ask", "card_material", False),
         "deliverables/current": ("ask", "deliverable", False),
-        "governance/deliverables/LANTU-1": ("keep", "standard_place", False),
+        "governance/deliverables/LAPIS-1": ("keep", "standard_place", False),
         "odd-directory": ("ask", "root_other", False),
         "5_tasks/drafts/unrelated.json": ("ask", "draft_other", False),
         "5_tasks/task_cards/NOBODY-7": ("ask", "card_unknown", False),
-        "5_tasks/task_cards/LANTU-1": ("ask", "target_exists", False),
+        "5_tasks/task_cards/LAPIS-1": ("ask", "target_exists", False),
         "governance/2026-03-12-dirty-handoff.md": ("ask", "uncommitted", False),
         "governance/2026-03-13-new-handoff.md": ("ask", "untracked", True),
         "governance/2026-03-14-local-handoff.md": ("ask", "unpushed", True),
@@ -331,7 +331,7 @@ def _reverse(site: Site) -> dict[str, tuple[str, str, bool]]:
 
 def test_reverse_cases_are_never_in_the_default_batch(site):
     want = _reverse(site)
-    site.put("5_tasks/records/returns/LANTU-1/2026-03-01-handoff.md")
+    site.put("5_tasks/records/returns/LAPIS-1/2026-03-01-handoff.md")
     site.start()
     site.put("governance/2026-03-12-dirty-handoff.md", "---\nstatus: x\n---\n改过\n")
     site.put("governance/2026-03-14-local-handoff.md", "---\nstatus: x\n---\nx\n")
@@ -343,18 +343,18 @@ def test_reverse_cases_are_never_in_the_default_batch(site):
     assert got == {p: (c, True, m) for p, (c, _code, m) in want.items()}
     assert all(i["reason"] for i in items.values())
     companions = next(i for i in json.loads(site.run("list", "--json"))["items"] if i["members"])
-    assert companions["members"] == ["lantu-1-input.json"] and not any("lantu-1-input" in p for p in items)
+    assert companions["members"] == ["lapis-1-input.json"] and not any("lapis-1-input" in p for p in items)
     assert not any("records/" in p for p in items)  # 正式记录不逐个列
     batch = {i["path"] for i in json.loads(site.run("move", "--json"))["items"]}
     assert batch == {HANDOFF, RESEARCH}
     for path, (_category, _code, movable) in want.items():
-        if not movable and path not in ("5_tasks/records", "governance/enrollment_log.md", "project.json", "AGENTS.md", "governance/deliverables/LANTU-1"):
+        if not movable and path not in ("5_tasks/records", "governance/enrollment_log.md", "project.json", "AGENTS.md", "governance/deliverables/LAPIS-1"):
             assert "不能动" in site.run("move", "--path", path, rc=1), path
     before = site.files()
     out = site.run("move", "--path", "governance/2026-03-*", "--json")  # 通配: 能动的列入, 不能动的不拦整批
     assert {i["path"] for i in json.loads(out)["items"]} == {p for p, (_c, _k, m) in want.items() if m}
-    assert "清单里没有" in site.run("move", "--path", "5_tasks/records/returns/LANTU-1", rc=1)
-    assert "清单里没有" in site.run("clean", "--path", "5_tasks/queue/completed/lantu-1.md", "--owner-ref", "o", rc=1)
+    assert "清单里没有" in site.run("move", "--path", "5_tasks/records/returns/LAPIS-1", rc=1)
+    assert "清单里没有" in site.run("clean", "--path", "5_tasks/queue/completed/lapis-1.md", "--owner-ref", "o", rc=1)
     assert site.files() == before
     _show("[③] " + site.run("list", "--full"))
 
@@ -365,7 +365,7 @@ def test_changes_after_the_preview_are_skipped(site):
     digest = site.digest("move")
     site.put(NEW_HANDOFF, "别人刚放的\n")
     site.put(RESEARCH, "改过的内容\n")
-    site.card("LANTU-7", "claimed", body="读 2026-03-03-late-handoff.md")
+    site.card("LAPIS-7", "claimed", body="读 2026-03-03-late-handoff.md")
     before = site.files()
     out = site.run("move", "--confirm", digest)
     assert "已归位 0 项; 3 项没有动" in out and site.files() == before, out
@@ -402,15 +402,15 @@ def test_symlinked_standard_directory_is_not_followed_out(site):
 
 
 def test_named_kind_uses_the_standard_place_and_refuses_losing_history(site):
-    site.put("governance/lantu/2026-03-11-lantu-1-readback.json", "{}")
-    site.put("governance/lantu/2026-03-12-script.py", "print()\n")
+    site.put("governance/lapis/2026-03-11-lapis-1-readback.json", "{}")
+    site.put("governance/lapis/2026-03-12-script.py", "print()\n")
     site.start()
-    path = "governance/lantu/2026-03-11-lantu-1-readback.json"
-    assert "不再进历史" in site.run("move", "--path", path, "--to", "evidence", "--task-id", "LANTU-1", rc=1)
-    assert "代码文件" in site.run("move", "--path", "governance/lantu/2026-03-12-script.py", "--to", "research", rc=1)
+    path = "governance/lapis/2026-03-11-lapis-1-readback.json"
+    assert "不再进历史" in site.run("move", "--path", path, "--to", "evidence", "--task-id", "LAPIS-1", rc=1)
+    assert "代码文件" in site.run("move", "--path", "governance/lapis/2026-03-12-script.py", "--to", "research", rc=1)
     assert "不能用" in site.run("move", "--path", path, "--to", "scratch", rc=1) and "--path" in site.run("move", "--to", "research", rc=1)
-    site.do("move", "--path", path, "--to", "deliverable", "--task-id", "LANTU-1")
-    assert (site.gov / "governance/deliverables/LANTU-1/2026-03-11-lantu-1-readback.json").is_file()
+    site.do("move", "--path", path, "--to", "deliverable", "--task-id", "LAPIS-1")
+    assert (site.gov / "governance/deliverables/LAPIS-1/2026-03-11-lapis-1-readback.json").is_file()
 
 
 def test_undo_skips_what_changed_or_is_occupied(site):
@@ -438,7 +438,7 @@ def test_clean_takes_only_what_is_safe(site):
     site.put("governance/authorizations/a.yml")
     site.put("deliverables/current/a.md")
     site.put("governance/2026-03-07-mystery.md", "---\nstatus: x\n---\nx\n")
-    for name in ("lantu-1", "lantu-9", "somebody"):
+    for name in ("lapis-1", "lapis-9", "somebody"):
         _cache(site.drafts / name)
     site.start()
     cache = site.put(".pytest_cache/v/x")
@@ -447,15 +447,15 @@ def test_clean_takes_only_what_is_safe(site):
         os.utime(p, (1_770_000_000, 1_770_000_000))
     items = site.list()
     work = {Path(p).name: i["category"] for p, i in items.items() if i["area"] == "work"}
-    assert work == {"lantu-1": "clean", "lantu-9": "keep", "somebody": "ask"}
+    assert work == {"lapis-1": "clean", "lapis-9": "keep", "somebody": "ask"}
     assert work == {r["rel"]: {"clearable": "clean", "keep": "keep"}.get(r["verdict"], "ask") for r in sl.assess(site.gov)["items"]}
     assert items[".pytest_cache"]["category"] == "clean" and (items["serve.log"]["category"], items["serve.log"]["reason_codes"][0]) == ("keep", "recent")
     before = site.files()
     preview = site.run("clean")
-    assert site.files() == before and (site.drafts / "lantu-1").exists()
+    assert site.files() == before and (site.drafts / "lapis-1").exists()
     out = site.do("clean")
-    assert "已清理 2 项" in out and not (site.gov / ".pytest_cache").exists() and not (site.drafts / "lantu-1").exists()
-    assert fresh.exists() and (site.drafts / "lantu-9").exists() and (site.drafts / "somebody").exists()
+    assert "已清理 2 项" in out and not (site.gov / ".pytest_cache").exists() and not (site.drafts / "lapis-1").exists()
+    assert fresh.exists() and (site.drafts / "lapis-9").exists() and (site.drafts / "somebody").exists()
     assert (site.gov / RESEARCH).exists() and _git(site.gov, "status", "--porcelain") == ""
     for path in ("governance/authorizations", "deliverables/current"):
         assert "不建议删" in site.run("clean", "--path", path, "--owner-ref", "Owner 口头", rc=1)
@@ -469,20 +469,20 @@ def test_clean_takes_only_what_is_safe(site):
 def test_directory_with_a_cited_file_is_clearable_except_that_file(site):
     """目录里只有个别文件被引用: 与 scratch 清单同判可清, 清理时那个文件原地留下; 只剩被引用的文件才保持原样。"""
     cited, rest = ".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids"
-    _cache(site.drafts / "lantu-1")
-    _write(site.drafts / "lantu-1r" / cited, "x")
-    site.put("governance/roadmap.md", f"---\nstatus: live\n---\n见 {site.drafts}/lantu-1/{cited} 与 {site.drafts}/lantu-1r/{cited}\n")
+    _cache(site.drafts / "lapis-1")
+    _write(site.drafts / "lapis-1r" / cited, "x")
+    site.put("governance/roadmap.md", f"---\nstatus: live\n---\n见 {site.drafts}/lapis-1/{cited} 与 {site.drafts}/lapis-1r/{cited}\n")
     site.start()
     work = {Path(p).name: i for p, i in site.list().items() if i["area"] == "work"}
     judged = {r["rel"]: r for r in sl.assess(site.gov)["items"]}
-    assert (work["lantu-1"]["category"], judged["lantu-1"]["verdict"]) == ("clean", "clearable")
-    assert (work["lantu-1r"]["category"], judged["lantu-1r"]["verdict"]) == ("keep", "keep") and "1 个" in work["lantu-1r"]["reason"]
+    assert (work["lapis-1"]["category"], judged["lapis-1"]["verdict"]) == ("clean", "clearable")
+    assert (work["lapis-1r"]["category"], judged["lapis-1r"]["verdict"]) == ("keep", "keep") and "1 个" in work["lapis-1r"]["reason"]
     site.do("clean")
-    assert (site.drafts / "lantu-1" / cited).is_file() and not (site.drafts / "lantu-1" / rest).exists() and (site.drafts / "lantu-1r" / cited).is_file()
+    assert (site.drafts / "lapis-1" / cited).is_file() and not (site.drafts / "lapis-1" / rest).exists() and (site.drafts / "lapis-1r" / cited).is_file()
 
 
 def test_time_limit_leaves_items_undecided_not_clearable(site, monkeypatch):
-    _write(site.drafts / "lantu-1" / "out.txt", "x")
+    _write(site.drafts / "lapis-1" / "out.txt", "x")
     site.start()
     monkeypatch.setattr(sl, "assess", lambda *_a, **_k: {"items": [], "problems": ["到时限仍没查完"]})
     rc, out, _err = _cli("project", "tidy", "list", "--json", "--workspace-root", str(site.gov))
@@ -496,14 +496,14 @@ def test_time_limit_leaves_items_undecided_not_clearable(site, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_subproject_filter(site):
-    site.put("governance/2026-03-20-lixiang-handoff.md", "---\nstatus: x\n---\nx\n")
+    site.put("governance/2026-03-20-lilypad-handoff.md", "---\nstatus: x\n---\nx\n")
     site.start()
-    assert HANDOFF in site.list("--subproject", "lantu") and "governance/2026-03-20-lixiang-handoff.md" not in site.list("--subproject", "lantu")
-    assert set(site.list("--subproject", ADV_B)) == {"governance/2026-03-20-lixiang-handoff.md"}
-    view = json.loads(site.run("list", "--json", "--subproject", "lixiang"))
+    assert HANDOFF in site.list("--subproject", "lapis") and "governance/2026-03-20-lilypad-handoff.md" not in site.list("--subproject", "lapis")
+    assert set(site.list("--subproject", ADV_B)) == {"governance/2026-03-20-lilypad-handoff.md"}
+    view = json.loads(site.run("list", "--json", "--subproject", "lilypad"))
     assert view["unattributed"] >= 1
-    assert "lantu, lixiang" in site.run("list", "--subproject", "nobody", rc=1)
-    assert {i["path"] for i in json.loads(site.run("move", "--subproject", "lixiang", "--json"))["items"]} == {"governance/2026-03-20-lixiang-handoff.md"}
+    assert "lapis, lilypad" in site.run("list", "--subproject", "nobody", rc=1)
+    assert {i["path"] for i in json.loads(site.run("move", "--subproject", "lilypad", "--json"))["items"]} == {"governance/2026-03-20-lilypad-handoff.md"}
 
 
 def test_every_reason_has_both_languages():

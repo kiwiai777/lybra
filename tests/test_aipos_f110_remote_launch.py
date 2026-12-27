@@ -1,4 +1,4 @@
-"""AIPOS-F110 — 跨机拉起(chris 拓扑: 执行 pi 在 Mac, 门与治理根在 dev): remote transport 经 ssh 拉起并清理, 远端工位身份与开工材料。
+"""AIPOS-F110 — 跨机拉起(comet 拓扑: 执行 pi 在 Mac, 门与治理根在 dev): remote transport 经 ssh 拉起并清理, 远端工位身份与开工材料。
 
 靶场 = AIPOS-F95 同一靶场(F90 进程内门 + tmp 治理根/产品仓/HOME + 假 harness tests/fake_harness.py; 禁真门/真治理根/真工位/真 pi)
 + ssh 执行器替身 tests/fake_ssh.py(声明式: 以 `ssh` 之名放 PATH 首位, 产品按 verbs.schema lybra_loop.launch.remote.ssh_argv[0]

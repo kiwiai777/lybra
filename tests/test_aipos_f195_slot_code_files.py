@@ -1,4 +1,4 @@
-"""AIPOS-F195 — 报告落点里的代码文件(10-20 chris 岚图 LANTU-SW13F1 landing_rejected 实撞)。
+"""AIPOS-F195 — 报告落点里的代码文件(10-20 landing_rejected 实撞)。
 
 病根: 执行体为跑 main 侧基线临时写的驱动脚本 run.py 原样留在报告落点 artifacts/ 下; 交回入门与派审都不查, 卡审计 PASS、合入、
 结案后, loop 第 10 步 N6 落账被提交门护栏 B① 拒(config.schema code_files_blacklist), 以 owner_needed(landing_rejected) 结束且无正式出口。
@@ -59,15 +59,15 @@ def _head_files(repo: Path, rev: str = "HEAD") -> set[str]:
     return set(_git(repo, "show", "--name-only", "--no-renames", "--format=", rev).splitlines())
 
 
-def _chris_shape(rig: dict, *, hook: bool = True) -> Path:
-    """把靶场治理根改为人肉期接入项目形(chris 现行: 交回 / 裁决落点在 5_tasks/records 下), 装母本 pre-commit 钩子(真提交门)。"""
+def _comet_shape(rig: dict, *, hook: bool = True) -> Path:
+    """把靶场治理根改为人肉期接入项目形(comet 现行: 交回 / 裁决落点在 5_tasks/records 下), 装母本 pre-commit 钩子(真提交门)。"""
     gov, repo = rig["gov"], rig["repo"]
     decl = json.loads((gov / "project.json").read_text(encoding="utf-8"))
     decl["paths"] = {"return_root": "5_tasks/records/returns", "verdict_root": "5_tasks/records/audit_verdicts",
                      "task_cards_root": "5_tasks/records/returns"}
     _write(gov / "project.json", json.dumps(decl))
     _git(repo, "add", "--", f"{GOV_REL}/project.json")
-    _git(repo, "-c", "user.name=f", "-c", "user.email=f@x", "commit", "-q", "-m", "chris-shape paths")
+    _git(repo, "-c", "user.name=f", "-c", "user.email=f@x", "commit", "-q", "-m", "comet-shape paths")
     _git(repo, "push", "-q")
     if hook:
         hooks = repo / ".git" / "hooks"
@@ -88,7 +88,7 @@ def _slot_run_py(gov: Path, task_id: str = TASK) -> Path:
 # 件① 入门即拦(交回 / 审计报告 ingest 同一校验链)
 # ===========================================================================
 
-@pytest.mark.parametrize("shape", ["lybra", "chris"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_item1_return_ingest_rejects_code_file_then_txt_passes(tmp_path, monkeypatch, shape):
     from tools.aipos_cli.aipos_cli import main
     from tools.aipos_cli.artifact_ingest import INGEST_EXIT_REJECTED, validate_task_artifact
@@ -130,7 +130,7 @@ def test_item1_verdict_ingest_rejects_code_file_in_audit_slot(tmp_path, monkeypa
 
     task_id = "F195-ING-V"
     audit = f"{task_id}R"
-    gov, _code_repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, _code_repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     _f78_card(gov, audit, "claimed", assigned=F78_AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
     report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "RETURN.md"
@@ -175,7 +175,7 @@ def test_item1_ingest_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
     from tools.aipos_cli.loop_driver import load_loop_contract
 
     task_id = "F195-ING-LOOP"
-    gov, _code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, _code_repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     _write(ret, _return_text(task_id, sha, tree))
     _write(ret.parent / "artifacts" / "run.py", RUN_PY)
@@ -198,7 +198,7 @@ def test_item1_ingest_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
 # ===========================================================================
 
 def test_item2_n6_excludes_slot_code_file_records_manifest_keeps_file_and_pushes(rig: dict):
-    gov, repo = _chris_shape(rig), rig["repo"]
+    gov, repo = _comet_shape(rig), rig["repo"]
     _closed_card(gov)
     script = _slot_run_py(gov)
     sha = _sha(script)
@@ -245,7 +245,7 @@ def test_item2_n6_excludes_slot_code_file_records_manifest_keeps_file_and_pushes
 
 
 def test_item2_code_file_outside_slot_still_rejected_by_b1(rig: dict):
-    gov, repo = _chris_shape(rig), rig["repo"]
+    gov, repo = _comet_shape(rig), rig["repo"]
     _closed_card(gov)
     _slot_run_py(gov)
     outside = gov / "5_tasks" / "records" / "events" / TASK / "helper.py"  # 卡范围内但不在产物槽
@@ -262,7 +262,7 @@ def test_item2_code_file_outside_slot_still_rejected_by_b1(rig: dict):
 
 def test_item2_commit_gate_b1_not_relaxed(rig: dict):
     """提交门护栏 B① 不放宽: 绕过 N6 处置直接 git commit 槽内 .py, 真 pre-commit 钩子照拒。"""
-    gov, repo = _chris_shape(rig), rig["repo"]
+    gov, repo = _comet_shape(rig), rig["repo"]
     script = _slot_run_py(gov, "AIPOS-F195X")
     _git(repo, "add", "--", str(script.relative_to(repo)))
     env = {**os.environ, "LYBRA_SCHEMA_DIR": str(REPO_ROOT / "schema")}
@@ -291,7 +291,7 @@ def _pre_f195_n6(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_item3_loop_status_advisor_fix_then_rerun_only_n6(rig: dict, monkeypatch: pytest.MonkeyPatch):
     from tools.aipos_cli.loop_run_record import loop_status
 
-    gov, repo = _chris_shape(rig), rig["repo"]
+    gov, repo = _comet_shape(rig), rig["repo"]
     _closed_card(gov)
     _policy(gov)
     script = _slot_run_py(gov)
@@ -328,7 +328,7 @@ def test_item3_loop_status_advisor_fix_then_rerun_only_n6(rig: dict, monkeypatch
 def test_item3_outside_slot_code_file_stays_owner_needed(rig: dict, monkeypatch: pytest.MonkeyPatch):
     from tools.aipos_cli.loop_run_record import loop_status
 
-    gov = _chris_shape(rig)
+    gov = _comet_shape(rig)
     _closed_card(gov)
     _policy(gov)
     _slot_run_py(gov)

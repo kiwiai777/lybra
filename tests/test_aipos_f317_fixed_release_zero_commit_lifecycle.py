@@ -607,7 +607,7 @@ def _loop_policy(gov: Path) -> None:
 
 
 def _pending_fixed_release_card(gov: Path, code_repo: Path, task_id: str) -> Path:
-    """SKI-017 shape: task_mode=config, lane.repo = product repo (=> card branch + worktree), audited, pi harness."""
+    """task_mode=config, lane.repo = product repo (=> card branch + worktree), audited, pi harness."""
     return f78._card(gov, task_id, "pending", assigned=EXEC, task_mode="config",
                      extra={"harness": "pi", "audit": "required", "audit_by": AUDITOR,
                             "output_target": f"task_cards/{task_id}/artifacts/release-evidence.txt",
@@ -792,7 +792,7 @@ class TestReverseCasesThroughLoop:
 
 
 class TestActualEntryExecuteDerivedAction:
-    """SKI-017 impact point: the thin-shell `lybra queue return` command (no 'artifact ingest' in it) executed by
+    """Impact point: the thin-shell `lybra queue return` command (no 'artifact ingest' in it) executed by
     execute_derived_action -- the branch-commits guard that rejected the real card -- on a card claimed through the
     real gate path (branch + worktree created by the claim, gate-written claim record)."""
 

@@ -335,7 +335,7 @@ def test_acceptance_5_dry_run_without_paths_lists_whole_root_and_warns_untracked
 
     assert scene_snapshot(repo) == before
     # AIPOS-F79D 件①: 整根范围含缺 frontmatter 的 governance/no-frontmatter.md → dry-run 与正式提交同判据 = BLOCK
-    # (旧: dry-run PASS 而正式提交被 hook 拒, 即 chris 实撞的判据不对称); 清单与 warning 仍随结果给出, 现场不动
+    # (旧: dry-run PASS 而正式提交被 hook 拒, 即 实撞的判据不对称); 清单与 warning 仍随结果给出, 现场不动
     assert result["verdict"] == Verdict.BLOCK and result["committed"] is False
     assert result["rejected_files"] == [f"{GOV_REL}/governance/no-frontmatter.md"]
     assert "Missing frontmatter (B②" in result["message"]

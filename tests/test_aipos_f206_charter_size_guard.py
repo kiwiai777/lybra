@@ -1,9 +1,9 @@
 """AIPOS-F206 — 工位章程不再渲染全项目验证根明细 + 章程体积上限守卫。
 
-实撞(chris 岚图 LANTU-VALID1R, 10-21): 审计 pi 工位章程 hbj-auditor/AGENTS.md 234180 字节, 其中「跨机临时验证根」节 169394 字节
+实撞(10-21): 审计 pi 工位章程 AGENTS.md 234180 字节, 其中「跨机临时验证根」节 169394 字节
 (逐声明 / 逐 run 列全项目命令), 开工首轮 input 84221 tokens 后 stopReason=length 连败。
 
-靶场(禁真门 / 真治理根 / 真工位 / 真 pi): AIPOS-F190 chris 形临时治理根 rig(执行者 = Codex 子 agent 在他机, 审计者 = 本机 pi 工位)
+靶场(禁真门 / 真治理根 / 真工位 / 真 pi): AIPOS-F190 comet 形临时治理根 rig(执行者 = Codex 子 agent 在他机, 审计者 = 本机 pi 工位)
 + 直接造 50 条验证根声明(project.json validation_roots, 形同 declare 写入)。
 
 验收原文经 _show 打到 stdout(RETURN 证据):
@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-import test_aipos_f190_validation_root as f190  # noqa: E402  — chris 形验证根靶场唯一来源
+import test_aipos_f190_validation_root as f190  # noqa: E402  — comet 形验证根靶场唯一来源
 from test_aipos_f190_validation_root import AUD, CARD, EXEC, HOST, _cli, _declare_both, _fp, _run_start, _show, rig  # noqa: E402,F401
 
 N_DECLARATIONS = 50

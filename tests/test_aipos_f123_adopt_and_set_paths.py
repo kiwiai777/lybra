@@ -1,6 +1,6 @@
 """AIPOS-F123 — 接入既有项目②: 在途卡收编(queue adopt 经门补铸 claim、绑定既有分支) + project set-paths 写入口。
 
-靶场(禁真门/真治理根/pi/chris 治理根): tmp 治理根 + tmp 产品仓 + tmp HOME, 人肉期样本全部临时自造。门 = 真门动词处理器
+靶场(禁真门/真治理根/pi): tmp 治理根 + tmp 产品仓 + tmp HOME, 人肉期样本全部临时自造。门 = 真门动词处理器
 (tools.mcp_server.tools, 进程内, 驱动方 token 能力)经真产品 CLI 薄壳(aipos_cli.main → two_phase_shell_factory)调用;
 夹具只替换 HTTP 传输(InProcessGate, 骨架唯一来源 test_aipos_f90_loop_one_stage, 禁第二份)。
 

@@ -6,7 +6,7 @@
 件② `lybra migrate record-type`: 缺省预演列出缺 record_type 而被 B④ 拒入的记录与推导出的类型, --confirm 改写并经同一提交口落账;
     推导不出的列出不改。
 
-靶场 = 临时 home 根(git 仓 + 临时远端裸仓, 治理根嵌在仓内子目录 = chris 形前缀)+ 进程内门替身(门侧真实写入实现
+靶场 = 临时 home 根(git 仓 + 临时远端裸仓, 治理根嵌在仓内子目录 = comet 形前缀)+ 进程内门替身(门侧真实写入实现
 board_adapter.record_owner_decision / execute_dry_run, 只替换 HTTP 传输)。全程不读真实凭据、不碰真实治理根。
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _tree_digest(root: Path) -> dict[str, str]:
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """home 根 = 治理仓(带 origin 裸仓); 治理根 = <home>/<PROJECT>(仓内子目录, 提交前缀 = chris 形)。"""
+    """home 根 = 治理仓(带 origin 裸仓); 治理根 = <home>/<PROJECT>(仓内子目录, 提交前缀 = comet 形)。"""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

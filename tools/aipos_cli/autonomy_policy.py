@@ -701,7 +701,7 @@ def driver_envelope_identities(instance: str | None, role_name: str | None, role
                                ) -> list[tuple[str, str, str | None]]:
     """AIPOS-F134 件①: 驱动方信封身份集合的唯一构造(loop_driver.find_envelope 与门 _match_driver_envelope / _match_claim_envelope 同用)。
 
-    身份 = {驱动方实例(缺则角色类), 角色名(凭据条目 role, 如 hbj-advisor), 角色类(roles.schema driver.role_class)}——信封 agent_or_role
+    身份 = {驱动方实例(缺则角色类), 角色名(凭据条目 role, 如 hcd-advisor), 角色类(roles.schema driver.role_class)}——信封 agent_or_role
     写其一即覆盖。返回 match_claim_envelope 三元组列表, 按具体程度降序(角色名 → 角色类; select_envelope 据此优先更具体的信封)。"""
     klass = str(role_class or "").strip()
     inst = str(instance or "").strip() or klass

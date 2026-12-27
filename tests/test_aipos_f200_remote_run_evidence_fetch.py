@@ -1,5 +1,5 @@
 """AIPOS-F200 — 远端验证 run 的审计证据: 审计 run 在目标主机(Mac)时, 产品命令把 run 证据按清单与指纹取回审计报告落点副本,
-门对副本做与本机 run 同一核对(gap #205, chris 理想 iOS UI 将撞)。
+门对副本做与本机 run 同一核对(gap #205)。
 
 件① 主机侧清单: helper evidence-manifest(封签防改参)列本 run 证据目录(roles.schema validation_root.run_evidence.include_dirs)下文件
     (相对路径 / 大小 / sha256)+ 主机指纹, 写 <run>/.lybra-vr/evidence-manifest.json; 软链 / 非普通文件 / 超限 = 拒; 代码文件不取回(skipped)。
@@ -9,7 +9,7 @@
 件④ 渲染: 审计开工稿 / 派审注入「验证卡运行证据步骤」与章程验证根节在 run 位于远端时追加清单 + 取回两步(同源)。
 
 靶场 = AIPOS-F196/F199 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 「目标主机」sim-mac / kiwiai-mac = 本机模拟, 假 ssh 把远端命令
-就地交 sh 执行并记录别名, base 在 tmp)。禁真门 / 真治理根 / 真工位 / 真 chris / 真 Mac / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
+就地交 sh 执行并记录别名, base 在 tmp)。禁真门 / 真治理根 / 真工位 / 真项目 / 真 Mac / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -361,7 +361,7 @@ def test_acceptance2_executor_run_cannot_pose_as_audit_run(remote):
 
 
 # ===========================================================================
-# 验收③④: 渲染(审计开工稿 / 派审注入 / 章程验证根节同源)+ chris 形态只读预览
+# 验收③④: 渲染(审计开工稿 / 派审注入 / 章程验证根节同源)+ comet 形态只读预览
 # ===========================================================================
 
 def test_item4_remote_steps_rendered_same_source(remote):
@@ -408,9 +408,9 @@ def test_item4_remote_steps_rendered_same_source(remote):
     assert "③ 远端 run 证据取回" not in "\n".join(vr.render_section_lines(gov, instance=AUDITOR, task_id=VAL2R))
 
 
-def test_acceptance4_chris_shape_preview(vrig):  # noqa: F811
-    """chris 形态(审计 pi 在治理根所在机 dev, 经 ssh 别名 kiwiai-mac 操作目标主机 kiwiai-mac 上的审计 run): 只读预览审计步骤渲染原文。
-    靶场自造人肉期样本(tmp 治理根; 禁写 chris, 禁对 kiwiai-mac 操作——假 ssh 不出本机)。"""
+def test_acceptance4_comet_shape_preview(vrig):  # noqa: F811
+    """comet 形态(审计 pi 在治理根所在机 dev, 经 ssh 别名 kiwiai-mac 操作目标主机 kiwiai-mac 上的审计 run): 只读预览审计步骤渲染原文。
+    靶场自造人肉期样本(tmp 治理根; 禁写真实项目, 禁对 kiwiai-mac 操作——假 ssh 不出本机)。"""
     gov, base = vrig.gov, vrig.base
     candidate, _tree = _setup_cards(vrig)
     _set_host(gov, host="kiwiai-mac", alias="kiwiai-mac")
@@ -421,7 +421,7 @@ def test_acceptance4_chris_shape_preview(vrig):  # noqa: F811
     src_fm = nr._read_frontmatter(nr._find_task_in_queue(gov, VAL)[0])
     lines = render_candidate_evidence_steps(gov, audit_task_id=VALR, audit_instance=AUDITOR, reviewed_task_id=VAL, reviewed_fm=src_fm,
                                             requirement={"required": True, "commands": list(CMDS)})
-    _show("---- 验收④ chris 形态只读预览: 理想 Mac UI 验证卡审计步骤(审计 pi 在 dev, 经 ssh kiwiai-mac)----\n" + "\n".join(lines))
+    _show("---- 验收④ comet 形态只读预览: 睡莲 Mac UI 验证卡审计步骤(审计 pi 在 dev, 经 ssh kiwiai-mac)----\n" + "\n".join(lines))
     text = "\n".join(lines)
     assert "| ssh kiwiai-mac 'python3 - evidence-manifest " in text and f"evidence-fetch --id {decl} --run-id run-1" in text
     assert "| ssh kiwiai-mac 'python3 - init-run " in text and "| ssh kiwiai-mac 'tar -x -C " in text

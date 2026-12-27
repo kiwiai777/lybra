@@ -2,7 +2,7 @@
 run 内用只读命令(validation-root list --json / helper --sha256)生成, 不由顾问代生成; 改动走既有声明出口(verbs.schema
 lybra_kickoff.validation_root_texts 的 helper_pin / charter_rules), 章程体积守卫(roles.schema charter_size_guard)内。
 
-靶场 = AIPOS-F190 chris 形验证根靶场(临时治理根 / 临时 HOME / 本机模拟目标主机; 禁真门 / 真治理根 / 真工位)。原文经 _show 打到 stdout。
+靶场 = AIPOS-F190 comet 形验证根靶场(临时治理根 / 临时 HOME / 本机模拟目标主机; 禁真门 / 真治理根 / 真工位)。原文经 _show 打到 stdout。
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-import test_aipos_f190_validation_root as f190  # noqa: E402  — chris 形验证根靶场唯一来源
+import test_aipos_f190_validation_root as f190  # noqa: E402  — comet 形验证根靶场唯一来源
 from test_aipos_f190_validation_root import AUD, CARD, EXEC, _cli, _declare_both, _run_start, _show, rig  # noqa: E402,F401
 
 VR_TITLE = "## 跨机临时验证根"

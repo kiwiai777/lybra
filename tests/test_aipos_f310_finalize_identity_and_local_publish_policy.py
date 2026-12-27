@@ -1,6 +1,6 @@
 """AIPOS-F310 — finalize 身份校验接入有效认领身份(F308 补齐) + next/loop 与 finalize 共用单源发布授权(仅本地仓禁推禁部署)。
 
-背景(SKI-001 真实独审 PASS 后 finalize 实撞; 通用产品缺陷, 零项目名特判):
+背景(真实独审 PASS 后 finalize 实撞; 通用产品缺陷, 零项目名特判):
   ① finalize._actor_is_claimer 只读卡面 claimed_by, 漏接 F308 claim_identity.effective_claim_identity → 已正式补正认领身份的卡在 finalize 报 ACTOR_MISMATCH;
   ② next_resolver._build_finalize_command 无条件拼 --push(目标为基线分支时无条件拼 --deploy), 且 finalize 有不依赖 --deploy 的隐式自动部署分支 →
      无 remote / repos.no_push / no_deploy / 无部署机制的仓被越权推送 / 部署。

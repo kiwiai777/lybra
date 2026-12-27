@@ -1,6 +1,6 @@
 """AIPOS-F125 — 写 project.json 的 CLI 命令统一两阶段: set-repo / set-repos / set-workstation 与 set-paths 同一语义。
 
-依据: chris 总顾问按接入提示词「每步先 --dry-run 给 Owner 看」核验时指出 set-repos 等三命令无预演, 一跑就写。
+依据: 顾问按接入提示词「每步先 --dry-run 给 Owner 看」核验时指出 set-repos 等三命令无预演, 一跑就写。
 件① 缺省 = 预演(打印将写的 project.json diff 与校验结果, 零写入), --confirm 才写; 两阶段语义声明在
      verbs.schema two_phase_protocol.project_json_writers 一处; 预演/diff 本体 = workspace_config.update_project_json(dry_run,
      写前以读取口预检将写入的内容), CLI 旗标注册与输出渲染 = aipos_cli._project_json_two_phase_* 唯一包装。

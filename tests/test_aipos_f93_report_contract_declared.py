@@ -9,7 +9,7 @@
 ③ 交回检查 TEST_NOT_IN_RUNALL / NO_TESTS 读项目声明 project.json test_contract(workspace_config.project_test_contract): lybra 形
    (声明 runall_path/require_tests)行为不变; probe 形(未声明)加测试的卡不被拒, 判据跳过并 warning; 拒因只引用声明值。
 ④ governance-commit 正式提交子进程带 LYBRA_SCHEMA_DIR(governance_guardrails.default_schema_dir, 调用方已设则尊重):
-   PATH 无 lybra 的最小环境(非登录 shell / ssh)经母本钩子通过(chris 顾问实撞)。
+   PATH 无 lybra 的最小环境(非登录 shell / ssh)经母本钩子通过(实撞)。
 """
 from __future__ import annotations
 

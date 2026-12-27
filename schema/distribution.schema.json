@@ -293,7 +293,7 @@
       "operation": "render_charter",
       "version_strategy": "git_commit_hash",
       "gitignore": true,
-      "notes": "AIPOS-F146 件①: 同 executor-charter-claude-code, 给 codex 会话里的执行者(chris 岚图子 agent 执行者 harness=codex 实撞)。母本同一份 agents/roles/executor/AGENTS.md; 无落点(子 agent / 他机会话)= 经 `lybra charter` 拉取(harness_semantics.remote_session_delivery 同一出口), 产品不推送、不猜落点。"
+      "notes": "AIPOS-F146 件①: 同 executor-charter-claude-code, 给 codex 会话里的执行者(子 agent 执行者 harness=codex 实撞)。母本同一份 agents/roles/executor/AGENTS.md; 无落点(子 agent / 他机会话)= 经 `lybra charter` 拉取(harness_semantics.remote_session_delivery 同一出口), 产品不推送、不猜落点。"
     },
     {
       "distribution_id": "transitions-schema",
@@ -476,7 +476,7 @@
     "single_implementation": "tools/aipos_cli/charter_render.py (render_charter / charter_render_context / workstation_identity); 消费方 tools/aipos_cli/distribution_sync.py (apply_charter_render) 与 tools/distribute_tools.py (_primitive_render_charter)",
     "master_edit_note": "母本 agents/roles/<class>/AGENTS.md 中的项目专有字面(~/projects/lybra 等)改为占位属母本车道(agents/roles/), 本卡车道外, 登记待办; 渲染尾节已提供全部项目专有值, 母本无占位时渲染物 = 母本原文 + 尾节。",
     "hand_maintained_guard": {
-      "description": "AIPOS-F196 件②(Owner 10-20 定: 复用 kiwiai-dev 既有 hbj-coder 工位作 chris 非代码执行 pi; 该工位 AGENTS.md 为 08-30 人工编排期手写章程, 含「禁止 Lybra 分发器覆盖」注释): 工位章程落点上的手写章程带手工维护标记且不是产品渲染物(本地清单无渲染指纹, 或副本 ≠ 记录的渲染物)= sync 拒覆盖(含 --dry-run、loop 拉起前自动 sync、project upgrade 同走 sync, 一处判定), 拒因 refusal_code 并给正式解除出口; 解除 = 单工位 `lybra sync --harness-root <工位> --workspace-root <治理根> --adopt-hand-charter --owner-ref <Owner 裁决引用>`: 原章程按 backup_template 备份保留(不删、不覆盖已有备份), 采纳记录追加到工位 adoption_log(owner_ref / 原件 sha256 / 备份路径 / 时刻), 之后按产品渲染覆盖(F66B 声明缺口 diff 照常出声)。--dry-run 加同旗标 = 预演将备份的路径, 零写入。禁手删标记绕过: 标记只经本出口解除。",
+      "description": "AIPOS-F196 件②(Owner 10-20 定: 复用某接入项目既有自定义角色工位作非代码执行 pi; 该工位 AGENTS.md 为 08-30 人工编排期手写章程, 含「禁止 Lybra 分发器覆盖」注释): 工位章程落点上的手写章程带手工维护标记且不是产品渲染物(本地清单无渲染指纹, 或副本 ≠ 记录的渲染物)= sync 拒覆盖(含 --dry-run、loop 拉起前自动 sync、project upgrade 同走 sync, 一处判定), 拒因 refusal_code 并给正式解除出口; 解除 = 单工位 `lybra sync --harness-root <工位> --workspace-root <治理根> --adopt-hand-charter --owner-ref <Owner 裁决引用>`: 原章程按 backup_template 备份保留(不删、不覆盖已有备份), 采纳记录追加到工位 adoption_log(owner_ref / 原件 sha256 / 备份路径 / 时刻), 之后按产品渲染覆盖(F66B 声明缺口 diff 照常出声)。--dry-run 加同旗标 = 预演将备份的路径, 零写入。禁手删标记绕过: 标记只经本出口解除。",
       "markers": ["禁止 Lybra 分发器", "禁止分发器覆盖", "lybra:hand-maintained"],
       "refusal_code": "CHARTER_HAND_MAINTAINED",
       "adopt_flag": "--adopt-hand-charter",
@@ -488,7 +488,7 @@
     }
   },
   "workstation_ownership_semantics": {
-    "description": "AIPOS-F66B 件① 硬前置: 任何分发条目的目标工位按其 .lybra/role 实例的项目段过滤(2026-09-05 chris hbj-coder 工位被写入 lybra 执行体章程的根治)",
+    "description": "AIPOS-F66B 件① 硬前置: 任何分发条目的目标工位按其 .lybra/role 实例的项目段过滤(2026-09-05 他项目自定义角色工位被写入 lybra 执行体章程的根治)",
     "rule": "工位项目 = .lybra/role.instance 按 roles.schema naming.template 解析的 project 段(naming_profile.parse_instance_name 唯一解析)。sync 项目范围 = --project 显式 > --workspace-root 的 project.json project > 单工位缺省=工位自身项目; 多工位(--harness-root 给工位父根)必须显式范围, 禁猜。工位项目 ≠ 范围 → 跳过(零写入, 不连门)并在运行清单(<父根>/_distributed/.version-sync)与结果记 skipped; 推送侧 distribute_tools 同规则(另: .lybra/role.role ≠ 请求角色 = 拒)。",
     "single_implementation": "tools/aipos_cli/charter_render.workstation_identity + distribution_sync.sync/sync_many + distribute_tools.distribute_to_harness"
   },
@@ -500,7 +500,7 @@
     "single_implementation": "tools/aipos_cli/distribution_sync.shared_landing_declaration + _find_files_to_prune"
   },
   "pi_mount_prune_semantics": {
-    "description": "AIPOS-F83 件③: 工位私有挂载(.pi/skills/<名>、.pi/extensions/<名>)悬空回收语义(F82 G3: lybra-executor / hbj-coder 的 .pi/skills/finalize-slice 悬空软链, 旧 prune 不覆盖 .pi/)",
+    "description": "AIPOS-F83 件③: 工位私有挂载(.pi/skills/<名>、.pi/extensions/<名>)悬空回收语义(F82 G3: 两个 pi 工位的 .pi/skills/finalize-slice 悬空软链, 旧 prune 不覆盖 .pi/)",
     "rule": "sync 对本项目工位的 .pi/skills、.pi/extensions 下挂载(符号链接, 或带分发标记「AIPOS-R3: 挂载包装」的转发包装)判目标: 目标不存在, 或目标文件全在本次 prune 集内(prune 后即悬空)= 悬空。悬空且不在当前声明内且原始目标为产品接线形态(相对工位父根 ../../../)→ 回收(并入 would_prune / pruned, 本地 manifest 记 pruned); 声明内 → 不删, 列 pi_mount_warnings(待 sync 落地); 非产品接线形态 → 不碰, 列 pi_mount_warnings(工位自有挂载须人工核)。AIPOS-F91 G3: 不在当前声明内且原始目标指向产品分发区(工位父根下分发物落点顶层目录 = 本 schema target_base=harness_parent 条目 target.relative_path 首段 ∪ _distributed, 由 distribution_sync.distribution_area_dirs 唯一推导)的挂载, 目标仍在也回收(退役挂载, 如最小集退役的 .pi/extensions/claim.ts); 不指向分发区且目标仍在的挂载(用户自建)不碰。",
     "declared_mounts": "声明内挂载名 = 本角色 kind=skills 分发物的技能名 + kind=extension 分发物的挂载名 + minimum_bootable_set 的 .pi/extensions/<名> 文件项; 推导与 enroll 接线同一实现(workstation_wiring.declared_role_skills / declared_role_extensions)。",
     "scope": "只作用于 sync 范围内的本项目工位; 非本项目工位照 workstation_ownership_semantics 跳过(零写入, 其悬空链由该项目自己 sync 时回收)。",
@@ -509,14 +509,14 @@
   },
   "applies_to_roles_semantics": {
     "description": "AIPOS-F26 大项C: applies_to_roles 匹配语义 — 内建角色名直接匹配, 自定义角色按其注册表 class 展开匹配",
-    "rule": "applies_to_roles 数组中只写内建角色名(如 executor, auditor)。构建器(build_role_manifest)在匹配时自动解析自定义角色的 class: 若自定义角色 hbj-coder 的 class=executor, 则 applies_to_roles=[\"executor\"] 的分发物自动包含 hbj-coder。",
+    "rule": "applies_to_roles 数组中只写内建角色名(如 executor, auditor)。构建器(build_role_manifest)在匹配时自动解析自定义角色的 class: 若自定义角色 hcd-coder 的 class=executor, 则 applies_to_roles=[\"executor\"] 的分发物自动包含 hcd-coder。",
     "forbidden": "class: 前缀语法已删除(AIPOS-F26)。applies_to_roles 中禁止出现 class:executor 等写法——直接在构建器中按注册表 class 展开。",
     "example": {
       "applies_to_roles": [
         "executor"
       ],
       "matches_for_builtin": "executor → 直接匹配",
-      "matches_for_custom": "hbj-coder (class=executor in project.json) → 构建器解析 class → 匹配 executor → 自动包含"
+      "matches_for_custom": "hcd-coder (class=executor in project.json) → 构建器解析 class → 匹配 executor → 自动包含"
     }
   },
   "tool_package_single_source": {
@@ -672,7 +672,7 @@
       "tiers": {
         "description": "AIPOS-F254 件①: 顾问会话层级判据唯一声明(Owner 10-30: 总顾问理应在治理根, 子项目顾问在治理根内子目录)。判定唯一实现 enrollment.session_tier; 缺省(default_session_dir)、相撞拒因出口(session_dir_refusal)、roles list 层级诊断(render_advisor_sessions)同读。",
         "role_source": "实例的角色名: 调用方已知(接入预检的签发声明 role / 向导的项目顾问角色 / 工位身份 role)直接给; 否则 = 本项目接入日志最新 land 事件 role=(门签码时记下, enrollment.instance_enrollment), 无 = 治理根 .lybra/role 该实例记录的 role(enroll_client.read_role_record); 都无 = 判不了, 拒(fail-closed)",
-        "rule": "角色名 = roles.schema 内建角色(角色即其类本身, 如 advisor / planner)= project(项目级顾问); 否则(门注册表自定义角色解析到顾问角色类, 如 advisor-lantu / advisor-ota / advisor-lixiang)= subproject(子项目顾问)。只看登记的角色名, 不按实例名前缀猜; 理由: 自定义角色本就是按子项目 / 专项开的(门注册表 role_class 指回顾问类), 内建角色名即项目本身的席位; custom_roles 现无 lane / 子项目字段(有了再以其为准)",
+        "rule": "角色名 = roles.schema 内建角色(角色即其类本身, 如 advisor / planner)= project(项目级顾问); 否则(门注册表自定义角色解析到顾问角色类, 如 advisor-lapis / advisor-oak / advisor-lilypad)= subproject(子项目顾问)。只看登记的角色名, 不按实例名前缀猜; 理由: 自定义角色本就是按子项目 / 专项开的(门注册表 role_class 指回顾问类), 内建角色名即项目本身的席位; custom_roles 现无 lane / 子项目字段(有了再以其为准)",
         "values": {
           "project": "项目级顾问",
           "subproject": "子项目顾问"
@@ -693,7 +693,7 @@
       "single_implementation": "tools/aipos_cli/enrollment.session_dir_conflicts(相撞判定) / session_dir_refusal(拒因与出口; AIPOS-F254 治理根被子项目顾问占 = 换位出口) / session_tier(层级判据, AIPOS-F254) / default_session_dir(缺省, 按层级) / materialize_session_dir(建子路径 + 忽略文件) / advisor_sessions(登记盘点); 消费方 enrollment.redeclare_instance / enroll_client.enroll_preflight(enroll 与 enroll-deliver 同用)/ onboarding.generate_onboarding_guide / distribution_sync._sync_harness_dir(sync 兜底)/ lybra roles list(只读诊断: 每个顾问实例 harness@host:目录 与现存相撞)"
     },
     "session_settings": {
-      "description": "AIPOS-F255: 顾问会话设置渲染唯一声明。10-31 chris 实测: 子路径会话(session_dir.secondary_subpath)同载上级治理根 .claude/rules/lybra-advisor.md(别的实例的章程 = 身份串); Claude Code 自动记忆缺省按 git 仓根定位, 治理根同在一个 git 仓时所有 Claude 顾问读写同一份 MEMORY.md。产品在每个本机 claude-code 会话目录渲染 relative_path(Claude Code 官方设置文件), 写两键: exclude.key(排除上级目录中的 Lybra 章程落点)与 memory.key(本实例独立记忆目录; 新会话缺省隔离, 既有会话不静默切换)。随 sync 渲染(sync 本机会话分支 distribution_sync._sync_harness_dir, 与章程同一次; 接入交付与 F254 实例槽 sync 同走此口); 设置落点已有用户文件(本地清单无本条渲染记录且内容不同)= 不覆盖, 出声并给并入键的出口。他机会话(harness.host)不适用(会话机上的文件产品不写)。",
+      "description": "AIPOS-F255: 顾问会话设置渲染唯一声明。10-31 实测: 子路径会话(session_dir.secondary_subpath)同载上级治理根 .claude/rules/lybra-advisor.md(别的实例的章程 = 身份串); Claude Code 自动记忆缺省按 git 仓根定位, 治理根同在一个 git 仓时所有 Claude 顾问读写同一份 MEMORY.md。产品在每个本机 claude-code 会话目录渲染 relative_path(Claude Code 官方设置文件), 写两键: exclude.key(排除上级目录中的 Lybra 章程落点)与 memory.key(本实例独立记忆目录; 新会话缺省隔离, 既有会话不静默切换)。随 sync 渲染(sync 本机会话分支 distribution_sync._sync_harness_dir, 与章程同一次; 接入交付与 F254 实例槽 sync 同走此口); 设置落点已有用户文件(本地清单无本条渲染记录且内容不同)= 不覆盖, 出声并给并入键的出口。他机会话(harness.host)不适用(会话机上的文件产品不写)。",
       "evidence": {
         "checked_version": "本机 claude --version = 2.1.214 (Claude Code); 官方 CHANGELOG 顶 = 2.1.314(github.com/anthropics/claude-code CHANGELOG.md, 10-31 取)",
         "sources": [

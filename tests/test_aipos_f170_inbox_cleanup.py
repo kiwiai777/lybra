@@ -351,7 +351,7 @@ def test_declarations_and_single_implementations():
                  "land_after_write(", "project_status("):
         assert call in src, call
     assert "write_text(" not in src and "subprocess" not in src and "\"git\"" not in src
-    for literal in ("/home/", "2_projects", "chris", "kiwiai"):
+    for literal in ("/home/", "2_projects", "comet", "kiwiai"):
         assert literal not in src.split('"""', 2)[2], f"产品代码写死 {literal!r}"
     assert src.count("def collect_inbox(") == 1 and src.count("status in hidden_statuses") == 1, "暂停过滤只在 collect_inbox 一处"  # AIPOS-F181: paused + test
     assert subprocess.run(["git", "grep", "-n", "def withdraw_owner_ruling_problem", "--", "tools"], cwd=REPO_ROOT,

@@ -30,7 +30,7 @@ from tools.aipos_cli.token_resolver import TOKEN_REENROLL_EXIT, token_fingerprin
 
 EXEC = "exec.lybra.test"
 AUDITOR = "audit.lybra.test"
-CHRIS_EXEC = "hbj-coder.chris-huibojin.test"
+COMET_EXEC = "hcd-coder.comet-hillside.test"
 
 
 # ---------------------------------------------------------------------------
@@ -103,23 +103,23 @@ class RepoGate:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    """工位父根 kiwiai-pi 形: lybra-executor + lybra-auditor 共享 _distributed/; 另有 chris 治理根 + 门注册表(自定义角色类)。"""
+    """工位父根 kiwiai-pi 形: lybra-executor + lybra-auditor 共享 _distributed/; 另有 comet 治理根 + 门注册表(自定义角色类)。"""
     from tools.aipos_cli import confirm_client
 
     for var in ("LYBRA_TOKEN", "LYBRA_HARNESS_ROOT", "LYBRA_CONNECTION_JSON", "AIPOS_WORKSPACE_ROOT", "LYBRA_GATE_URL"):
         monkeypatch.delenv(var, raising=False)
     gov = _make_gov(tmp_path / "gov-lybra", "lybra")
-    gov_c = _make_gov(tmp_path / "gov-chris", "chris-huibojin")
-    # 门注册表(home 下 lybra 工作区 connection.json): 自定义角色 hbj-coder → 内建类 executor
+    gov_c = _make_gov(tmp_path / "gov-comet", "comet-hillside")
+    # 门注册表(home 下 lybra 工作区 connection.json): 自定义角色 hcd-coder → 内建类 executor
     _write(gov / ".lybra" / "connection.json", json.dumps({"config_version": 1, "tokens": [
-        {"role": "hbj-coder", "role_class": "executor", "agent_instance": CHRIS_EXEC, "projects": ["chris-huibojin"],
-         "token": _secret("hbj-coder"), "fingerprint": fp(_secret("hbj-coder")), "token_ref": "svc-hbj-coder", "scopes": []},
+        {"role": "hcd-coder", "role_class": "executor", "agent_instance": COMET_EXEC, "projects": ["comet-hillside"],
+         "token": _secret("hcd-coder"), "fingerprint": fp(_secret("hcd-coder")), "token_ref": "svc-hcd-coder", "scopes": []},
     ]}))
     parent = tmp_path / "kiwiai-pi"
     ws_e = _station(parent, "lybra-executor", role="executor", instance=EXEC, gov=gov, project="lybra")
     ws_a = _station(parent, "lybra-auditor", role="auditor", instance=AUDITOR, gov=gov, project="lybra")
     RepoGate.roles = {_secret("executor"): ("executor", None), _secret("auditor"): ("auditor", None),
-                      _secret("hbj-coder"): ("hbj-coder", "executor")}
+                      _secret("hcd-coder"): ("hcd-coder", "executor")}
     monkeypatch.setattr(confirm_client, "GateClient", RepoGate)
     return {"gov": gov, "gov_c": gov_c, "parent": parent, "ws_e": ws_e, "ws_a": ws_a, "tmp": tmp_path}
 
@@ -204,17 +204,17 @@ def test_item1_finalize_slice_out_of_executor_distribution():
 
 
 def test_item1_custom_role_sibling_class_via_registry(rig):
-    """chris 形工位(自定义角色 hbj-coder)同父根: 类经门注册表解析 = executor, 其声明入并集; lybra 范围 sync 仍跳过它。"""
+    """comet 形工位(自定义角色 hcd-coder)同父根: 类经门注册表解析 = executor, 其声明入并集; lybra 范围 sync 仍跳过它。"""
     from tools.aipos_cli import distribution_sync as ds
 
-    _station(rig["parent"], "hbj-coder", role="hbj-coder", instance=CHRIS_EXEC, gov=rig["gov_c"], project="chris-huibojin", role_class="executor")
+    _station(rig["parent"], "hcd-coder", role="hcd-coder", instance=COMET_EXEC, gov=rig["gov_c"], project="comet-hillside", role_class="executor")
     guard = ds.shared_landing_declaration(rig["ws_e"])
     print("roles:", guard["roles"])
     assert guard["complete"], guard["problems"]
-    assert {(r["role"], r["role_class"]) for r in guard["roles"]} == {("executor", "executor"), ("auditor", "auditor"), ("hbj-coder", "executor")}
+    assert {(r["role"], r["role_class"]) for r in guard["roles"]} == {("executor", "executor"), ("auditor", "auditor"), ("hcd-coder", "executor")}
     run = ds.sync_many(rig["parent"], governance_root=rig["gov"], dry_run=True)
     by = {Path(e["harness_root"]).name: e for e in run["workstations"]}
-    assert by["hbj-coder"]["status"] == "skipped"
+    assert by["hcd-coder"]["status"] == "skipped"
 
 
 def test_item1_unresolvable_sibling_suspends_shared_prune_fail_closed(rig, capsys):

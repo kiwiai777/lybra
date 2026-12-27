@@ -166,7 +166,7 @@ def test_item1_mark_concluded_outcome_pass_and_block_dependency(rig):
         assert rc == 0 and data["data"]["outcome"] == (extra[1] if extra else "pass")
         hinted = any("mark-concluded 未给 --outcome, 按缺省 pass 记结论" in w and "请加 --outcome block" in w for w in data["warnings"])
         assert hinted is (not extra)
-    # F207 前存量: 无 conclusion_outcome、conclusion_note 以 BLOCK 起头(chris 岚图 LANTU-ENV3 形)
+    # F207 前存量: 无 conclusion_outcome、conclusion_note 以 BLOCK 起头(LAPIS-ENV3 形)
     _card(gov, "completed", "ENV-L", auto_closed_by="AIPOS-354_mark_concluded", closed_by="conclusion_marker",
           conclusion_note="BLOCK:当时产品不支持环境卡绑定候选(gap #211), 另出 ENV-LB 承接; 未下载依赖。")
     states = {tid: closure_state(gov, tid) for tid in ("ENV-P", "ENV-B", "ENV-D", "ENV-L")}

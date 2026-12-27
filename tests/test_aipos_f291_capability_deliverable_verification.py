@@ -1,6 +1,6 @@
 """AIPOS-F291 — 能力例外卡的审计证据新增「交付物验证」(Owner 11-03 选①)。
 
-依据: governance/decision_log/2026-11/2026-11-03-能力卡审计-无签名复现加交付物验签.md。chris HBLX-160(iOS 签名打包后的固定候选验证卡)经
+依据: governance/decision_log/2026-11/2026-11-03-能力卡审计-无签名复现加交付物验签.md。一张能力卡(iOS 签名打包后的固定候选验证卡)经
 AIPOS-F289 改写后, 审计须在自己 run 内产出签名产物, 但签名需目标主机图形会话钥匙串, 审计固定 pi(F284)经 ssh 做不到 → 审计必败。
 
 验收(卡面 ★验收):
@@ -9,11 +9,11 @@ AIPOS-F289 改写后, 审计须在自己 run 内产出签名产物, 但签名需
     证据清单 + 取回 → 裁决入口接受;
  ② 哈希不一致 = 取回拒 + 裁决入口拒; 核验命令不在审计 run 内 = 拒; 缺常规运行证据只有交付物验证 = 拒;
  ③ 无 requires_capabilities 的卡声明 deliverable_checks = 出卡预演拒(双语);
- ④ HBLX-160 形态(卡面同形复制到临时根)得到两段式改写建议与撤换出口原文; 无能力字段(HBLX-153 形态)= F289 出口 + 补能力提示; loop status 同出口;
+ ④ HCQT-160 形态(卡面同形复制到临时根)得到两段式改写建议与撤换出口原文; 无能力字段(HCQT-153 形态)= F289 出口 + 补能力提示; loop status 同出口;
  ⑥ en 新文案零 CJK; 唯一实现守卫。
 
 靶场 = AIPOS-F196/F199/F200/F223/F289 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 目标主机 sim-mac = 本机模拟, 假 ssh 把远端命令就地交 sh);
-测试夹具进程一律经 fixture_procs 助手(经 F95 / F196 靶场)。禁真门 / 真治理根 / 真工位 / 真 chris / 真 Mac / 真 pi。验收原文经 _show 打到 stdout。
+测试夹具进程一律经 fixture_procs 助手(经 F95 / F196 靶场)。禁真门 / 真治理根 / 真工位 / 真项目 / 真 Mac / 真 pi。验收原文经 _show 打到 stdout。
 """
 from __future__ import annotations
 
@@ -262,10 +262,10 @@ def test_acceptance3_draft_refuses_without_capabilities(drig, monkeypatch):
 
 
 # ===========================================================================
-# 验收④: HBLX-160 / HBLX-153 形态(卡面同形, 执行 run 路径 = 本靶场执行声明的 run)
+# 验收④: HCQT-160 / HCQT-153 形态(卡面同形, 执行 run 路径 = 本靶场执行声明的 run)
 # ===========================================================================
 
-def _hblx_commands(exec_run: Path) -> list[str]:
+def _hcqt_commands(exec_run: Path) -> list[str]:
     app = f"{exec_run}/{APP}"
     return [f"ssh {ALIAS} 'plutil -extract CFBundleVersion raw -o - {app}/Info.plist'",
             f"ssh {ALIAS} 'for k in APP_SDK_ID APP_TOKEN; do v=$(plutil -extract $k raw -o - {app}/Info.plist 2>/dev/null); "
@@ -273,19 +273,19 @@ def _hblx_commands(exec_run: Path) -> list[str]:
             f"ssh {ALIAS} 'codesign -dvv {app} 2>&1 | grep TeamIdentifier'"]
 
 
-def test_acceptance4_hblx160_shape_two_stage_rewrite_and_supersede_outlet(drig):
+def test_acceptance4_hcqt160_shape_two_stage_rewrite_and_supersede_outlet(drig):
     from tools.aipos_cli.artifact_ingest import evidence_declaration_problem
 
     x, gov = drig, drig.gov
     exec_run = x.base / VAL / "run-1"
-    bad = {"required": True, "host": HOST, "commands": _hblx_commands(exec_run)}
+    bad = {"required": True, "host": HOST, "commands": _hcqt_commands(exec_run)}
     _cap_card(x, bad)
     _claimed_audit_card(gov)
     _arm(x)
     assert x.exec_run == exec_run
     audit_fm = nr._read_frontmatter(nr._find_task_in_queue(gov, VALR)[0])
     problem = evidence_declaration_problem(gov, VALR, audit_fm)
-    _show(f"---- 验收④ HBLX-160 形态(带 requires_capabilities)· 推导核 / 裁决入口 ----\n{problem['line']}")
+    _show(f"---- 验收④ HCQT-160 形态(带 requires_capabilities)· 推导核 / 裁决入口 ----\n{problem['line']}")
     two = problem["cross_host"]["two_stage"]["value"]
     _show(f"[验收④ 两段式声明] {json.dumps(two, ensure_ascii=False)}")
     assert problem["category"] == "RUNTIME_EVIDENCE_DECLARATION_INVALID"
@@ -312,16 +312,16 @@ def test_acceptance4_hblx160_shape_two_stage_rewrite_and_supersede_outlet(drig):
     assert hint and f"queue supersede --task-id {VAL}" in hint[0]
 
 
-def test_acceptance4_hblx153_shape_without_capabilities_keeps_f289_outlet(drig):
+def test_acceptance4_hcqt153_shape_without_capabilities_keeps_f289_outlet(drig):
     from tools.aipos_cli.artifact_ingest import evidence_declaration_problem
 
     x, gov = drig, drig.gov
-    bad = {"required": True, "host": HOST, "commands": _hblx_commands(x.base / VAL / "run-1")}
+    bad = {"required": True, "host": HOST, "commands": _hcqt_commands(x.base / VAL / "run-1")}
     _cap_card(x, bad, capabilities=None)
     _claimed_audit_card(gov)
     _arm(x)
     problem = evidence_declaration_problem(gov, VALR, nr._read_frontmatter(nr._find_task_in_queue(gov, VALR)[0]))
-    _show(f"---- 验收④ HBLX-153 形态(无 requires_capabilities)----\n{problem['outlet']}")
+    _show(f"---- 验收④ HCQT-153 形态(无 requires_capabilities)----\n{problem['outlet']}")
     assert "--restricted" in problem["amend"] and "两段式改写建议" in problem["line"]
     assert "卡补 requires_capabilities 后按两段式撤换重发" in problem["outlet"]
 
@@ -350,7 +350,7 @@ def test_acceptance6_en_texts_zero_cjk_and_single_source():
         assert src.count(name) == 1, name
     for path in (REPO_ROOT / "tools" / "aipos_cli").glob("*.py"):  # 换项目 / 换机器: 新增段不写死主机 / 工具名 / 卡号
         added = [ln for ln in path.read_text(encoding="utf-8").splitlines() if "deliverable" in ln.lower() or "AIPOS-F291" in ln]
-        assert not [ln for ln in added for literal in ("kiwiai-mac", "codesign", "xcodebuild", "plutil", "HBLX") if literal in ln], path.name
+        assert not [ln for ln in added for literal in ("kiwiai-mac", "codesign", "xcodebuild", "plutil", "HCQT") if literal in ln], path.name
 
 
 def test_helper_digest_rejects_escaping_symlink(tmp_path):

@@ -1,7 +1,7 @@
 """AIPOS-F132 件③ — 不变量夹具「门侧授权判定不得按实例名前缀字面量判角色」, 现存命中只减不增。
 
-依据(10-08 chris 首张 loop 试点): board_adapter 裁决提交按 `instance.split('.')[0] in {audit, auditor}`、返工节按前缀
-`in {advisor, advise}` 判角色, 注册自定义角色(hbj-auditor → class auditor)的审计体 PASS 裁决被 ROLE_VIOLATION 拒。
+依据(10-08 首张 loop 试点): board_adapter 裁决提交按 `instance.split('.')[0] in {audit, auditor}`、返工节按前缀
+`in {advisor, advise}` 判角色, 注册自定义角色(hcd-auditor → class auditor)的审计体 PASS 裁决被 ROLE_VIOLATION 拒。
 角色判定唯一实现 = tools/aipos_cli/custom_roles.resolve_instance_role_class(实例 → 角色 → 角色类, 自定义角色读门注册表),
 门侧授权判定唯一口 = custom_roles.authorize_instance_class。任何别处再按实例名首段/前缀字面量判角色 = 第二实现。
 

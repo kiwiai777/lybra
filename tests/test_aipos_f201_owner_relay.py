@@ -8,7 +8,7 @@ CLI「已定待转达」与声明守卫全部保留(F276 / F277 继续从本文�
 件③ 每个待决项在看板每个选项下有「告诉 <驱动顾问>」可复制话术; Owner 签发 / 定夺后「已定待转达」按顾问合并成段(CLI 与看板同文), 顾问接着做后消失。
 件④ 新签未用信封(used = 0)不报剩余预警(到期临近照报); 用过后剩余 ≤ 3 照报。
 
-靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; 项目名带连字符, 卡形照 chris HBJOTA-61V / HBLX-20CV 自造, 不读不写真实 chris)+ 靶场 Owner
+靶场 = 临时 HOME + 临时 home 根(git 仓 + 临时远端裸仓; 项目名带连字符, 卡形照 HCDOTA-61V / HCQT-20CV 自造, 不读不写真实项目)+ 靶场 Owner
 凭据(假 token, 仓外)+ 进程内门替身(F158 InProcessGate, 门侧真实写入实现)+ 测试进程内线程起的看板(测试客户端 urllib)。全程不碰真实治理根 / 真实门。
 设 F201_SNAPSHOT_DIR 时把收件箱页静态 HTML 快照写到该目录(给 Owner 预览; 缺省不写)。
 """
@@ -35,8 +35,8 @@ from test_aipos_f180_grant_request import _cli, _show, _tree_digest
 
 P = "f201-relay"
 OWNER = "owner"
-ADV_OTA = f"advisor-ota.{P}.mac"      # 61V 形: 卡面 planner_agent / created_by
-ADV_LX = f"advisor-lixiang.{P}.mac"   # 20CV 形: loop 驱动方
+ADV_OAK = f"advisor-oak.{P}.mac"      # 61V 形: 卡面 planner_agent / created_by
+ADV_LX = f"advisor-lilypad.{P}.mac"   # 20CV 形: loop 驱动方
 LYBRA_ADV = f"advisor.{P}.dev"        # 代录的 Lybra 顾问(与驱动顾问不同)
 FIXTURE_TOKEN = "fixture-owner-token-f201-do-not-leak"
 SEP = "已定待转达"
@@ -120,15 +120,15 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (gov / "project.json").write_text(json.dumps(pj, ensure_ascii=False, indent=2), encoding="utf-8")
     now = utc_now()
     d = timedelta(days=1)
-    # OTA-61V(61V 形): 验证卡发布为 needs_owner 待授权, 顾问自设门槛; 前提满足后须 Owner 同意放行
-    _card(gov, "OTA-61V", "pending", title="固定双App候选真实隔离后台联合验证", task_mode="validation", harness="pi",
-          assigned_to=f"coder.{P}.dev", agent_instance=f"coder.{P}.dev", created_by=ADV_OTA, planner_agent=ADV_OTA, needs_owner=True,
-          lane={"repo": "ios-x", "paths": ["5_tasks/records/returns/OTA-61V/artifacts/"], "roles": ["executor"]})
-    # OTA-62C: 已认领在途卡仍带 needs_owner(选 release = 拒并给原因)
-    _card(gov, "OTA-62C", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_OTA, needs_owner=True,
-          claimed_at="2026-10-20T00:00:00Z", claim_id="claim_OTA-62C_fixture")
+    # OAK-61V(61V 形): 验证卡发布为 needs_owner 待授权, 顾问自设门槛; 前提满足后须 Owner 同意放行
+    _card(gov, "OAK-61V", "pending", title="固定双App候选真实隔离后台联合验证", task_mode="validation", harness="pi",
+          assigned_to=f"coder.{P}.dev", agent_instance=f"coder.{P}.dev", created_by=ADV_OAK, planner_agent=ADV_OAK, needs_owner=True,
+          lane={"repo": "ios-x", "paths": ["5_tasks/records/returns/OAK-61V/artifacts/"], "roles": ["executor"]})
+    # OAK-62C: 已认领在途卡仍带 needs_owner(选 release = 拒并给原因)
+    _card(gov, "OAK-62C", "claimed", task_mode="code", assigned_to=f"exec.{P}.mac", created_by=ADV_OAK, needs_owner=True,
+          claimed_at="2026-10-20T00:00:00Z", claim_id="claim_OAK-62C_fixture")
     # LX-20CV(20CV 形): 验证卡, 未写 harness / assigned_to(按 execution 派 pi), 驱动顾问只有 code 信封 → no_envelope
-    _card(gov, "LX-20CV", "pending", title="理想Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LX,
+    _card(gov, "LX-20CV", "pending", title="睡莲Android固定候选App构建与55项界面验证", task_mode="validation", created_by=ADV_LX,
           planner_agent=ADV_LX, lane={"repo": "android-x", "paths": ["5_tasks/records/returns/LX-20CV/artifacts/"], "roles": ["executor"]})
     _policy(gov, "pol_f201_lx_loop_3", who=ADV_LX, max_tasks=40, task_mode="code", active_from=now - 3 * d, expires_at=now + 6 * d)
     _claims(gov, "pol_f201_lx_loop_3", 5)
@@ -178,14 +178,14 @@ def _cli_relays(text: str) -> dict[str, str]:
 
 
 def test_item1_release_refused_for_claimed_card(rig):
-    item = _item(_inbox_json(rig), "OTA-62C", "needs_owner_card")
+    item = _item(_inbox_json(rig), "OAK-62C", "needs_owner_card")
     assert [o["key"] for o in item["options"]] == ["withdraw", "freeze_legacy", "acknowledge"]
     before = _tree_digest(rig["home"])
-    rc, out = _cli("owner", "decide", "--item", item["item_id"], "--choice", "release", "--relayed-by", ADV_OTA,
+    rc, out = _cli("owner", "decide", "--item", item["item_id"], "--choice", "release", "--relayed-by", ADV_OAK,
                    "--owner-words", "同意放行", "--home-root", str(rig["home"]), "--confirm")
     _show(f"[件①·已认领卡 release 拒原文 exit {rc}] {out.strip()}")
     assert rc == 2 and _tree_digest(rig["home"]) == before
-    assert out.strip() == ("lybra owner decide: 卡 OTA-62C 已认领(claimed), 不能放行: 放行只解除未认领(pending)卡的 needs_owner 拦截, "
+    assert out.strip() == ("lybra owner decide: 卡 OAK-62C 已认领(claimed), 不能放行: 放行只解除未认领(pending)卡的 needs_owner 拦截, "
                            "在途卡由驱动方按卡面推进(要换目标用撤换 lybra queue supersede); 本事项可选: withdraw, freeze_legacy, acknowledge")
 
 
@@ -209,8 +209,8 @@ def test_item2_validation_grant_suggests_repo_pi_one_card(rig):
     rc, text = _inbox(rig)
     line = next(ln.strip() for ln in text.splitlines() if "授权请求:" in ln and "LX-20CV" in ln)
     _show(f"[件②·CLI 人话行原文] {line}")
-    assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(理想Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
-                    f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 理想Android固定候选App构建与55项界面验证")
+    assert line == (f"授权请求: {ADV_LX} 请求为 LX-20CV(睡莲Android固定候选App构建与55项界面验证)开一个做固定候选验证的授权, 仅 android-x, "
+                    f"允许 loop 拉起 pi 工位, 1 张业务卡(每张含其审计与返工), 到 {g['expires_at'][:10]}。理由: 睡莲Android固定候选App构建与55项界面验证")
 
 
 def test_item2_routing_reads_card_execution_mode(rig):
@@ -234,12 +234,12 @@ def test_item2_routing_reads_card_execution_mode(rig):
 def test_item3_skip_choices_and_window(rig, monkeypatch: pytest.MonkeyPatch):
     import tools.aipos_cli.clock as clock
 
-    item = _item(_inbox_json(rig), "OTA-62C", "needs_owner_card")
-    rc, out = _cli("owner", "decide", "--item", item["item_id"], "--choice", "acknowledge", "--relayed-by", ADV_OTA, "--owner-words",
+    item = _item(_inbox_json(rig), "OAK-62C", "needs_owner_card")
+    rc, out = _cli("owner", "decide", "--item", item["item_id"], "--choice", "acknowledge", "--relayed-by", ADV_OAK, "--owner-words",
                    "知道了", "--home-root", str(rig["home"]), "--confirm")
     assert rc == 0, out
     data = _inbox_json(rig)
-    assert not any(e.get("task_id") == "OTA-62C" for g in data["relays"] for e in g["entries"]), "知悉 = 不需顾问动作, 不进转达"
+    assert not any(e.get("task_id") == "OAK-62C" for g in data["relays"] for e in g["entries"]), "知悉 = 不需顾问动作, 不进转达"
     fork = _item(data, "LX-21B", "loop_owner_needed")
     rc, out = _cli("owner", "decide", "--item", fork["item_id"], "--choice", "pause", "--relayed-by", ADV_LX, "--owner-words", "先停",
                    "--home-root", str(rig["home"]), "--confirm")
@@ -259,7 +259,7 @@ def test_item4_fresh_unused_envelope_no_remaining_warning(rig):
 
     gov, now = rig["gov"], rig["now"]
     d = timedelta(days=1)
-    _policy(gov, "pol_f201_fresh_1", who=ADV_OTA, max_tasks=1, task_mode="validation", active_from=now - timedelta(hours=1),
+    _policy(gov, "pol_f201_fresh_1", who=ADV_OAK, max_tasks=1, task_mode="validation", active_from=now - timedelta(hours=1),
             expires_at=now + 9 * d, launch=["pi"])
     _policy(gov, "pol_f201_used_1", who=f"advisor-b.{P}.mac", max_tasks=4, task_mode="code", active_from=now - d, expires_at=now + 9 * d)
     _claims(gov, "pol_f201_used_1", 1)

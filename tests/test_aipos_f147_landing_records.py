@@ -382,14 +382,14 @@ def test_item3_task_cards_root_defaults_to_return_root(tmp_path: Path):
     _project(lybra, None)
     p = project_paths(lybra)
     assert p["task_cards_root"] == lybra / "task_cards" == p["return_root"] and p["declared"]["task_cards_root"] is False
-    chris = tmp_path / "chris"
-    _project(chris, {"return_root": "5_tasks/records/returns"})
-    c = project_paths(chris)
-    assert c["task_cards_root"] == chris / "5_tasks" / "records" / "returns" and c["declared"]["task_cards_root"] is False
+    comet = tmp_path / "comet"
+    _project(comet, {"return_root": "5_tasks/records/returns"})
+    c = project_paths(comet)
+    assert c["task_cards_root"] == comet / "5_tasks" / "records" / "returns" and c["declared"]["task_cards_root"] is False
     both = tmp_path / "both"
     _project(both, {"return_root": "5_tasks/records/returns", "task_cards_root": "ledger"})
     assert project_paths(both)["task_cards_root"] == both / "ledger"  # 显式声明优先
-    _show(f"[③ 台账根] lybra={p['task_cards_root']} chris形(未声明台账根)={c['task_cards_root']}")
+    _show(f"[③ 台账根] lybra={p['task_cards_root']} comet形(未声明台账根)={c['task_cards_root']}")
 
 
 def test_item3_default_from_cycle_or_unknown_key_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -411,19 +411,19 @@ def test_item3_default_from_cycle_or_unknown_key_fails_closed(monkeypatch: pytes
 
 
 def test_item3_n6_completeness_passes_without_declared_task_cards_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """人肉期形(chris 形): return_root 声明在 5_tasks/records/returns, 未声明台账根; 交回文件名按项目候选(非 RETURN.md 亦认)。"""
+    """人肉期形(comet 形): return_root 声明在 5_tasks/records/returns, 未声明台账根; 交回文件名按项目候选(非 RETURN.md 亦认)。"""
     gov = tmp_path / "gov"
     for d in ("governance/decision_log", "5_tasks/queue/completed", "stage_archive"):
         (gov / d).mkdir(parents=True)
     _project(gov, {"return_root": "5_tasks/records/returns"})
-    _write(gov / "5_tasks" / "records" / "returns" / "HBJ-1" / "return-HBJ-1.md", "---\ncommit_sha: x\n---\n# r\n")
-    result = gc.check_governance_completeness(gov, "HBJ-1", repo_root=REPO_ROOT)
+    _write(gov / "5_tasks" / "records" / "returns" / "HCD-1" / "return-HCD-1.md", "---\ncommit_sha: x\n---\n# r\n")
+    result = gc.check_governance_completeness(gov, "HCD-1", repo_root=REPO_ROOT)
     _show(f"[③ N6 完整性(未声明 task_cards_root)] complete={result['complete']} missing={result['missing']} "
           f"task_cards={result['details']['task_cards']} archive={result['details']['archive_files']}")
     assert result["complete"] is True and result["missing"] == []
-    assert result["details"]["archive_files"]["files"] == ["return-HBJ-1.md"]
-    empty = gc.check_governance_completeness(gov, "HBJ-2", repo_root=REPO_ROOT)
-    assert any("5_tasks/records/returns/HBJ-2/ (台账条目不存在)" in m for m in empty["missing"])  # 拒因指向随交回根的台账位
+    assert result["details"]["archive_files"]["files"] == ["return-HCD-1.md"]
+    empty = gc.check_governance_completeness(gov, "HCD-2", repo_root=REPO_ROOT)
+    assert any("5_tasks/records/returns/HCD-2/ (台账条目不存在)" in m for m in empty["missing"])  # 拒因指向随交回根的台账位
 
 
 # ===========================================================================

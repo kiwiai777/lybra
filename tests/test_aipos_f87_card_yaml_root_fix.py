@@ -331,7 +331,7 @@ def test_item2_lint_names_exactly_the_three_bad_cards(tmp_path, monkeypatch, cap
     assert all(i["severity"] == "ERROR" and f"lybra state repair --task-id {i['task_id']}" in i["message"] for i in issues)
 
 
-@pytest.mark.parametrize("shape", ["lybra", "chris"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_item2_repair_dry_run_then_apply_is_value_preserving_byte_exact(tmp_path, monkeypatch, capsys, shape):
     gov, cards = _bad_gov(tmp_path, monkeypatch, shape=shape)
     for task_id, card in cards.items():

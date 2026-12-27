@@ -1,4 +1,4 @@
-"""AIPOS-F231: 停线 / 暂停与执行体故障可见(10-25 chris HBJOTA-61V2 / 10-24 HBLX-24BVR、35VR / HBLX-31 实撞)。
+"""AIPOS-F231: 停线 / 暂停与执行体故障可见(10-24、10-25 实撞)。
 
 件① Owner 暂停 / 恢复: `lybra queue pause|resume`(唯一实现 board_adapter.pause_task; 记录 = owner_decision_record 追加, 判定唯一
      owner_inbox.card_pause_state); 暂停期间 loop 拒起 / 步间停(结束原因 paused), lybra next 显示已暂停且 --run 拒, loop status 下一动作
@@ -53,7 +53,7 @@ from tools.aipos_cli.loop_driver import _watch_args, exit_code_for, load_loop_co
 TASK, AUDIT = f90.TASK, f90.AUDIT
 CARD_B = "PROBE-F231-B"
 SIM = ["ios-simulator"]
-WORDS = "先停下, 把模拟器让给理想"
+WORDS = "先停下, 把模拟器让给睡莲"
 
 
 def _show(text: str) -> None:
@@ -402,7 +402,7 @@ def test_item3_ended_run_resource_shows_released_including_legacy_held_record(ri
     rec.end(outcome="deploy_changed", exit_code=6, reason="deploy_changed", message="部署已更新")
     meta = _records(rig.gov, "PROBE-F231-L")[-1]
     assert meta["resource_lock"]["state"] == "released" and meta["resource_lock"]["state_before_end"] == "held"
-    # 存量记录(HBJOTA-61V2 形: 已结束而 state 仍为 held)
+    # 存量记录(HCDOTA-61V2 形: 已结束而 state 仍为 held)
     path = Path(meta["_path"] if "_path" in meta else rec.path)
     legacy = {k: v for k, v in meta.items() if not k.startswith("_")}
     legacy["resource_lock"] = {**{k: v for k, v in meta["resource_lock"].items() if k not in ("released_at", "state_before_end")}, "state": "held"}

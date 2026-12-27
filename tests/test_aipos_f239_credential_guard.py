@@ -1,4 +1,4 @@
-"""AIPOS-F239 — 产物入口凭据检查(10-26 chris 理想 HBLX-85 实撞)。
+"""AIPOS-F239 — 产物入口凭据检查(10-26 实撞)。
 
 实撞: config 卡交回报告正文写入了测试凭据, 产物入口(artifact_ingest.validate_task_artifact)对凭据零判据, 只因同时撞程序判据被拒才没
 入门; 交回 / 裁决报告入门后由 N6 收账提交并推送治理仓, 凭据进 git 历史后撤不回。
@@ -11,7 +11,7 @@
 件③ 存量只读检查: `lybra artifact credential-scan` 列命中清单(落点 / 文件 / 行 / 种类, 不含值), 不改任何文件。
 
 靶场 = AIPOS-F90 / F95 / F196 / F236 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 假 pi / 假 harness)。禁真门 / 真治理根 /
-真工位 / 真 chris / 真 pi。夹具里的「凭据」一律是运行时拼出的明显假值(本文件不含任何真实凭据)。验收原文经 _show 打到 stdout。
+真工位 / 真项目 / 真 pi。夹具里的「凭据」一律是运行时拼出的明显假值(本文件不含任何真实凭据)。验收原文经 _show 打到 stdout。
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from test_aipos_f169_pi_model_declaration import _real_pi_template, install_fake
 from test_aipos_f171b_loop_single_instance_resume import _launch_rig, _records, _run  # noqa: E402
 from test_aipos_f196_validation_to_pi import vrig  # noqa: E402,F401  — pi 靶场夹具
 from test_aipos_f197_noncode_pi_completion import POL_DOCS, _docs_policy, _gov_card  # noqa: E402
-from test_aipos_f236_return_rejection_exits import _config_card  # noqa: E402  — 只写治理根的 config 卡(HBLX-85 形态)
+from test_aipos_f236_return_rejection_exits import _config_card  # noqa: E402  — 只写治理根的 config 卡(HCQT-85 形态)
 from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f78_engine_agnostic import DRIVER, _write  # noqa: E402
 from test_aipos_f90_loop_one_stage import rig  # noqa: E402,F401  — pytest 夹具复用
@@ -418,13 +418,13 @@ def test_loop_declarations_single_source():
 
 
 def test_finalization_return_with_credential_rejected(tmp_path, monkeypatch):
-    """外部 FINALIZE 交回(chris external 形态)同一判据: 含明文凭据 = 拒, 不铸 finalization 记录; 脱敏后入门。"""
-    import test_aipos_f78b_chris_zero_migration as f78b
+    """外部 FINALIZE 交回(comet external 形态)同一判据: 含明文凭据 = 拒, 不铸 finalization 记录; 脱敏后入门。"""
+    import test_aipos_f78b_comet_zero_migration as f78b
 
-    gov = f78b._chris_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
+    gov = f78b._comet_gov(tmp_path, monkeypatch, finalize_mode="external", git=False)
     f78b._slug_card(gov, f78b.TASK, "claimed", f78b.SLUG_FILE)
-    f78b._claim_record(gov, f78b.TASK, f78b.CHRIS_EXEC)
-    f78b._n4_pass_records(gov, f78b.TASK, f78b.CHRIS_EXEC)
+    f78b._claim_record(gov, f78b.TASK, f78b.COMET_EXEC)
+    f78b._n4_pass_records(gov, f78b.TASK, f78b.COMET_EXEC)
     ret = f78b._finalize_return(gov, f78b.FIN, {"merge_commit": f78b.SHA_M, "remote_ref": f"origin/main@{f78b.SHA_M}",
                                                  "deploy_status": "not_attempted"})
     ret.write_text(ret.read_text(encoding="utf-8") + "\n部署凭据 deploy_token=" + SECRET + "\n", encoding="utf-8")

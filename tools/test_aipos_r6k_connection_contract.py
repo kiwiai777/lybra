@@ -104,7 +104,7 @@ def test_connection_diagnosis():
         
         mock_conn.side_effect = side_effect
         
-        diagnosis = _diagnose_connection_failure("http://kiwiai-dev.tail6b5218.ts.net:7118", ConnectionError("test"))
+        diagnosis = _diagnose_connection_failure("http://gate-host.example.ts.net:7118", ConnectionError("test"))
         
         # 诊断应该包含关键信息
         assert "🔍 连接诊断" in diagnosis

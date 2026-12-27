@@ -334,7 +334,7 @@
     "task_mode": {
       "description": "Task mode - determines workflow routing",
       "product_repo_write": {
-        "description": "AIPOS-F178(10-16 chris 岚图 LANTU-HW1 实撞: task_mode=docs + lane.repo=lantu-contracts 的卡认领成功却未建卡工作树, 开工说明却指向 <仓>/.worktrees/<ID>): 「卡是否写产品仓 = 是否建卡工作树」的唯一判据声明。每个值带 writes_product_repo(该模式缺省是否写产品仓); 卡面 lane.repo 显式出现且解析到的仓不是治理根自身 = 写仓(不论模式); 审计卡(audit)本身不写仓, 其只读取证工作树跟随被审卡(被审卡写仓 = 建取证树)。认领建树(queue_mutation)/ loop 认领后核验与自动补建 / `lybra queue repair` 缺树修复 / my-tasks 开工面 / card render 开工说明 / write_boundary / finalize 缺分支判定 / 审计裁决绑卡分支 tip 全部先问这一个判据, 禁第二判据。缺值或未知 task_mode = 缺省不写仓(行为同 F178 前)。",
+        "description": "AIPOS-F178(10-16 实撞: task_mode=docs + lane.repo=<产品仓名> 的卡认领成功却未建卡工作树, 开工说明却指向 <仓>/.worktrees/<ID>): 「卡是否写产品仓 = 是否建卡工作树」的唯一判据声明。每个值带 writes_product_repo(该模式缺省是否写产品仓); 卡面 lane.repo 显式出现且解析到的仓不是治理根自身 = 写仓(不论模式); 审计卡(audit)本身不写仓, 其只读取证工作树跟随被审卡(被审卡写仓 = 建取证树)。认领建树(queue_mutation)/ loop 认领后核验与自动补建 / `lybra queue repair` 缺树修复 / my-tasks 开工面 / card render 开工说明 / write_boundary / finalize 缺分支判定 / 审计裁决绑卡分支 tip 全部先问这一个判据, 禁第二判据。缺值或未知 task_mode = 缺省不写仓(行为同 F178 前)。",
         "single_implementation": "tools/aipos_cli/next_resolver.card_needs_worktree",
         "lane_repo_rule": "卡面 lane.repo 非空且经 workspace_config.resolve_card_repo 解析到的仓 ≠ 治理根自身 = 写仓; 解析失败 = 按写仓(建树时给出拒因, fail-closed)。AIPOS-F196 例外: 交付主体为固定候选的模式(值带 subject=candidate, 见 candidate_subject)的 lane.repo = 候选所在仓(只读取证), 不算写仓, 不建卡工作树 / 卡分支。AIPOS-F197: lane.repo 写保留值 card.schema intent_face.lane.governance_root_ref(governance_root)= 解析到治理根自身 = 不写仓(只写治理根的卡显式声明; 缺 lane.repo 的缺省派生不变)",
         "audit_rule": "审计卡 = 被审卡是否写仓(被审卡查不到 / 审计卡缺被审卡字段 = 按需建, 建树时给出拒因)"
@@ -374,7 +374,7 @@
         }
       },
       "candidate_binding": {
-        "description": "AIPOS-F205(chris 岚图 LANTU-ENV3 实撞: config 卡 lane.repo=governance_root, 验证根 run-start 候选按本卡 lane.repo 解析到治理根自身 = VR_CANDIDATE_INVALID): 环境卡(依赖准备 / 缓存快照等)可选绑定一个固定候选与专用验证根。task_modes 内模式的卡可在卡面声明来源卡 + 候选(字段名同 candidate_subject.fields), 缺省(两字段皆缺)= 行为不变。一处声明的全部后果: ①候选所在仓 = 来源卡 lane.repo 经 workspace_config.resolve_card_repo 唯一解析(不按本卡 lane.repo; 来源卡须在队列, 其仓须为产品仓); ②起草 / 发卡 / queue amend(含已认领卡 --restricted)同一判据 draft_writer.candidate_subject_refusals(形校验与拒因码复用 candidate_subject.reject_codes, 另加 VALIDATION_BINDING_MODE); ③验证根 run-start 的候选须 = 卡面候选且为来源卡仓已有提交, 源码送达从来源卡仓 git archive(validation_root 唯一实现 _candidate_problem / candidate_source); ④开工提示验证根节注明绑定与「环境制品(依赖缓存 / 临时 HOME / settings / 下载工具)只写本卡验证根本活动 run 目录, 产出报告走本卡交回契约」(无声明时给顾问声明出口); ⑤交付契约不变: 不是固定候选主体卡(交付主体仍按 task_mode 与 lane 判, 只写治理根卡仍 outputs + 顾问复核), 不建卡工作树 / 卡分支的判据(card_needs_worktree)不读本绑定。",
+        "description": "AIPOS-F205(实撞: config 卡 lane.repo=governance_root, 验证根 run-start 候选按本卡 lane.repo 解析到治理根自身 = VR_CANDIDATE_INVALID): 环境卡(依赖准备 / 缓存快照等)可选绑定一个固定候选与专用验证根。task_modes 内模式的卡可在卡面声明来源卡 + 候选(字段名同 candidate_subject.fields), 缺省(两字段皆缺)= 行为不变。一处声明的全部后果: ①候选所在仓 = 来源卡 lane.repo 经 workspace_config.resolve_card_repo 唯一解析(不按本卡 lane.repo; 来源卡须在队列, 其仓须为产品仓); ②起草 / 发卡 / queue amend(含已认领卡 --restricted)同一判据 draft_writer.candidate_subject_refusals(形校验与拒因码复用 candidate_subject.reject_codes, 另加 VALIDATION_BINDING_MODE); ③验证根 run-start 的候选须 = 卡面候选且为来源卡仓已有提交, 源码送达从来源卡仓 git archive(validation_root 唯一实现 _candidate_problem / candidate_source); ④开工提示验证根节注明绑定与「环境制品(依赖缓存 / 临时 HOME / settings / 下载工具)只写本卡验证根本活动 run 目录, 产出报告走本卡交回契约」(无声明时给顾问声明出口); ⑤交付契约不变: 不是固定候选主体卡(交付主体仍按 task_mode 与 lane 判, 只写治理根卡仍 outputs + 顾问复核), 不建卡工作树 / 卡分支的判据(card_needs_worktree)不读本绑定。",
         "single_implementation": "tools/aipos_cli/next_resolver.card_environment_binding",
         "repo_implementation": "tools/aipos_cli/next_resolver.card_candidate_repo",
         "fields_from": "candidate_subject.fields",
@@ -859,7 +859,7 @@
       ]
     },
     "exclusive_resource": {
-      "description": "AIPOS-F179 件②(10-16 chris HBLX-8 实撞: 审计跑 iOS UI 全量时他卡执行/审计同时段共用模拟器, 资源冲突 exit 40): 独占资源值域。卡面声明唯一字段 card.schema fields.resources(值 ∈ 本枚举); 判定与排队唯一口 = loop 拉起入口(verbs.schema lybra_loop.resource_lock, 与 F171B 单实例锁同处); 形校验唯一实现 loop_run_record.card_resources(出卡 draft_validator 同调)。新资源 = 本清单追加一值, 零代码改动(只追加)。",
+      "description": "AIPOS-F179 件②(10-16 实撞: 审计跑 iOS UI 全量时他卡执行/审计同时段共用模拟器, 资源冲突 exit 40): 独占资源值域。卡面声明唯一字段 card.schema fields.resources(值 ∈ 本枚举); 判定与排队唯一口 = loop 拉起入口(verbs.schema lybra_loop.resource_lock, 与 F171B 单实例锁同处); 形校验唯一实现 loop_run_record.card_resources(出卡 draft_validator 同调)。新资源 = 本清单追加一值, 零代码改动(只追加)。",
       "values": [
         {
           "value": "ios-simulator",
@@ -872,7 +872,7 @@
       ]
     },
     "host_capability": {
-      "description": "AIPOS-F284(Owner 11-02 裁定「声明主机能力后派子 agent」, governance/decision_log/2026-11/2026-11-02-图形会话签名构建执行方.md; 实例 chris HBLX-155 iOS 签名打包须本机图形会话登录钥匙串, pi 经 ssh 执行 codesign 报 errSecInternalComponent): 主机能力值域(只追加)。卡面声明唯一字段 card.schema fields.requires_capabilities(值 ∈ 本枚举; 形校验唯一实现 execution_division.card_capabilities, 出卡 draft_validator 同调); 项目声明哪些执行实例具备哪些能力 = project.json execution.capability_executors(config.schema; 只允许子 agent 模式接入的执行实例, 绑定其登记主机; 唯一写入口 `lybra project set-execution --capability-executor <实例>=<能力>[,<能力>]`)。判定 = 「非代码一律 pi」(enums.schema task_mode.executor)的唯一声明化例外, 只在 execution_division._strict_refusal 一处: 卡带 requires_capabilities(执行方 kind 不在 exempt_kinds)且项目有具备全部能力的实例 = 执行方须为该实例(起草缺省派它; 起草 / 发卡 / 认领 / 开工稿 / 交回五处同判), 否则拒并给出口; 无实例具备 = 拒 EXECUTOR_CAPABILITY_UNDECLARED(出口 = set-execution 补实例能力)。审计卡照旧固定 pi(exempt_kinds)。代码卡交回须含产品仓改动仍按 task_mode(code_change)。验证根 / 发布目标只认 pi 的写面(roles.schema executor_class_surfaces)对本卡同样放行该实例(写面范围不变)。认领 / 交回记录写 record_field 留痕; loop 等待产物步的手工提示、开工稿、看板卡详情显示所需能力与主机。texts = 双语块(AIPOS-F276 i18n.surface_texts 唯一读取器; 命令名、参数、码值不译)。",
+      "description": "AIPOS-F284(Owner 11-02 裁定「声明主机能力后派子 agent」, governance/decision_log/2026-11/2026-11-02-图形会话签名构建执行方.md; 实例: iOS 签名打包须本机图形会话登录钥匙串, pi 经 ssh 执行 codesign 报 errSecInternalComponent): 主机能力值域(只追加)。卡面声明唯一字段 card.schema fields.requires_capabilities(值 ∈ 本枚举; 形校验唯一实现 execution_division.card_capabilities, 出卡 draft_validator 同调); 项目声明哪些执行实例具备哪些能力 = project.json execution.capability_executors(config.schema; 只允许子 agent 模式接入的执行实例, 绑定其登记主机; 唯一写入口 `lybra project set-execution --capability-executor <实例>=<能力>[,<能力>]`)。判定 = 「非代码一律 pi」(enums.schema task_mode.executor)的唯一声明化例外, 只在 execution_division._strict_refusal 一处: 卡带 requires_capabilities(执行方 kind 不在 exempt_kinds)且项目有具备全部能力的实例 = 执行方须为该实例(起草缺省派它; 起草 / 发卡 / 认领 / 开工稿 / 交回五处同判), 否则拒并给出口; 无实例具备 = 拒 EXECUTOR_CAPABILITY_UNDECLARED(出口 = set-execution 补实例能力)。审计卡照旧固定 pi(exempt_kinds)。代码卡交回须含产品仓改动仍按 task_mode(code_change)。验证根 / 发布目标只认 pi 的写面(roles.schema executor_class_surfaces)对本卡同样放行该实例(写面范围不变)。认领 / 交回记录写 record_field 留痕; loop 等待产物步的手工提示、开工稿、看板卡详情显示所需能力与主机。texts = 双语块(AIPOS-F276 i18n.surface_texts 唯一读取器; 命令名、参数、码值不译)。",
       "card_field": "requires_capabilities",
       "execution_key": "capability_executors",
       "record_field": "capability_exception",

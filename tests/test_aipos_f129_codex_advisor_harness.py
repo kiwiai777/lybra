@@ -91,15 +91,15 @@ def test_item1_role_record_per_declaration(tmp_path: Path):
     assert harness_role_record("codex", None, None) == {"kind": "codex", "dir": None, "host": None}
     assert harness_role_record("codex", None, "mac-probe") == {"kind": "codex", "dir": None, "host": "mac-probe"}
     # 他机目录: 如实记, 不校验本机存在
-    assert harness_role_record("codex", "/Users/probe/hbj advisor", "mac-probe") == {
-        "kind": "codex", "dir": "/Users/probe/hbj advisor", "host": "mac-probe"}
-    assert not Path("/Users/probe/hbj advisor").exists()
+    assert harness_role_record("codex", "/Users/probe/hcd advisor", "mac-probe") == {
+        "kind": "codex", "dir": "/Users/probe/hcd advisor", "host": "mac-probe"}
+    assert not Path("/Users/probe/hcd advisor").exists()
     # 本机目录(无 host): 须已存在的绝对目录
     assert harness_role_record("codex", str(local), None) == {"kind": "codex", "dir": str(local.resolve()), "host": None}
     assert harness_role_record("claude-code", str(local), None) == {"kind": "claude-code", "dir": str(local.resolve())}
     # AIPOS-F243 件①: claude-code 他机会话 = {kind, dir, host}(他机目录如实记, 不校验本机存在); 本机会话记录形不变(无 host 键)
-    assert harness_role_record("claude-code", "/Users/probe/hbj advisor", "mac-probe") == {
-        "kind": "claude-code", "dir": "/Users/probe/hbj advisor", "host": "mac-probe"}
+    assert harness_role_record("claude-code", "/Users/probe/hcd advisor", "mac-probe") == {
+        "kind": "claude-code", "dir": "/Users/probe/hcd advisor", "host": "mac-probe"}
     bad = [
         ("codex", "rel/dir", "mac-probe", "绝对路径"),
         ("codex", str(tmp_path / "nope"), None, "已存在的绝对目录"),
@@ -233,14 +233,14 @@ def test_item3_guide_codex_vs_claude_code_default(frozen_guide_clock):
     assert [(a.executor_mode, a.harness, a.harness_host, a.instance) for a in sub] == [
         ("subagent", "codex", "mac-probe.local", "exec.f129-probe.mac-probe")] * 2
     # 带 --advisor-dir 时如实写 --harness-dir(他机路径不校验)
-    cxd = generate_onboarding_guide(**BASE, advisor_harness="codex", advisor_host="mac-probe", advisor_dir="/Users/probe/hbj advisor")
-    assert _lybra_args(cxd["steps"][3])[0].harness_dir == "/Users/probe/hbj advisor"
+    cxd = generate_onboarding_guide(**BASE, advisor_harness="codex", advisor_host="mac-probe", advisor_dir="/Users/probe/hcd advisor")
+    assert _lybra_args(cxd["steps"][3])[0].harness_dir == "/Users/probe/hcd advisor"
 
 
 def test_item3_guide_codex_every_command_parses():
     for kw in (dict(BASE, advisor_harness="codex", advisor_host="mac-probe"),
-               dict(project_name="chris-huibojin", home_root="/tmp/f129 home", advisor_harness="codex", advisor_host="mac-probe",
-                    advisor_dir="~/chris session", repos=["app=/tmp/f129 code/app", "lib=/tmp/f129 code/lib"], default_repo="app")):
+               dict(project_name="comet-hillside", home_root="/tmp/f129 home", advisor_harness="codex", advisor_host="mac-probe",
+                    advisor_dir="~/comet session", repos=["app=/tmp/f129 code/app", "lib=/tmp/f129 code/lib"], default_repo="app")):
         guide = generate_onboarding_guide(**kw)
         n = 0
         for _, line in _iter_command_lines(guide):
@@ -330,7 +330,7 @@ def test_range_codex_advisor_enroll_lands_governance_root(probe_range: Range):
     assert ws0["status"] == "dry-run" and ws0["result"]["plan"] == [] and ws0["result"]["harness"]["kind"] == "codex"
 
     # 他机会话目录: 如实记 host 与路径, 不校验本机存在(第二次接入, 同一条 Owner enroll-deliver 加 --harness-dir; 码仍不出进程)
-    remote_dir = "/Users/probe/hbj advisor"
+    remote_dir = "/Users/probe/hcd advisor"
     out = r.sh(f"{guide['steps'][3]['commands'][1]} --harness-dir {shlex.quote(remote_dir)}")
     assert "已执行" in out and not CODE_RE.search(out)
     role_text = (gov / ".lybra" / "role").read_text(encoding="utf-8")

@@ -1,9 +1,9 @@
-"""AIPOS-F218 — 验证卡(固定候选)执行 BLOCK 后的正式恢复出口(10-23 chris HBJOTA-61V2 / LANTU-VALID2 实例)。
+"""AIPOS-F218 — 验证卡(固定候选)执行 BLOCK 后的正式恢复出口(10-23 实撞)。
 
 件① 返工轮对交付主体非卡分支的卡(next_resolver.card_delivery_subject, F210 唯一判定: 固定候选 / 治理根产出清单)不再要求卡分支新提交:
     「已返工」= 晚于裁决的新交回(next_resolver.non_branch_re_return; 声明 transitions nodes.N4.non_branch_rework)→ verdict_staleness 判过期 →
     同一重交回出口 → 门侧按卡号演进派 R2; 固定候选卡报告 commit_sha 不是卡面候选 = artifact_invalid(INGEST_CANDIDATE_MISMATCH 原文);
-    治理根产出卡(顾问追加范围 10-23, 依据 chris HBLX-31)不校验 commit_sha / 卡分支。卡分支卡不变(F155 测试回归)。
+    治理根产出卡(顾问追加范围 10-23)不校验 commit_sha / 卡分支。卡分支卡不变(F155 测试回归)。
 件② N4 非 PASS 时 next 与 loop status 同给两条路(登记返工轮重新执行 / 仅重审; next_resolver.non_pass_recovery); 执行产物本身是 BLOCK
     报告 = 推荐登记返工轮。
 件③ queue return-repair: claimed + 已有交回 = 正常形态, 不判不一致, 改指 lybra next。
@@ -41,7 +41,7 @@ from tools.aipos_cli.loop_driver import run_loop  # noqa: E402
 SRC = "PROBE-F218-S"      # 来源卡(产出固定候选)
 VAL = "PROBE-F218-V"      # 验证卡(61V2 形态)
 POLICY_V = "pol_probe_f218_validation"
-GOV = "PROBE-F218-G"      # 只写治理根的 docs 卡(HBLX-31 形态: lane.repo = governance_root, 独立审计)
+GOV = "PROBE-F218-G"      # 只写治理根的 docs 卡(HCQT-31 形态: lane.repo = governance_root, 独立审计)
 POLICY_D = "pol_probe_f218_docs"
 BLOCK_RETURN = ("**BLOCK — 中止**: 本卡两个验证根声明均无活动 run, 执行体无法自铸 run(章程 + 开工提示明文禁止), 无法源码送达 / 初始化 / "
                 "运行完整入口, 停在初始化阶段")
@@ -279,7 +279,7 @@ def test_item2_block_with_complete_product_recommends_reaudit(vrig):
 
 
 # ===========================================================================
-# 顾问追加范围(10-23, 依据 chris HBLX-31): 只写治理根的 docs 卡审计 FAIL → 登记返工 → 修正产出并重写交回 → 重交回派 R2
+# 顾问追加范围 10-23): 只写治理根的 docs 卡审计 FAIL → 登记返工 → 修正产出并重写交回 → 重交回派 R2
 # ===========================================================================
 
 def _gov_return(rig, version: str) -> Path:
@@ -332,7 +332,7 @@ def test_scope_add_governance_outputs_card_fail_rework_rewrite_dispatches_r2(rig
     init_governance_repo(rig.gov)
     seen: list[str] = []
     res, text = _gov_loop(rig, seen, lambda r: _gov_return(r, "v1"), {f"{GOV}R": ("FAIL", "FAIL — 遗漏两处密钥引用点")})
-    _show(f"---- 追加·HBLX-31 形态 loop 首跑(治理根 docs 卡, 审计 FAIL)exit {res.exit_code} reason {res.reason} ----\n" + _quiet(text))
+    _show(f"---- 追加·HCQT-31 形态 loop 首跑(治理根 docs 卡, 审计 FAIL)exit {res.exit_code} reason {res.reason} ----\n" + _quiet(text))
     assert seen == ["executor", f"auditor:{GOV}R:FAIL"] and "处理裁决 FAIL" in res.message, text
     d = nr.derive_next_step(GOV, rig.gov)
     _show("---- 追加·lybra next(FAIL, 未登记返工)原文 ----\n" + _pick(d, "suggested_action", "recovery"))

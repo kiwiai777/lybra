@@ -11,7 +11,7 @@
     (来源卡修复出新候选 → 另出验证卡 → queue supersede 本卡), 不计连败、不进 Owner 收件箱。
 棘轮: 产品代码 task_mode 与声明模式值的字面比较(R1)、缺值补声明模式值(R2)只减不增(基线 tests/f211_task_mode_literal_baseline.jsonl)。
 
-靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架, lybra 形 + chris 形人肉期落点声明)+ 临时产品仓; 四形态卡自造(code / 写仓 docs /
+靶场 = 临时治理根(AIPOS-F78 `_make_gov` 骨架, lybra 形 + comet 形人肉期落点声明)+ 临时产品仓; 四形态卡自造(code / 写仓 docs /
 治理根 docs / 缺 task_mode)。不读真实凭据、不碰真实治理根、不对真实门写、不起 pi。
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _fm_of(gov: Path, task_id: str) -> dict:
     return {**nr._read_frontmatter(path), "task_id": task_id}
 
 
-@pytest.fixture(params=["lybra", "chris"])
+@pytest.fixture(params=["lybra", "comet"])
 def rig(request, tmp_path, monkeypatch):
     """四形态卡(均已认领、audit: none——是否独立审计只看声明缺省): code / 写仓 docs / 治理根 docs / 缺 task_mode; 产品仓本卡车道内
     有一个未提交文件, 均无卡分支(第一阶段)。"""
@@ -259,7 +259,7 @@ def test_accept3_candidate_fail_routes_advisor_fix_not_owner(rig):
                f78._fm({"record_type": "return", "return_id": f"return_{VAL}_x", "task_id": VAL, "agent_instance": f78.EXEC}))
     f78._write(gov / "5_tasks" / "records" / "audit_dispatches" / f"{VAL}R" / "dispatch_x.md",
                f78._fm({"record_type": "audit_dispatch", "dispatch_id": "d", "reviewed_task_id": VAL}))
-    summary = "FAIL — 候选 OTA 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
+    summary = "FAIL — 候选 OAK 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
     f78._write(gov / "5_tasks" / "records" / "audit_verdicts" / VAL / "verdict_x.md",
                f78._fm({"record_type": "audit_verdict_record", "verdict_id": f"verdict_{VAL}_x", "task_id": VAL, "audit_task_id": f"{VAL}R",
                         "verdict": "FAIL", "verdict_at": "2026-10-22T03:00:00Z"}, f"# 裁决\n\n- Findings summary: {summary}\n"))

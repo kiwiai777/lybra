@@ -1,6 +1,6 @@
 """AIPOS-F155(gap #133/#134/#135/#136) — loop 推进链补漏。
 
-依据(10-11 lybra F151/F152 与 chris 岚图 SW3 实撞):
+依据(10-11 实撞):
   ① finalize 阶段 BLOCK(合并冲突 / F135 仓级合入锁)不出码 → 运行记录 end_codes 为空 → 例行情况被误报 owner_needed;
   ② 审计 FAIL 后返工登记成功, 推导核 N4 FAIL 分支仍「需人工处理」→ loop not_derivable 反复 → 连败升 owner_needed;
   ③ F152 部署一致性把 loop 自身 finalize 的部署当外部更新 → 合入部署后在 close/N6 前 deploy_changed;

@@ -8,9 +8,9 @@
 件③ `lybra roles redeclare` / enroll / enroll-deliver 的 claude-code 他机路径放行; 授权分档沿 F235 不改(授权外 = Owner 收件箱)。
 件④ 下游: onboarding guide 他机 claude-code 顾问(第 5 步给章程落盘与技能拉取命令)等。
 
-靶场: 件①③ = AIPOS-F235 chris 形临时治理根(人肉期样本: 顾问实例槽 codex@他机; 不连门); 件②④ = AIPOS-F92 靶场 probe_range
+靶场: 件①③ = AIPOS-F235 comet 形临时治理根(人肉期样本: 顾问实例槽 codex@他机; 不连门); 件②④ = AIPOS-F92 靶场 probe_range
 (临时 HOME / 临时 home 根 / 自起临时门, 向导原样走到第 4 步), 「他机」= 假 ssh(靶场 bin 下的 ssh 只认声明的门机别名, 把引号内命令
-在本机执行, 模拟会话经 ssh 到治理根所在机)。禁真门 / 真治理根 / 真工位 / 真 pi; 不写 chris-huibojin 治理根。
+在本机执行, 模拟会话经 ssh 到治理根所在机)。禁真门 / 真治理根 / 真工位 / 真 pi; 不写真实项目治理根。
 
 验收(卡面 ★验收):
  ① codex@他机 → claude-code@他机 redeclare 预演 / --confirm 原文(授权外进收件箱, 批准后生效), 再切回 codex 原文
@@ -38,9 +38,9 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from test_aipos_f92_onboarding_walkthrough import Range, _write, probe_range  # noqa: E402,F401  — 靶场构件唯一来源
 from test_aipos_f136_advisor_follow_through import _run_guide_to_step5  # noqa: E402  — 向导走法唯一来源
-from test_aipos_f235_instance_redeclare import (  # noqa: E402  — chris 形改登记靶场唯一来源
-    ADV_LANTU,
-    ADV_OTA,
+from test_aipos_f235_instance_redeclare import (  # noqa: E402  — comet 形改登记靶场唯一来源
+    ADV_LAPIS,
+    ADV_OAK,
     MAC,
     MAC_DIR,
     _log_lines,
@@ -89,7 +89,7 @@ def _approve_pending(gov: Path, *, words: str) -> str:
 
     items = [i for i in collect_project_inbox(gov, home_root=gov.parent)["items"] if i["category"] == "enrollment_redeclare"]
     assert len(items) == 1, items
-    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OTA, owner_words=words, confirm=True)
+    report = decide(items[0]["item_id"], "approve_redeclare", home_root=gov.parent, relayed_by=ADV_OAK, owner_words=words, confirm=True)
     assert report["ok"], report
     return str(items[0]["decision_id"])
 
@@ -103,7 +103,7 @@ def test_item1_redeclare_codex_remote_to_claude_code_remote_and_back(tmp_path, m
     from tools.aipos_cli.enrollment import registered_harness, registration_drift
 
     gov = _rig(tmp_path, monkeypatch, launch=["pi"])  # 项目授权拉起方式只有 pi: 换 harness = 授权外(第一档)
-    reg0 = registered_harness(gov, ADV_LANTU)
+    reg0 = registered_harness(gov, ADV_LAPIS)
     _show(f"[①·人肉期样本现登记] {reg0['kind']}@{reg0['host']}:{reg0['dir']} 来源 {reg0['source']}")
     assert (reg0["kind"], reg0["host"], reg0["dir"]) == ("codex", MAC, MAC_DIR)
     to_cc = ("--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR)
@@ -116,8 +116,8 @@ def test_item1_redeclare_codex_remote_to_claude_code_remote_and_back(tmp_path, m
     assert "第一档" in out and "harness:claude-code" in out and _log_lines(gov) == before, "预演零写入"
     rc, out, err = _redeclare(gov, *to_cc, confirm=True)
     _show(f"---- ①·--confirm 原文(授权外 → 收件箱)rc={rc} ----\n{out}{err}")
-    assert rc == 3 and " redeclare_request " in _log_lines(gov)[-1] and registered_harness(gov, ADV_LANTU)["kind"] == "codex", "请求态 = 未生效"
-    decision = _approve_pending(gov, words="理想顾问改用 Mac 上的 Claude Code, 批准")
+    assert rc == 3 and " redeclare_request " in _log_lines(gov)[-1] and registered_harness(gov, ADV_LAPIS)["kind"] == "codex", "请求态 = 未生效"
+    decision = _approve_pending(gov, words="睡莲顾问改用 Mac 上的 Claude Code, 批准")
     rc, out, err = _redeclare(gov, *to_cc, confirm=True)
     _show(f"---- ①·Owner 批准后 --confirm 原文 rc={rc} ----\n{out}{err}")
     assert rc == 0 and "Owner 已批准" in out and "已写入" in out
@@ -125,24 +125,24 @@ def test_item1_redeclare_codex_remote_to_claude_code_remote_and_back(tmp_path, m
     _show(f"[①·新位置事件] {line}")
     assert (f"harness=claude-code harness_host={MAC} harness_dir={MAC_DIR} from_harness=codex from_host={MAC} from_dir={MAC_DIR} "
             f"authorized_by=owner:{decision}") in line
-    slot = _role_doc(gov)["instances"][ADV_LANTU]
+    slot = _role_doc(gov)["instances"][ADV_LAPIS]
     _show(f"[①·实例槽] {json.dumps(slot['harness'], ensure_ascii=False)}")
     assert slot["harness"] == {"kind": "claude-code", "dir": MAC_DIR, "host": MAC}
-    reg = registered_harness(gov, ADV_LANTU)
+    reg = registered_harness(gov, ADV_LAPIS)
     assert (reg["kind"], reg["host"], reg["dir"], reg["source"]) == ("claude-code", MAC, MAC_DIR, "event")
     assert registration_drift(gov) == []
-    ws = workstation_harness(gov, ADV_LANTU)
+    ws = workstation_harness(gov, ADV_LAPIS)
     assert (ws["kind"], ws["host"], str(ws["dir"]), ws["local"]) == ("claude-code", MAC, MAC_DIR, False), "他机会话 = 本机无落点"
 
     # 件② 只读出口(不连门): 他机 claude-code 实例的章程(--body-only 无横幅)与技能 tar 流
-    rc, body, err = _lybra_bytes("charter", "--role", "advisor", "--instance", ADV_LANTU, "--workspace-root", str(gov), "--body-only")
+    rc, body, err = _lybra_bytes("charter", "--role", "advisor", "--instance", ADV_LAPIS, "--workspace-root", str(gov), "--body-only")
     assert rc == 0 and err == "" and body.decode("utf-8").startswith("# ") and "<!-- lybra:charter-render" in body.decode("utf-8")
-    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_LANTU, "--workspace-root", str(gov))
+    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_LAPIS, "--workspace-root", str(gov))
     with tarfile.open(fileobj=io.BytesIO(blob)) as tar:
         got = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
     _show(f"[②·lybra skills(他机 claude-code)] exit {rc}, tar 成员 {len(got)} 个, 前 3: {sorted(got)[:3]}")
     assert rc == 0 and err == "" and got == _declared_skill_members()
-    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_OTA, "--workspace-root", str(gov))
+    rc, blob, err = _lybra_bytes("skills", "--role", "advisor", "--instance", ADV_OAK, "--workspace-root", str(gov))
     _show(f"[②·lybra skills(codex 实例)拒] exit {rc}: {err.strip()}")
     assert rc == 3 and blob == b"" and "harness=codex 下无技能分发条目" in err
 
@@ -158,8 +158,8 @@ def test_item1_redeclare_codex_remote_to_claude_code_remote_and_back(tmp_path, m
     assert rc == 0 and "Owner 已批准" in out
     assert (f"harness=codex harness_host={MAC} harness_dir={MAC_DIR} from_harness=claude-code from_host={MAC} from_dir={MAC_DIR} "
             f"authorized_by=owner:{decision2}") in _log_lines(gov)[-1]
-    assert _role_doc(gov)["instances"][ADV_LANTU]["harness"] == {"kind": "codex", "dir": MAC_DIR, "host": MAC}
-    reg = registered_harness(gov, ADV_LANTU)
+    assert _role_doc(gov)["instances"][ADV_LAPIS]["harness"] == {"kind": "codex", "dir": MAC_DIR, "host": MAC}
+    reg = registered_harness(gov, ADV_LAPIS)
     assert (reg["kind"], reg["host"], reg["dir"]) == ("codex", MAC, MAC_DIR) and registration_drift(gov) == []
 
 
@@ -168,10 +168,10 @@ def test_item3_redeclare_within_authorization_is_tier2(tmp_path, monkeypatch):
     gov = _rig(tmp_path, monkeypatch, launch=["pi", "claude-code", "codex"])
     rc, out, err = _redeclare(gov, "--harness", "claude-code", "--host", MAC, "--dir", MAC_DIR, confirm=True)
     _show(f"---- ③·授权内 codex@{MAC} → claude-code@{MAC} 原文 rc={rc} ----\n{out}{err}")
-    assert rc == 0 and "第二档" in out and "auth_chris-demo@r1" in out and "已写入" in out
-    assert "authorized_by=auth_chris-demo@r1" in _log_lines(gov)[-1]
+    assert rc == 0 and "第二档" in out and "auth_comet-demo@r1" in out and "已写入" in out
+    assert "authorized_by=auth_comet-demo@r1" in _log_lines(gov)[-1]
     rc, out, err = _redeclare(gov, "--harness", "codex", "--host", MAC, "--dir", MAC_DIR, confirm=True)
-    assert rc == 0 and "第二档" in out and _role_doc(gov)["instances"][ADV_LANTU]["harness"]["kind"] == "codex"
+    assert rc == 0 and "第二档" in out and _role_doc(gov)["instances"][ADV_LAPIS]["harness"]["kind"] == "codex"
 
 
 # ===========================================================================
@@ -279,7 +279,7 @@ def test_item2_skills_cli_refuses_tty_and_unenrolled(tmp_path, monkeypatch):
     assert rc == 3 and blob == b"" and "未在本治理根接入" in err
     code = ("import sys\nsys.path.insert(0, %r)\nfrom tools.aipos_cli.aipos_cli import main\nsys.exit(main())\n" % str(REPO_ROOT))
     master, slave = pty.openpty()
-    p = subprocess.run([sys.executable, "-c", code, "skills", "--role", "advisor", "--instance", ADV_LANTU, "--workspace-root", str(gov)],
+    p = subprocess.run([sys.executable, "-c", code, "skills", "--role", "advisor", "--instance", ADV_LAPIS, "--workspace-root", str(gov)],
                        stdout=slave, stderr=subprocess.PIPE, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)}, timeout=120)
     os.close(slave)
     os.close(master)

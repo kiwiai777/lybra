@@ -180,15 +180,15 @@ def test_item1_audit_card_report_path_is_audit_location(tmp_path, monkeypatch, c
     assert plan["kind"] == "kickoff" and f"报告落点: {view['report_path']}" in plan["kickoff"]
 
 
-def test_item1_chris_shape_report_follows_declared_return_root(tmp_path, monkeypatch, capsys):
-    """换项目: chris 形 paths.return_root=5_tasks/records/returns → report_path 随声明, 不写死 task_cards。"""
-    gov = _make_gov(tmp_path, monkeypatch, shape="chris")
-    task_id = "HBJ-F86C"
+def test_item1_comet_shape_report_follows_declared_return_root(tmp_path, monkeypatch, capsys):
+    """换项目: comet 形 paths.return_root=5_tasks/records/returns → report_path 随声明, 不写死 task_cards。"""
+    gov = _make_gov(tmp_path, monkeypatch, shape="comet")
+    task_id = "HCD-F86C"
     _card(gov, task_id, "claimed")
     view = _task(_my_tasks(gov, EXEC, capsys), task_id)
-    _print_view("chris 形", view)
+    _print_view("comet 形", view)
     assert view["report_path"] == str(gov / "5_tasks" / "records" / "returns" / task_id / "RETURN.md")
-    assert view["worktree_path"] == str(tmp_path / "product-chris" / ".worktrees" / task_id)
+    assert view["worktree_path"] == str(tmp_path / "product-comet" / ".worktrees" / task_id)
 
 
 def test_item1_unresolvable_repo_gives_refusal_not_empty_string(tmp_path, monkeypatch, capsys):

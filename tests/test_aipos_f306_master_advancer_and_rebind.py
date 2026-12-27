@@ -197,7 +197,7 @@ DIRECT_REPORT_KEYS = frozenset({
 
 def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-direct-0001"
+    sid = "lybra-lapis-f306-direct-0001"
     f298._write_project_grant(gov, launch_harnesses=["pi"])
     _waiting_input_scene(env, sid=sid)
     msg = "Direct project advisor keeps driving exactly as before."
@@ -226,7 +226,7 @@ def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
 
 def test_b_delegated_continue_succeeds_with_receipt_trace(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-delegated-0001"
+    sid = "lybra-lapis-f306-delegated-0001"
     _waiting_input_scene(env, sid=sid)  # 无项目授权 / 无信封: 直驱顾问必拒, 代位以委托为授权
     assert sc.continue_session(gov, TASK, message="x", actor=ADVISOR_INSTANCE, confirm=True)["error_code"] == "SESSION_CONTINUE_UNAUTHORIZED"
     did = _issue(env)
@@ -259,7 +259,7 @@ def test_b_delegated_continue_succeeds_with_receipt_trace(env):
 
 def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
     gov, log_file = env["gov"], env["log_file"]
-    sid = "lybra-lantu-f306-lock-0001"
+    sid = "lybra-lapis-f306-lock-0001"
     _waiting_input_scene(env, sid=sid)
     did = _issue(env)
     lock_path = sc.session_continue_lock_path(gov, TASK, sid)
@@ -276,7 +276,7 @@ def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
         assert f298._dir_snapshot(gov) == snap and f298._read_invocations(log_file) == []
     lock_path.unlink()
     # 审计只读边界壳: 代位续接审计会话 = 预演 / 投递 / 回执同一壳, 追溯键照写
-    audit_sid = "lybra-lantu-f306-audit-0001"
+    audit_sid = "lybra-lapis-f306-audit-0001"
     _waiting_input_scene(env, sid=audit_sid, role="auditor", run_id="looprun_f306_audit")
     note = "Evidence log is located at artifacts/run-01.txt."
     preview = sc.continue_session(gov, TASK, role="auditor", message=note, actor=MASTER, confirm=False, lang="zh")
@@ -297,7 +297,7 @@ def test_b_delegated_lock_and_auditor_readonly_shell_preserved(env):
 
 def test_c_fail_closed_matrix_zero_writes_zero_launch(env):
     gov, log_file, home = env["gov"], env["log_file"], env["home_root"]
-    sid = "lybra-lantu-f306-failclosed-0001"
+    sid = "lybra-lapis-f306-failclosed-0001"
     _waiting_input_scene(env, sid=sid)
     past = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
     did_rev = _issue(env, MASTER, intent="will be revoked")
@@ -353,50 +353,50 @@ def test_loop_delegated_gate_and_trace(two, monkeypatch: pytest.MonkeyPatch):
     gov = Path(two.gov)
     project = json.loads((gov / "project.json").read_text(encoding="utf-8"))["project"]
     home_root = _loop_env(two, monkeypatch, token_role_class="advisor")
-    _lane_card(gov, f134.OTA_CARD, "ota")
+    _lane_card(gov, f134.OAK_CARD, "oak")
     not_derivable = exit_code_for(load_loop_contract(), "not_derivable")
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     # 1) 无委托 = exit 4, 未建运行记录(零写入)
     out = io.StringIO()
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=out, watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_NOT_FOUND]" in res.message and "代位委托不成立" in res.message
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     # 2) 缺 op / 不覆盖项目 同拒
     did_op = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=[project], owner_intent_ref="f306-op",
                                  allowed_ops=["project_new"], issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_OP_NOT_ALLOWED]" in res.message
     assert od.revoke_delegation(home_root, delegation_id=str(did_op), reason="revoke", revoked_by="owner")["ok"]
     did_proj = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=["other-proj"], owner_intent_ref="f306-proj",
                                    issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_PROJECT_NOT_COVERED]" in res.message
-    assert not _loop_records(gov, f134.OTA_CARD)
+    assert not _loop_records(gov, f134.OAK_CARD)
     assert od.revoke_delegation(home_root, delegation_id=str(did_proj), reason="revoke", revoked_by="owner")["ok"]
     # 3) 有效委托 = 起跑, loop_run 记录写 driver_mode + delegation_id
     did = od.issue_delegation(home_root, delegate_instance=MASTER_LOOP, projects=[project], owner_intent_ref="f306-loop",
                               issuer_capability=OWNER_CAP, dry_run=False)["delegation_id"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
-    records = _loop_records(gov, f134.OTA_CARD)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    records = _loop_records(gov, f134.OAK_CARD)
     assert records, res.message
     meta = _fm(records[-1])[0]
     assert meta["driver_mode"] == "delegated_master_advancer" and meta["delegation_id"] == str(did)
     assert meta["driver"] == MASTER_LOOP
     # 4) 撤销后 = 再拒, 无新记录
     assert od.revoke_delegation(home_root, delegation_id=str(did), reason="Owner revoked", revoked_by="owner")["ok"]
-    res = run_loop(f134.OTA_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=MASTER_LOOP, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
     assert res.exit_code == not_derivable and "[DELEGATION_REVOKED]" in res.message
-    assert len(_loop_records(gov, f134.OTA_CARD)) == 1
+    assert len(_loop_records(gov, f134.OAK_CARD)) == 1
 
 
 def test_loop_project_advisor_direct_drive_record_unchanged(two, monkeypatch: pytest.MonkeyPatch):
     _loop_env(two, monkeypatch, token_role_class="lybra-advisor")
-    _lane_card(two.gov, f134.OTA_CARD, "ota")
+    _lane_card(two.gov, f134.OAK_CARD, "oak")
     from test_aipos_f73d_loop_driver import init_governance_repo
 
     init_governance_repo(two.gov)
-    res = run_loop(f134.OTA_CARD, two.gov, actor=f134.ADV_OTA, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
-    records = _loop_records(Path(two.gov), f134.OTA_CARD)
+    res = run_loop(f134.OAK_CARD, two.gov, actor=f134.ADV_OAK, out=io.StringIO(), watch=_stop_watch, max_wait=1, interval=0.05)
+    records = _loop_records(Path(two.gov), f134.OAK_CARD)
     assert records, res.message
     raw = records[-1].read_text(encoding="utf-8")
     assert "driver_mode" not in raw and "delegation_id" not in raw
@@ -454,7 +454,7 @@ def test_rebind_core_owner_only_same_instance_not_found_zero_write(env):
     # 同实例 / 不存在 / 目标非 lybra-advisor / 缺意图 / 意图含凭据
     assert _rebind(home, old, to=MASTER)["code"] == "REBIND_SAME_INSTANCE"
     assert _rebind(home, "deleg_does_not_exist")["code"] == "DELEGATION_NOT_FOUND"
-    assert _rebind(home, old, to="advisor.lantu-demo.h9")["code"] == "DELEGATION_TARGET_ROLE_INVALID"
+    assert _rebind(home, old, to="advisor.lapis-demo.h9")["code"] == "DELEGATION_TARGET_ROLE_INVALID"
     assert _rebind(home, old, owner_intent_ref="")["code"] == "OWNER_INTENT_REF_REQUIRED"
     assert _rebind(home, old, owner_intent_ref="token ghp_abcdefghijklmnopqrstuvwxyz0123456789")["code"] == "CREDENTIAL_LEAK_REFUSED"
     assert f298._dir_snapshot(home) == snap, "refusals must be zero-write / zero-revoke"
@@ -593,18 +593,18 @@ def test_rebind_core_supersedes_old_challenges_and_accepts_card_signature(env):
     assert len(pv["handoff_commands"]) == 4 and "<new delegation_id>" in pv["handoff_commands"][1]
     # 确认(卡面签名): 撤旧 → 两个挑战 superseded(delegation_revoked), 新委托立即生效
     res = od.rebind_delegation(home, from_delegation_id=old, to_instance=MASTER2, owner_intent_ref="card signature", dry_run=False,
-                               caller_role="owner", caller_instance="owner.lantu-demo.h0", revoke_old=True)
+                               caller_role="owner", caller_instance="owner.lapis-demo.h0", revoke_old=True)
     assert res["ok"] and res["wrote"] and sorted(res["superseded_challenges"]) == sorted([cid_confirmed, cid_pending]), res
     for cid in (cid_confirmed, cid_pending):
         rec = f303._challenge_rec(home, cid)
         assert rec["status"] == "superseded" and rec["superseded_reason"] == "delegation_revoked"
-    assert od.show_delegation(home, old)["revoked_by"] == "owner.lantu-demo.h0"
+    assert od.show_delegation(home, old)["revoked_by"] == "owner.lapis-demo.h0"
     # 旧挑战不能复活旧委托(F303A 返工 F-1 同款), 新实例凭新委托成立
     assert od.resolve_driver_delegation(home, env["gov"], MASTER)["code"] == "DELEGATION_REVOKED"
     assert od.resolve_driver_delegation(home, env["gov"], MASTER2)["allowed"] is True
     # revoke_old=False 等价 no_revoke_old
     old3 = _issue(env, MASTER2, intent="third")
-    res3 = od.rebind_delegation(home, from_delegation=old3, to_instance="lybra-advisor.lantu-demo.host4", owner_intent_ref="keep old",
+    res3 = od.rebind_delegation(home, from_delegation=old3, to_instance="lybra-advisor.lapis-demo.host4", owner_intent_ref="keep old",
                                 issuer_capability=OWNER_CAP, dry_run=False, revoke_old=False)
     assert res3["ok"] and res3["old_revoked"] is False and od.show_delegation(home, old3)["status"] == "active"
 

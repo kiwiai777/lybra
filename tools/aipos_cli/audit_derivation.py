@@ -1308,7 +1308,7 @@ def derive_repair_card_on_fail(
             source_card = candidate
             break
     if source_card is None and supplementary_of:
-        # AIPOS-F162 件②: 卡文件名不限(chris 形带 slug)——按 frontmatter task_id 唯一查找(task_loader.find_task_card)
+        # AIPOS-F162 件②: 卡文件名不限(可带 slug)——按 frontmatter task_id 唯一查找(task_loader.find_task_card)
         from tools.aipos_cli.task_loader import find_task_card
 
         source_card, _state = find_task_card(governance_root, reviewed_task_id)

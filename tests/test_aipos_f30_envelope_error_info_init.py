@@ -2,7 +2,7 @@
 
 验收断言覆盖:
 - ①UnboundLocalError修复: Supervised模式下envelope_error_info已初始化(不抛编程错误)
-- ②自定义角色+Supervised组合: hbj-coder场景claim dry_run正常返回业务响应(非500)
+- ②自定义角色+Supervised组合: hcd-coder场景claim dry_run正常返回业务响应(非500)
 - ③编程错误不吞: 同类未初始化变量错误在日志中留真traceback(不静默吞为Internal error)
 """
 import json
@@ -22,18 +22,18 @@ class TestEnvelopeErrorInfoInitialization:
         
         复现原bug触发条件:
         - autonomy_mode=Supervised (跳过PreAuthorized块)
-        - 自定义角色(如hbj-coder)
+        - 自定义角色(如hcd-coder)
         - 不存在的task_id → 业务BLOCK(非编程错误500)
         """
         from tools.mcp_server.tools import lybra_queue_claim_dry_run
         
-        # 准备测试参数(模拟hbj-coder工位场景)
+        # 准备测试参数(模拟hcd-coder工位场景)
         args = {
             "task_id": "NONEXISTENT-TASK-999",
-            "actor": "hbj-coder.custom.test",
-            "agent_instance": "hbj-coder.custom.test",
+            "actor": "hcd-coder.custom.test",
+            "agent_instance": "hcd-coder.custom.test",
             "autonomy_mode": "Supervised",  # 关键:走Supervised路径
-            "owner_policy_ref": "pol_chris_coder_1",
+            "owner_policy_ref": "pol_comet_coder_1",
         }
         
         # Mock必要的依赖函数(隔离单元测试)
@@ -41,7 +41,7 @@ class TestEnvelopeErrorInfoInitialization:
             with patch("tools.mcp_server.tools._repo_root", return_value=str(tmp_path)):
                 with patch("tools.mcp_server.tools._resolve_claim_instance") as mock_resolve:
                     mock_resolve.return_value = {
-                        "canonical_agent_instance": "hbj-coder.custom.test",
+                        "canonical_agent_instance": "hcd-coder.custom.test",
                         "resolution": {"resolution": "registered"},
                         "registry_available": True,
                     }

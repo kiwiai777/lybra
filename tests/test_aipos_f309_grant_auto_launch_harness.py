@@ -25,7 +25,7 @@ import test_aipos_f224_project_authorization as f224  # noqa: E402  — 授权�
 import test_aipos_f95_harness_launch as f95  # noqa: E402  — 拉起靶场(工位 / land / 等待记录器)唯一来源
 from test_aipos_f78_engine_agnostic import AUDITOR, EXEC  # noqa: E402
 from test_aipos_f90_loop_one_stage import rig  # noqa: E402,F401  — pytest 夹具
-from test_aipos_f134_multi_advisor_lane_envelope import ADV_MAIN, ADV_OTA, two  # noqa: E402,F401  — pytest 夹具
+from test_aipos_f134_multi_advisor_lane_envelope import ADV_MAIN, ADV_OAK, two  # noqa: E402,F401  — pytest 夹具
 from test_aipos_f131_loop_run_status import _cli  # noqa: E402
 from test_aipos_f224_project_authorization import AUTH, HOST, owner  # noqa: E402,F401  — pytest 夹具(F224 靶场唯一来源)
 from test_aipos_f224_project_authorization import _auth_cli, _quiet, _sign_two_lanes  # noqa: E402
@@ -63,7 +63,7 @@ def _signed_launch(gov: Path) -> list[str] | None:
 
 
 def _sign(o, *extra: str, confirm: bool = True, lang: str | None = None, as_json: bool = False) -> tuple[int, str]:
-    args = ["--grant-lane", f"ota:code,validation:{ADV_OTA}", "--grant-lane", f"lantu:code,validation:{ADV_MAIN}",
+    args = ["--grant-lane", f"oak:code,validation:{ADV_OAK}", "--grant-lane", f"lapis:code,validation:{ADV_MAIN}",
             "--host", HOST, "--quota-mode", "observe", *extra]
     if as_json:
         args += ["--json"]
@@ -184,7 +184,7 @@ def _manual_grant_rig(o, monkeypatch: pytest.MonkeyPatch) -> Path:
     """签一份 launch_harnesses = [] 的项目授权(--manual-launch-only)+ pi 卡(执行实例 exec.lybra.test)+ 该实例本机 pi 工位(land 事件)。"""
     rc, out = _sign(o, "--manual-launch-only")
     assert rc == 0 and _signed_launch(o.gov) == [], out
-    f224._card(o.gov, TASK, "ota", harness="pi")
+    f224._card(o.gov, TASK, "oak", harness="pi")
     ws = f95._workstation(o.home, o.gov, "f309-executor", "executor", EXEC)
     f95._land(o.gov, EXEC, "executor", ws)
     f95.sync_fixture_workstations(monkeypatch, o.gov, ws)  # F164 章程新鲜度核的夹具(本例在授权核即拒, 走不到拉起)
@@ -235,7 +235,7 @@ def test_item2_loop_manual_wait_outputs_repair_command_and_status_hint(owner, mo
         return 2
 
     out = io.StringIO()
-    res = run_loop(TASK, o.gov, actor=ADV_OTA, out=out, watch=watch, interval=0.05, max_wait=1, max_steps=5)  # ota 车道驱动方 = ADV_OTA
+    res = run_loop(TASK, o.gov, actor=ADV_OAK, out=out, watch=watch, interval=0.05, max_wait=1, max_steps=5)  # oak 车道驱动方 = ADV_OAK
     text = _quiet(out.getvalue())
     _show(f"---- ② loop 原文 exit {res.exit_code} ----\n{text}")
     assert res.exit_code == 3 and calls == [{}], (res.exit_code, calls)  # 未拉起(只经 watch 等)

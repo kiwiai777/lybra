@@ -11,7 +11,7 @@
 _distributed 哈希 → 只拉差异(lybra_distribution_fetch, base64)→ 落盘 →
 更新 .version-{role} manifest。
 
-AIPOS-F66B 件①(2026-09-05 chris hbj-coder 被写入 lybra 执行体章程的根治):
+AIPOS-F66B 件①(2026-09-05 他项目工位被写入 lybra 执行体章程的根治):
 - **工位项目归属过滤**: 目标工位按其 `.lybra/role` 实例的项目段(naming_profile.parse_instance_name 唯一解析)与本次 sync
   的项目范围(--project / --workspace-root 的 project.json / 单工位时=工位自身项目)比对, 不符 = 跳过, 零写入,
   manifest 记 skipped。`--harness-root` 可给工位父根(kiwiai-pi 根): 逐工位判归属, 只 sync 本项目工位。

@@ -3,11 +3,11 @@
 靶场(禁真门 / 真治理根 / 真工位 / 真 pi):
   - lybra 形: AIPOS-F90 rig(临时治理根 + 进程内门 + 临时产品仓), 子 agent 执行者(claude-code, 本机会话)经接入日志 land 事件登记,
     审计者为本机 pi 工位(F95 夹具同一 writer); 全程只经 `lybra loop`(认领 → 等交回 → 派审 → 等审计 → 裁决 → finalize 替身 → 结案 → 落账)。
-  - chris 形: 临时治理根(chris 落点声明 + 多仓 repos.items + 跨机工位声明), Codex 子 agent 执行者会话在他机(land host ≠ 本机);
+  - comet 形: 临时治理根(comet 落点声明 + 多仓 repos.items + 跨机工位声明), Codex 子 agent 执行者会话在他机(land host ≠ 本机);
     认领走门认领核心 mutate_queue_task claim(与门受控执行同一实现)。
   - 清理: AIPOS-F184 rig(临时治理仓 + 临时远端裸仓 + 临时产品仓), 撤回 / 撤换走 CLI(与顾问同一入口, 写后自动落账)。
 
-件① kickoff: lybra / chris 形各出一份开工稿原文(工作树 / 基线 sha / 报告落点与必填字段 / 禁写清单 / 验证要求 / 草稿目录 / 残留进程检查);
+件① kickoff: lybra / comet 形各出一份开工稿原文(工作树 / 基线 sha / 报告落点与必填字段 / 禁写清单 / 验证要求 / 草稿目录 / 残留进程检查);
    审计卡出审计体开工稿; --role 不符 / 未认领 / 草稿目录落治理根 = 拒。
 件② loop 子 agent 等待提示与 loop status 下一动作指向 `lybra kickoff --task-id <卡>`; 顾问章程 / 技能手册 / README 用 kickoff。
 件③ 结案后卡与 R 工作树自动删除、分支仍在; 脏树保留并报告; withdraw / supersede 后清理; carried_from 引用保留; 清理失败不影响结案。
@@ -254,75 +254,75 @@ def test_item3_close_cleanup_failure_and_dirty_do_not_block_closure(rig, tmp_pat
 
 
 # ===========================================================================
-# 件①: chris 形(多仓 repos.items + Codex 子 agent 在他机)
+# 件①: comet 形(多仓 repos.items + Codex 子 agent 在他机)
 # ===========================================================================
 
-CHRIS = "chris-demo"
-CHRIS_EXEC = f"exec.{CHRIS}.advmac"
-CHRIS_CARD = "HBX-7"
+COMET = "comet-demo"
+COMET_EXEC = f"exec.{COMET}.advmac"
+COMET_CARD = "HBX-7"
 
 
-def _chris_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
-    gov = f78._make_gov(tmp_path, monkeypatch, shape="chris", project=CHRIS)
+def _comet_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    gov = f78._make_gov(tmp_path, monkeypatch, shape="comet", project=COMET)
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     web = f78._init_product_repo(tmp_path / "repos" / "web6")
     app = f78._init_product_repo(tmp_path / "repos" / "android-app")
     _update_project(gov, code_repo=str(web), repos={"default": "web6", "items": {"web6": str(web), "android-app": str(app)}},
-                    workstations={CHRIS_EXEC: {"gate_ssh_alias": "gate-dev", "material_access": "经 ssh gate-dev 读写治理根与产品仓"}})
+                    workstations={COMET_EXEC: {"gate_ssh_alias": "gate-dev", "material_access": "经 ssh gate-dev 读写治理根与产品仓"}})
     (gov / "5_tasks" / "records" / "sessions").mkdir(parents=True, exist_ok=True)
-    _land_subagent(gov, CHRIS_EXEC, project=CHRIS, harness="codex", host="advmac")
-    f78._card(gov, CHRIS_CARD, "pending", assigned=CHRIS_EXEC,
-              extra={"project": CHRIS, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/", "Scripts/"]}})
+    _land_subagent(gov, COMET_EXEC, project=COMET, harness="codex", host="advmac")
+    f78._card(gov, COMET_CARD, "pending", assigned=COMET_EXEC,
+              extra={"project": COMET, "harness": "codex", "lane": {"repo": "android-app", "paths": ["app/", "Scripts/"]}})
     return {"gov": gov, "web": web, "app": app}
 
 
-def test_item1_chris_shape_multi_repo_codex_remote_kickoff(tmp_path, monkeypatch):
+def test_item1_comet_shape_multi_repo_codex_remote_kickoff(tmp_path, monkeypatch):
     from tools.aipos_cli.agent_profiles import load_agent_profiles
     from tools.aipos_cli.queue_mutation import mutate_queue_task
 
-    r = _chris_rig(tmp_path, monkeypatch)
+    r = _comet_rig(tmp_path, monkeypatch)
     gov, app = r["gov"], r["app"]
     # AIPOS-F244 件①: 他机会话经 ssh 的 lybra = 治理根所在机稳定入口绝对路径; 靶场 PATH 上放一个入口, 结果与运行环境无关
     entry = tmp_path / "gate-bin" / "lybra"
     _write(entry, f"#!{sys.executable}\n")
     entry.chmod(0o755)
     monkeypatch.setenv("PATH", f"{entry.parent}:/usr/bin:/bin")
-    rc, _o, err = _cli("kickoff", "--task-id", CHRIS_CARD, "--workspace-root", str(gov))
-    _show(f"[件① chris 未认领] exit {rc}: {err.strip()}")
+    rc, _o, err = _cli("kickoff", "--task-id", COMET_CARD, "--workspace-root", str(gov))
+    _show(f"[件① comet 未认领] exit {rc}: {err.strip()}")
     assert rc == declared_exit_code(KICKOFF, "refused") and "KICKOFF_NOT_STARTABLE" in err and "NOT_CLAIMED" in err
-    claimed = mutate_queue_task(gov, "claim", task_id=CHRIS_CARD, actor=CHRIS_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    claimed = mutate_queue_task(gov, "claim", task_id=COMET_CARD, actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert claimed.get("moved"), claimed
     worktree = Path(claimed["worktree_path"])
     assert worktree.parent == app / ".worktrees"
-    rc, brief, err = _cli("kickoff", "--task-id", CHRIS_CARD, "--workspace-root", str(gov))
-    _show(f"---- 件① lybra kickoff --task-id {CHRIS_CARD}(chris 形: 多仓 + Codex 子 agent 在他机)exit {rc} ----\n{brief}")
+    rc, brief, err = _cli("kickoff", "--task-id", COMET_CARD, "--workspace-root", str(gov))
+    _show(f"---- 件① lybra kickoff --task-id {COMET_CARD}(comet 形: 多仓 + Codex 子 agent 在他机)exit {rc} ----\n{brief}")
     assert rc == 0, err
-    base_sha = _git(app, "merge-base", "main", f"card/{CHRIS_CARD}")
+    base_sha = _git(app, "merge-base", "main", f"card/{COMET_CARD}")
     for needle in (
-        f"你是 {CHRIS} 项目的执行体(实例 {CHRIS_EXEC}), 完成卡 {CHRIS_CARD}",
-        f"1. 章程(职责与红线): `ssh gate-dev 'cd {gov} && {entry} charter --role executor --instance {CHRIS_EXEC}'`",
-        f"3. 工作树: `{worktree}`, 分支 card/{CHRIS_CARD}(基于 main {base_sha}",
+        f"你是 {COMET} 项目的执行体(实例 {COMET_EXEC}), 完成卡 {COMET_CARD}",
+        f"1. 章程(职责与红线): `ssh gate-dev 'cd {gov} && {entry} charter --role executor --instance {COMET_EXEC}'`",
+        f"3. 工作树: `{worktree}`, 分支 card/{COMET_CARD}(基于 main {base_sha}",
         f"产品仓: android-app = `{app}`; 车道: `app/`, `Scripts/`",
         f"你的会话在 advmac, 以上路径与以下命令都在 {socket.gethostname()} 上",
         "经 ssh 访问(ssh 别名 gate-dev)",
-        f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD / 'RETURN.md'}`",
-        f"、`{gov / '5_tasks' / 'records' / 'returns' / CHRIS_CARD}`、",
+        f"- 报告: `{gov / '5_tasks' / 'records' / 'returns' / COMET_CARD / 'RETURN.md'}`",
+        f"、`{gov / '5_tasks' / 'records' / 'returns' / COMET_CARD}`、",
         "- 全量: 本项目未声明全量测试清单; 按卡面验收跑, 并写明",
         "- 交回前跑 `pgrep -af \"pytest|run-all|until grep\"`",
     ):
-        assert needle in brief, f"chris 开工稿缺 {needle!r}"
-    default_scratch = Path(__import__("tempfile").gettempdir()) / "lybra-scratch" / CHRIS / CHRIS_CARD.lower()
+        assert needle in brief, f"comet 开工稿缺 {needle!r}"
+    default_scratch = Path(__import__("tempfile").gettempdir()) / "lybra-scratch" / COMET / COMET_CARD.lower()
     assert f"草稿与日志 `{default_scratch}`(自建)" in brief and "- 棘轮" not in brief  # 未声明棘轮 = 该行省略
 
     # 草稿目录落治理根内 = 拒(fail-closed), 出口 = set-paths
     _update_project(gov, paths={**json.loads((gov / "project.json").read_text())["paths"], "scratch_root": "scratch"})
-    rc, _o, err = _cli("kickoff", "--task-id", CHRIS_CARD, "--workspace-root", str(gov))
+    rc, _o, err = _cli("kickoff", "--task-id", COMET_CARD, "--workspace-root", str(gov))
     _show(f"[件① 草稿目录落治理根] exit {rc}: {err.strip()}")
     assert rc == declared_exit_code(KICKOFF, "refused") and "KICKOFF_SCRATCH_IN_GOVERNANCE" in err
-    assert f"lybra project set-paths {CHRIS} --key scratch_root" in err
+    assert f"lybra project set-paths {COMET} --key scratch_root" in err
 
 
 def test_item1_governance_only_card_kickoff_without_worktree(tmp_path, monkeypatch):
@@ -333,14 +333,14 @@ def test_item1_governance_only_card_kickoff_without_worktree(tmp_path, monkeypat
 
     from test_aipos_f95_harness_launch import _land as _land_ws, _workstation
 
-    r = _chris_rig(tmp_path, monkeypatch)
+    r = _comet_rig(tmp_path, monkeypatch)
     gov = r["gov"]
     # AIPOS-F256: 非代码卡一律 pi 执行工位做(子 agent 认领即拒)——本卡由 pi 执行工位认领, 开工稿照出(执行方为 pi, 分工判定放行)
-    pi_exec = f"ops.{CHRIS}.devbox"
-    _land_ws(gov, pi_exec, "executor", _workstation(tmp_path / "home", gov, "chris-ops", "executor", pi_exec))
-    f78._card(gov, "HBX-G1", "pending", assigned=pi_exec, task_mode="governance", extra={"project": CHRIS, "harness": "pi"})
-    sub = f78._card(gov, "HBX-G2", "pending", assigned=CHRIS_EXEC, task_mode="governance", extra={"project": CHRIS, "harness": "codex"})
-    refused = mutate_queue_task(gov, "claim", task_id="HBX-G2", actor=CHRIS_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    pi_exec = f"ops.{COMET}.devbox"
+    _land_ws(gov, pi_exec, "executor", _workstation(tmp_path / "home", gov, "comet-ops", "executor", pi_exec))
+    f78._card(gov, "HBX-G1", "pending", assigned=pi_exec, task_mode="governance", extra={"project": COMET, "harness": "pi"})
+    sub = f78._card(gov, "HBX-G2", "pending", assigned=COMET_EXEC, task_mode="governance", extra={"project": COMET, "harness": "codex"})
+    refused = mutate_queue_task(gov, "claim", task_id="HBX-G2", actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert not refused.get("moved") and "EXECUTOR_DIVISION_REFUSED" in " ".join(refused["blocking_reasons"]), (sub, refused)
     claimed = mutate_queue_task(gov, "claim", task_id="HBX-G1", actor=pi_exec, dry_run=False, profiles=load_agent_profiles(gov),

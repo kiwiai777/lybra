@@ -46,7 +46,7 @@ def _cli(gov, *args):
     )
 
 
-def _args(sha, *, repo="mobile", branch="ota"):
+def _args(sha, *, repo="mobile", branch="oak"):
     return ["--repo", repo, "--branch", branch, "--start-commit", sha, "--actor", "owner"]
 
 
@@ -68,7 +68,7 @@ def test_real_cli_preview_exact_plan_and_zero_writes(project, flags):
     data = report["data"]
     assert data["branch_initialization"] and not data.get("wrote"), report
     assert data["branch_plan"] == {
-        "repo": str(repo), "repo_name": "mobile", "branch": "ota", "start_commit": sha,
+        "repo": str(repo), "repo_name": "mobile", "branch": "oak", "start_commit": sha,
         "existing_commit": None, "action": "create",
     }
     assert _snapshot(gov, repo) == before
@@ -101,7 +101,7 @@ def test_real_cli_missing_required_argument(project, missing):
     assert _snapshot(gov, repo) == before
 
 
-@pytest.mark.parametrize("repo_name,branch", [("mobile", "../bad"), ("unregistered", "ota")])
+@pytest.mark.parametrize("repo_name,branch", [("mobile", "../bad"), ("unregistered", "oak")])
 def test_real_cli_rejects_invalid_target_without_writes(project, repo_name, branch):
     gov, repo, sha = project
     before = _snapshot(gov, repo)

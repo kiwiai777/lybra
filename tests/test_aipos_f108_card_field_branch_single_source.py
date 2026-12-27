@@ -147,12 +147,12 @@ def test_item1_repair_card_inherits_identity_without_hardcoded_fallback(tmp_path
         meta, _body, _warn = parse_markdown_frontmatter((gov / res["repair_task_path"]).read_text(encoding="utf-8"))
         return meta
 
-    meta = derive(_gov_with_card(tmp_path / "a", _source_fm(assigned_to="hbj-coder", agent_instance="hbj-coder.probe-x.m1")))
-    assert meta.get("assigned_to") == "hbj-coder" and meta.get("agent_instance") == "hbj-coder.probe-x.m1", meta
+    meta = derive(_gov_with_card(tmp_path / "a", _source_fm(assigned_to="hcd-coder", agent_instance="hcd-coder.probe-x.m1")))
+    assert meta.get("assigned_to") == "hcd-coder" and meta.get("agent_instance") == "hcd-coder.probe-x.m1", meta
 
     # 原卡只声明 assigned_to: 执行实例承继该声明
-    meta2 = derive(_gov_with_card(tmp_path / "b", _source_fm(assigned_to="hbj-coder")))
-    assert meta2.get("assigned_to") == "hbj-coder" and meta2.get("agent_instance") == "hbj-coder", meta2
+    meta2 = derive(_gov_with_card(tmp_path / "b", _source_fm(assigned_to="hcd-coder")))
+    assert meta2.get("assigned_to") == "hcd-coder" and meta2.get("agent_instance") == "hcd-coder", meta2
 
     # 原卡都缺: 按项目推导(实例名项目段 = 原卡 project), 非写死 lybra 实例
     meta3 = derive(_gov_with_card(tmp_path / "c", _source_fm()))

@@ -1,4 +1,4 @@
-"""AIPOS-F171B: 同卡 loop 单实例锁 + 拉起 pi 半途停笔同会话续接 + 章程「只重跑已停的 loop」(10-16 chris HBLX-8 实撞)。
+"""AIPOS-F171B: 同卡 loop 单实例锁 + 拉起 pi 半途停笔同会话续接 + 章程「只重跑已停的 loop」(10-16 实撞)。
 
 件① 单实例: loop 启动唯一口(run_loop, 运行记录建好后)经 loop_run_record.live_run_conflict(与 loop status 同一 judge_run 判活)
      判同卡已有存活 loop → 本次以 already_running 结束(exit 7, 未推进任何步); loop status 仍显示在跑的那一个; 原 loop 结束后可启动。
@@ -77,7 +77,7 @@ def test_item2_stop_then_resume_same_session_writes_artifact_and_completes(lrig,
     _launch_rig(lrig, monkeypatch)
     f90._card(lrig.gov, TASK, "pending", harness="pi")
     init_governance_repo(lrig.gov)
-    monkeypatch.setenv("FAKE_AUDIT_MODE", "stop_once")  # 审计体首轮只发「let me poll」即 exit 0(HBLX-8R 同形), 续接后写报告
+    monkeypatch.setenv("FAKE_AUDIT_MODE", "stop_once")  # 审计体首轮只发「let me poll」即 exit 0(HCQT-8R 同形), 续接后写报告
     res, text = _run(lrig)
     _show("---- 件② 停笔→续接→completed: lybra loop 输出原文(节选) ----\n"
           + "\n".join(ln for ln in text.splitlines() if re.search(r"launch:|resume:|ready:|exit \d|助手: UI tests", ln)))
@@ -170,8 +170,8 @@ def test_item2_resume_max_declaration_fail_closed(tmp_path):
     assert pi["launch"]["session"]["argv"] == ["--session-id", "{session_id}"]
     from tools.aipos_cli.harness_launch import session_launch_args
 
-    sid, args = session_launch_args(pi["launch"], "pi", "HBLX-8R")
-    assert args == ["--session-id", sid] and re.fullmatch(r"lybra-hblx-8r-[0-9a-f]{12}", sid)
+    sid, args = session_launch_args(pi["launch"], "pi", "HCQT-8R")
+    assert args == ["--session-id", sid] and re.fullmatch(r"lybra-hcqt-8r-[0-9a-f]{12}", sid)
     assert session_launch_args({"argv": ["x"]}, "x", "C-1") is None  # 无 session 声明 = 不固定会话(行为不变)
     with pytest.raises(ValueError, match="launch.session"):
         session_launch_args({"session": {"argv": ["--session-id"], "id_prefix": "lybra", "id_pattern": ".*"}}, "pi", "C-1")

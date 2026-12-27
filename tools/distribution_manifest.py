@@ -116,11 +116,11 @@ def build_role_manifest(repo_root: Path, role: str, *, role_class: str | None = 
 
     AIPOS-F26 大项C: class expansion — custom roles match distributions by their
     registered class (from capability's role_class field), not by literal name.
-    Example: hbj-coder (role_class=executor) matches applies_to_roles=["executor"].
+    Example: hcd-coder (role_class=executor) matches applies_to_roles=["executor"].
 
     Args:
         repo_root: Product repo root path.
-        role: The role name (e.g., "executor", "hbj-coder").
+        role: The role name (e.g., "executor", "hcd-coder").
         role_class: Optional builtin class for custom roles (from capability token).
                     If None, falls back to role name itself (built-in role behavior).
     """

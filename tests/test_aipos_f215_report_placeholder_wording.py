@@ -12,7 +12,7 @@
    workspace_config.lybra_command_prefix; regression baseline argparse help 读 state_labels; 开工稿禁写行由 write_boundary.role_rows
    派生(roles.schema write_boundary.no_write)。
 
-靶场一律临时治理根(F78 交回入门靶场 lybra / chris 两形; F190 chris 形开工稿 / 章程靶场); 不连生产门、不碰真实治理根 / 工位、不起 pi。
+靶场一律临时治理根(F78 交回入门靶场 lybra / comet 两形; F190 comet 形开工稿 / 章程靶场); 不连生产门、不碰真实治理根 / 工位、不起 pi。
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def _ingest(monkeypatch, task_id: str, gov: Path) -> tuple[int, dict]:
 # 件① 交回 / 审计报告正文占位入门即拒
 # ===========================================================================
 
-@pytest.mark.parametrize("shape", ["lybra", "chris"])
+@pytest.mark.parametrize("shape", ["lybra", "comet"])
 def test_item1_return_with_body_placeholder_rejected_with_line_numbers_then_passes(tmp_path, monkeypatch, shape):
     from tools.aipos_cli.artifact_ingest import INGEST_EXIT_REJECTED, validate_task_artifact
 
@@ -110,7 +110,7 @@ def test_item1_verdict_skeleton_body_rejected_same_judgment(tmp_path, monkeypatc
 
     task_id = "F215-VER"
     audit = f"{task_id}R"
-    gov, _repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, _repo, sha, _tree, _ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     _f78_card(gov, audit, "claimed", assigned=F78_AUDITOR, task_mode="audit", extra={"reviewed_task_id": task_id})
     report = gov / "5_tasks" / "records" / "audit_verdicts" / audit / "RETURN.md"
@@ -139,7 +139,7 @@ def test_item1_judgment_rules_reference_vs_blank():
         "计数 RUNALL_TIP2_PLACEHOLDER(待补)": True,
         "| 全量 | (待填写) |": True,
         "- tip 侧计数: TODO": True,
-        "| TBD | 类 | 冻结决策(值) |": False,  # 表头列名(存量 chris HBJOTA-22 报告实例), 单元格只判骨架前缀
+        "| TBD | 类 | 冻结决策(值) |": False,  # 表头列名(存量报告实例), 单元格只判骨架前缀
         "TBD": True,
         "(待填写: 一句话概括任务完成情况)": True,
         "commit_sha: (待填写: 照抄)": True,
@@ -193,7 +193,7 @@ def test_item1_rejection_is_routine_advisor_fix(tmp_path, monkeypatch):
     from tools.aipos_cli.loop_driver import load_loop_contract
 
     task_id = "F215-LOOP"
-    gov, _repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "chris", task_id)
+    gov, _repo, sha, tree, ret = _ingest_setup(tmp_path, monkeypatch, "comet", task_id)
     strict_gate(gov)
     _write(ret, _gap219_return(task_id, sha, tree))
     command = f"lybra artifact ingest --task-id {task_id} --kind return --workspace-root {gov}"

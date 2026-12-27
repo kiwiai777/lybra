@@ -29,7 +29,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402  — 靶场骨架唯一来源
 from test_aipos_f187_kickoff_worktree_cleanup import (  # noqa: E402  — kickoff 靶场构件唯一来源
-    CHRIS, CHRIS_EXEC, _cli, _land_subagent, _update_project,
+    COMET, COMET_EXEC, _cli, _land_subagent, _update_project,
 )
 from tools.aipos_cli.verb_contract import declared_exit_code  # noqa: E402
 
@@ -90,13 +90,13 @@ def test_item1_flaky_tests_freeze_the_product_clock_entry():
 # ===========================================================================
 
 def _kickoff_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, card: str, harness: str | None) -> Path:
-    """chris 形临时治理根(多仓 + 子 agent 执行者)+ 已认领卡; harness=None = 卡面不写 harness(缺省按 task_mode)。"""
+    """comet 形临时治理根(多仓 + 子 agent 执行者)+ 已认领卡; harness=None = 卡面不写 harness(缺省按 task_mode)。"""
     from tools.aipos_cli.agent_profiles import load_agent_profiles
     from tools.aipos_cli.queue_mutation import mutate_queue_task
 
     base = tmp_path / card.lower()
     base.mkdir()
-    gov = f78._make_gov(base, monkeypatch, shape="chris", project=CHRIS)
+    gov = f78._make_gov(base, monkeypatch, shape="comet", project=COMET)
     home = base / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -104,12 +104,12 @@ def _kickoff_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, card: str, 
     _update_project(gov, code_repo=str(app), repos={"default": "android-app", "items": {"android-app": str(app)}},
                     test_contract={"runall_path": "tests/run-all.sh", "post_merge_regression": {"timeout_seconds": 1500}})
     (gov / "5_tasks" / "records" / "sessions").mkdir(parents=True, exist_ok=True)
-    _land_subagent(gov, CHRIS_EXEC, project=CHRIS, harness="claude-code", host=__import__("socket").gethostname())
-    extra = {"project": CHRIS, "lane": {"repo": "android-app", "paths": ["app/"]}}
+    _land_subagent(gov, COMET_EXEC, project=COMET, harness="claude-code", host=__import__("socket").gethostname())
+    extra = {"project": COMET, "lane": {"repo": "android-app", "paths": ["app/"]}}
     if harness:
         extra["harness"] = harness
-    f78._card(gov, card, "pending", assigned=CHRIS_EXEC, extra=extra)
-    claimed = mutate_queue_task(gov, "claim", task_id=card, actor=CHRIS_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
+    f78._card(gov, card, "pending", assigned=COMET_EXEC, extra=extra)
+    claimed = mutate_queue_task(gov, "claim", task_id=card, actor=COMET_EXEC, dry_run=False, profiles=load_agent_profiles(gov),
                                 with_records=True)
     assert claimed.get("moved"), claimed
     return gov
@@ -255,7 +255,7 @@ def test_item4_retired_aipos276_tests_and_known_failure_lines():
           f"known_failures={len(directives['known_failures'])}")
     assert not [t for t in directives["known_failures"] if t.startswith("task_cards/AIPOS-276/")]
     out = subprocess.run(["git", "grep", "-n", "-E", r"test_s2_stale_map_publish_warn|test_f276_1_warnings_in_publish_record|test_fix1\.py",
-                          "--", ":!task_cards/AIPOS-276/*.md", ":!tests/test_aipos_f189_small_sweep.py"],
+                          "--", ":!tests/test_aipos_f189_small_sweep.py"],
                          cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    _show(f"[件④·退役测试名 git grep(历史 md 除外)] exit {out.returncode}: {out.stdout.strip() or '无'}")
+    _show(f"[件④·退役测试名 git grep] exit {out.returncode}: {out.stdout.strip() or '无'}")
     assert out.returncode == 1 and out.stdout == ""

@@ -1466,7 +1466,7 @@ def _create_return_skeleton(repo_root: Path, task_id: str,
             return None  # Only create if doesn't exist (idempotent)
         reviewed = forensic_subject(fm)
         # AIPOS-F197 件② + AIPOS-F210 件③: 模板契约一律 = card_report_contract(交付主体三态: 卡分支 / 固定候选 / 治理根产出清单;
-        # 原只对治理根卡取契约, 固定候选卡回落卡分支契约 = HBLX-24BV 骨架叫填 card/<验证卡> tip 的混淆源)
+        # 原只对治理根卡取契约, 固定候选卡回落卡分支契约 = 骨架叫填 card/<验证卡> tip 的混淆源)
         from tools.aipos_cli.next_resolver import card_report_contract
 
         contract = card_report_contract(Path(repo_root), task_id, {**fm, "task_id": task_id})
@@ -5378,7 +5378,7 @@ def audit_verdict_task(
         # AIPOS-R6A 靶子⑧: 记录属主校验 — audit_verdicts 只接受 auditor 角色类
         # (执行体补字段篡改 verdict 实证·.bak 铁证)
         # AIPOS-F132 件①: 角色类经唯一解析 custom_roles.authorize_instance_class(实例 → 角色 → 角色类, 自定义角色读门注册表),
-        # 不再按实例名前缀字面量集合判(chris hbj-auditor.* = 注册角色 class auditor 曾被拒); 解析不到 = 拒(fail-closed)。
+        # 不再按实例名前缀字面量集合判(注册表 class=auditor 的自定义角色曾被拒); 解析不到 = 拒(fail-closed)。
         resolved_root = _resolve_repo_root(repo_root)
         # AIPOS-F221 件②⑤: 非代码快车道卡(只写治理根、不声明独立审计)交回后由顾问复核, 审计裁决先于角色判定拒——拒因点名复核结案 /
         # 复核打回两条正式出口(唯一判定 next_resolver.fast_lane_audit_refusal, CLI audit-verdict 取凭据前同判)

@@ -117,7 +117,7 @@ def find_workspace_config(start: Path | None = None, *, env: dict[str, str] | No
     """自 start(缺省 cwd)向上首个工作区内 `.lybra/config.json`。
 
     AIPOS-F221 件①: 全局运行时配置(global_config_path(env), 即 ~/.lybra/config.json, 带 home_root / active_project)不是工作区内
-    配置——向上查找路过它一律跳过(原样命中即被当作「工作区内 v2 配置」走 home 模型取活动项目, chris 根下解析成 lybra 的病根之一)。
+    配置——向上查找路过它一律跳过(原样命中即被当作「工作区内 v2 配置」走 home 模型取活动项目, 非活动项目治理根下解析成活动项目的病根之一)。
     全局配置只经 load_global_config 读(home 模型最末一级)。"""
     current = (start or Path.cwd()).expanduser().resolve()
     if current.is_file():
@@ -164,7 +164,7 @@ def resolve_workspace_context(
     LYBRA_WORKSPACE_ROOT(旧名废弃兼容)/ LYBRA_HOME_ROOT(进程级显式 home 模型声明, 原梯第 3 级不变)> 当前目录(start)向上首个治理根(声明的队列根; 存量无 project.json 的队列根同认)>
     工位 .lybra/connection.json 声明的治理根 > 都不在才走 AIPOS-226 home 模型(_home_model_context: LYBRA_HOME_ROOT / 工作区内
     v2·v1 配置 / 全局 ~/.lybra/config.json home_root)。原 AIPOS-226 梯自 cwd 向上先撞到全局 ~/.lybra/config.json 即进 home 模型、
-    盖过所在治理根(chris 根下 audit-verdict 去活动项目 lybra 找凭据), 已随委托修正; 解析不出 = FileNotFoundError(拒因原文)。
+    盖过所在治理根(非活动项目根下 audit-verdict 去活动项目找凭据), 已随委托修正; 解析不出 = FileNotFoundError(拒因原文)。
     explicit_root / 环境变量两级保留原校验与原文案(FileNotFoundError「... does not contain 5_tasks/queue」)。
     """
     source_env = env if env is not None else os.environ
@@ -763,7 +763,7 @@ def _project_paths(governance_root: str | Path, *, project: dict[str, Any] | Non
     AIPOS-F89 件② M17: 项目治理文档位(foundation_backlog / hard_rules_source)为可选声明(声明表 optional=true, 无 default):
     未声明 = None, 产品不假设任何治理文档名存在。
 
-    - 相对路径相对治理根; 绝对路径原样(chris 形声明用绝对路径)。
+    - 相对路径相对治理根; 绝对路径原样。
     - manual_gate_mode: paths 段优先, 兼容顶层 project.json manual_gate_mode(F73C 件①)。
     - project.json 读失败 = 精确捕获 + warning + 视为未声明(不静默吞)。
     - AIPOS-F125: project 给出 = 校验/解析这份(将写入的)内容而非盘上文件(update_project_json 写前预检, 同一读取口)。
@@ -1503,7 +1503,7 @@ def repo_name_set(value: Any) -> list[str]:
     """AIPOS-F139: 仓集合的唯一序列化/解析(信封 task_selector_lane_repo 铸造/渲染/判定与 --lane 视图过滤共用, 禁第二路径)。
 
     值 → 去空、去重、保序的仓指称列表(仓名或绝对路径, 解析另走 resolve_card_repo / _match_repo_ref):
-    None / "" / [] = [](不限); 单个字符串 = 单元素集合(存量单值信封 `task_selector_lane_repo: ota` 按此读, 文件不改写);
+    None / "" / [] = [](不限); 单个字符串 = 单元素集合(存量单值信封 `task_selector_lane_repo: oak` 按此读, 文件不改写);
     字符串列表 = 集合本身(新铸信封 frontmatter 即落此列表)。CLI 写法 = 参数可重复(`--lane-repo a --lane-repo b`), 不按逗号拆分。
     其余类型(dict / 数字 / 列表含非字符串项)= ValueError(fail-closed, 不猜)。"""
     if value is None:
@@ -3087,8 +3087,8 @@ def resolve_project_write_target(
 
 # ---------------------------------------------------------------------------
 # AIPOS-F144 件①: 治理根解析的唯一实现(读写共用)。F127 的 resolve_project_write_target 原自带「显式 --workspace-root / 所在治理根」
-# 定位, 读类命令却走 AIPOS-226 优先级梯(向上找到 ~/.lybra/config.json 即进 home 模型 = 活动项目, 先于所在治理根)——chris 治理根下
-# `lybra needs-owner --lane <chris 仓>` 读成 lybra。现把「定位治理根」抽到 resolve_governance_root: 写命令(F127)、CLI 全部命令薄壳
+# 定位, 读类命令却走 AIPOS-226 优先级梯(向上找到 ~/.lybra/config.json 即进 home 模型 = 活动项目, 先于所在治理根)——非活动项目治理根下
+# `lybra needs-owner --lane <本项目仓>` 读成活动项目。现把「定位治理根」抽到 resolve_governance_root: 写命令(F127)、CLI 全部命令薄壳
 # (aipos_cli._find_repo_root_for_args)与 F88 命名入口 governance_workspace_root 都经它; 序与文案只声明在 verbs.schema
 # governance_root_resolution 一处。
 # ---------------------------------------------------------------------------

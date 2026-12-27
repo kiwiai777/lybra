@@ -6,7 +6,7 @@
   - 工位本地改动 = 声明缺口: 覆盖前报 unified diff(须回流母本或声明), 不保留第二份真相。
 
 工位归属(件① 硬前置): workstation_identity() 读工位 `.lybra/role`(role/instance), 项目段经 naming_profile.parse_instance_name
-(注册表模板唯一解析); 任何分发条目的目标工位与 sync 项目范围不符 = 跳过 + manifest 记 skipped(禁跨项目覆盖, 2026-09-05 chris hbj-coder 实撞)。
+(注册表模板唯一解析); 任何分发条目的目标工位与 sync 项目范围不符 = 跳过 + manifest 记 skipped(禁跨项目覆盖, 2026-09-05 实撞)。
 
 渲染上下文全部读声明: project.json(project / paths / repos, 经 workspace_config 唯一读取口)、config.schema 门地址缺省、
 工位 connection.json(governance_root / mcp.rpc_url; token 永不进上下文)。母本含未声明占位 = ValueError(fail-closed)。

@@ -163,7 +163,7 @@ def test_item3_custom_roles_registry_read_error_not_reported_as_unknown_role(tmp
     with pytest.raises(RuntimeError, match="门注册表读取失败.*不是「角色不在注册表」.*出口"):
         load_custom_roles(proj)
     with pytest.raises(RuntimeError, match="门注册表读取失败"):
-        resolve_role_to_class("hbj-coder", proj, required=True)
+        resolve_role_to_class("hcd-coder", proj, required=True)
 
 
 def test_item3_scope_role_map_does_not_swallow_registry_error(tmp_path, monkeypatch):

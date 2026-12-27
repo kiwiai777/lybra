@@ -1,4 +1,4 @@
-"""AIPOS-F238 — 交回入门被拒时顾问补正要点续接原执行体(10-26 chris 理想 HBLX-85 实撞)。
+"""AIPOS-F238 — 交回入门被拒时顾问补正要点续接原执行体(10-26 实撞)。
 
 实撞: pi 执行的 config 卡交回两次被产物入口拒(INGEST_CODE_FILE_IN_SLOT / INGEST_PROGRAM_IN_NON_CODE_CARD), loop 按 F236 同会话续接 1/1 次后
 以 return_rejected 结束。顾问复核报告又发现两处须同轮纠正(把网页登录当成维护接口验证; 报告正文含测试凭据), 想按 F230 同轮补正交代要点,
@@ -11,7 +11,7 @@
 件④ next 在 return_rejected 状态的出口全集含同轮补正。
 
 靶场 = AIPOS-F90 / F196 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 假 pi / 假 harness)。禁真门 / 真治理根 / 真工位 /
-真 chris / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
+真项目 / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
-import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LANTU-DEMO1 形态 config 卡构件
+import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LAPIS-DEMO1 形态 config 卡构件
 import test_aipos_f236_return_rejection_exits as f236  # noqa: E402  — 交回拒收构件
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
 import test_aipos_f90_loop_one_stage as f90  # noqa: E402
@@ -189,7 +189,7 @@ def test_item1_gate_return_older_than_rejection_is_rejection_subject(rig):  # no
 
 
 # ===========================================================================
-# 件②③ pi 卡(HBLX-85 形态): 首跑交回被拒 → F236 续接未修 → return_rejected; 顾问同轮补正 → 续跑 loop 同会话续接(拒因 + 要点 + 验收)
+# 件②③ pi 卡(HCQT-85 形态): 首跑交回被拒 → F236 续接未修 → return_rejected; 顾问同轮补正 → 续跑 loop 同会话续接(拒因 + 要点 + 验收)
 # → 重交仍被程序判据拒(新拒收记录)→ F236 修产物续接(额度未被同轮补正占用)→ 入门 → 派审(审计卡带复审说理)→ 结案
 # ===========================================================================
 
@@ -219,7 +219,7 @@ def test_item2_item3_pi_card_same_session_resume_then_admitted_and_audited(vrig,
 
     out = io.StringIO()
     res = run_loop(PI_CARD, gov, actor=DRIVER, policy_id=policy, out=out, interval=0.05, max_wait=60, max_steps=20)
-    _show(f"---- 首跑(HBLX-85 形态): loop exit {res.exit_code} reason {res.reason} ----\n{res.message[:1200]}")
+    _show(f"---- 首跑(HCQT-85 形态): loop exit {res.exit_code} reason {res.reason} ----\n{res.message[:1200]}")
     assert res.reason == "return_rejected" and "续接后报告未改写" in res.message
     assert [(f["outcome"], f.get("kind")) for f in _pi_fixes(gov)[-1]] == [("not_rewritten", None)]
     first = ai.return_rejection_records(gov, PI_CARD)

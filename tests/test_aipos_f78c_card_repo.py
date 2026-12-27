@@ -7,7 +7,7 @@
     审计卡取证锚点/交回判据/claim 上下文/card render 全部改调; 隐式读 code_repo 的第二读法删除。
 件③ 双仓靶场全链: 两张卡各 lane.repo 指一仓 → claim 建 worktree 落对仓 .worktrees/<ID> → 交回核对仓 tip → 裁决绑对仓 tip →
     finalize 合对仓 → close 证据取对仓 merge_commit, run_loop 到 completed; 第三张卡指未声明仓 → 拒 LANE_REPO_UNDECLARED;
-    Return 自述 repo ≠ 卡 lane.repo → INGEST_REPO_MISMATCH; 单仓(无 repos 段)回归零感知; chris 形(code_repo=治理根非 git 仓)
+    Return 自述 repo ≠ 卡 lane.repo → INGEST_REPO_MISMATCH; 单仓(无 repos 段)回归零感知; comet 形(code_repo=治理根非 git 仓)
     → ingest 停在 LANE_REPO_UNDECLARED 声明缺失出口而非崩溃。
 靶场/替身复用 F73D/F78 夹具(禁第二份靶场)。
 """
@@ -62,7 +62,7 @@ TASK_C = "AIPOS-F78CC"
 
 
 # ---------------------------------------------------------------------------
-# 靶场: 治理根 + 双产品仓(a, b), 单仓根(无 repos 段), chris 形根(code_repo=治理根, 非 git 仓)
+# 靶场: 治理根 + 双产品仓(a, b), 单仓根(无 repos 段), comet 形根(code_repo=治理根, 非 git 仓)
 # ---------------------------------------------------------------------------
 
 def _product_repo(path: Path) -> Path:
@@ -107,10 +107,10 @@ def _single_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return root, repo
 
 
-def _chris_shape_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """chris 现状形: 无 repos 段, code_repo 指治理根自身(不是 git 仓), 卡无 lane。"""
-    root = _gov_skeleton(tmp_path / "gov-chris", monkeypatch)
-    _write(root / "project.json", json.dumps({"project": "chris-huibojin", "code_repo": str(root), "config_version": 1}))
+def _comet_shape_gov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """comet 现状形: 无 repos 段, code_repo 指治理根自身(不是 git 仓), 卡无 lane。"""
+    root = _gov_skeleton(tmp_path / "gov-comet", monkeypatch)
+    _write(root / "project.json", json.dumps({"project": "comet-hillside", "code_repo": str(root), "config_version": 1}))
     return root
 
 
@@ -370,7 +370,7 @@ def test_f78c_item2_per_card_readers_all_route_through_resolve_card_repo(tmp_pat
 
 
 # ---------------------------------------------------------------------------
-# 件③ 双仓靶场全链 + 一卡一仓拒 + 单仓回归 + chris 形停点
+# 件③ 双仓靶场全链 + 一卡一仓拒 + 单仓回归 + comet 形停点
 # ---------------------------------------------------------------------------
 
 def test_f78c_item3_dual_repo_two_cards_full_chain_each_to_its_repo(tmp_path, monkeypatch):
@@ -477,26 +477,26 @@ def test_f78c_item3_single_repo_regression_zero_migration(tmp_path, monkeypatch)
     assert "repos" not in json.loads((gov / "project.json").read_text(encoding="utf-8"))
 
 
-def test_f78c_item3_chris_shape_ingest_stops_at_declaration_missing_not_crash(tmp_path, monkeypatch):
+def test_f78c_item3_comet_shape_ingest_stops_at_declaration_missing_not_crash(tmp_path, monkeypatch):
     """验收⑤ 靶场镜像: code_repo=治理根(非 git 仓)+卡无 lane → ingest 停在 LANE_REPO_UNDECLARED(声明缺失出口), 不进 git 不崩溃, 目录不动。"""
     import hashlib
 
-    gov = _chris_shape_gov(tmp_path, monkeypatch)
-    _card(gov, "HBJ-F78C-1", "claimed", extra={"project": "chris-huibojin"})
-    _write(gov / "task_cards" / "HBJ-F78C-1" / "RETURN.md", _return_md("HBJ-F78C-1", "a" * 40, "b" * 40))
+    gov = _comet_shape_gov(tmp_path, monkeypatch)
+    _card(gov, "HCD-F78C-1", "claimed", extra={"project": "comet-hillside"})
+    _write(gov / "task_cards" / "HCD-F78C-1" / "RETURN.md", _return_md("HCD-F78C-1", "a" * 40, "b" * 40))
 
     def digest() -> str:
         files = sorted(p for p in (gov / "5_tasks").rglob("*") if p.is_file())
         return hashlib.md5(b"".join(p.read_bytes() + str(p).encode() for p in files)).hexdigest()
 
     before = digest()
-    chk = validate_task_artifact("HBJ-F78C-1", gov)
+    chk = validate_task_artifact("HCD-F78C-1", gov)
     assert chk["ok"] is False and chk["category"] == "LANE_REPO_UNDECLARED" and chk["exit_code"] == INGEST_EXIT_REJECTED, chk
     reason = chk["reasons"][0]
     assert "不是 git 仓根" in reason and "lane.repo=未声明" in reason and "repos 清单未声明" in reason and "出口" in reason, reason
     assert digest() == before
     # 推导核同口径: 裁决/finalize 不派生, 出口同一份文案(非崩溃)
-    d = derive_next_step("HBJ-F78C-1", gov)
+    d = derive_next_step("HCD-F78C-1", gov)
     assert isinstance(d, dict) and "derivable" in d
 
 

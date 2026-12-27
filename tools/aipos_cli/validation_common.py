@@ -40,7 +40,7 @@ def report_skeleton_prefix() -> str:
 
 def _slots(content: str, separators: list[str]) -> list[tuple[str, bool]]:
     """一行的填空位 [(内容, 是否比对 slot_markers)]: 整行内容、首个标签分隔符之后的值(两者全判); 表格行各单元格(只判骨架前缀:
-    表头 / 清单列名可正当写 TBD 等字样, 存量报告实例 chris HBJOTA-22)。"""
+    表头 / 清单列名可正当写 TBD 等字样, 存量报告有实例)。"""
     slots = [(content, True)]
     cuts = [(content.index(sep), sep) for sep in separators if sep in content]
     if cuts:

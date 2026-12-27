@@ -633,26 +633,26 @@ def test_project_rule_and_switch_from_the_command_line(box):
     _commit_all(box.gov, "init")
     box.card("DEMO-1", closed="2020-01-01T00:00:00Z")
     path = box.draft("demo-1", files=())
-    _fill(path, "ota-cache/index.db", "ota-cache/blobs/a.blob", "ota-cache/blobs/a.keystore", "ota-cache/blobs/a.apk", "ota-cache/readme.txt", "result.txt")
+    _fill(path, "oak-cache/index.db", "oak-cache/blobs/a.blob", "oak-cache/blobs/a.keystore", "oak-cache/blobs/a.apk", "oak-cache/readme.txt", "result.txt")
     base = ("project", "scratch")
     where = ("--workspace-root", str(box.gov))
-    rule = ("--id", "ota_blobs", "--label", "OTA 分片缓存", "--dir-name", "ota-cache", "--inside", "index.db", "--holds", "blobs/**", "--holds", "index.db")
+    rule = ("--id", "oak_blobs", "--label", "OAK 分片缓存", "--dir-name", "oak-cache", "--inside", "index.db", "--holds", "blobs/**", "--holds", "index.db")
     rc, out, err = _cli(*base, "set-cache-rule", *where, *rule)
     assert rc == 0 and "scratch" not in json.loads((box.gov / "project.json").read_text()), err
     rc, out, err = _cli(*base, "set-cache-rule", *where, *rule, "--confirm")
     _show(out)
-    assert rc == 0 and "ota_blobs" in out, err
+    assert rc == 0 and "oak_blobs" in out, err
     rc, out, err = _cli(*base, "clean", *where)
     _show(out)
-    assert rc == 0 and "OTA 分片缓存" in out, err
+    assert rc == 0 and "OAK 分片缓存" in out, err
     rc, out, err = _cli(*base, "clean", *where, "--confirm", re.search(r"--confirm (\S+)", out).group(1), "--actor", "advisor.x")
-    assert _files(path) == {"ota-cache/blobs/a.keystore", "ota-cache/blobs/a.apk", "ota-cache/readme.txt", "result.txt"}, out + err
+    assert _files(path) == {"oak-cache/blobs/a.keystore", "oak-cache/blobs/a.apk", "oak-cache/readme.txt", "result.txt"}, out + err
     rc, out, err = _cli(*base, "set-auto-reclaim", *where, "--mode", "off", "--confirm")
     assert rc == 0 and json.loads((box.gov / "project.json").read_text())["scratch"]["auto_reclaim"] is False, err
-    rc, out, err = _cli(*base, "set-cache-rule", *where, "--id", "ota_blobs", "--remove", "--confirm")
+    rc, out, err = _cli(*base, "set-cache-rule", *where, "--id", "oak_blobs", "--remove", "--confirm")
     assert rc == 0 and json.loads((box.gov / "project.json").read_text())["scratch"]["cache_rules"] == [], err
-    rc, out, err = _cli(*base, "set-cache-rule", *where, "--id", "ota_blobs", "--remove", "--confirm")
-    assert rc == 1 and "ota_blobs" in err
+    rc, out, err = _cli(*base, "set-cache-rule", *where, "--id", "oak_blobs", "--remove", "--confirm")
+    assert rc == 1 and "oak_blobs" in err
 
 
 @pytest.mark.parametrize("change", [{"inside": []}, {"inside": ["*"]}, {"inside": ["**/x"]}, {"names": []}, {"names": ["a/b"]}, {"holds": []}, {"holds": ["../x"]}, {"holds": ["/etc/*"]},

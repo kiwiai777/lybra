@@ -1,7 +1,7 @@
 """AIPOS-F178 — non-code card worktree: one criterion (card_needs_worktree) for claim / kickoff / write boundary / finalize,
 and one repair for a claimed card that is missing its worktree (queue repair + loop).
 
-Real case 10-16 (chris LANTU-HW1): task_mode=docs + lane.repo=<product repo>; the gate claimed it but built no worktree
+Real case 10-16: task_mode=docs + lane.repo=<product repo>; the gate claimed it but built no worktree
 (card_needs_worktree only said True for code), while card render / my-tasks / write_boundary pointed at <repo>/.worktrees/<ID>.
 
 item 1  criterion: enums.schema task_mode.product_repo_write (writes_product_repo per value; explicit lane.repo resolving to a
@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f73d_loop_driver import AUDITOR, DRIVER, EXEC, _claim_record, _fm, _write  # noqa: E402
 from test_aipos_f78_engine_agnostic import _branch_with_commit, _card, _git  # noqa: E402
-from test_aipos_f78c_card_repo import _chris_shape_gov, _dual_gov, _single_gov  # noqa: E402
+from test_aipos_f78c_card_repo import _comet_shape_gov, _dual_gov, _single_gov  # noqa: E402
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
 from tools.aipos_cli.agent_profiles import load_agent_profiles  # noqa: E402
 from tools.aipos_cli.queue_mutation import mutate_queue_task  # noqa: E402
@@ -97,13 +97,13 @@ def test_item1_declaration_and_single_criterion(tmp_path, monkeypatch):
     _show("[item1 card_needs_worktree] " + json.dumps(got, ensure_ascii=False))
     assert got == {"code, no lane": True, "docs, no lane (governance root only)": False, "docs, lane.repo=b": True,
                    "config, lane.repo=<abs path a>": True, "unknown mode, no lane": False, "docs, lane.repo undeclared (fail-closed)": True}
-    # project whose only declared "repo" is the governance root itself (chris shape before repos): publish derives
+    # project whose only declared "repo" is the governance root itself (comet shape before repos): publish derives
     # lane.repo = governance root, which is not a product repo -> no tree for non-code; code keeps building as before
-    chris = _chris_shape_gov(tmp_path, monkeypatch)
-    derived = default_lane_repo(chris)
-    shape = {mode: nr.card_needs_worktree(chris, {"task_id": "T", "task_mode": mode, **_lane(derived)}) for mode in ("docs", "code")}
+    comet = _comet_shape_gov(tmp_path, monkeypatch)
+    derived = default_lane_repo(comet)
+    shape = {mode: nr.card_needs_worktree(comet, {"task_id": "T", "task_mode": mode, **_lane(derived)}) for mode in ("docs", "code")}
     _show(f"[item1 lane.repo = governance root ({derived})] {shape}")
-    assert Path(derived) == chris and shape == {"docs": False, "code": True}
+    assert Path(derived) == comet and shape == {"docs": False, "code": True}
     # audit card follows the reviewed card
     _card(gov, DOCS, "claimed", task_mode="docs", extra=_lane("b"))
     _card(gov, GOVDOCS, "claimed", task_mode="docs")

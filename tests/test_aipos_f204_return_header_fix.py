@@ -1,7 +1,7 @@
-"""AIPOS-F204 — 执行体交回格式错的自动修正(10-21 chris 岚图 LANTU-VALID1 实撞)。
+"""AIPOS-F204 — 执行体交回格式错的自动修正(10-21 实撞)。
 
-实撞: validation 卡(固定候选, 来源卡 LANTU-UI5)的 pi 开工提示给出「commit_sha / tree_hash / branch = 产品给值照抄」, pi 却写成只写治理根卡
-的 outputs 契约; loop 推导核 artifact_invalid → exit 4, 拒因补法却写「卡分支 card/LANTU-VALID1 tip」(验证卡不建卡分支, 错);
+实撞: validation 卡(固定候选, 来源卡为代码卡)的 pi 开工提示给出「commit_sha / tree_hash / branch = 产品给值照抄」, pi 却写成只写治理根卡
+的 outputs 契约; loop 推导核 artifact_invalid → exit 4, 拒因补法却写「卡分支 card/<验证卡> tip」(验证卡不建卡分支, 错);
 pi 拉起的执行体无出口, 只能停线。
 
 件① 拒因: 缺键提示唯一实现 artifact_ingest.return_header_problem(声明 transitions artifact_ingest.return.header_fix)——补法 = 本卡开工提示
@@ -13,7 +13,7 @@ pi 拉起的执行体无出口, 只能停线。
 件③ 恢复: 已停在 artifact_invalid 的卡(F204 前的运行)loop status 复核本卡此刻交回 = advisor_fix(原命令重跑); 原命令重跑 loop 即同会话修头。
 
 靶场 = AIPOS-F90/F95/F171B/F196 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 假 pi tests/fake_pi.py + 假 harness
-tests/fake_harness.py 模式 validate_outputs_once / validate_outputs; 本机模拟目标主机)。禁真门 / 真治理根 / 真工位 / 真 chris / 真 pi。
+tests/fake_harness.py 模式 validate_outputs_once / validate_outputs; 本机模拟目标主机)。禁真门 / 真治理根 / 真工位 / 真项目 / 真 pi。
 验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
@@ -203,7 +203,7 @@ def test_item3_stuck_artifact_invalid_status_advisor_fix_then_rerun_recovers(vri
     with pytest.MonkeyPatch.context() as legacy:
         legacy.setattr(ld, "_report_fix", lambda *a, **k: None)  # 模拟 F204 前的部署: 报告头错误即 artifact_invalid 停线
         res, text = _loop(vrig)
-    _show("---- 件③ F204 前形(LANTU-VALID1 同形): lybra loop 结果原文 ----\n" + res.message)
+    _show("---- 件③ F204 前形(LAPIS-VALID1 同形): lybra loop 结果原文 ----\n" + res.message)
     assert res.exit_code == 4 and res.reason == "artifact_invalid", text
     assert f"补法: commit_sha = {vrig.candidate}(" in res.message and f"卡分支 card/{VAL}" not in res.message, "件① 新口径拒因"
     na = lrr.loop_status(vrig.gov, VAL)["next_action"]
@@ -245,7 +245,7 @@ def test_item1_governance_card_branch_keys_symmetric_hint(rig):
 
 def test_item1_code_card_missing_hint_unchanged_and_form_error_correctable(tmp_path, monkeypatch):
     task_id = "F204-CODE"
-    gov, code_repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "chris", task_id)  # 人肉期 chris 形临时根(自造样本)
+    gov, code_repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "comet", task_id)  # 人肉期 comet 形临时根(自造样本)
     strict_gate(gov)
     _write(ret, f78._fm({"model": "m"}, f"# RETURN — {task_id}\n\n## 一句话结论\n完成。\n"))
     d = nr.derive_next_step(task_id, gov)

@@ -5,7 +5,7 @@
     非 lybra 段只许登记过的 shell 动词(cd / pi), 未登记 = 红(逼同步);
     pi 内斜杠命令只许 distribution 声明中 kind=extension 条目源文件所 registerCommand 的命令(由声明推导, 禁硬编码白名单);
     check / on_fail 等说明文字里提到的 `lybra <子命令>` 也须是解析器里真实存在的子命令路径(`lybra on` 之类即红)。
-    lybra 形 / chris 形 / 缺省三种参数各生成一份同跑。
+    lybra 形 / comet 形 / 缺省三种参数各生成一份同跑。
 件② truth-navigator 通用化: grep `FOUNDATION-BACKLOG|LOOP-REDESIGN|DISCIPLINE\\.md|LEDGER\\.md|CONVERGENCE|lybra` 零命中
     (白名单逐条标注理由); 正文引用的 governance_structure.paths 键须在 config.schema 里真实存在。
 件③ advisor-commands「过渡期」段去重: 只剩一段且为当前事实(不再声称 ADVISOR-COMMANDS.md 暂保留)。
@@ -62,7 +62,7 @@ SHELL_VERBS = {
     "cd": "进工位目录",
     "pi": "起 Pi 编码代理(工位 harness)",
 }
-#: 三种参数形: 缺省(全走推导) / lybra 形(治理根 + 代码仓 + 工位) / chris 形(带连字符项目名 + 空格路径)
+#: 三种参数形: 缺省(全走推导) / lybra 形(治理根 + 代码仓 + 工位) / comet 形(带连字符项目名 + 空格路径)
 GUIDE_SHAPES = {
     "default": dict(project_name="probe-xyz"),
     "lybra-shape": dict(
@@ -76,14 +76,14 @@ GUIDE_SHAPES = {
         advisor_dir="/tmp/f85-session/lybra",
         owner_workspace="/tmp/f85-home/ops",
     ),
-    "chris-shape": dict(
-        project_name="chris-huibojin",
+    "comet-shape": dict(
+        project_name="comet-hillside",
         home_root="/tmp/f85 home",
         gate_url="http://10.0.0.2:7118",
         actor="advisor.proj.host",
-        workspace_dir="~/f85-ws/hbj coder",
-        auditor_dir="~/f85-ws/hbj auditor",
-        advisor_dir="~/chris session",
+        workspace_dir="~/f85-ws/hcd coder",
+        auditor_dir="~/f85-ws/hcd auditor",
+        advisor_dir="~/comet session",
         repos=["app=/tmp/f85 code/app", "lib=/tmp/f85 code/lib"],
         default_repo="app",
         owner_workspace="/tmp/f85 home/ops",
@@ -328,10 +328,10 @@ def test_item1_no_retired_commands_and_prose_subcommands_exist():
 
 def test_item1_tilde_workspace_expands():
     """缺省工位 ~/lybra-workstations/<项目>/<角色>: 引号不得包住 ~(否则 shell 不展开)。"""
-    text = format_guide_text(_guide("default")) + format_guide_text(_guide("chris-shape"))
+    text = format_guide_text(_guide("default")) + format_guide_text(_guide("comet-shape"))
     assert "'~" not in text and '"~' not in text
     assert "cd ~/lybra-workstations/probe-xyz/executor" in text  # AIPOS-F262 件③: 缺省工位根 = config.schema 声明模板(原 ~/<项目>-executor 退役)
-    assert "~/'f85-ws/hbj coder'" in text  # 空格路径: ~ 留在引号外, 其余整体引用
+    assert "~/'f85-ws/hcd coder'" in text  # 空格路径: ~ 留在引号外, 其余整体引用
 
 
 # ===========================================================================

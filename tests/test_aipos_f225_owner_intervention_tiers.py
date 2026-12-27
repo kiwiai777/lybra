@@ -7,7 +7,7 @@
 ③ audit_blocked_repeated: 部署变化后自动重新派审 / 无变化判 advisor_fix;
 ④ 技术事由改判 advisor_fix / investigate 的 loop status 原文;
 ⑤ loop note 无第一档事由拒写原文;
-⑥ 收件箱改前 / 改后件数对比(靶场自造 chris 类别分布);
+⑥ 收件箱改前 / 改后件数对比(靶场自造 comet 类别分布);
 ⑦ Owner 撤回自动放行后卡停住原文。
 
 靶场 = F90 进程内门替身 + 临时治理根 / 产品仓 / 临时 HOME(禁真门 / 真治理根 / 真工位 / 起 pi); 复用 F202 / F221 / F222 构件(禁第二份)。
@@ -337,11 +337,11 @@ def test_item3_audit_blocked_repeated_auto_reaudit(rig, monkeypatch):  # noqa: F
 
 
 # ===========================================================================
-# ⑥ 收件箱改前 / 改后件数(靶场自造 chris 10-24 类别分布)
+# ⑥ 收件箱改前 / 改后件数(靶场自造类别分布)
 # ===========================================================================
 
-def test_item6_inbox_counts_before_after_with_chris_like_distribution(rig, monkeypatch):  # noqa: F811
-    """chris 10-24: 路线图偏差 9、顾问请求 3、审计连续 BLOCK 3、验收抽查 3、连续失败 2 = 20 件。靶场按同类别自造, 改前计数
+def test_item6_inbox_counts_before_after_with_comet_like_distribution(rig, monkeypatch):  # noqa: F811
+    """10-24 收件箱: 路线图偏差 9、顾问请求 3、审计连续 BLOCK 3、验收抽查 3、连续失败 2 = 20 件。靶场按同类别自造, 改前计数
     = 分级前口径(全部类别都进 items、loop 事由全按 owner_needed), 改后 = 产品现行口径; 顾问请求按 F225 须带第一档事由。"""
     from tools.aipos_cli.loop_driver import load_loop_contract
     from tools.aipos_cli.loop_run_record import LoopRunRecorder

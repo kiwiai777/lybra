@@ -1,6 +1,6 @@
 """AIPOS-F220 — 未发布草稿的正式修订入口: `lybra draft create --from-json <修正后输入> --replace [--dry-run]`。
 
-实撞(chris HBLX-40V, 10-23): 依赖卡草稿漏 dependency_condition → `draft publish --dry-run` BLOCK; 修正输入后再 draft create = 「Duplicate task_id
+实撞(10-23): 依赖卡草稿漏 dependency_condition → `draft publish --dry-run` BLOCK; 修正输入后再 draft create = 「Duplicate task_id
 already exists」, queue amend 只认已入队卡 = 「No task found」——产品没有修订未发布草稿的入口。
 
 唯一并入点: 准入判定 draft_writer.draft_revision_state(撞号扫描与 create 同一 find_task_id_collisions; 发布记录读 records.load_records publishes 组);
@@ -81,10 +81,10 @@ def _history_dir(gov: Path) -> Path:
 
 
 # ===========================================================================
-# 验收① HBLX-40V 形态复现 → --replace 预演 / 确认 → 留档字节同旧稿 → 发布通过
+# 验收① HCQT-40V 形态复现 → --replace 预演 / 确认 → 留档字节同旧稿 → 发布通过
 # ===========================================================================
 
-def test_acceptance1_hblx40v_shape_revise_then_publish(drig):
+def test_acceptance1_hcqt40v_shape_revise_then_publish(drig):
     gov, ws, draft = drig["gov"], drig["ws"], drig["draft"]
     rc, text = _run(ws, "draft", "publish", "--path", DRAFT_REL, "--actor", ADVISOR, "--dry-run")
     _show(f"---- ① 首稿 draft publish --dry-run ----\n{text}")

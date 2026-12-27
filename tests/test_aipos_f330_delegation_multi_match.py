@@ -444,8 +444,8 @@ def test_loop_start_runs_on_the_delegation_that_covers_project_advance(two, monk
     gov = Path(two.gov)
     project = json.loads((gov / "project.json").read_text(encoding="utf-8"))["project"]
     home = Path(f306._loop_env(two, monkeypatch, token_role_class="advisor"))
-    card = f306.f134.OTA_CARD
-    f306._lane_card(gov, card, "ota")
+    card = f306.f134.OAK_CARD
+    f306._lane_card(gov, card, "oak")
 
     def start() -> Any:
         return f306.run_loop(card, two.gov, actor=f306.MASTER_LOOP, out=f316.io.StringIO(), watch=f306._stop_watch, max_wait=1, interval=0.05)

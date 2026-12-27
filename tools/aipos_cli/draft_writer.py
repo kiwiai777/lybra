@@ -1052,7 +1052,7 @@ def _card_role_class(metadata: dict[str, Any], repo_root: Path | None) -> str:
     custom_roles.resolve_instance_role_class(门侧裁决/返工授权判定同一函数), 本函数只按候选顺序(assigned_to → agent_instance)取首个可解析者:
       1. 候选本身即角色名(executor/auditor/advisor… 或自定义角色名);
       2. 实例名首段(roles.schema naming.template 唯一解析 parse_instance_name)按注册表 naming.prefix 反查角色名
-         (exec./audit./advisor.), 首段不是前缀则按角色名(自定义角色 hbj-coder.<项目>.<机器>);
+         (exec./audit./advisor.), 首段不是前缀则按角色名(自定义角色 hcd-coder.<项目>.<机器>);
     禁子串猜(exec/audit in name)。全部候选解析不到 / 注册表读不到 = 拒(UnknownRoleClass, 统一失败语义),
     不再返回 None 被调用方当「非执行体」放行。repo_root = 治理根(自定义角色在门注册表, 内建角色无需)。
     """
@@ -1084,7 +1084,7 @@ def card_carries_gate_contract_section(metadata: dict[str, Any], repo_root: Path
 
     - 角色类别经 roles 注册表解析(_card_role_class, 禁子串猜)属工位类(roles.schema class_groups.workstation, AIPOS-F102 件②
       读声明)的卡 = 零门卡面: 不带「认领与交回」节、不带门动词提交配方(执行体/审计体只写产物, 认领与裁决提交由驱动方完成, Owner 09-06);
-    - 项目声明 manual_gate_mode=true(chris 形人肉 gate)= 两类卡都保留现行为;
+    - 项目声明 manual_gate_mode=true(人肉 gate)= 两类卡都保留现行为;
     - 其它角色(advisor/planner/…) = 保留; 角色不可解析 = 拒(ContractSectionError, AIPOS-F102 件②: 原「不可解析按保留放行」退役)。
     调用方: _append_gate_contract_section(发布追加)、publish 门动词校验、audit_derivation.build_derived_audit_task
     (派生审计卡)、regen_machine_zone_for_pending(存量卡删节)。禁第二判据。

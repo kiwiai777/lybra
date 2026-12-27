@@ -244,7 +244,7 @@ def _resolve_queue_workspace(args: dict[str, Any] | None) -> Path:
     
     AIPOS-F42-fix1 (F-1): When workspace_root is explicit AND token has projects scope,
     validate that the target workspace's project is authorized. Prevents cross-project
-    leakage (e.g., lybra-scoped token accessing chris-huibojin workspace).
+    leakage (e.g., lybra-scoped token accessing another project's workspace).
     
     AIPOS-F52: 显式 workspace_root 解析项目时从 project.json 读取，不读全局 active_project。
     """
@@ -3053,7 +3053,7 @@ def _match_claim_envelope(
     # 驱动方身份 = token 绑定实例(或其 role_class); 信封 agent_or_role 覆盖驱动方即一阶段放行, 卡实例不参与身份判定。
     driver_identity = _driver_token_identity(cap)
     if driver_identity:
-        # AIPOS-F78B 件③: 身份集合 = {绑定实例(缺则角色类), 角色类, 角色名}——chris 信封写 agent_or_role: hbj-advisor(自定义角色名)亦覆盖
+        # AIPOS-F78B 件③: 身份集合 = {绑定实例(缺则角色类), 角色类, 角色名}——信封 agent_or_role 写自定义角色名亦覆盖
         envelope_instance = bound or driver_identity
         envelope_actor = driver_identity
         _emit("identity_gate", None, "driver_token", reason="ledger verb submitted by declared driver token; envelope identity = driver",
@@ -5858,7 +5858,7 @@ def lybra_roles_enroll_exchange(arguments: dict[str, Any] | None = None) -> dict
     # 缺省回落 workspace (记录存储位置) → 同样读 project.json。
     # 推导失败(无 project.json / 无 project 字段) → projects=[] (不静默回落 lybra, 调用方自行推断)。
     # AIPOS-F31 热修: project.json 的规范键是 "project"(write_project_json 单源),
-    # F25 起读 "name" 键 — 真实项目(如 chris-huibojin)全数 project.json 都用 "project" 键,
+    # F25 起读 "name" 键 — 真实项目全数 project.json 都用 "project" 键,
     # 导致铸出的凭据 projects=[] + projects_enforced=False(预演五号实锤)。
     # AIPOS-F50-fix1: governance_root 为空字符串时禁回落 root —— root 是门自身工作区(lybra),
     # 不是治理根。空 governance_root 应触发推导失败 (projects=[], projects_enforced=False)。

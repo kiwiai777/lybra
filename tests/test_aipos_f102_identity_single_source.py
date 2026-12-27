@@ -227,16 +227,16 @@ def test_item2_custom_role_resolves_through_single_impl_into_declared_group(tmp_
     from tools.aipos_cli.draft_writer import _card_role_class, card_carries_gate_contract_section
     from tools.aipos_cli.enroll_deliver import validate_workspace_root
 
-    ws = tmp_path / "home" / "chris-fx"
+    ws = tmp_path / "home" / "comet-fx"
     (ws / ".lybra").mkdir(parents=True)
     (ws / "5_tasks" / "queue").mkdir(parents=True)  # 门联合注册表只载已建项目(队列根 + project.json)
-    (ws / "project.json").write_text(json.dumps({"project": "chris-fx"}), encoding="utf-8")
-    register_custom_role(ws, "hbj-coder", "executor", by="dec_f102")
-    register_custom_role(ws, "hbj-advisor", "advisor", by="dec_f102")
-    assert role_in_class_group("hbj-coder", "workstation", ws) is True
-    assert role_in_class_group("hbj-advisor", "governance_seat", ws) is True
-    assert _card_role_class({"assigned_to": "hbj-coder.chris-fx.h"}, ws) == "executor"
-    assert card_carries_gate_contract_section({"assigned_to": "hbj-coder.chris-fx.h"}, ws) is False  # 工位类 = 零门卡面
+    (ws / "project.json").write_text(json.dumps({"project": "comet-fx"}), encoding="utf-8")
+    register_custom_role(ws, "hcd-coder", "executor", by="dec_f102")
+    register_custom_role(ws, "hcd-advisor", "advisor", by="dec_f102")
+    assert role_in_class_group("hcd-coder", "workstation", ws) is True
+    assert role_in_class_group("hcd-advisor", "governance_seat", ws) is True
+    assert _card_role_class({"assigned_to": "hcd-coder.comet-fx.h"}, ws) == "executor"
+    assert card_carries_gate_contract_section({"assigned_to": "hcd-coder.comet-fx.h"}, ws) is False  # 工位类 = 零门卡面
     gov_like = tmp_path / "home" / "gov-fx"
     (gov_like / "5_tasks" / "queue" / "pending").mkdir(parents=True)
     validate_workspace_root(str(gov_like), "advisor")  # 治理席位类放行
@@ -277,7 +277,7 @@ def test_item2_registry_file_malformed_refused_not_overwritten(tmp_path):
     bad = ws / ".lybra" / "connection.json"
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(ValueError, match="拒绝改写"):
-        register_custom_role(ws, "hbj-coder", "executor", by="dec_f102")
+        register_custom_role(ws, "hcd-coder", "executor", by="dec_f102")
     assert bad.read_text(encoding="utf-8") == "{not json"
 
 

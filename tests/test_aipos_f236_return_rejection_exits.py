@@ -1,6 +1,6 @@
-"""AIPOS-F236 — 交回被门拒后有出口(10-26 chris 岚图 LANTU-CLDEP1 实撞)。
+"""AIPOS-F236 — 交回被门拒后有出口(10-26 实撞)。
 
-实撞: task_mode=config 的 pi 卡按卡面把 lantu-contracts 固定提交 bb2f5fb 以 git archive 导出到本 run 内只读目录 contracts/, 交回被
+实撞: task_mode=config 的 pi 卡按卡面把他仓固定提交以 git archive 导出到本 run 内只读目录 contracts/, 交回被
 F230 程序守卫拒 INGEST_PROGRAM_IN_NON_CODE_CARD(contracts/tools/p1/validate.py 309 行等——他仓已入库代码的只读副本); 拒收只写在
 loop 运行记录, `lybra next` 仍给同一条必拒的交回命令, 拒因出口只写原则不给命令, 顾问看不到撤回 / 移走后重交。
 
@@ -9,10 +9,10 @@ loop 运行记录, `lybra next` 仍给同一条必拒的交回命令, 拒因出�
 件② 拒收入真相: 真交回被拒落交回拒收记录(records/events/<卡>/return_rejected_*); next 读到「最近一次被拒且报告与产物自拒后未变」时
     不再给交回命令, 改给合法出口全集(修后重交 / 换新主体 / 撤卡 / 改范围; 撤卡附门侧真实判定); 产物改后恢复给交回命令。
 件③ 拒因文案: 程序守卫拒因出口 = 合法出口命令原文(含撤回预演命令); pi 卡 loop 同会话续接执行体按拒因修一次(F204 同一机制)。
-件④ 回放 LANTU-CLDEP1 形态: 他仓固定提交 git archive 导出的只读 contracts/ = 输入副本, 交回可入门(夹具自造, 不碰真 chris)。
+件④ 回放 LAPIS-CLDEP1 形态: 他仓固定提交 git archive 导出的只读 contracts/ = 输入副本, 交回可入门(夹具自造, 不碰真项目)。
 
 靶场 = AIPOS-F90 / F196 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 假 pi / 假 harness)。禁真门 / 真治理根 / 真工位 /
-真 chris / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
+真项目 / 真 pi。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_aipos_f78_engine_agnostic import strict_gate  # noqa: E402  — AIPOS-F333
 import test_aipos_f218_candidate_rework_recovery as f218  # noqa: E402  — 卡面读取构件
-import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LANTU-DEMO1 形态 config 卡构件
+import test_aipos_f221_root_ladder_fast_lane_rework as f221  # noqa: E402  — LAPIS-DEMO1 形态 config 卡构件
 import test_aipos_f78_engine_agnostic as f78  # noqa: E402
 from test_aipos_f131_loop_run_status import _cli  # noqa: E402
 from test_aipos_f169_pi_model_declaration import _real_pi_template, install_fake_pi  # noqa: E402
@@ -43,7 +43,7 @@ from tools.aipos_cli import artifact_ingest as ai  # noqa: E402
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
 from tools.aipos_cli.loop_driver import run_loop  # noqa: E402
 
-CARD = f221.CARD   # 只写治理根的 config 卡(LANTU-DEMO1 / LANTU-CLDEP1 形态)
+CARD = f221.CARD   # 只写治理根的 config 卡(LAPIS-DEMO1 / LAPIS-CLDEP1 形态)
 PROG = "INGEST_PROGRAM_IN_NON_CODE_CARD"
 
 
@@ -86,13 +86,13 @@ def _program(path: Path, lines: int = 300, *, executable: bool = True) -> Path:
 
 
 def _contracts_repo(base: Path) -> tuple[Path, str]:
-    """他仓(lantu-contracts 形态): 固定提交含 tools/p1/validate.py(309 行)与 tools/p1/task-storage/verify.py(276 行)。"""
-    repo = base / "lantu-contracts"
+    """他仓(lapis-contracts 形态): 固定提交含 tools/p1/validate.py(309 行)与 tools/p1/task-storage/verify.py(276 行)。"""
+    repo = base / "lapis-contracts"
     repo.mkdir(parents=True)
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "t@example.invalid")
     _git(repo, "config", "user.name", "t")
-    _write(repo / "README.md", "# lantu-contracts\n")
+    _write(repo / "README.md", "# lapis-contracts\n")
     _write(repo / "tools" / "p1" / "validate.py", "".join(f"CHECK_{i} = {i}\n" for i in range(309)))
     _write(repo / "tools" / "p1" / "task-storage" / "verify.py", "#!/usr/bin/env python3\n" + "".join(f"V{i} = {i}\n" for i in range(275)))
     _write(repo / "migrations" / "001.sql", "create table t(id int);\n")
@@ -102,14 +102,14 @@ def _contracts_repo(base: Path) -> tuple[Path, str]:
 
 
 def _declare_repos(gov: Path, code_repo: Path, contracts: Path) -> None:
-    """project.json repos 清单(多仓项目形态, 与 chris 同构): default = 产品仓, items 另含他仓 lantu-contracts。"""
+    """project.json repos 清单(多仓项目形态, 与 comet 同构): default = 产品仓, items 另含他仓 lapis-contracts。"""
     pj = json.loads((gov / "project.json").read_text(encoding="utf-8"))
-    pj["repos"] = {"default": "product", "items": {"product": str(code_repo), "lantu-contracts": str(contracts)}}
+    pj["repos"] = {"default": "product", "items": {"product": str(code_repo), "lapis-contracts": str(contracts)}}
     _write(gov / "project.json", json.dumps(pj))
 
 
 def _archive(repo: Path, commit: str, dest: Path) -> None:
-    """卡面要求: 他仓固定提交以 git archive 导出到本 run 内只读目录(与 LANTU-CLDEP1 同一做法)。"""
+    """卡面要求: 他仓固定提交以 git archive 导出到本 run 内只读目录(与 LAPIS-CLDEP1 同一做法)。"""
     dest.mkdir(parents=True)
     tar = subprocess.run(["git", "-C", str(repo), "archive", commit], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", str(dest)], input=tar, check=True)
@@ -153,9 +153,9 @@ def test_item1_input_copy_passes_new_program_refused(rig, tmp_path, monkeypatch)
         assert got["ok"], got
         copies = {Path(c["path"]).name: c for c in got["input_copies"]}
         assert set(copies) == {"validate.py", "verify.py"}
-        assert copies["validate.py"]["repo"] == "lantu-contracts" and copies["validate.py"]["lines"] == 309
+        assert copies["validate.py"]["repo"] == "lapis-contracts" and copies["validate.py"]["lines"] == 309
         assert copies["validate.py"]["blob"] == _git(contracts, "rev-parse", f"{commit}:tools/p1/validate.py")
-        assert any("输入副本(他仓已入库代码的只读副本" in n and "来源仓 lantu-contracts blob " in n for n in got["notes"])
+        assert any("输入副本(他仓已入库代码的只读副本" in n and "来源仓 lapis-contracts blob " in n for n in got["notes"])
         rc, out, err = _cli(["artifact", "ingest", "--task-id", CARD, "--kind", "return", "--workspace-root", str(rig.gov), "--dry-run"])
         _show(f"---- 件① lybra artifact ingest --dry-run exit {rc} ----\n{out}{err}")
         assert rc == 0 and "note: 输入副本" in out
@@ -200,7 +200,7 @@ def test_item1_repo_check_fail_closed(rig, tmp_path):  # noqa: F811
     blob = ai.git_blob_id(b"x\n")
     got = ai.repo_blob_sources(rig.gov, {"task_id": CARD, "lane": {"repo": "governance_root"}}, [blob])
     _show(f"[件① 仓核对 fail-closed] {got}")
-    assert got["found"] == {} and any(e["repo"] == "lantu-contracts" for e in got["errors"])
+    assert got["found"] == {} and any(e["repo"] == "lapis-contracts" for e in got["errors"])
     hashed = subprocess.run(["git", "hash-object", "--stdin"], input=b"x\n", check=True, capture_output=True).stdout.decode().strip()
     assert blob == hashed, "blob id 与 git hash-object 同算"
 
@@ -368,7 +368,7 @@ def test_item3_pi_card_not_fixed_ends_return_rejected(vrig, monkeypatch):
 
 
 # ===========================================================================
-# 件④ 回放 LANTU-CLDEP1 形态(夹具自造: 他仓固定提交 git archive → run-1/contracts 只读, chris 同构多仓 project.json)
+# 件④ 回放 LAPIS-CLDEP1 形态(夹具自造: 他仓固定提交 git archive → run-1/contracts 只读, comet 同构多仓 project.json)
 # ===========================================================================
 
 def test_item4_replay_cldep1_shape_input_copies_return_admitted(rig, tmp_path, monkeypatch):  # noqa: F811
@@ -377,7 +377,7 @@ def test_item4_replay_cldep1_shape_input_copies_return_admitted(rig, tmp_path, m
     _config_card(rig, artifacts=[{"criterion": "closed-loop-deploy-boot", "path_glob": "deploy-summary.md", "kind": "report"}])
     init_governance_repo(rig.gov)
     slot = rig.gov / "task_cards" / CARD
-    _write(slot / "artifacts" / "deploy-summary.md", f"# 部署摘要\n\ncontracts = lantu-contracts@{commit} git archive(只读)\n")
+    _write(slot / "artifacts" / "deploy-summary.md", f"# 部署摘要\n\ncontracts = lapis-contracts@{commit} git archive(只读)\n")
     _write(slot / "RETURN.md", f78._fm({"outputs": [f"task_cards/{CARD}/artifacts/deploy-summary.md"], "model": "fixture"},
                                         f"# RETURN — {CARD}\n\n## 一句话结论\n闭环环境首次部署完成(夹具)。\n"))
     run_dir = tmp_path / "vr" / CARD / "run-1"
@@ -388,13 +388,13 @@ def test_item4_replay_cldep1_shape_input_copies_return_admitted(rig, tmp_path, m
         before = ai.program_guard_declaration()
         assert before and "input_copy" in before
         got = ai.validate_task_artifact(CARD, rig.gov)
-        _show(f"---- 件④ 回放 LANTU-CLDEP1 形态: 交回入门 ok={got['ok']} category={got['category']} ----\n" + "\n".join(got.get("notes") or []))
+        _show(f"---- 件④ 回放 LAPIS-CLDEP1 形态: 交回入门 ok={got['ok']} category={got['category']} ----\n" + "\n".join(got.get("notes") or []))
         assert got["ok"] and sorted(Path(c["path"]).name for c in got["input_copies"]) == ["validate.py", "verify.py"]
         rc, out, err = _cli(["artifact", "ingest", "--task-id", CARD, "--kind", "return", "--workspace-root", str(rig.gov)])
         _show(f"---- 件④ 真交回 exit {rc} ----\n{out}{err}")
         assert rc == 0, out + err
         copies = ai.return_rejection_records(rig.gov, CARD, event_type="return_input_copies")
-        assert len(copies) == 1 and len(copies[0]["files"]) == 2 and "来源仓 lantu-contracts" in copies[0]["reasons"][0]
+        assert len(copies) == 1 and len(copies[0]["files"]) == 2 and "来源仓 lapis-contracts" in copies[0]["reasons"][0]
         _show(f"[件④ 输入副本事件记录(审计可见)] {Path(copies[0]['_path']).relative_to(rig.gov)}: {copies[0]['reasons'][0]}")
         assert ai.return_rejection_records(rig.gov, CARD) == []
     finally:

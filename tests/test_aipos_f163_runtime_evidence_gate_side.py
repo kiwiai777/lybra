@@ -59,8 +59,8 @@ def _full_report(rig, audit_id: str, task_id: str, verdict: str = "PASS") -> Pat
 
 
 def _missing_report(rig, audit_id: str, task_id: str) -> Path:
-    """人肉期样本(chris 58R 形): 只在审计树跑 preflight + 核执行体原件 hash, 无「独立运行证据」节。"""
-    return f162._report(rig, audit_id, "PASS_WITH_NOTES", body_extra=f162._chris_style_58r(rig, audit_id), reviewed=task_id)
+    """人肉期样本(comet 58R 形): 只在审计树跑 preflight + 核执行体原件 hash, 无「独立运行证据」节。"""
+    return f162._report(rig, audit_id, "PASS_WITH_NOTES", body_extra=f162._comet_style_58r(rig, audit_id), reviewed=task_id)
 
 
 def _direct_command(rig, audit_id: str, task_id: str) -> str:
@@ -92,7 +92,7 @@ def _verdicts(rig, task_id: str) -> list[Path]:
 
 @pytest.mark.parametrize("path", ["ingest", "direct"])
 def test_declared_card_missing_rejected_then_full_evidence_passes_on_both_paths(rig, path):
-    """声明 audit_runtime_evidence 的卡: 缺证据(chris 58R 形)两条路径都被拒(同一拒因码 RUNTIME_EVIDENCE_MISSING)、零裁决记录;
+    """声明 audit_runtime_evidence 的卡: 缺证据(comet 58R 形)两条路径都被拒(同一拒因码 RUNTIME_EVIDENCE_MISSING)、零裁决记录;
     补齐证据后两条路径都入门。direct = 手敲 `lybra audit-verdict --confirm`(F162 旁路)。"""
     task_id = f162.TASK  # 运行记录助手(f162._entry)按 F162 被审卡号渲染占位; 每个参数一个独立临时根
     audit_id = _to_audit_await(rig, task_id, audit_runtime_evidence=f162.EVIDENCE)

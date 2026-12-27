@@ -1,11 +1,11 @@
 """AIPOS-F221 — ①老治理根解析梯向上查找误命中全局 ~/.lybra/config.json(别的项目根下静默解析到活动项目);
-②非代码快车道(F197 顾问复核 → mark-concluded)缺「复核不通过 → 返工轮 → 再交回 → 再复核」正式出口(chris LANTU-DEMO1 实撞)。
+②非代码快车道(F197 顾问复核 → mark-concluded)缺「复核不通过 → 返工轮 → 再交回 → 再复核」正式出口(实撞)。
 
 件① 靶场: 临时 HOME 下放全局 ~/.lybra/config.json(home_root = HOME/projects, active_project = projA)+ 两个已建项目根 projA / projB;
     cwd = projB 根跑老解析口(resolve_workspace_context / resolve_workspace_root / task_loader.find_repo_root)= projB(改前 = projA, 见 RETURN
     改前原文); 不在任何治理根内时全局视图仍走 home 模型(活动项目); 向上查找不认全局配置为工作区内配置; projB 根下 audit-verdict 自发现取
     projB 的 connection.json, 凭据缺失拒因点名所用治理根与 connection.json 路径。
-件② 靶场 = F90 进程内门 + loop 全链靶场(临时治理根 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 卡面自造人肉期 LANTU-DEMO1 形态
+件② 靶场 = F90 进程内门 + loop 全链靶场(临时治理根 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 卡面自造人肉期 LAPIS-DEMO1 形态
     (task_mode=config, lane.repo=governance_root, 不声明独立审计 = 快车道): 交回 → 顾问复核不通过(mark-concluded --outcome rework: 复核记录 +
     返工轮, 卡留 claimed)→ next 判等新交回(早于该轮登记的旧改写不算)→ 重写交回 → 重交回 → 回到顾问复核 → 第 2 轮 → 第 3 轮超上限拒 →
     pass 结案; 同一交回重复打回拒; 顾问对快车道卡跑 audit-verdict(CLI 取凭据前 / 门侧裁决)拒因点名本出口; 信封额度同链不额外扣。
@@ -38,7 +38,7 @@ from test_aipos_f131_loop_run_status import _cli  # noqa: E402
 from tools.aipos_cli import next_resolver as nr  # noqa: E402
 
 _show, _pick, _quiet = f218._show, f218._pick, f218._quiet
-CARD = "PROBE-F221-C"          # LANTU-DEMO1 形态: task_mode=config, 只写治理根, 不声明独立审计
+CARD = "PROBE-F221-C"          # LAPIS-DEMO1 形态: task_mode=config, 只写治理根, 不声明独立审计
 POLICY = "pol_probe_f221_config"
 NEXT_KEYS = ("derivable", "current_node", "triggered_by", "verb", "missing_records", "suggested_action", "notes", "action")
 FOCUS1 = ["源码 / 缓存 / JDK 挂载改只读", "候选校验失败须 BLOCK 而非 WARN"]
@@ -210,7 +210,7 @@ def test_item2_fast_lane_review_rework_round_re_return_back_to_review_then_pass(
                      "lane": {"repo": "governance_root", "paths": [f"task_cards/{CARD}/artifacts/"], "roles": ["executor"]}})
     init_governance_repo(rig.gov)
     fm0 = f218._card_fm(rig.gov, CARD)
-    assert nr.fast_lane_review(rig.gov, CARD, fm0), "LANTU-DEMO1 形态 = 快车道(只写治理根、不声明独立审计)"
+    assert nr.fast_lane_review(rig.gov, CARD, fm0), "LAPIS-DEMO1 形态 = 快车道(只写治理根、不声明独立审计)"
 
     seen: list[str] = []
     res, text = _loop(rig, seen, lambda r: _report(r, "v1"))

@@ -1,4 +1,4 @@
-"""AIPOS-F107 — chris 接入运行时前置(#43/#44): loop 拉起期 SIGHUP 清进程组; 接入事件写工位所属项目 log。
+"""AIPOS-F107 — comet 接入运行时前置(#43/#44): loop 拉起期 SIGHUP 清进程组; 接入事件写工位所属项目 log。
 
 靶场: ①沿用 AIPOS-F95 靶场(tests/test_aipos_f95_harness_launch.py setup_launch / _land; F90 tmp 治理根 + 假 harness
 tests/fake_harness.py), 子进程跑 run_loop_cli 后发信号/断开 stdout; ②tmp home 下两个已建项目 proj-a(签发门)/proj-b,
@@ -249,7 +249,7 @@ def test_item2_owner_root_single_resolver_precedence_and_refusals(two, tmp_path)
     assert r(two.a, governance_root=str(two.b))["source"] == "码记录 governance_root"
     hit = r(two.a, projects=["proj-b"], instance="exec.proj-a.h")
     assert hit["root"] == two.b.resolve() and hit["source"] == "凭据 projects"  # 凭据先于实例名
-    hit = r(two.a, instance="hbj-coder.proj-b.h")
+    hit = r(two.a, instance="hcd-coder.proj-b.h")
     assert hit["root"] == two.b.resolve() and hit["source"] == "实例名项目段"
     # governance_root 非已建项目 → 不认, 顺次落到实例名
     hit = r(two.a, governance_root=str(tmp_path / "gone"), instance="exec.proj-b.h")
@@ -303,12 +303,12 @@ def _digest(*roots: Path) -> dict[str, str]:
 
 
 def test_item3_enroll_where_readonly_misplaced_then_in_place(two):
-    inst = "hbj-coder.proj-b.hostx"
+    inst = "hcd-coder.proj-b.hostx"
     legacy = _log(two.a)
     legacy.parent.mkdir(parents=True, exist_ok=True)
     legacy.write_text("# Enrollment Codes Log (append-only)\n\n"  # 存量形(F107 前写侧): 签发方 log, 无 project= 字段
-                      f"- 2026-08-28T14:50:26Z  create  code_id=enroll_legacy  role=hbj-coder  instance={inst}  by=x  reason=t\n"
-                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy  role=hbj-coder  instance={inst}  by=(agent-enroll)  "
+                      f"- 2026-08-28T14:50:26Z  create  code_id=enroll_legacy  role=hcd-coder  instance={inst}  by=x  reason=t\n"
+                      f"- 2026-08-28T14:50:26Z  land  code_id=enroll_legacy  role=hcd-coder  instance={inst}  by=(agent-enroll)  "
                       f"reason=workstation={two.ws} files=['connection.json', 'role']\n", encoding="utf-8")
     before = _digest(two.a, two.b)
     rep = _where(two, inst)
@@ -317,9 +317,9 @@ def test_item3_enroll_where_readonly_misplaced_then_in_place(two):
     assert [f["log"] for f in rep["found"]] == [str(legacy)] and rep["found"][0]["actions"] == {"create": 1, "land": 1}
     assert rep["workstation_location"]["found"] is False
     # 按结果重接入: 新事件落所属项目
-    sc = enrollment.issue_self_contained_code(two.a, role="hbj-coder", instance=inst, ttl_seconds=600, governance_root=str(two.b), by="t")
+    sc = enrollment.issue_self_contained_code(two.a, role="hcd-coder", instance=inst, ttl_seconds=600, governance_root=str(two.b), by="t")
     inner = enrollment.decode_self_contained_code(sc["self_contained_code"])["code"]
-    enrollment.mark_enrollment_used(two.a, inner, token_entry={"role": "hbj-coder", "token": "fixture-not-a-secret", "projects": ["proj-b"]})
+    enrollment.mark_enrollment_used(two.a, inner, token_entry={"role": "hcd-coder", "token": "fixture-not-a-secret", "projects": ["proj-b"]})
     enrollment.land_enrollment(two.a, inner, landed_detail=f"workstation={two.ws} files=['connection.json', 'role']")
     rep = _where(two, inst)
     assert rep["verdict"] == "in_place" and rep["workstation_location"]["found"] is True

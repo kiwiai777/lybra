@@ -1,4 +1,4 @@
-"""AIPOS-F227 — 固定候选验证卡 FAIL 区分「候选缺陷」与「交付物缺陷」(10-24 chris HBLX-45V 实撞: 58 项测试全过, 仅 3 份声明
+"""AIPOS-F227 — 固定候选验证卡 FAIL 区分「候选缺陷」与「交付物缺陷」(10-24 实撞: 58 项测试全过, 仅 3 份声明
 artifacts 未落盘被 FAIL, next 却给「候选本身不合格 → 新候选 + 另出验证卡 + supersede」, 原因 not provided)。
 
 件① 审计报告 frontmatter 可声明 fail_scope ∈ {candidate, deliverable}(声明 transitions nodes.N4.candidate_fail.fail_scope; 推导核读该裁决的
@@ -10,7 +10,7 @@ artifacts 未落盘被 FAIL, next 却给「候选本身不合格 → 新候选 +
     裁决依据(nodes.N4.candidate_fail.report_reason)。
 
 靶场 = AIPOS-F218 验证卡靶场(F90 进程内门 + loop 全链; 临时治理根 + 临时产品仓 + 临时 HOME; 禁真门 / 真治理根 / 真工位 / 起 pi), 卡面自造
-人肉期 HBLX-45V 形态(固定候选验证卡、执行交回测试全过、审计 FAIL 仅因声明产物缺失)。验收原文经 _show 打到 stdout(RETURN 证据)。
+人肉期 HCQT-45V 形态(固定候选验证卡、执行交回测试全过、审计 FAIL 仅因声明产物缺失)。验收原文经 _show 打到 stdout(RETURN 证据)。
 """
 from __future__ import annotations
 
@@ -38,11 +38,11 @@ from tools.aipos_cli import next_resolver as nr  # noqa: E402
 PASS_RETURN = "PASS — 5 条声明命令全部执行成功, 58 项测试 0 失败(17 Original + 41 Simulation)"
 DELIVERABLE_BASIS = ("**裁决: FAIL** — 验证工作本身全部通过(58 项测试 0 失败), 但被审卡声明的 3 份报告产物未交付到 artifacts 目录。"
                      "执行体需补写 software-readiness.json、interface-coverage.md、installation-readiness.md")
-CANDIDATE_BASIS = "**裁决: FAIL** — 候选 OTA 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
+CANDIDATE_BASIS = "**裁决: FAIL** — 候选 OAK 脚本 datetime 解析缺陷, 联合验证第 3 步崩溃(属实, 非环境)"
 
 
 def _audit_45v(rig, audit_id: str, verdict: str, basis: str, scope: str | None) -> None:
-    """HBLX-45VR 形态审计报告(发现清单 + 裁决依据节); scope = frontmatter fail_scope(None = 不写, 旧报告形)。"""
+    """HCQT-45VR 形态审计报告(发现清单 + 裁决依据节); scope = frontmatter fail_scope(None = 不写, 旧报告形)。"""
     report = rig.gov / "task_cards" / audit_id / "audit_report.md"
     head = {"task_id": audit_id, "reviewed_task_id": VAL, "verdict": verdict, "commit_sha": rig.candidate, "model": f90.SELF_AUDIT_MODEL}
     if scope is not None:
@@ -79,11 +79,11 @@ def _watch(rig, seen: list[str], *, executor, verdicts: dict[str, tuple[str, str
 
 
 def _first_fail(rig, scope: str | None, basis: str = DELIVERABLE_BASIS):
-    """HBLX-45V 形态首跑: 执行交回(测试全过, 声明产物未落盘)→ 审计 FAIL(fail_scope = scope)→ loop 结束。"""
+    """HCQT-45V 形态首跑: 执行交回(测试全过, 声明产物未落盘)→ 审计 FAIL(fail_scope = scope)→ loop 结束。"""
     seen: list[str] = []
     res, text = _loop(rig, _watch(rig, seen, executor=lambda r: _return_with_artifacts(r, PASS_RETURN, artifacts=False),
                                   verdicts={f"{VAL}R": ("FAIL", basis, scope)}))
-    _show(f"---- lybra loop 首跑原文(HBLX-45V 形态, 审计 FAIL fail_scope={scope})exit {res.exit_code} reason {res.reason} ----\n"
+    _show(f"---- lybra loop 首跑原文(HCQT-45V 形态, 审计 FAIL fail_scope={scope})exit {res.exit_code} reason {res.reason} ----\n"
           + _quiet(text))
     assert seen == ["executor", f"auditor:{VAL}R:FAIL:{scope}"], seen
     d = nr.derive_next_step(VAL, rig.gov)
@@ -108,7 +108,7 @@ def test_deliverable_scope_same_candidate_rework_re_return_dispatches_r2(vrig):
     assert f"同一固定候选 {rig.candidate}" in said and "queue rework" in said and "fail_scope=deliverable" in said
     # 原因不再是 not provided: 裁决记录无 Findings summary → 读审计报告裁决依据
     verdict_path, verdict_fm = nr._regular_verdicts(rig.gov, VAL)[0]
-    assert verdict_fm.get("findings_summary_present") is False, "靶场裁决记录与 HBLX-45V 同形(Findings summary: not provided)"
+    assert verdict_fm.get("findings_summary_present") is False, "靶场裁决记录与 HCQT-45V 同形(Findings summary: not provided)"
     assert "not provided" not in said and "3 份报告产物未交付到 artifacts 目录" in said
     rework = d["action"]["rework_command"]
     assert rework.startswith(f"lybra --workspace-root {rig.gov} queue rework --task-id {VAL} --actor {DRIVER} "

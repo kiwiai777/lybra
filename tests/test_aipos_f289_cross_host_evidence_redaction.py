@@ -1,12 +1,12 @@
 """AIPOS-F289 — 跨机固定候选卡运行证据有唯一正确写法 + 凭据打码只遮值不遮键名。
 
-依据(11-03 chris 理想 HBLX-160, 顾问只读复现): 固定候选验证卡卡面 audit_runtime_evidence = {host: <Mac>, commands: [`ssh <Mac> '…<执行 run 路径>…'`,
+依据(11-03, 顾问只读复现): 固定候选验证卡卡面 audit_runtime_evidence = {host: <Mac>, commands: [`ssh <Mac> '…<执行 run 路径>…'`,
 `ssh <Mac> 'for k in X_SDK_ID X_TOKEN X_..._PASSWORD; do … echo "$k non_empty" …'`]}, 审计两轮 PASS 都被裁决入口拒, 最终 runtime_evidence_exhausted;
 loop 记录与 loop status 的拒因因含 TOKEN / PASSWORD 键名整行变成「[含凭据字样, 整行已隐去]」, 顾问看不到逐条差异。
 
 验收(卡面 ★验收):
  ① redact_progress 只遮值不遮键名: 键名保留、10 种以上真实值形态全打码; 定位不了值的照旧整行隐去; 人读字段口径不变;
-    HBLX-160 形态拒因在 loop 日志 / 运行记录 / loop status 中可见逐条差异(临时根复现);
+    HCQT-160 形态拒因在 loop 日志 / 运行记录 / loop status 中可见逐条差异(临时根复现);
  ② 临时治理根 + 临时跨机验证根(假 ssh 就地执行模拟目标主机, 不连真实 Mac): 开工稿 / 派审步骤按唯一写法渲染执行行 → 审计补做 → 裁决入口接受;
     远端 run 的 run-long 引用 = 拒并给出口;
  ③ 出卡预演即拒 ssh 前缀 / 写死 run 路径命令并给改写出口; 合法占位写法通过; 补审派发同一判据;
@@ -14,7 +14,7 @@ loop 记录与 loop status 的拒因因含 TOKEN / PASSWORD 键名整行变成�
  ⑥ en 新文案零 CJK。
 
 靶场 = AIPOS-F196/F199/F200/F223 同一靶场(tmp 治理根 + tmp 产品仓 + tmp HOME; 进程内门; 目标主机 sim-mac = 本机模拟, 假 ssh 把远端命令就地交 sh);
-测试夹具进程一律经 fixture_procs 助手(经 F95 / F196 靶场)。禁真门 / 真治理根 / 真工位 / 真 chris / 真 Mac / 真 pi。验收原文经 _show 打到 stdout。
+测试夹具进程一律经 fixture_procs 助手(经 F95 / F196 靶场)。禁真门 / 真治理根 / 真工位 / 真项目 / 真 Mac / 真 pi。验收原文经 _show 打到 stdout。
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ from tools.aipos_cli import validation_root as vr  # noqa: E402
 from tools.aipos_cli.harness_launch import REDACT_HIDDEN_LINE, REDACT_MASK, credential_flagged, redact_progress  # noqa: E402
 
 HIDDEN = REDACT_HIDDEN_LINE
-KEYS = "APP_TOKEN APP_ADMIN_PASSWORD"  # 卡面命令里只有键名(HBLX-160 同形: X_TOKEN / X_..._PASSWORD)
+KEYS = "APP_TOKEN APP_ADMIN_PASSWORD"  # 卡面命令里只有键名(HCQT-160 同形: X_TOKEN / X_..._PASSWORD)
 CMD_FILE = "cat {src_dir}/app/feature.txt"
 CMD_KEYS = 'for k in ' + KEYS + '; do grep -q "$k" {src_dir}/app/feature.txt && echo "$k non_empty" || echo "$k EMPTY"; done'
 REASON = "AIPOS-F289 靶场"
@@ -82,10 +82,10 @@ VALUE_FORMS = [
 
 #: 无值可遮 = 原样(键名 / 键名清单 / 状态词 / 占位 / 计数键)
 KEYS_ONLY = [
-    "ssh kiwiai-mac 'for k in HBJOTA_SDK_ID HBJOTA_TOKEN HBJOTA_DEVICE_ADMIN_PASSWORD HBJOTA_DEVICE_COMMON_PASSWORD; do v=$(plutil -extract $k raw "
+    "ssh kiwiai-mac 'for k in HCDOTA_SDK_ID HCDOTA_TOKEN HCDOTA_DEVICE_ADMIN_PASSWORD HCDOTA_DEVICE_COMMON_PASSWORD; do v=$(plutil -extract $k raw "
     "-o - /Users/x/Info.plist 2>/dev/null); [ -n \"$v\" ] && echo \"$k non_empty\" || echo \"$k EMPTY\"; done'",
-    "HBJOTA_TOKEN non_empty",
-    "HBJOTA_DEVICE_ADMIN_PASSWORD EMPTY",
+    "HCDOTA_TOKEN non_empty",
+    "HCDOTA_DEVICE_ADMIN_PASSWORD EMPTY",
     "cat .lybra/connection.json token",
     "token=$APP_TOKEN password: <口令> secret: ${SECRET_REF}",
     "input_tokens: 12345",
@@ -111,7 +111,7 @@ def test_acceptance1_values_masked_keys_kept():
         _show(f"[验收① 定位不了值 → 整行隐去] {text!r} → {got!r}")
         assert got == HIDDEN
     # 人读字段口径不变: 含凭据字样即拒(credential_flagged), 不随进度打码放宽
-    assert credential_flagged("rotate token") and credential_flagged("HBJOTA_TOKEN non_empty") and not credential_flagged("Owner 10-21 批准 ENV3B 恢复")
+    assert credential_flagged("rotate token") and credential_flagged("HCDOTA_TOKEN non_empty") and not credential_flagged("Owner 10-21 批准 ENV3B 恢复")
     with pytest.raises(vr.ValidationRootError, match="含凭据字样"):
         vr._single_line("Owner 批准 token 轮换", "--owner-ref")
 
@@ -125,7 +125,7 @@ def test_acceptance1_declaration_fail_closed(monkeypatch):
     guard = {k: v for k, v in real["credential_guard"].items() if k != "progress_redaction"}
     monkeypatch.setattr(nr, "_artifact_ingest_declaration", lambda: {**real, "credential_guard": guard})
     assert cg.progress_redaction_declaration() is None
-    assert redact_progress("HBJOTA_TOKEN non_empty") == HIDDEN
+    assert redact_progress("HCDOTA_TOKEN non_empty") == HIDDEN
     broken = {**real["credential_guard"], "progress_redaction": {"always_hide": "(?i)LYBRAENROLL"}}
     monkeypatch.setattr(nr, "_artifact_ingest_declaration", lambda: {**real, "credential_guard": broken})
     with pytest.raises(SchemaLoadError, match="progress_redaction"):
@@ -133,8 +133,8 @@ def test_acceptance1_declaration_fail_closed(monkeypatch):
     assert redact_progress("token=Vq7hR2kLm9xQ") == HIDDEN
 
 
-def test_acceptance1_hblx160_reason_visible_in_log_record_status(rig):  # noqa: F811
-    """HBLX-160 形态: 卡面命令只有键名(APP_TOKEN / APP_ADMIN_PASSWORD), 审计实跑命令与声明差一个词 → 拒因原文含键名与逐条差异,
+def test_acceptance1_hcqt160_reason_visible_in_log_record_status(rig):  # noqa: F811
+    """HCQT-160 形态: 卡面命令只有键名(APP_TOKEN / APP_ADMIN_PASSWORD), 审计实跑命令与声明差一个词 → 拒因原文含键名与逐条差异,
     loop 日志 / 运行记录 / loop status 同文可见(不再整行隐去)。"""
     declared = "for k in " + KEYS + '; do echo "$k non_empty"; done'
     ran = "for k in APP_TOKEN APP_ADMIN_PASSWD; do echo \"$k non_empty\"; done"
@@ -267,7 +267,7 @@ def test_acceptance2_local_run_renders_run_long_line(vrig):  # noqa: F811
 # 验收③: 出卡预演拦截(判据唯一 artifact_ingest.cross_host_evidence_problems)
 # ===========================================================================
 
-def _hblx160_commands(exec_run: Path) -> list[str]:
+def _hcqt160_commands(exec_run: Path) -> list[str]:
     return [f"ssh {ALIAS} 'cat {exec_run}/src/app/feature.txt'",
             f"ssh {ALIAS} 'for k in {KEYS}; do grep -q \"$k\" {exec_run}/src/app/feature.txt && echo \"$k non_empty\" || echo \"$k EMPTY\"; done'"]
 
@@ -285,10 +285,10 @@ def test_acceptance3_draft_refuses_ssh_prefix_and_foreign_run_path(xhost):
     gov = xhost.gov
     _validation_card(xhost, audit_runtime_evidence={"required": True, "commands": [CMD_FILE], "host": HOST})  # 已发布的他卡(执行 run 归属)
     _arm(xhost)
-    bad = {"required": True, "commands": _hblx160_commands(xhost.exec_run)}
+    bad = {"required": True, "commands": _hcqt160_commands(xhost.exec_run)}
     res = create_draft(gov, _draft_meta("PROBE-F289-V2", xhost.candidate, bad), "## Goal\n\n跨机验证\n", dry_run=True)
     reasons = [r for r in res["blocking_reasons"] if r.startswith("RUNTIME_EVIDENCE_DECLARATION_INVALID")]
-    _show(f"---- 验收③ 出卡预演(HBLX-160 形态)verdict={res['verdict']} ----\n" + "\n".join(reasons))
+    _show(f"---- 验收③ 出卡预演(HCQT-160 形态)verdict={res['verdict']} ----\n" + "\n".join(reasons))
     assert res["verdict"] == "BLOCK"
     assert sum("以 `ssh " + ALIAS + "` 开头" in r for r in reasons) == 2 and sum("写死了 run 目录" in r for r in reasons) == 2
     assert any(f"{xhost.exec_decl}: 卡 {VAL} 的 run" in r for r in reasons)
@@ -322,7 +322,7 @@ def test_acceptance4_claimed_card_rewrite_amend_then_audit_passes(xhost):
     from tools.aipos_cli.artifact_ingest import evidence_declaration_problem
 
     gov = xhost.gov
-    bad = {"required": True, "commands": _hblx160_commands(xhost.exec_run), "host": HOST}
+    bad = {"required": True, "commands": _hcqt160_commands(xhost.exec_run), "host": HOST}
     _validation_card(xhost, queue="claimed", claimed_by=EXEC, audit_runtime_evidence=bad)
     _claimed_audit_card(gov)
     _arm(xhost)

@@ -1,4 +1,4 @@
-"""AIPOS-F230 件⑥ — 审计可复用自己上一轮对同一候选的运行证据(10-24 chris HBLX-45V 实撞: 只补材料的返工轮, 审计仍须对同一固定候选完整
+"""AIPOS-F230 件⑥ — 审计可复用自己上一轮对同一候选的运行证据(10-24 实撞: 只补材料的返工轮, 审计仍须对同一固定候选完整
 重新构建 / 重跑)。同一候选、上一轮裁决 fail_scope=deliverable(或返工节声明 focus_scope=deliverable)时, 运行记录条目写 reused_from =
 上一轮审计卡, 裁决入口(board_adapter._candidate_run_problem; 资格唯一判定 next_resolver.audit_evidence_reuse)核被引轮次 / 实例 / 资格,
 其余照本机 run 同一核对。靶场 = F199 验证根靶场(F196 vrig: 本机模拟目标主机、假 ssh; 禁真门 / 真治理根 / 真工位)。

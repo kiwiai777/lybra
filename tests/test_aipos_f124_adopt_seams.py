@@ -1,6 +1,6 @@
 """AIPOS-F124 — 接入既有项目③收尾: F122/F123 合入后的四处接缝。
 
-靶场(禁真门/真治理根/pi/chris 治理根): 收编靶场 = AIPOS-F123 夹具(tmp 治理根 + tmp 产品仓 + tmp HOME + 进程内门, 唯一来源
+靶场(禁真门/真治理根/pi): 收编靶场 = AIPOS-F123 夹具(tmp 治理根 + tmp 产品仓 + tmp HOME + 进程内门, 唯一来源
 test_aipos_f90_loop_one_stage / test_aipos_f123_adopt_and_set_paths); 守卫靶场 = AIPOS-F116 夹具(假「真实」home 根 git 仓 +
 假 ~/.lybra/config.json, 唯一来源 test_aipos_f116_test_hygiene)。人肉期样本全部临时自造。
 
@@ -156,7 +156,7 @@ def test_item2_adopt_refused_when_paths_undeclared_then_skeleton_lands_at_declar
         assert _snapshot(rig) == snap and pj.read_bytes() == pj_before, "拒 = 零写入"
     assert not (rig.gov / "task_cards" / TASK).exists(), "未声明时不在缺省位落骨架"
 
-    # 人肉期项目真实落点 ≠ 缺省(chris 形): set-paths 声明后收编, 骨架落声明位
+    # 人肉期项目真实落点 ≠ 缺省(comet 形): set-paths 声明后收编, 骨架落声明位
     rc, out, err = _set_paths(rig, [("return_root", "5_tasks/records/returns")], confirm=True)
     assert rc == 0, out + err
     rc, out, err = _adopt(TASK, LEGACY_BRANCH, confirm=True)

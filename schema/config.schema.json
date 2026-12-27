@@ -158,7 +158,7 @@
       }
     },
     "project_json": {
-      "description": "AIPOS-F176 件①: 键声明带 upgrade_fill=true(须同时有字面量 default)= `lybra project upgrade` 的「配置缺省补齐」步在 project.json 缺该键时写入其 default(写入经 workspace_config.update_project_json 唯一写路径, 缺省 = 行为不变, 只把缺省显式化; 清单只追加; 唯一实现 workspace_config.fill_project_json_defaults)。AIPOS-F78 件④ + AIPOS-F89 件① M14: project.json 键的唯一声明表——产品读取的每个 project.json 键都在下方 schema 声明(未声明 = 产品不读; 夹具 tests/test_aipos_f89_project_declaration_single_source.py 守护)。paths 段 = 项目落点声明: Lybra 读声明找 Return/裁决报告/队列/台账, 禁写死 task_cards/…/RETURN.md 或 5_tasks/queue; 缺 paths 段 = 用 default(=现行路径, 0 迁移)。chris 形项目(returns 在 5_tasks/records/returns/<ID>/) 只改声明值不迁目录。唯一读取口: workspace_config.project_paths()(队列根另经 task_loader.queue_root_for 转调, 同一读取口)。",
+      "description": "AIPOS-F176 件①: 键声明带 upgrade_fill=true(须同时有字面量 default)= `lybra project upgrade` 的「配置缺省补齐」步在 project.json 缺该键时写入其 default(写入经 workspace_config.update_project_json 唯一写路径, 缺省 = 行为不变, 只把缺省显式化; 清单只追加; 唯一实现 workspace_config.fill_project_json_defaults)。AIPOS-F78 件④ + AIPOS-F89 件① M14: project.json 键的唯一声明表——产品读取的每个 project.json 键都在下方 schema 声明(未声明 = 产品不读; 夹具 tests/test_aipos_f89_project_declaration_single_source.py 守护)。paths 段 = 项目落点声明: Lybra 读声明找 Return/裁决报告/队列/台账, 禁写死 task_cards/…/RETURN.md 或 5_tasks/queue; 缺 paths 段 = 用 default(=现行路径, 0 迁移)。落点不在缺省位置的项目(如 returns 在 5_tasks/records/returns/<ID>/) 只改声明值不迁目录。唯一读取口: workspace_config.project_paths()(队列根另经 task_loader.queue_root_for 转调, 同一读取口)。",
       "source_file": "project.json",
       "schema": {
         "project": {
@@ -370,7 +370,7 @@
             "PATHS_VALUE_INVALID": "--value 不合该键声明(enum 外 / 非 true|false / 空或多行 / 同键重复给出)"
           },
           "adoption": {
-            "description": "AIPOS-F124 件②: 在途卡收编(`lybra queue adopt`)前须在 project.json paths 显式声明的落点键。收编按 return_root 落报告骨架(已有手写 Return 不覆盖)、收编后推导核按同一声明找交回产物; 未声明 = 取 default, 而人肉期项目的真实落点未必是缺省(chris 形 returns 在 5_tasks/records/returns/<ID>/), 骨架会落错位置、手写 Return 找不到 → 收编拒 ADOPT_PATHS_UNDECLARED(fail-closed, 零写入), 提示先 set-paths。接入顺序 = set-paths → freeze-legacy → adopt(接入向导唯一出处 onboarding.legacy_onboarding_steps)。「是否显式声明」读唯一读取口 workspace_config.project_paths()['declared']; 本段唯一读取口 workspace_config.adoption_paths_declaration; 判定 queue_mutation.adoption_paths_refusal; 拒因文案格式与 transitions nodes.N1.adoption.guards 同一实现 queue_mutation.adoption_refusal。",
+            "description": "AIPOS-F124 件②: 在途卡收编(`lybra queue adopt`)前须在 project.json paths 显式声明的落点键。收编按 return_root 落报告骨架(已有手写 Return 不覆盖)、收编后推导核按同一声明找交回产物; 未声明 = 取 default, 而人肉期项目的真实落点未必是缺省(如 returns 在 5_tasks/records/returns/<ID>/), 骨架会落错位置、手写 Return 找不到 → 收编拒 ADOPT_PATHS_UNDECLARED(fail-closed, 零写入), 提示先 set-paths。接入顺序 = set-paths → freeze-legacy → adopt(接入向导唯一出处 onboarding.legacy_onboarding_steps)。「是否显式声明」读唯一读取口 workspace_config.project_paths()['declared']; 本段唯一读取口 workspace_config.adoption_paths_declaration; 判定 queue_mutation.adoption_paths_refusal; 拒因文案格式与 transitions nodes.N1.adoption.guards 同一实现 queue_mutation.adoption_refusal。",
             "required_declared_keys": [
               "return_root"
             ],
@@ -385,12 +385,12 @@
             "return_root": {
               "type": "string",
               "default": "task_cards",
-              "description": "执行体 Return 落点根: Return 文件在 <return_root>/<task_id>/ 下(候选文件名见 transitions.schema artifact_ingest.return_file_candidates)。lybra=task_cards(现行 task_cards/<ID>/RETURN.md); chris=5_tasks/records/returns"
+              "description": "执行体 Return 落点根: Return 文件在 <return_root>/<task_id>/ 下(候选文件名见 transitions.schema artifact_ingest.return_file_candidates)。lybra=task_cards(现行 task_cards/<ID>/RETURN.md); 人肉期接入项目可声明 5_tasks/records/returns"
             },
             "verdict_root": {
               "type": "string",
               "default": "task_cards",
-              "description": "审计报告落点根: 报告在 <verdict_root>/<audit_task_id>/ 下(候选见 transitions.schema artifact_ingest.verdict_file_candidates)。lybra=task_cards; chris=5_tasks/records/audit_verdicts"
+              "description": "审计报告落点根: 报告在 <verdict_root>/<audit_task_id>/ 下(候选见 transitions.schema artifact_ingest.verdict_file_candidates)。lybra=task_cards; 人肉期接入项目可声明 5_tasks/records/audit_verdicts"
             },
             "queue_root": {
               "type": "string",
@@ -429,7 +429,7 @@
                 "internal",
                 "external"
               ],
-              "description": "AIPOS-F78B 件②: finalize 场地。internal=现行(推导核派生 lybra finalize 在本机 merge/push/部署); external=产品仓在别机(chris), PASS 后等外部 FINALIZE 卡的 Return, 经 artifact ingest 铸 finalization 记录再 close。流程与 FINALIZE 卡 ID 规则声明: transitions.schema N5.finalize_mode / artifact_ingest.finalization"
+              "description": "AIPOS-F78B 件②: finalize 场地。internal=现行(推导核派生 lybra finalize 在本机 merge/push/部署); external=产品仓在别机, PASS 后等外部 FINALIZE 卡的 Return, 经 artifact ingest 铸 finalization 记录再 close。流程与 FINALIZE 卡 ID 规则声明: transitions.schema N5.finalize_mode / artifact_ingest.finalization"
             },
             "foundation_backlog": {
               "type": "string",
@@ -632,7 +632,7 @@
         "workstations": {
           "type": "object",
           "required": false,
-          "description": "AIPOS-F110 件②: 跨机工位(land 事件 host ≠ 门机 = transport remote)的开工材料声明, 键 = 实例名, 值 = {gate_ssh_alias, material_access}(远端视角)。loop 拉起 remote 工位前必读: 未声明 / 缺键 / 空值 / 含凭据字样 = 拒拉起(WORKSTATION_MATERIAL_UNDECLARED / WORKSTATION_MATERIAL_INVALID), 提示补声明。本机工位不读。说理: loop 在门机运行读不到远端工位目录, 远端执行体经何种通道读写门机上的治理根/工作树/报告落点只有项目知道(chris: 执行 pi 在 Mac 经 ssh 读写 dev), 故由项目声明、开工提示原样转述; ssh 目标本身仍取 land 事件 host(enroll_deliver --ssh 写入), 不另设映射位。唯一读取口 workspace_config.project_workstation; 唯一写入口 workspace_config.set_project_workstation(`lybra project set-workstation`)。",
+          "description": "AIPOS-F110 件②: 跨机工位(land 事件 host ≠ 门机 = transport remote)的开工材料声明, 键 = 实例名, 值 = {gate_ssh_alias, material_access}(远端视角)。loop 拉起 remote 工位前必读: 未声明 / 缺键 / 空值 / 含凭据字样 = 拒拉起(WORKSTATION_MATERIAL_UNDECLARED / WORKSTATION_MATERIAL_INVALID), 提示补声明。本机工位不读。说理: loop 在门机运行读不到远端工位目录, 远端执行体经何种通道读写门机上的治理根/工作树/报告落点只有项目知道(如执行 pi 在 Mac 经 ssh 读写治理根所在机), 故由项目声明、开工提示原样转述; ssh 目标本身仍取 land 事件 host(enroll_deliver --ssh 写入), 不另设映射位。唯一读取口 workspace_config.project_workstation; 唯一写入口 workspace_config.set_project_workstation(`lybra project set-workstation`)。",
           "schema": {
             "gate_ssh_alias": {
               "type": "string",
@@ -1203,7 +1203,7 @@
         "launch_guard": {
           "type": "object",
           "required": false,
-          "description": "AIPOS-F165 件③(10-12 chris LANTU-UI3-S1R 实撞: loop 拉起的审计 pi 继承用户全部权限, 为凑逐字命令 sudo 建了 /usr/bin/node 系统符号链接): loop 拉起 pi(执行与审计)的禁提权声明。缺段 = 缺省开(no_new_privs=true: 拉起进程置 no_new_privs, sudo/setuid 提权失败); 关闭须同时给 owner_approval_ref(Owner 授权引用), 缺 = 声明不合拒拉起(LAUNCH_GUARD_INVALID, fail-closed, 不当缺省放行也不静默关)。机制与降级口径声明 verbs.schema lybra_loop.launch.privilege_guard。唯一读取口 workspace_config.project_launch_guard(loop 拉起判定 plan_launch 与 `lybra project check-workstation` 同读); 无写命令(Owner 手改 project.json, 关闭本身即须 Owner 授权)。",
+          "description": "AIPOS-F165 件③(10-12 实撞: loop 拉起的审计 pi 继承用户全部权限, 为凑逐字命令 sudo 建了 /usr/bin/node 系统符号链接): loop 拉起 pi(执行与审计)的禁提权声明。缺段 = 缺省开(no_new_privs=true: 拉起进程置 no_new_privs, sudo/setuid 提权失败); 关闭须同时给 owner_approval_ref(Owner 授权引用), 缺 = 声明不合拒拉起(LAUNCH_GUARD_INVALID, fail-closed, 不当缺省放行也不静默关)。机制与降级口径声明 verbs.schema lybra_loop.launch.privilege_guard。唯一读取口 workspace_config.project_launch_guard(loop 拉起判定 plan_launch 与 `lybra project check-workstation` 同读); 无写命令(Owner 手改 project.json, 关闭本身即须 Owner 授权)。",
           "schema": {
             "no_new_privs": {
               "type": "boolean",
@@ -1405,7 +1405,7 @@
           "default": 2,
           "upgrade_fill": true,
           "minimum": 0,
-          "description": "AIPOS-F171B 件②(10-16 chris HBLX-8 实撞: 审计 pi 单发模式半途停笔 exit 0 未写报告): loop 拉起的 pi 以 exit 0 退出而产物未就绪时, 以同一会话 id 续接的最多次数(机制声明 verbs.schema lybra_loop.launch.resume)。缺省 2(缺键 = 2); 0 = 不续接(F171B 前行为)。值须为 ≥0 的 JSON 整数, 否则 LAUNCH_RESUME_MAX_INVALID(loop 不拉起, fail-closed, 拒因点名)。唯一读取口 workspace_config.launch_resume_max; 写入 = 编辑 project.json 本键(无专用写命令)。",
+          "description": "AIPOS-F171B 件②(10-16 实撞: 审计 pi 单发模式半途停笔 exit 0 未写报告): loop 拉起的 pi 以 exit 0 退出而产物未就绪时, 以同一会话 id 续接的最多次数(机制声明 verbs.schema lybra_loop.launch.resume)。缺省 2(缺键 = 2); 0 = 不续接(F171B 前行为)。值须为 ≥0 的 JSON 整数, 否则 LAUNCH_RESUME_MAX_INVALID(loop 不拉起, fail-closed, 拒因点名)。唯一读取口 workspace_config.launch_resume_max; 写入 = 编辑 project.json 本键(无专用写命令)。",
           "reject_codes": {
             "LAUNCH_RESUME_MAX_INVALID": "launch_resume_max 须为 ≥0 的 JSON 整数"
           }
@@ -2618,7 +2618,7 @@
         "**/*.bash"
       ],
       "artifact_slot_code_files": {
-        "description": "AIPOS-F195(10-20 chris 岚图 LANTU-SW13F1 实撞: 执行体为跑 main 侧基线临时写的 run.py 留在报告落点 artifacts/, 交回入门与派审都不查, 结案后 N6 落账才被提交门 B① 拒, loop 以 landing_rejected 停在 owner_needed 且无正式恢复路径): 报告落点(产物槽)里的代码文件两处处置, 代码文件判据只读本节上方 code_files_blacklist(唯一实现 governance_guardrails.is_code_file), 产物槽 = governance_structure.file_declarations.record_file.required_frontmatter_exemptions.artifact_slot.project_paths_keys 所列 project.json 落点 <落点>/<ID>/**(唯一解析 governance_guardrails.artifact_slot_roots)。件① 入门即拦: 交回 / 审计报告 / 外部 FINALIZE 交回入门(artifact_ingest._validate_task_artifact, 与产物形校验同处)时报告落点 <落点>/<卡ID>/ 下(含 artifacts/、run_long/ 等子目录)出现代码文件 = 拒(ingest_category), 拒因列文件与修法(texts.ingest_reason); 开工稿(lybra kickoff)与执行 / 审计章程同读 texts.rule(唯一渲染 governance_guardrails.slot_code_rule_text)。件② N6 处置: 唯一落账实现 governance_commit 遇产物槽内新增(未跟踪 / 已暂存新增)代码文件 = 不入库(暂存 pathspec 排除), 在同槽写 excluded_manifest_name(路径 / sha256 / 大小 / 原因, 只追加)一并落账, 原文件留盘不删; 结果行 texts.n6_excluded_line(预演 texts.n6_dry_run_line); 已记入清单且 sha256 未变的槽内代码文件不算未落账(落账判据 governance_landing 同读)。槽外代码文件与已跟踪代码文件的修改仍按 B① 拒(提交门护栏不放宽, 治理仓仍零代码文件)。产物槽声明(artifact_slot.project_paths_keys)缺 = 无槽, N6 不排除(照旧 B① 拒), 入门检查照常(只看本卡报告落点目录)。本段缺 = 两处处置都不生效(行为同 F195 前); 段在而形不合 = fail-closed(GuardrailDeclarationError)。",
+        "description": "AIPOS-F195(10-20 实撞: 执行体为跑 main 侧基线临时写的 run.py 留在报告落点 artifacts/, 交回入门与派审都不查, 结案后 N6 落账才被提交门 B① 拒, loop 以 landing_rejected 停在 owner_needed 且无正式恢复路径): 报告落点(产物槽)里的代码文件两处处置, 代码文件判据只读本节上方 code_files_blacklist(唯一实现 governance_guardrails.is_code_file), 产物槽 = governance_structure.file_declarations.record_file.required_frontmatter_exemptions.artifact_slot.project_paths_keys 所列 project.json 落点 <落点>/<ID>/**(唯一解析 governance_guardrails.artifact_slot_roots)。件① 入门即拦: 交回 / 审计报告 / 外部 FINALIZE 交回入门(artifact_ingest._validate_task_artifact, 与产物形校验同处)时报告落点 <落点>/<卡ID>/ 下(含 artifacts/、run_long/ 等子目录)出现代码文件 = 拒(ingest_category), 拒因列文件与修法(texts.ingest_reason); 开工稿(lybra kickoff)与执行 / 审计章程同读 texts.rule(唯一渲染 governance_guardrails.slot_code_rule_text)。件② N6 处置: 唯一落账实现 governance_commit 遇产物槽内新增(未跟踪 / 已暂存新增)代码文件 = 不入库(暂存 pathspec 排除), 在同槽写 excluded_manifest_name(路径 / sha256 / 大小 / 原因, 只追加)一并落账, 原文件留盘不删; 结果行 texts.n6_excluded_line(预演 texts.n6_dry_run_line); 已记入清单且 sha256 未变的槽内代码文件不算未落账(落账判据 governance_landing 同读)。槽外代码文件与已跟踪代码文件的修改仍按 B① 拒(提交门护栏不放宽, 治理仓仍零代码文件)。产物槽声明(artifact_slot.project_paths_keys)缺 = 无槽, N6 不排除(照旧 B① 拒), 入门检查照常(只看本卡报告落点目录)。本段缺 = 两处处置都不生效(行为同 F195 前); 段在而形不合 = fail-closed(GuardrailDeclarationError)。",
         "ingest_category": "INGEST_CODE_FILE_IN_SLOT",
         "excluded_manifest_name": "code-files-excluded.json",
         "manifest_kind": "code_files_excluded",
@@ -2641,7 +2641,7 @@
     "coexistence": {
       "description": "共存期策略 — 现有直推 main 流程照常",
       "current_workflows_unchanged": true,
-      "agency_chris_kaia_untouched": "本卡零接触 agency/chris 工作流, kaia-kb 只读",
+      "other_projects_untouched": "本卡零接触其他项目工作流, kaia-kb 只读",
       "migration_deferred": "切换另行安排, 非本卡范围"
     }
   },
