@@ -250,6 +250,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
     from tools.aipos_cli.file_layout import locate, work_dir
     from tools.aipos_cli.governance_guardrails import slot_code_rule_text
     from tools.aipos_cli.run_long import charter_commands
+    from tools.aipos_cli.scratch_lifecycle import content_declaration
     from tools.aipos_cli.validation_common import report_write_last_rule
 
     texts = contract["texts"]
@@ -260,6 +261,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
         "report_write_last_rule": report_write_last_rule(report_path.name),
         "requirement_rule": kickoff_rule(gov, task_id, fm, role=role, reviewed_card=reviewed_card, lang=lang),
         "evidence_dir": str(locate(gov, "evidence", task_id)), "card_logs_dir": str(locate(gov, "logs", task_id)),
+        "scratch_evidence_dir": str(work_dir(gov, task_id) / content_declaration()["evidence_dir"]),  # AIPOS-F346: 与到期草稿清理的认法同一处声明
         "report_code_rule": slot_code_rule_text(f"`{report_path.parent}/`"), "_timing_state": "absent", "_test_contract": {}, "_baseline_status": None,
     }
     if worktree is None or code_repo is None:

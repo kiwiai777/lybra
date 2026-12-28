@@ -49,6 +49,7 @@
         "scratch set-archive-root",
         "scratch set-auto-reclaim",
         "scratch set-cache-rule",
+        "scratch set-duplicate-rule",
         "release-target declare",
         "release-target revoke",
         "set-gate-profile",
@@ -3102,7 +3103,7 @@
         "report_field_lines": "{report_field_lines}",
         "return_write_last": "- {report_write_last_rule}",
         "return_requirements": "- {requirement_rule}",
-        "return_evidence": "- 证据放 `{evidence_dir}`, 要留作证据的日志放 `{card_logs_dir}`; 不要只留在工作树里(结案后工作树会删)。",
+        "return_evidence": "- 证据放 `{evidence_dir}`, 要留作证据的日志放 `{card_logs_dir}`; 不要只留在工作树里(结案后工作树会删)。体积大不宜进卡目录的(原始日志、转储、录像)放 `{scratch_evidence_dir}`, 草稿到期清理不删这里。",
         "return_code_files": "- {report_code_rule}",
         "return_processes": "- 交回前跑 `pgrep -af \"{residual_pattern}\"`, 原文附报告。",
         "summary": "最后给顾问几句话: tip sha、改了什么、测试计数、已知局限。",
@@ -9087,6 +9088,7 @@
               "scratch set-archive-root",
               "scratch set-auto-reclaim",
               "scratch set-cache-rule",
+              "scratch set-duplicate-rule",
               "release-target declare",
               "release-target revoke",
               "set-gate-profile",
@@ -9619,7 +9621,7 @@
       }
     },
     "lybra_project_scratch": {
-      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, 认不出的文件也留下(AIPOS-F346), git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F346: clean --inside --path <目录> 目录一律留着, 只清里面能单独清的部分: 可再生缓存, 以及与保留副本大小和 SHA-256 都一致的构建副本(位置由 set-duplicate-rule 声明, 须 --owner-ref, 结案自动回收不碰); 每一部分只按它自己的占用、引用、git 跟踪与变化判断, 删前重读、删后复核保留副本。只清部分的条目预演时把清单存进用户缓存目录(config.schema scratch.cache_dir)供确认时逐部分比。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
       "phase": "two_phase",
       "surface": [
         "cli"
@@ -9665,11 +9667,13 @@
             "digest_mismatch": "确认用的摘要与当前参数、主机或产品版本对不上; 重新预演一次, 用新摘要确认",
             "incomplete": "清点没有做完, 不能据此删除: {why}",
             "remote_failed": "主机 {host} 没有完成: {error}",
-            "path_required": "主机 {host} 上还没有标准工作根, 产品分配不了位置: 先 `lybra project upgrade`, 或用 --path 指明目录"
+            "path_required": "主机 {host} 上还没有标准工作根, 产品分配不了位置: 先 `lybra project upgrade`, 或用 --path 指明目录",
+            "inside_needs_path": "只清目录内部须逐个写明目录(--path)"
           },
           "incomplete": {
             "line": "这份清单不完整, 不能用来删除: {why}",
             "time": "到时限仍没查完",
+            "hashes": "重复包已核对 {done} / {total} 个文件, 到时限停下; 进度已存, 重跑同一条命令接着核",
             "cards": "有在途卡的卡面读不出, 不知道它护着哪些目录: {paths}",
             "references": "没能查完治理仓里有没有文本引用这些目录: {error}"
           },
@@ -9693,6 +9697,11 @@
           "item_line": "{path}  {size}, {files} 个文件, 最近修改 {modified}, 归属 {owner}",
           "keep_files_suffix": "; 其中 {count} 个被引用的文件原地留下",
           "keep_file_line": "留下 {path}",
+          "duplicate_line": "删 {path}(重复的构建包, {size}, SHA-256 {sha256}); 留下 {keep}",
+          "passed_group": "不清 {count} 处, 共 {size}: {reason}",
+          "passed_pair": "对应保留副本 {keep}, SHA-256 {sha256}",
+          "parts_undone": "{total} 处里 {count} 处没清",
+          "inside_hint": "里面另有约 {size} 可能可以单独清, 目录留着; 先预演: {command}",
           "content": {
             "cache": "构建缓存",
             "intermediate": "编译中间产物",
@@ -9745,6 +9754,18 @@
             "needed_by": "没结束的卡 {task_id}({state})要用它, 或提到了它所属的卡",
             "content_kept": "已可放手, 但里面有{kinds}; 先归档再回收, 或由 Owner 确认后点名删除",
             "cache_only": "只清其中可再生的缓存, 其余留下: {why}",
+            "inside_only": "目录留着, 只清里面列出的部分: {why}",
+            "inside_nothing": "里面没有可以单独清的部分: {why}",
+            "part_referenced": "治理仓的 {source} 引用了 {path}",
+            "part_reserved": "里面这一处登记了保留",
+            "part_unreadable": "这一处没能完整读出",
+            "part_tracked": "受 git 跟踪",
+            "part_protected": "路径里有不能删的内容({kind})",
+            "part_owner_ref": "与保留副本一致, 但删除须附 Owner 依据(--owner-ref)",
+            "hard_link": "与别的文件是同一份(硬链接), 删了也不腾空间",
+            "pair_missing": "没有对应的保留副本",
+            "pair_ambiguous": "对应关系不是一对一, 说不清该留哪份",
+            "pair_differs": "与保留副本内容不同",
             "git_worktree": "里面有别处 git 仓登记的工作树",
             "git_has_worktrees": "里面的 git 仓在别处还有工作树",
             "git_dirty": "里面的 git 仓有未提交内容",
@@ -9756,7 +9777,7 @@
           "plan_empty": "{host} 上没有可清的临时目录",
           "plan_more": "另有 {count} 项超出单次上限, 做完这批再预演一次",
           "plan_confirm": "确认删除以上各项: {command}",
-          "done_title": "{host}: 已清理 {count} 项, 释放 {size}; {rest} 项没有删",
+          "done_title": "{host}: 已清理 {count} 项, 共释放 {size}; {rest} 项没有删或没有做完",
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "已删除",
@@ -9777,7 +9798,10 @@
             "in_use_unknown": "看不到进程列表",
             "delete_stopped": "删除中途出错, 已停在当前位置",
             "time_limit": "到时限, 下次再做",
-            "no_answer": "没有收到主机的回报, 不知道删了没有; 重新预演即可看到现状"
+            "no_answer": "没有收到主机的回报, 不知道删了没有; 重新预演即可看到现状",
+            "keep_changed": "保留副本不在了, 或预演之后有变化",
+            "hard_link": "变成了别的文件的硬链接",
+            "foreign": "属于别的系统用户"
           },
           "stopped": "清理没有走完: {error}",
           "record_failed": "记录写不成, 已停止, 后面的没有删: {error}",
@@ -9792,6 +9816,7 @@
           "expired_what": {
             "clone": "内容都在正式仓里的 git 仓",
             "files": "临时文件与缓存",
+            "other": "认不出的文件",
             "signing": "签名材料",
             "installer": "安装包",
             "evidence": "日志与报告",
@@ -9815,7 +9840,9 @@
             "set_auto_reclaim_on": "结案后自动清理(本卡缓存与到期草稿): 开",
             "set_auto_reclaim_off": "结案后自动清理(本卡缓存与到期草稿): 关",
             "set_cache_rule": "缓存认法 {id} 已写入",
-            "remove_cache_rule": "缓存认法 {id} 已删除"
+            "remove_cache_rule": "缓存认法 {id} 已删除",
+            "set_duplicate_rule": "重复包位置 {id} 已写入",
+            "remove_duplicate_rule": "重复包位置 {id} 已删除"
           },
           "make_dir": "在 {host} 上建目录: mkdir -p {path}",
           "archive": {
@@ -9930,11 +9957,13 @@
             "digest_mismatch": "the confirmation digest does not match the current arguments, host or product version; preview again and confirm with the new digest",
             "incomplete": "the check did not finish, so nothing may be deleted from it: {why}",
             "remote_failed": "host {host} did not finish: {error}",
-            "path_required": "host {host} has no standard work root yet, so no location can be assigned: run `lybra project upgrade` first, or name the directory with --path"
+            "path_required": "host {host} has no standard work root yet, so no location can be assigned: run `lybra project upgrade` first, or name the directory with --path",
+            "inside_needs_path": "clearing the inside of a directory needs each directory named with --path"
           },
           "incomplete": {
             "line": "This list is incomplete and cannot be used to delete anything: {why}",
             "time": "the time limit was reached",
+            "hashes": "checked {done} of {total} files for duplicates before the time limit; progress is saved, run the same command again to continue",
             "cards": "an unfinished card cannot be read, so what it protects is unknown: {paths}",
             "references": "the governance repository could not be fully searched for references: {error}"
           },
@@ -9958,6 +9987,11 @@
           "item_line": "{path}  {size}, {files} files, last changed {modified}, owner {owner}",
           "keep_files_suffix": "; {count} referenced files in it stay in place",
           "keep_file_line": "stays: {path}",
+          "duplicate_line": "Delete {path} (duplicate built package, {size}, SHA-256 {sha256}); keep {keep}",
+          "passed_group": "Not cleared, {count} places, {size}: {reason}",
+          "passed_pair": "retained copy {keep}, SHA-256 {sha256}",
+          "parts_undone": "{count} of {total} parts not cleared",
+          "inside_hint": "About {size} inside may be cleared on its own while the directory stays; preview: {command}",
           "content": {
             "cache": "build caches",
             "intermediate": "build intermediates",
@@ -10010,6 +10044,18 @@
             "needed_by": "unfinished card {task_id} ({state}) uses it or mentions the card it belongs to",
             "content_kept": "free to go, but it holds {kinds}; archive it before reclaiming, or name it with the Owner's approval",
             "cache_only": "only the rebuildable caches inside are cleared, the rest stays: {why}",
+            "inside_only": "the directory stays, only the listed parts inside are cleared: {why}",
+            "inside_nothing": "nothing inside can be cleared on its own: {why}",
+            "part_referenced": "{source} in the governance repository refers to {path}",
+            "part_reserved": "this part is registered to be kept",
+            "part_unreadable": "this part could not be read completely",
+            "part_tracked": "tracked by git",
+            "part_protected": "its path holds protected content ({kind})",
+            "part_owner_ref": "identical to the retained copy, but deleting it needs the Owner's approval reference (--owner-ref)",
+            "hard_link": "it is a hard link to another file, so deleting it frees nothing",
+            "pair_missing": "no matching retained copy",
+            "pair_ambiguous": "not a one-to-one match, so it is unclear which copy to keep",
+            "pair_differs": "differs from the retained copy",
             "git_worktree": "contains a worktree registered in a git repository elsewhere",
             "git_has_worktrees": "a git repository inside has worktrees elsewhere",
             "git_dirty": "a git repository inside has uncommitted changes",
@@ -10021,7 +10067,7 @@
           "plan_empty": "No temporary directories on {host} can be freed",
           "plan_more": "{count} more items exceed the per-run limit; preview again after this batch",
           "plan_confirm": "To delete the items above: {command}",
-          "done_title": "{host}: cleaned {count} items, freed {size}; {rest} items not deleted",
+          "done_title": "{host}: cleaned {count} items, freed {size} in total; {rest} items not deleted or not finished",
           "result_line": "{path} — {result}: {reason}",
           "outcomes": {
             "deleted": "deleted",
@@ -10042,7 +10088,10 @@
             "in_use_unknown": "the process list is not visible",
             "delete_stopped": "deletion failed part-way and stopped there",
             "time_limit": "time limit reached; left for next time",
-            "no_answer": "the host did not report back, so it is unknown whether this was deleted; preview again to see the current state"
+            "no_answer": "the host did not report back, so it is unknown whether this was deleted; preview again to see the current state",
+            "keep_changed": "the retained copy is gone or changed since the preview",
+            "hard_link": "it became a hard link to another file",
+            "foreign": "it belongs to another system user"
           },
           "stopped": "The cleanup did not finish: {error}",
           "record_failed": "the record could not be written; stopped, and the remaining items were not deleted: {error}",
@@ -10057,6 +10106,7 @@
           "expired_what": {
             "clone": "git repository fully contained in the official one",
             "files": "temporary files and caches",
+            "other": "unrecognized files",
             "signing": "signing material",
             "installer": "installer packages",
             "evidence": "logs and reports",
@@ -10080,7 +10130,9 @@
             "set_auto_reclaim_on": "Automatic cleanup after closing (this card's caches and expired drafts): on",
             "set_auto_reclaim_off": "Automatic cleanup after closing (this card's caches and expired drafts): off",
             "set_cache_rule": "Cache rule {id} saved",
-            "remove_cache_rule": "Cache rule {id} removed"
+            "remove_cache_rule": "Cache rule {id} removed",
+            "set_duplicate_rule": "Duplicate package rule {id} saved",
+            "remove_duplicate_rule": "Duplicate package rule {id} removed"
           },
           "make_dir": "Create it on {host}: mkdir -p {path}",
           "archive": {

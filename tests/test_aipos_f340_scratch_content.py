@@ -284,7 +284,7 @@ def test_r2_retention_covers_everything_but_caches(box, closed, why):
 
 
 def test_r2_git_repositories(box):
-    """有未提交内容的仓护住仓里的一切, 仓外的缓存仍可清; 干净且已推送的仓里, 缓存也可清。"""
+    """仓里有未提交内容 = 目录不删, 但仓里没被跟踪的缓存仍可清(AIPOS-F346: 只看要删的文件自己有没有被跟踪); 被跟踪的那个文件原地留下。"""
     remote = box.tmp / "remote.git"
     _git(box.tmp, "init", "-q", "--bare", str(remote))
     box.card("DEMO-1")
@@ -301,8 +301,10 @@ def test_r2_git_repositories(box):
     assert _clear(box.row("demo-1")) == {*BOTH, f"repo/{GRADLE}"}
     _write(repo / "loose.txt", "x")
     row = box.row("demo-1")
-    assert _clear(row) == BOTH and [c for _v, c, _x in row["reasons"]][1] == "git_dirty"
-    assert box.confirm(box.plan()["digest"])["done"] and (repo / CACHE_FILES[0]).is_file() and (repo / "loose.txt").is_file()
+    assert _clear(row) == {*BOTH, f"repo/{GRADLE}"} and [c for _v, c, _x in row["reasons"]][1] == "git_dirty"
+    _git(repo, "add", "-f", CACHE_FILES[4])
+    assert next(c for c in box.row("demo-1")["clear"] if c["rel"] == f"repo/{GRADLE}")["keep"] == [f"repo/{CACHE_FILES[4]}"]
+    assert box.confirm(box.plan()["digest"])["done"] and (repo / CACHE_FILES[4]).is_file() and not (repo / CACHE_FILES[0]).exists() and (repo / "loose.txt").is_file()
 
 
 # ===========================================================================
@@ -324,7 +326,8 @@ def test_r4_hard_protections_cover_caches_too(box, monkeypatch):
     _show(f"[连缓存也不动] {got}")
     assert got == {"demo-1": ("keep", "in_flight", []), "demo-2": ("keep", "marked_keep", []), "demo-3": ("keep", "in_use", []), "demo-4": ("keep", "carried", [])}
     monkeypatch.setattr(helper, "_mount_points", lambda: [str(box.drafts / "demo-3" / GRADLE / "jars-9")])
-    assert box.codes("demo-3") == ("keep", ["mount", "closed"])
+    row = box.row("demo-3")
+    assert _clear(row) == {INTERMEDIATES} and [c for _v, c, _x in row["reasons"]] == ["cache_only", "mount", "closed"], "挂载点所在的那一块不动(AIPOS-F346: 别的块照清)"
 
 
 def test_r4_mount_or_other_device_seen_at_delete_time(box, monkeypatch):
@@ -335,7 +338,8 @@ def test_r4_mount_or_other_device_seen_at_delete_time(box, monkeypatch):
     real = helper._mount_points
     monkeypatch.setattr(helper, "_mount_points", lambda: calls.append(1) or (real() if len(calls) < 2 else [str(path / GRADLE)]))
     result = box.confirm(digest)["results"][0]
-    assert result["result"] == "skipped" and result["reason"] == sl.text("results.mount") and _tree_digest(path) == before
+    after = _tree_digest(path)
+    assert result["result"] == "partial" and result["reason"] == sl.text("results.mount") and after == {k: v for k, v in before.items() if not k.startswith(INTERMEDIATES)}
     walk = helper._ScratchWalk(time.monotonic() + 60, rules=helper.ContentRules(sl.content_spec(sl.project_scratch(box.gov))))
     fd = os.open(box.drafts, os.O_RDONLY)
     try:
@@ -347,6 +351,7 @@ def test_r4_mount_or_other_device_seen_at_delete_time(box, monkeypatch):
 
 @pytest.mark.parametrize("change", ["new_in_cache", "edit_kept", "edit_cache", "new_reference", "reopened", "rule"])
 def test_r4_change_after_preview_skips(box, change):
+    """预演之后变了的那一块不清, 没变的照清(AIPOS-F346); 目录整个不该动了(卡重开、认法变了)= 一块不清。"""
     box.card("DEMO-1")
     path = _mixed(box.draft("demo-1", files=()))
     digest = box.plan()["digest"]
@@ -366,7 +371,11 @@ def test_r4_change_after_preview_skips(box, change):
         box.save()
     before = _tree_digest(path)
     result = box.confirm(digest)
-    assert [r["result"] for r in result["results"]] == ["skipped"] and _tree_digest(path) == before
+    _show("\n".join(sl.render_results(result)))
+    spared = {"new_in_cache": GRADLE, "edit_cache": GRADLE, "new_reference": GRADLE, "edit_kept": None}.get(change, "")  # "" = 整个目录都不动
+    assert [r["result"] for r in result["results"]] == [{"": "skipped", None: "kept_files"}.get(spared, "partial")]
+    gone = set() if spared == "" else {k for k in before if k.startswith(tuple(f"{c}/" for c in BOTH if c != spared))}
+    assert _tree_digest(path) == {k: v for k, v in before.items() if k not in gone}
 
 
 def test_r4_links_posing_as_caches(box):
@@ -437,14 +446,16 @@ def test_r4_interrupted_clear_is_still_recognised(box, monkeypatch):
 
 
 def test_r4_recheck_reports_a_kept_file_lost_meanwhile(box, monkeypatch):
-    """清理期间别人动了该留下的文件: 清后复核如实报出, 不说成功。"""
+    """清理期间别人动了这块缓存里该留下的文件: 清后复核如实报出, 不说成功。"""
     box.card("DEMO-1")
     path = _mixed(box.draft("demo-1", files=()))
+    kept = f"{GRADLE}/build.log"
+    _fill(path, kept)
     digest = box.plan()["digest"]
     real = helper._remove_seen
-    monkeypatch.setattr(helper, "_remove_seen", lambda *a, **k: (path / "logs/build.log").unlink(missing_ok=True) or real(*a, **k))
+    monkeypatch.setattr(helper, "_remove_seen", lambda *a, **k: (path / kept).unlink(missing_ok=True) or real(*a, **k))
     result = box.confirm(digest)["results"][0]
-    assert result["result"] == "partial" and "logs/build.log" in result["detail"]
+    assert result["result"] == "partial" and kept in result["reason"]
 
 
 def test_r4_two_cleanups_at_once(box):
@@ -609,7 +620,7 @@ def test_r3_hanging_host_is_cut_off(box, ssh, monkeypatch):
 
 
 def test_r3_real_close_path(qrig):
-    """真实结案路径: 本卡目录里的缓存随结案回收并进 line 与记录; 另一张卡到期的草稿一并清理, 安装包、签名材料、日志与报告留下(AIPOS-F342)。"""
+    """真实结案路径: 本卡目录里的缓存随结案回收并进 line 与记录; 另一张卡到期的草稿一并清理, 安装包、签名材料、日志与报告、认不出的文件留下(AIPOS-F342 / F346)。"""
     from tools.aipos_cli import worktree_cleanup as wc
 
     gov, _tree, own = _terminal_tree(qrig, "AIPOS-T9")
@@ -621,7 +632,7 @@ def test_r3_real_close_path(qrig):
     out = wc.cleanup_after(gov, "AIPOS-T9", trigger="close", actor="advisor.x")
     _show(f"[结案] {out['line']}")
     assert {f"{own}/{c}" for c in BOTH} <= set(out["scratch"]["deleted"]) and out["scratch"]["line"] in out["line"] and out["scratch"]["records"]
-    assert set(KEPT_FILES) <= _files(own) and _files(old) == {name for name, kind in KEPT_FILES.items() if kind in helper.HELD}
+    assert set(KEPT_FILES) <= _files(own) and _files(old) == {name for name, kind in KEPT_FILES.items() if kind in (*helper.HELD, "other")}
 
 
 # ===========================================================================
