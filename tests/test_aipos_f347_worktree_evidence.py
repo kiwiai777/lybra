@@ -556,12 +556,16 @@ def test_r3_preview_matches_what_confirming_does(qrig, entry, shape):
 # 大目录、声明、开工说明
 # ===========================================================================
 
-def test_a_hundred_thousand_ignored_files_are_judged_quickly(qrig):
+#: 常驻一万个: 临时目录常是 inode 有限的内存盘, 与全量并行时一次占十万个会把别的用例顶到「没有空间」; 十万档单独跑: F347_FILES=100000
+MANY = int(os.environ.get("F347_FILES", "10000"))
+
+
+def test_many_ignored_files_are_judged_quickly(qrig):
     from tools.aipos_cli import worktree_cleanup as wc, worktree_removal as wr
 
     gov = qrig["gov"]
     tree = _claimed(qrig)
-    for folder in range(200):
+    for folder in range(MANY // 500):
         base = tree / "app" / f"p{folder}" / "__pycache__"
         base.mkdir(parents=True)
         for n in range(500):
@@ -569,11 +573,11 @@ def test_a_hundred_thousand_ignored_files_are_judged_quickly(qrig):
     decl, started = wc.cleanup_declaration(), time.monotonic()
     found = wr.look(tree, rules=wr.content_rules(gov), decl=decl, deadline=started + 600)
     judged = time.monotonic() - started
-    _show(f"[十万个忽略文件] 判定 {judged:.2f} 秒, 结论 {found['action']}")
-    assert found["action"] == "remove" and judged < decl["time_limits"]["auto_seconds"] / 2
+    _show(f"[{MANY} 个忽略文件] 判定 {judged:.2f} 秒, 结论 {found['action']}")
+    assert MANY >= 10000 and found["action"] == "remove" and judged < decl["time_limits"]["auto_seconds"] / 2
     started = time.monotonic()
     text, _record = _finish("withdraw", qrig)
-    _show(f"[十万个忽略文件] 撤回连同清理 {time.monotonic() - started:.2f} 秒: {text}")
+    _show(f"[{MANY} 个忽略文件] 撤回连同清理 {time.monotonic() - started:.2f} 秒: {text}")
     assert not tree.exists()
 
 
