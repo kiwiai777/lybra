@@ -216,59 +216,27 @@ class WorktreeManager:
             raise RuntimeError(str(built.get("message") or "worktree 建立失败"))
         return Path(built["worktree_path"]).resolve(), str(built["branch"])
 
-    def remove_worktree(
-        self,
-        task_id: str | None = None,
-        worktree_path: Path | None = None,
-        force: bool = False
-    ) -> bool:
-        """Remove worktree.
-        
-        Args:
-            task_id: Task identifier (will derive path)
-            worktree_path: Direct worktree path
-            force: Force removal even with uncommitted changes
-            
+    def remove_worktree(self, task_id: str | None = None, worktree_path: Path | None = None) -> bool:
+        """删一棵卡工作树(AIPOS-F347: 委托 worktree_cleanup.remove_kept_safe, 与自动清理同一判断与删法: 有未提交改动、认不出的被忽略文件或人加的锁 = 不删)。
+
         Returns:
-            True if removed, False if not found
-            
+            True = 已删; False = 没有登记这棵树
         Raises:
-            RuntimeError: If git worktree remove fails
-            ValueError: If neither task_id nor worktree_path provided
+            RuntimeError: 没删(原因原文)
+            ValueError: task_id 与 worktree_path 都没给
         """
-        if task_id:
-            path = self.worktree_path_for_task(task_id)
-        elif worktree_path:
-            path = worktree_path
-        else:
+        from tools.aipos_cli.worktree_cleanup import remove_kept_safe
+
+        if not task_id and not worktree_path:
             raise ValueError("Must provide either task_id or worktree_path")
-        
-        # Check if worktree exists
-        worktrees = self.list_worktrees()
-        exists = any(wt.path == path for wt in worktrees)
-        
-        if not exists:
+        path = self.worktree_path_for_task(task_id) if task_id else worktree_path
+        if not any(wt.path == path for wt in self.list_worktrees()):
             return False
-        
-        cmd = ['git', 'worktree', 'remove', str(path)]
-        if force:
-            cmd.append('--force')
-        
-        try:
-            subprocess.run(
-                cmd,
-                cwd=self.code_repo,
-                capture_output=True,
-                text=True,
-                check=True
-            )
-        except subprocess.CalledProcessError as exc:
-            raise RuntimeError(
-                f"git worktree remove failed: {exc.stderr}\nCommand: {' '.join(cmd)}"
-            ) from exc
-        
+        problem = remove_kept_safe(self.workspace_root, self.code_repo, path)
+        if problem:
+            raise RuntimeError(problem)
         return True
-    
+
     def delete_branch(self, branch_name: str, force: bool = False) -> bool:
         """Delete a branch.
         
@@ -313,7 +281,7 @@ class WorktreeManager:
         Args:
             task_id: Task identifier
             remove_branch: Also delete the branch
-            force: Force removal
+            force: Force the branch deletion (a work tree is never forced)
             
         Returns:
             Dict with cleanup results
@@ -325,7 +293,7 @@ class WorktreeManager:
         
         # Remove worktree
         try:
-            worktree_removed = self.remove_worktree(task_id=task_id, force=force)
+            worktree_removed = self.remove_worktree(task_id=task_id)
         except RuntimeError as exc:
             # Worktree removal failed, but continue to branch cleanup
             pass

@@ -113,7 +113,7 @@ role: advisor
 | 卡草稿里有东西要长期留(结案满保留期会自动清理, 只留安装包、签名材料、日志与报告) | `lybra project scratch keep --path <目录> --reason <原因>` |
 | 清单里写「只清其中可再生的缓存」 | `lybra project scratch clean`(预演, 安装包、签名材料、日志报告、源码不动); 本项目特有的缓存用 `lybra project scratch set-cache-rule` 补充 |
 | 旧验证环境占地方, 但证据要留 | `lybra project scratch archive --path <目录>`, 归档落账后再 `lybra project scratch clean --archive-id <归档号>`; 旧路径查归档用 `lybra project where` |
-| 结案后留下工作树 | `lybra project cleanup-worktrees` |
+| 结案后留下工作树 | `lybra project cleanup-worktrees`; 写着「有要留的文件」的, 加 `--task-id <卡>` 看清单, 先把要留的拷到本卡目录, 再按给出的命令删 |
 | 手改了治理文档 | `lybra governance-commit --paths <路径>`, 不敲 git |
 | 有卡没落账 / 状态不一致 | `lybra state lint`, 修复用 `lybra state repair` |
 | 提示有未读更新 | `lybra updates`, 读完加 `--ack` |

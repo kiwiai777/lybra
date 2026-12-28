@@ -1472,7 +1472,7 @@ def _any_glob(globs: list[str]) -> Any:
 
 def content_rule_problem(rule: Any) -> str | None:
     """一条缓存认法的形状问题(None = 可用)。只凭目录名、没有标志文件的不收。"""
-    if not isinstance(rule, dict) or set(rule) - {"id", "kind", "names", "beside", "inside", "holds", "links", "code", "label"}:
+    if not isinstance(rule, dict) or set(rule) - {"id", "kind", "names", "beside", "inside", "holds", "links", "code", "label", "listed_in"}:
         return "keys"
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", str(rule.get("id") or "")):
         return "id"
@@ -1496,7 +1496,7 @@ def content_rule_problem(rule: Any) -> str | None:
                 return key
     if any(not isinstance(rule.get(k, False), bool) for k in ("links", "code")):
         return "links / code"
-    return None
+    return None if rule.get("listed_in") is None or rule["listed_in"] in rule["inside"] else "listed_in"
 
 
 class ContentRules:
