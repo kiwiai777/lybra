@@ -183,8 +183,8 @@ def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | No
     for index, rule in enumerate(rules if isinstance(rules, list) else [None]):
         problem = helper.content_rule_problem(rule)
         label = str(rule.get("label") or "").strip() if not problem else ""
-        if problem or not label or "\n" in label or {"links", "code"} & set(rule) or rule["id"] in taken:
-            raise bad(f"scratch.cache_rules[{index}]: {problem or ('id' if label and rule['id'] in taken else 'label / links / code')}")
+        if problem or not label or "\n" in label or {"links", "code", "listed_in"} & set(rule) or rule["id"] in taken:
+            raise bad(f"scratch.cache_rules[{index}]: {problem or ('id' if label and rule['id'] in taken else 'label / links / code / listed_in')}")
         taken.add(rule["id"])
     archive_root = raw.get("archive_root")
     if archive_root is not None and (not isinstance(archive_root, str) or helper.canonical_problem(archive_root)):

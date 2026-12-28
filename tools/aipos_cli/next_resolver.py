@@ -7832,7 +7832,7 @@ def _ensure_worktree(workspace_root: Path, task_id: str,
         if residue_kind == "refuse":
             return {"ok": False, "worktree_path": "", "branch": branch_name, "message": residue["message"], "claim_residue": residue}
         if residue_kind == "rebuild":
-            error = remove_claim_residue(code_repo, worktree_path, branch_name, base_ref=str(residue_base), delete_branch=False)
+            error, _tree = remove_claim_residue(governance_root, task_id, code_repo, worktree_path, branch_name, base_ref=str(residue_base), delete_branch=False)
             if error:
                 return {"ok": False, "worktree_path": "", "branch": branch_name,
                         "message": residue_text("rebuild_failed", worktree=str(worktree_path), error=error, task_id=task_id)}

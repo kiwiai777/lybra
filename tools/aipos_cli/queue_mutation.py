@@ -248,7 +248,7 @@ def supersede_texts() -> dict[str, str]:
 
     texts = (((load_schema("verbs", code_repo_schema_root()).get("verbs") or {}).get("lybra_queue_supersede") or {}).get("texts"))
     need = ("missing_words", "invalid_words", "role_refused", "successor_missing", "successor_state", "successor_self",
-            "worktree_note", "reason_template", "preview_line", "done_line", "blocked_line",
+            "reason_template", "preview_line", "done_line", "blocked_line",
             "preview_line_ref", "done_line_ref")  # AIPOS-F213 件②: --decision-id 引用已有裁决的预演 / 完成行
     if not isinstance(texts, dict) or any(not isinstance(texts.get(k), str) for k in need):
         raise SchemaLoadError(f"verbs.schema.json verbs.lybra_queue_supersede.texts 未声明齐 {list(need)}")

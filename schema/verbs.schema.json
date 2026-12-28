@@ -3098,7 +3098,7 @@
         "report_field_lines": "{report_field_lines}",
         "return_write_last": "- {report_write_last_rule}",
         "return_requirements": "- {requirement_rule}",
-        "return_evidence": "- 证据放 `{evidence_dir}`, 要留作证据的日志放 `{card_logs_dir}`。",
+        "return_evidence": "- 证据放 `{evidence_dir}`, 要留作证据的日志放 `{card_logs_dir}`; 不要只留在工作树里(结案后工作树会删)。",
         "return_code_files": "- {report_code_rule}",
         "return_processes": "- 交回前跑 `pgrep -af \"{residual_pattern}\"`, 原文附报告。",
         "summary": "最后给顾问几句话: tip sha、改了什么、测试计数、已知局限。",
@@ -6318,7 +6318,7 @@
       }
     },
     "lybra_queue_supersede": {
-      "description": "AIPOS-F184 件③(gap #186): `lybra queue supersede --task-id <原卡> --by <新卡> --actor <顾问实例> --owner-words <Owner 原话摘要> [--owner-ref <收件箱事项ID|裁决记录ID>] [--carry-branch] [--dry-run|--confirm] [--json]` —— Owner 中途改了在途卡的目标(或顾问起草的在途卡契约需更正, AIPOS-F186)时, 顾问凭 Owner 原话把原卡正式撤换成新卡(先按新目标出新卡并发布, 再撤换原卡)。缺省 = 预演(零写入): 搬卡预演(queue_mutation.mutate_queue_task supersede, 声明 transitions.schema queue_mutations.transitions.supersede)+ 决策记录预演(门侧同一 board_adapter.record_owner_decision)。--confirm = 写入: 先经 board_adapter.execute_dry_run 落 owner_decision_record(与 owner decide --relayed-by 同一记录类型与写路径: decided_by_ref = owner, captured_by = --actor, Rationale = Owner 原话; 含 decision_log 自动指针), 再把原卡(pending / claimed / blocked 均可; 不受撤回在途保护 transitions queue_mutations.in_transit_guard, 不须执行体身份)置 withdrawn 终态, 卡面记 superseded_by / superseded_at / superseded_owner_words / superseded_owner_ref / superseded_decision_id; Owner 收件箱该卡的待决事项随卡进 withdrawn 自动消失; 写出文件经 queue_writers 落账。原卡工作树与卡分支保留, 由结案清理处理(不删分支)。拒: --actor 不是顾问角色类实例 / 新卡不在队列或已撤回 / 新卡 = 原卡 / 原卡不在可撤换状态 / 缺 Owner 原话。取代旧绕行「以执行体身份 queue block 再重出卡」(会让原卡留在收件箱要 Owner 再定一次)。AIPOS-F186 `--carry-branch`: 新卡承继原卡卡分支与已做工作——预演列原卡分支名 / tip / 工作树路径 / 未提交改动计数; 原卡工作树有未提交改动 = 拒(不代提交, 先让执行体在原卡分支提交); 新卡须 pending 未认领; 确认后新卡卡面记 carried_from {task_id, branch, tip}(经 amend_task, 修订记录随同落账); 新卡被认领时卡分支从该 tip 建(原卡分支当前 tip 与记录不符 = 拒认领), 原卡分支保留; 审计 / 合入差异基线仍按 base_branch(承继提交一并审)。声明 transitions.schema queue_mutations.transitions.supersede.carry_branch, 文案 carry_texts。",
+      "description": "AIPOS-F184 件③(gap #186): `lybra queue supersede --task-id <原卡> --by <新卡> --actor <顾问实例> --owner-words <Owner 原话摘要> [--owner-ref <收件箱事项ID|裁决记录ID>] [--carry-branch] [--dry-run|--confirm] [--json]` —— Owner 中途改了在途卡的目标(或顾问起草的在途卡契约需更正, AIPOS-F186)时, 顾问凭 Owner 原话把原卡正式撤换成新卡(先按新目标出新卡并发布, 再撤换原卡)。缺省 = 预演(零写入): 搬卡预演(queue_mutation.mutate_queue_task supersede, 声明 transitions.schema queue_mutations.transitions.supersede)+ 决策记录预演(门侧同一 board_adapter.record_owner_decision)。--confirm = 写入: 先经 board_adapter.execute_dry_run 落 owner_decision_record(与 owner decide --relayed-by 同一记录类型与写路径: decided_by_ref = owner, captured_by = --actor, Rationale = Owner 原话; 含 decision_log 自动指针), 再把原卡(pending / claimed / blocked 均可; 不受撤回在途保护 transitions queue_mutations.in_transit_guard, 不须执行体身份)置 withdrawn 终态, 卡面记 superseded_by / superseded_at / superseded_owner_words / superseded_owner_ref / superseded_decision_id; Owner 收件箱该卡的待决事项随卡进 withdrawn 自动消失; 写出文件经 queue_writers 落账。确认后随即清理原卡与其审计轮的工作树(分支保留): 预演逐棵列出会删哪棵、留哪棵、为什么, 与确认同一判断(AIPOS-F347, transitions.schema queue_mutations.worktree_cleanup)。拒: --actor 不是顾问角色类实例 / 新卡不在队列或已撤回 / 新卡 = 原卡 / 原卡不在可撤换状态 / 缺 Owner 原话。取代旧绕行「以执行体身份 queue block 再重出卡」(会让原卡留在收件箱要 Owner 再定一次)。AIPOS-F186 `--carry-branch`: 新卡承继原卡卡分支与已做工作——预演列原卡分支名 / tip / 工作树路径 / 未提交改动计数; 原卡工作树有未提交改动 = 拒(不代提交, 先让执行体在原卡分支提交); 新卡须 pending 未认领; 确认后新卡卡面记 carried_from {task_id, branch, tip}(经 amend_task, 修订记录随同落账); 新卡被认领时卡分支从该 tip 建(原卡分支当前 tip 与记录不符 = 拒认领), 原卡分支保留; 审计 / 合入差异基线仍按 base_branch(承继提交一并审)。声明 transitions.schema queue_mutations.transitions.supersede.carry_branch, 文案 carry_texts。",
       "phase": "single",
       "surface": [
         "cli"
@@ -6383,7 +6383,6 @@
         "successor_missing": "新卡 {by} 不在队列(先按新目标出新卡并发布: lybra draft create … → lybra draft publish …), 零写入",
         "successor_state": "新卡 {by} 在 {state}, 不能承接撤换(须在 {states} 之一), 零写入",
         "successor_self": "--by 与 --task-id 相同({by}), 零写入",
-        "worktree_note": "原卡工作树 {path}(分支 {branch})保留, 由结案清理处理(不删分支)",
         "reason_template": "superseded by {by}(Owner 裁决, 转达 {actor}): {owner_words}",
         "preview_line": "预演: {task_id} [{from_state}] → withdrawn, superseded_by={by}; 将写决策记录 {decision_id}(零写入, 加 --confirm 写入)",
         "done_line": "已撤换: {task_id} [{from_state}] → withdrawn, superseded_by={by}; 决策记录 {decision_id}",
@@ -9629,6 +9628,7 @@
           "cache_rules": {
             "gradle_user_home": "Gradle 依赖与转换缓存",
             "gradle_project_cache": "Gradle 项目缓存",
+            "gradle_classes": "Gradle 编译结果",
             "android_intermediates": "Android 编译中间产物",
             "maven_classes": "Maven 编译结果",
             "cargo_target": "Cargo 编译中间产物",
@@ -9893,6 +9893,7 @@
           "cache_rules": {
             "gradle_user_home": "Gradle dependency and transform caches",
             "gradle_project_cache": "Gradle project cache",
+            "gradle_classes": "Gradle compiled classes",
             "android_intermediates": "Android build intermediates",
             "maven_classes": "Maven compiled classes",
             "cargo_target": "Cargo build intermediates",
@@ -10662,7 +10663,7 @@
       }
     },
     "lybra_project_cleanup_worktrees": {
-      "description": "AIPOS-F187 件④(AIPOS-F285 加 [--task-id <卡>] 与认领残留 claim_residue): `lybra project cleanup-worktrees [--dry-run|--confirm] [--task-id <卡>] [--json] [--workspace-root <治理根>]` —— 按卡结案 / 撤回自动清理的同一判据(transitions.schema queue_mutations.worktree_cleanup, 唯一实现 worktree_cleanup.judge_worktree)批量处理存量卡工作树与审计工作树, 跨 project.json repos.items 全部仓(无 repos 段 = code_repo)。缺省 = 预演(零写入): 逐仓列出工作树根下每棵卡工作树的判定——已终态且干净 → 删、脏 → 列路径与未提交改动计数(不碰)、在途 → 留、被承继卡引用 → 留、目录名查不到卡 → 不认识(留)。--confirm = 对判为删的执行 `git worktree remove`(不加 --force, 分支保留), 其余不动; 不写治理根(存量清理不落记录, 输出即结果)。顾问在任何项目治理根下可自行运行(由更新通知告知)。主检出与工作树根外的工作树不在清单内。",
+      "description": "AIPOS-F187 件④(AIPOS-F285 加 [--task-id <卡>] 与认领残留 claim_residue): `lybra project cleanup-worktrees [--dry-run|--confirm] [--task-id <卡> [--discard <清单摘要>]] [--json] [--workspace-root <治理根>]` —— 按卡结案 / 撤回自动清理的同一判据(transitions.schema queue_mutations.worktree_cleanup, 唯一实现 worktree_cleanup.judge_worktree)批量处理存量卡工作树与审计工作树, 跨 project.json repos.items 全部仓(无 repos 段 = code_repo)。缺省 = 预演(零写入): 逐仓列出工作树根下每棵卡工作树的判定——已终态且干净 → 删、脏 → 列路径与未提交改动计数(不碰)、在途 → 留、被承继卡引用 → 留、目录名查不到卡 → 不认识(留)、有认不出能再生的被忽略文件 → 列出是哪些、多大(留)、人加了 Git 锁 → 留、上次没删完的 → 接着删(AIPOS-F347)。--confirm = 对判为删的整棵移出再删(分支保留), 其余不动; --discard = 看过某张卡的清单、确认那些文件不要了, 连同工作树一起删(摘要取自预演, 清单变了即拒); 不写治理根(存量清理不落记录, 输出即结果)。顾问在任何项目治理根下可自行运行(由更新通知告知)。主检出与工作树根外的工作树不在清单内。",
       "phase": "single",
       "surface": [
         "cli"
@@ -10684,6 +10685,10 @@
             "type": "string",
             "description": "AIPOS-F285: 只看 / 只清这一张卡(含其工作树与认领残留分支; 不给 = 全项目工作树根)"
           },
+          "discard": {
+            "type": "string",
+            "description": "AIPOS-F347: 预演给出的清单摘要, 只与 --task-id 和 --confirm 同用: 连同清单上认不出的文件一起删掉这棵树; 清单已变 = 拒, 重新预演"
+          },
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
@@ -10702,7 +10707,7 @@
         },
         "failed": {
           "code": 1,
-          "meaning": "--confirm 时有工作树删除失败(逐条原因原文; 其余照常处理)"
+          "meaning": "--confirm 时有工作树没删成或没删完(逐条原因原文; 其余照常处理)"
         },
         "usage": {
           "code": 2,
@@ -10710,7 +10715,7 @@
         },
         "unreadable": {
           "code": 3,
-          "meaning": "治理根 / project.json / 声明读取失败(fail-closed)"
+          "meaning": "治理根 / project.json / 声明读取失败, 或 --discard 用法不对 / 清单已变(fail-closed)"
         }
       },
       "texts": {
@@ -10775,7 +10780,8 @@
           "kind_missing": "工作树已登记但目录不在",
           "summary": "认领残留: 可清 {residue} / 已清 {removed}",
           "confirm_hint": "确认清理: lybra project cleanup-worktrees --workspace-root {governance_root}{task_flag} --confirm",
-          "kept_reason": "认领残留(分支无新提交); 清理: lybra project cleanup-worktrees --task-id {task_id} 预演后 --confirm"
+          "kept_reason": "认领残留(分支无新提交); 清理: lybra project cleanup-worktrees --task-id {task_id} 预演后 --confirm",
+          "refuse_locked": "此前认领尝试留下的半建工作树 {worktree} 有人加了 Git 锁(原因: {lock}), 不解锁也不删, 认领被拒(队列与记录未变更); 出口: 问清加锁的人, 解锁(git -C {repo} worktree unlock {worktree})后重跑认领"
         },
         "en": {
           "reuse_tree": "Reusing the card work tree {worktree} left by an earlier claim attempt (branch {branch} has no commits beyond base {base}, tree is clean; AIPOS-F285 idempotent re-claim)",
@@ -10794,7 +10800,84 @@
           "kind_missing": "work tree registered but directory gone",
           "summary": "Claim leftovers: removable {residue} / removed {removed}",
           "confirm_hint": "To clean up: lybra project cleanup-worktrees --workspace-root {governance_root}{task_flag} --confirm",
-          "kept_reason": "claim leftover (branch has no new commits); clean up: lybra project cleanup-worktrees --task-id {task_id}, preview then --confirm"
+          "kept_reason": "claim leftover (branch has no new commits); clean up: lybra project cleanup-worktrees --task-id {task_id}, preview then --confirm",
+          "refuse_locked": "The half-built work tree {worktree} left by an earlier claim attempt carries a Git lock someone added (reason: {lock}); it is neither unlocked nor removed, claim refused (queue and records unchanged). Way out: ask whoever locked it, unlock it (git -C {repo} worktree unlock {worktree}), then rerun the claim"
+        }
+      },
+      "tree_texts": {
+        "zh": {
+          "item_evidence": "  有要留的文件(留) {worktree}({task_id} {state}): {reason}",
+          "item_locked": "  已锁(留) {worktree}({task_id} {state}): {reason}",
+          "item_leftover": "  没删完 {worktree}({task_id}): {reason}",
+          "item_leftover_removed": "  上次没删完的已删完 {worktree}({task_id})",
+          "item_restored": "  上次移出后没走完的已放回原位 {worktree}({task_id})",
+          "way_out": "    要留的先拷到 {evidence_dir}; 看过清单、都不要了: lybra project cleanup-worktrees --workspace-root {governance_root} --task-id {task_id} --discard {digest} --confirm",
+          "reason_evidence": "有 {files} 个被 Git 忽略的文件认不出能再生({size}), 整棵保留: {listed}。看清单与清法: lybra project cleanup-worktrees --task-id {task_id}",
+          "reason_locked": "人加了 Git 锁(原因: {lock}), 不解锁不删; 不用留了先 git worktree unlock",
+          "undecided": "时限内没看完树里有什么, 先不动; 稍后跑 lybra project cleanup-worktrees --task-id {task_id}, 预演后 --confirm",
+          "row_files": "{count} 个文件",
+          "row_more": "另有 {count} 处",
+          "why_link": "符号链接",
+          "why_git": "里面另有 git 仓",
+          "why_mount": "别的文件系统",
+          "why_foreign": "目录属于别的用户",
+          "why_unreadable": "读不出",
+          "why_unchecked": "受控文件, 被标成不查改动且内容不同",
+          "why_late": "移出后新写入",
+          "leftover_time": "已移出原位并注销, 时限内没删完, 剩下的在 {held}; 下次清理会接着删",
+          "leftover_resume": "上次已移出原位并注销但没删完, 剩下的在 {held}; 确认后接着删",
+          "leftover_recheck": "上次移出后没来得及复核, 整棵在 {held}; 确认后复核, 能删就删, 不能就放回原位",
+          "leftover_late": "已移出原位并注销, 移出后又有 {files} 个新文件写进来({size}), 没删: {listed}; 都在 {held}",
+          "leftover_stuck": "已移出原位但走不下去也放不回去({error}), 整棵在 {held}; 核对后手工处理",
+          "leftover_error": "已移出原位, 没删完({error}), 剩下的在 {held}; 下次清理会再试",
+          "auto_unfinished": "; 没删完 {count} 棵: {items}",
+          "summary": "有要留的文件 {evidence} / 已锁 {locked} / 没删完 {leftover} / 上次没删完这次删完 {finished}",
+          "plan_remove": "确认后会删工作树 {worktree}({reason})",
+          "plan_keep": "确认后仍保留工作树 {worktree}({reason})",
+          "plan_leftover": "确认后会接着处理 {worktree}({reason})",
+          "plan_clean": "没有要留的文件; 分支 {branch} 保留",
+          "plan_logs": "只剩产品日志, 先移到该卡日志目录: {logs}; 分支保留",
+          "plan_none": "{task_id} 没有在盘的工作树",
+          "plan_error": "看不出确认后会删哪棵工作树: {error}",
+          "discard_usage": "--discard 只与 --task-id 和 --confirm 同用; 先预演取清单摘要",
+          "discard_changed": "{task_id} 的清单与 --discard 给的摘要对不上(文件有变化, 或摘要抄错), 什么都没删; 重新预演"
+        },
+        "en": {
+          "item_evidence": "  Files to keep (kept) {worktree} ({task_id} {state}): {reason}",
+          "item_locked": "  Locked (kept) {worktree} ({task_id} {state}): {reason}",
+          "item_leftover": "  Not fully removed {worktree} ({task_id}): {reason}",
+          "item_leftover_removed": "  Finished removing what an earlier run left {worktree} ({task_id})",
+          "item_restored": "  Put back in place after an earlier interrupted run {worktree} ({task_id})",
+          "way_out": "    Copy anything worth keeping to {evidence_dir} first; once you have read the list and need none of it: lybra project cleanup-worktrees --workspace-root {governance_root} --task-id {task_id} --discard {digest} --confirm",
+          "reason_evidence": "{files} file(s) ignored by Git are not known to be regenerable ({size}), so the whole tree is kept: {listed}. List and way to clean: lybra project cleanup-worktrees --task-id {task_id}",
+          "reason_locked": "someone added a Git lock (reason: {lock}); it is neither unlocked nor removed; run git worktree unlock once it is no longer needed",
+          "undecided": "could not finish looking through the tree in time, so it was left alone; later run lybra project cleanup-worktrees --task-id {task_id}, preview then --confirm",
+          "row_files": "{count} file(s)",
+          "row_more": "{count} more",
+          "why_link": "symbolic link",
+          "why_git": "contains another git repository",
+          "why_mount": "another file system",
+          "why_foreign": "directory owned by another user",
+          "why_unreadable": "unreadable",
+          "why_unchecked": "tracked file marked as not checked, content differs",
+          "why_late": "written after the tree was moved out",
+          "leftover_time": "moved out and unregistered, not fully removed in time; the rest is in {held}; the next cleanup continues",
+          "leftover_resume": "an earlier run moved it out and unregistered it but did not finish; the rest is in {held}; confirming continues",
+          "leftover_recheck": "an earlier run moved it out but did not get to re-check it; the whole tree is in {held}; confirming re-checks it, then removes it or puts it back",
+          "leftover_late": "moved out and unregistered; {files} new file(s) were written afterwards ({size}) and were not removed: {listed}; all in {held}",
+          "leftover_stuck": "moved out but can neither go on nor be put back ({error}); the whole tree is in {held}; check it and handle it by hand",
+          "leftover_error": "moved out but not fully removed ({error}); the rest is in {held}; the next cleanup tries again",
+          "auto_unfinished": "; not fully removed {count}: {items}",
+          "summary": "Files to keep {evidence} / locked {locked} / not fully removed {leftover} / finished from an earlier run {finished}",
+          "plan_remove": "Confirming removes work tree {worktree} ({reason})",
+          "plan_keep": "Confirming keeps work tree {worktree} ({reason})",
+          "plan_leftover": "Confirming goes on with {worktree} ({reason})",
+          "plan_clean": "no files to keep; branch {branch} stays",
+          "plan_logs": "only product logs left, moved to the card's log directory first: {logs}; branch stays",
+          "plan_none": "{task_id} has no work tree on disk",
+          "plan_error": "cannot tell which work tree confirming would remove: {error}",
+          "discard_usage": "--discard only goes with --task-id and --confirm; preview first to get the digest",
+          "discard_changed": "The list for {task_id} does not match the --discard digest (files changed, or a mistyped digest); nothing was removed; preview again"
         }
       }
     },
@@ -15361,7 +15444,7 @@
         "sync": "手写章程的工位会拒绝覆盖; 经 Owner 同意后用 --adopt-hand-charter --owner-ref <依据>, 原文件会备份。",
         "queue rework": "登记后用原命令续跑 loop: 执行体按要点改完重交, 产品自动派下一轮审计。--verdict-ref 写审计裁决编号或审计报告路径。",
         "roles redeclare": "同一实例同时只留一个会话在岗: 先收住旧会话, 改登记, 再开新会话。会话在他机时, 新会话按 sync --dry-run 给出的命令拉取章程与技能。在跑的 loop 不受影响。",
-        "project cleanup-worktrees": "结案、撤回后, 干净的工作树由产品自动清理(分支保留)。有未提交改动的不会删: 看清内容, 该提交的提交、不要的删掉, 再跑一次。"
+        "project cleanup-worktrees": "结案、撤回、撤换后, 干净的工作树由产品自动清理(分支保留)。留下的会说明原因: 未提交改动自己提交或删掉; Git 忽略的文件认不出能再生, 要留的先拷到该卡证据目录, 都不要了按预演给的命令清。"
       },
       "en": {
         "draft create": "Draft JSON = {\"frontmatter\": {...}, \"body\": \"...\"}; without body the five-section template is used (goal / background facts / boundaries / acceptance / source requirements).\nCommon frontmatter fields:\n  requirements      numbered requirements: [{\"text\": \"<requirement>\", \"source\": \"<where the Owner said it>\"}]; IDs are filled in; return and audit are checked against each one\n  task_mode         code goes to a sub-agent; docs / governance / config / validation go to the pi executor workstation; omit harness / assigned_to to follow the project declaration\n  lane              {\"repo\": \"<repo name>\", \"paths\": [\"src/\"]}; for a card that only writes the governance root use repo governance_root (the return lists outputs, no work tree)\n  milestone / criteria   roadmap link: \"<milestone id>\" / [\"<criterion id>\"]\n  artifacts         artifacts to spot-check: [{\"criterion\": \"<criterion id>\", \"path_glob\": \"home.png\", \"kind\": \"screenshot|output|report\"}], relative to the card's evidence directory\n  audit / audit_by  set audit: required for an independent audit of a docs / config card; omitted = reviewed by the advisor\n  audit_runtime_evidence  commands the auditor must run: {\"required\": true, \"commands\": [\"...\"], \"host\": \"<host>\"}; placeholders {worktree} {commit_sha} (code cards) or {run_dir} {src_dir} {candidate} (validation cards); no ssh prefix, no hard-coded run directory\n  validation_source_task / validation_candidate  source card / 40-hex candidate commit: required for validation cards; write both on an environment card that prepares for a candidate\n  requires_capabilities  needs a GUI session or keychain: [\"gui_session\", \"login_keychain\"] (declare with set-execution --capability-executor first)\n  resources         exclusive resource names; cards sharing a name never run at the same time\n  advisor_notice    when advisor-visible behaviour changes: {\"audience\": [\"advisor\"], \"summary\": \"...\", \"actions\": [\"...\"]}",
@@ -15385,7 +15468,7 @@
         "sync": "A hand-written charter is not overwritten; with the Owner's approval use --adopt-hand-charter --owner-ref <reference>, the original is backed up.",
         "queue rework": "After registering, rerun the same loop command: the executor fixes the items and returns again, and the product dispatches the next audit round. --verdict-ref takes the audit verdict id or the audit report path.",
         "roles redeclare": "Keep only one session on duty per instance: wind down the old session, change the registration, then open the new one. For a session on another host, the new session pulls its charter and skills with the commands printed by sync --dry-run. Running loops are not affected.",
-        "project cleanup-worktrees": "After a card closes or is withdrawn, clean worktrees are removed automatically (branches kept). Worktrees with uncommitted changes are never removed: look at them, commit what matters, delete the rest, then run this again."
+        "project cleanup-worktrees": "After a card closes or is withdrawn or superseded, clean worktrees are removed automatically (branches kept). Kept ones say why: commit or delete uncommitted changes yourself; for Git-ignored files not known to be regenerable, copy what matters to the card's evidence directory, then clean with the command shown in the preview."
       }
     }
   }

@@ -8312,6 +8312,10 @@ def withdraw_task(
         branch_hint = withdraw_branch_commits_hint(resolved_root, withdrawn_id, task_meta) if dry_run and withdrawn_id else None
 
         if dry_run:
+            # AIPOS-F347: 确认之后会删哪棵工作树、留哪棵(与确认同一判断)
+            from tools.aipos_cli.worktree_cleanup import cleanup_preview
+
+            plan = cleanup_preview(resolved_root, withdrawn_id) if verdict != Verdict.BLOCK and withdrawn_id else {"trees": [], "lines": []}
             response = make_response(
                 ok=verdict != Verdict.BLOCK,
                 verdict=verdict,
@@ -8324,6 +8328,7 @@ def withdraw_task(
                     "target_path": result.get("target_path"),
                     "from_state": result.get("from_state"),
                     "to_state": result.get("to_state"),
+                    "worktree_plan": plan["trees"],
                     "reason": requested_reason,  # 两阶段确认重放用原样理由(+ ack_in_transit), 卡面实写 withdrawal_reason
                     "ack_in_transit": bool(ack_in_transit),
                     "withdrawal_reason": reason,
@@ -8334,7 +8339,7 @@ def withdraw_task(
                 },
                 summary={"task_id": result.get("task_id"), "to_state": "withdrawn"},
                 warnings=list(result.get("warnings", [])) + list(transit["warnings"]) + [item["line"] for item in linked]
-                + ([branch_hint["line"]] if branch_hint else []),
+                + ([branch_hint["line"]] if branch_hint else []) + plan["lines"],
                 blocking_reasons=result.get("blocking_reasons", []),
                 safety_notice="AIPOS-315: withdraw will move task to withdrawn/ and preserve all existing records.",
             )
@@ -8487,10 +8492,6 @@ def supersede_task(
     report["card"] = {k: card_preview.get(k) for k in ("verdict", "source_path", "target_path", "from_state", "to_state",
                                                        "blocking_reasons", "warnings")}
     report["blocking_reasons"].extend(card_preview.get("blocking_reasons") or [])
-    meta = task.get("metadata") or {}
-    if meta.get("active_worktree_path") or meta.get("active_worktree_branch"):
-        report["warnings"].append(texts["worktree_note"].format(path=meta.get("active_worktree_path") or "-",
-                                                                branch=meta.get("active_worktree_branch") or "-"))
     carry_plan: dict[str, Any] | None = None
     carry_amend: dict[str, Any] | None = None
     if carry_branch:
@@ -8540,6 +8541,12 @@ def supersede_task(
         report["linked_audits"] = withdraw_linked_audits(root, report["task_id"], action="supersede", actor=actor_text, dry_run=True,
                                                          detail=f"由 {report['by']} 承接")
         report["warnings"].extend(item["line"] for item in report["linked_audits"])
+        # AIPOS-F347: 确认之后会删哪棵工作树、留哪棵(与确认同一判断)
+        from tools.aipos_cli.worktree_cleanup import cleanup_preview
+
+        plan = cleanup_preview(root, report["task_id"], carried_by=report["by"] if carry_branch else None)
+        report["worktree_plan"] = plan["trees"]
+        report["warnings"].extend(plan["lines"])
         report.update({"ok": True, "verdict": card_preview.get("verdict") or Verdict.PASS,
                        "line": texts["preview_line_ref" if ref_id else "preview_line"].format(**fill)})
         return report

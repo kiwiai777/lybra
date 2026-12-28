@@ -303,7 +303,7 @@ def test_item3_supersede_claimed_card_with_recent_session(rig: dict) -> None:
                         "--owner-words", words, "--owner-ref", "chat-2026-10-18")
     _show(f"[件③] claimed 预演 rc={rc}:\n{out.strip()}")
     assert rc == 0 and out.startswith("预演: AIPOS-F184C [claimed] → withdrawn, superseded_by=AIPOS-F184N")
-    assert "原卡工作树 /tmp/wt/AIPOS-F184C(分支 card/AIPOS-F184C)保留" in out
+    assert "AIPOS-F184C 没有在盘的工作树" in out  # AIPOS-F347: 预演照盘上实际说, 不再照卡面写「保留」
     assert (gov / "5_tasks" / "queue" / "claimed" / "aipos-f184c.md").is_file()  # 预演零写入
     rc, out, err = _cli(gov, "queue", "supersede", "--task-id", "AIPOS-F184C", "--by", "AIPOS-F184N", "--actor", DRIVER,
                         "--owner-words", words, "--owner-ref", "chat-2026-10-18", "--confirm")

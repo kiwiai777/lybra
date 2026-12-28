@@ -105,6 +105,7 @@ RULE_CASES = {
     "gradle_project_cache": ("project-cache", (), ("buildOutputCleanup/buildOutputCleanup.lock", "7.5/fileHashes/fileHashes.lock"), ("7.5/fileHashes/fileHashes.bin",), ("result.txt",)),
     "android_intermediates": ("intermediates", ("generated/a", "outputs/a"), ("incremental/a/merger.xml", "merged_manifests/a/AndroidManifest.xml", "navigation_json/a/navigation.json"),
                               ("merged_res/debug/a.flat",), ("photo.png", "merged_res/debug/a.png")),
+    "gradle_classes": ("build", ("build.gradle.kts",), ("classes/java/main/com/A.class",), ("tmp/compileJava/previous-compilation-data.bin",), ("libs/app-1.0.jar", "test-results/test/TEST-a.xml")),
     "maven_classes": ("target", ("pom.xml",), ("maven-status/maven-compiler-plugin/compile/default-compile/inputFiles.lst",), ("classes/com/A.class",), ("app-1.0.jar", "surefire/TEST-a.xml")),
     "cargo_target": ("target", ("Cargo.toml",), ("CACHEDIR.TAG", ".rustc_info.json"), ("release/deps/libx.rlib",), ("release/myapp",)),
     "xcode_derived_data": ("App-build", (), ("info.plist", "Build/Intermediates.noindex/x.build/a.o"), ("Index.noindex/DataStore/a",), ("Build/Products/Debug/tool", "info.plist")),

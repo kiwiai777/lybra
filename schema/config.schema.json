@@ -865,6 +865,28 @@
                 ]
               },
               {
+                "id": "gradle_classes",
+                "kind": "intermediate",
+                "names": [
+                  "build"
+                ],
+                "beside": [
+                  "build.gradle*"
+                ],
+                "inside": [
+                  "classes/*/main"
+                ],
+                "holds": [
+                  "classes/**/*.class",
+                  "classes/**/*.kotlin_module",
+                  "tmp/*/previous-compilation-data.bin",
+                  "tmp/*/MANIFEST.MF",
+                  "kotlin/*/cacheable/**",
+                  "kotlin/*/local-state/**",
+                  "kotlin/*/classpath-snapshot/*"
+                ]
+              },
+              {
                 "id": "android_intermediates",
                 "kind": "intermediate",
                 "names": [
@@ -955,7 +977,8 @@
                 "holds": [
                   "classes/**/*.class",
                   "test-classes/**/*.class",
-                  "maven-status/**/*.lst"
+                  "maven-status/**/*.lst",
+                  "maven-archiver/pom.properties"
                 ]
               },
               {
@@ -1022,7 +1045,8 @@
                   "**"
                 ],
                 "links": true,
-                "code": true
+                "code": true,
+                "listed_in": ".package-lock.json"
               },
               {
                 "id": "python_bytecode",
@@ -1059,7 +1083,7 @@
                 ]
               }
             ],
-            "caches_description": "可再生的构建缓存 / 中间产物。目录名在 names 里、beside 全在它旁边、inside 全在它里面(写到标志文件, 光有目录名不算)才认; 其中只有路径合 holds 的普通文件会被清, 其余(含混进来的安装包、签名材料、日志、报告、源码、git 仓、符号链接)原地留下。路径写法: * 一层内任意, ** 任意层, ? 一个字符, [..] 字符集, <hash> 工具生成的目录名(20–64 位小写字母数字)。kind = cache 构建缓存 | intermediate 中间产物; links = true 时其中的符号链接本身也算缓存(只删链接, 不跟过去); code = true 时其中的代码文件也算缓存(依赖包本来就是代码)。先列的先认",
+            "caches_description": "可再生的构建缓存 / 中间产物。目录名在 names 里、beside 全在它旁边、inside 全在它里面(写到标志文件, 光有目录名不算)才认; 其中只有路径合 holds 的普通文件会被清, 其余(含混进来的安装包、签名材料、日志、报告、源码、git 仓、符号链接)原地留下。路径写法: * 一层内任意, ** 任意层, ? 一个字符, [..] 字符集, <hash> 工具生成的目录名(20–64 位小写字母数字)。kind = cache 构建缓存 | intermediate 中间产物; links = true 时其中的符号链接本身也算缓存(只删链接, 不跟过去); code = true 时其中的代码文件也算缓存(依赖包本来就是代码)。先列的先认。listed_in(只许产品自带的认法写)= 工具自己的安装清单(目录内的文件名, 须在 inside 里): 删工作树时, 清单列出的包目录里不比清单新的文件都算这个包自带的(名字像证据也算), 没列出的目录与直接放在顶层的文件不算缓存",
             "protected": {
               "signing": [
                 "*.keystore*",
