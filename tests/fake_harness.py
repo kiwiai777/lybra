@@ -83,6 +83,9 @@
                card branch in the worktree, resolve the conflict by the card's intent (keep the card side of each conflicted file), commit
                the merge and rewrite RETURN commit_sha / tree_hash to the new tip (.tmp then renamed)
     merge_conflict_nofix   AIPOS-F278: first launch as merge_conflict; on a relaunch as wrong_base_nofix (no merge, touch commit only)
+    slow_work / slow_die / slow_stuck   AIPOS-F348: keeps printing events for FAKE_SLOW_SECONDS (a closed pipe ends it, like the real one), then
+               slow_work = work and exit 0; slow_die = exit 9 without a report; slow_stuck = starts one command (FAKE_COMMAND, run by sh)
+               as a tool call, prints nothing while it runs, and once that command is gone reports the tool error and does the work
   审计卡: 开工提示给出 `- outputs_digest: <值>(` (AIPOS-F197 被审卡只写治理根)= 报告写 verdict + outputs_digest(照抄), 否则写被审 tip
   FAKE_HARNESS_LOG: 目录; 收到的 argv[1](kickoff)按字节原样落 <卡号>.kickoff, cwd 落 <卡号>.cwd(供逐字节比对)
 事件里故意含一行凭据字样、一个未知事件类型、一行非 JSON(验汇总隐去/计数不刷屏)。
@@ -253,6 +256,24 @@ def do_work(task_id: str, kickoff: str, sha: str | None = None) -> None:
                                       f"# RETURN — {task_id}\n\n## 一句话结论\n完成(假 harness)。\n\n## 改动清单\n- {rel}\n"), encoding="utf-8")
         pi_session(report, "fake-exec-model")
     emit({"type": "tool_execution_end", "toolCallId": "t2", "toolName": "write", "isError": False, "result": {"content": []}})
+
+
+def slow_mode(task_id: str, kickoff: str, mode: str) -> None:
+    """AIPOS-F348: a session that runs longer than whoever started it waits."""
+    end = time.monotonic() + float(os.environ.get("FAKE_SLOW_SECONDS", "3"))
+    while time.monotonic() < end:
+        emit({"type": "message_update", "usage": {}, "assistantMessageEvent": {"type": "text_delta", "delta": "x"}})
+        time.sleep(0.1)
+    if mode == "slow_die":
+        sys.stderr.write("fatal: fake session died before writing its report\n")
+        return
+    if mode == "slow_stuck":
+        emit({"type": "tool_execution_start", "toolCallId": "t9", "toolName": "bash", "args": {"command": "secret-argument-not-for-records"}})
+        code = subprocess.run(["sh", "-c", os.environ["FAKE_COMMAND"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        emit({"type": "tool_execution_end", "toolCallId": "t9", "toolName": "bash", "isError": code != 0,
+              "result": {"content": [{"type": "text", "text": f"command ended with {code}"}]}})
+    do_work(task_id, kickoff)
+    emit({"type": "agent_end", "messages": []})
 
 
 RELAUNCH_MARK = "## 返工要点(loop 例行拒自动重拉"
@@ -659,6 +680,9 @@ def main() -> int:
             {"type": "text", "text": "UI tests still running… let me poll"}]}})
         emit({"type": "agent_end", "messages": []})
         return 0
+    if mode in ("slow_work", "slow_die", "slow_stuck"):
+        slow_mode(task_id, kickoff, mode)
+        return 9 if mode == "slow_die" else 0
     if mode in ("hang", "hang_sim"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--grandchild"])

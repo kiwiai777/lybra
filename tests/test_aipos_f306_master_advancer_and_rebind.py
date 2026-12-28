@@ -186,6 +186,7 @@ DIRECT_RECEIPT_KEYS = frozenset({
     "actor", "authorization_ref", "boundary_shell_applied", "card_id", "continuation_id", "delivery_status", "dispatched_at",
     "error_summary", "harness", "host", "instance", "message_sha256", "mode", "pid", "post_activity_verified", "pre_state",
     "project", "record_type", "request_id", "returncode", "role", "round", "run_id", "session_id", "task_id", "workstation",
+    "continuation_run_id", "report_ready",  # AIPOS-F348: the run record of the continued session / report state at that moment
 })
 DIRECT_REPORT_KEYS = frozenset({
     "actor", "argv_preview", "authorization", "binding", "boundary_shell_applied", "delivery_status", "dispatched_at",
@@ -193,6 +194,7 @@ DIRECT_REPORT_KEYS = frozenset({
     "ok", "phase", "pid", "post_activity_verified", "post_evidence", "pre_state", "reason", "receipt_path", "request_id",
     "returncode", "verdict",
 })
+CONFIRMED_REPORT_KEYS = DIRECT_REPORT_KEYS | {"session_run"}  # AIPOS-F348: the continued session as it is now (previews have none)
 
 
 def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
@@ -206,12 +208,12 @@ def test_a_project_advisor_direct_drive_unchanged_no_trace_keys(env):
     assert preview["authorization"] == {"policy_id": f"auth-{PROJECT}", "grant_kind": "project_authorization", "revision": 1, "launch_harnesses": ["pi"]}
     assert "driver_mode" not in json.dumps(preview, ensure_ascii=False)
     res = sc.continue_session(gov, TASK, message=msg, actor=ADVISOR_INSTANCE, confirm=True, wait_seconds=5, request_id="req-f306-direct")
-    assert res["ok"] is True and set(res) == DIRECT_REPORT_KEYS
+    assert res["ok"] is True and set(res) == CONFIRMED_REPORT_KEYS
     rmeta, rbody = _fm(res["receipt_path"])
     assert set(rmeta) == DIRECT_RECEIPT_KEYS and rmeta["authorization_ref"] == f"auth-{PROJECT}"
     assert "driver_mode" not in rbody and "delegation" not in rbody
     replay = sc.continue_session(gov, TASK, message=msg, actor=ADVISOR_INSTANCE, confirm=True, wait_seconds=5, request_id="req-f306-direct")
-    assert replay["idempotent_replay"] is True and set(replay) == DIRECT_REPORT_KEYS
+    assert replay["idempotent_replay"] is True and set(replay) == CONFIRMED_REPORT_KEYS
     # 直驱未经授权 = 原拒因(不因 F306 多出 trace 键)
     rc_un, out_un, _ = f298._cli(["session", "continue", "--workspace-root", str(gov), "--task-id", TASK, "--actor", f298.OTHER_PROJ_ADVISOR,
                                   "--message", "x", "--confirm", "--json"])
@@ -241,7 +243,7 @@ def test_b_delegated_continue_succeeds_with_receipt_trace(env):
     res = sc.continue_session(gov, TASK, message=msg, actor=MASTER, confirm=True, wait_seconds=5, request_id="req-f306-delegated")
     assert res["ok"] is True and res["delivery_status"] == "delivered_completed", res
     assert res["driver_mode"] == "delegated_master_advancer" and res["delegation_id"] == did
-    assert set(res) == DIRECT_REPORT_KEYS | {"driver_mode", "delegation_id"}
+    assert set(res) == CONFIRMED_REPORT_KEYS | {"driver_mode", "delegation_id"}
     rmeta, rbody = _fm(res["receipt_path"])
     assert set(rmeta) == DIRECT_RECEIPT_KEYS | {"driver_mode", "delegation_id"}
     assert rmeta["driver_mode"] == "delegated_master_advancer" and rmeta["delegation_id"] == did and rmeta["authorization_ref"] == did

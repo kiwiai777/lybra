@@ -287,7 +287,8 @@ class LoopRunRecorder:
     中途写失败: 不中断 loop(推进是主业), 但每种失败原因出声一次(warn 回调 = loop 输出)并计入 write_errors。"""
 
     def __init__(self, governance_root: Path, task_id: str, *, driver: str, contract: dict[str, Any],
-                 warn: Callable[[str], None]) -> None:
+                 warn: Callable[[str], None], extra: dict[str, Any] | None = None) -> None:
+        """extra(AIPOS-F348): 首次落盘即带的附加键(接续会话的运行: run_kind / continuation / host; 声明 run_record.continuation)。"""
         from tools.aipos_cli.record_writer import render_frontmatter_block
 
         self.decl = run_record_declaration(contract)
@@ -339,8 +340,10 @@ class LoopRunRecorder:
             "end_message": None,
             "end_codes": None,
             "write_errors": 0,
+            **(extra or {}),
         }
         self._synced = 0
+        self._open_tools = 0  # AIPOS-F348: 在跑的工具调用数(tool: 加一, tool_end: / tool_error: 减一)
         self._dirty = False
         self._last_flush = 0.0
         self._warned: set[str] = set()
@@ -746,6 +749,35 @@ class LoopRunRecorder:
         self._dirty = True
         self.flush(force=True)
 
+    # -- AIPOS-F348: 会话里没有动静的命令(verbs.schema lybra_loop.stuck_command; run_record.stuck_command) --
+    def active_launch(self) -> dict[str, Any] | None:
+        return self._active
+
+    def stuck_command(self, entry: dict[str, Any] | None) -> None:
+        """launches[].stuck_command = 程序名与 pid(不含参数); None = 命令已有动静或已结束, 去掉。"""
+        if self._active is None:
+            return
+        if entry is None:
+            self._active.pop("stuck_command", None)
+        else:
+            self._active["stuck_command"] = dict(entry)
+        self._dirty = True
+        self.flush(force=True)
+
+    def command_ended(self, entry: dict[str, Any]) -> None:
+        """只结束了一条命令(会话进程没动): 追加 launches[].commands_ended。"""
+        if self._active is not None:
+            self._active.setdefault("commands_ended", []).append({"at": iso_z(), **entry})
+            self._active.pop("stuck_command", None)
+        self._dirty = True
+        self.flush(force=True)
+
+    def set_continuation(self, **fields: Any) -> None:
+        """接续会话的运行: 更新 continuation 段(回执 / 会话何时退出 / 退出码 / 报告好没好)。"""
+        self.meta["continuation"] = {**(self.meta.get("continuation") or {}), **fields}
+        self._dirty = True
+        self.flush(force=True)
+
     # -- 拉起 --
     def launch_started(self, plan: Any, harness: Any, *, resume: int = 0, resume_why: str = "", resume_kind: str = "") -> None:
         """一次拉起(resume=0)或同会话第 resume 次续接(AIPOS-F171B 件②)= launches[] 追加一条; 续接另写日志一行 [resume]。
@@ -767,6 +799,9 @@ class LoopRunRecorder:
             "activity": {"events": 0, "last_event_at": None, "last_activity_at": None, "last_activity_kind": None,
                          "counts": {}},
         }
+        if (getattr(plan, "remote", None) or {}).get("output_name"):  # AIPOS-F348: 跨机接续: 组长是看护壳, 会话进程是它的子进程
+            self._active["remote_output"] = plan.remote["output_name"]
+        self._open_tools = 0
         self.meta["launches"].append(self._active)
         if resume:
             self.log(f"[resume] {plan.harness} {plan.card} 会话 {self._active['session_id']} 续接 {resume}/{self._active['resume_max']}"
@@ -795,9 +830,23 @@ class LoopRunRecorder:
         label = _safe_label(category)
         if label != str(self.decl["background_category"]):  # 背景事件只刷新最近输出时间
             act["last_activity_at"], act["last_activity_kind"] = now, label
+            self._track_tool(act, label, now)
             self.log(f"  [{self._active['harness']} {self._active['card']} pid={self._active['pid']}] {label}")
         self._dirty = True
         self.flush(force=first)
+
+    def _track_tool(self, act: dict[str, Any], label: str, now: str) -> None:
+        """AIPOS-F348: 在跑的工具 activity.open_tool {name, since}; 全部结束(或整轮结束)即去掉。"""
+        kind, _sep, name = label.partition(":")
+        if kind == "tool":
+            self._open_tools += 1
+            act.setdefault("open_tool", {"name": name or "?", "since": now})
+        elif kind in ("tool_end", "tool_error"):
+            self._open_tools = max(0, self._open_tools - 1)
+        elif kind == "agent_end":
+            self._open_tools = 0
+        if self._open_tools == 0:
+            act.pop("open_tool", None)
 
     def launch_ended(self, outcome: str, returncode: Any, termination: str) -> None:
         if self._active is None:
@@ -911,12 +960,16 @@ def judge_run(meta: dict[str, Any], decl: dict[str, Any], *, now: datetime | Non
     view["deploy"] = meta.get("deploy")  # AIPOS-F152 件①: 本次运行的代码与部署变化(旧记录无此键 = None)
     for key in ("continues_run", "reexec", "envelope_state", "owner_ask", "resource_lock",  # AIPOS-F166 / F168(无 = 不出现, 存量记录形不变)
                 "stop", "provider_retries", "context_checks",  # AIPOS-F231 件②④⑤
+                "run_kind", "continuation",  # AIPOS-F348: 接续会话的运行
                 "routine_relaunches"):  # AIPOS-F275 件④
         if meta.get(key):
             view[key] = meta[key]
     if isinstance(view.get("owner_ask"), dict) and view["owner_ask"].get("retracted_at"):
         # AIPOS-F232 件①: 顾问已撤回的请求(lybra loop note --retract, 原请求留档)不再作 owner_ask(收件箱 / 下一动作同读), 改挂 owner_ask_retracted
         view["owner_ask_retracted"] = view.pop("owner_ask")
+    for key in ("stuck_command", "commands_ended"):  # AIPOS-F348(无 = 不出现)
+        if last is not None and last.get(key):
+            view["launch"][key] = last[key]
     if last is not None and isinstance(last.get("diagnosis"), dict):  # AIPOS-F231 件④: 最近一次拉起的早退诊断
         view["launch"]["diagnosis"] = last["diagnosis"]
     if meta.get("status") == "ended":
@@ -996,6 +1049,52 @@ def step_reexec_streak(governance_root: Path, task_id: str, own: dict[str, Any],
         count += 1
         meta = prev
     return count
+
+
+def is_continuation(meta: dict[str, Any]) -> bool:
+    """AIPOS-F348: 这份运行记录是 `lybra session continue` 拉起的会话(不是一次 loop)。"""
+    from tools.aipos_cli.session_supervisor import RUN_KIND
+
+    return str(meta.get("run_kind") or "") == RUN_KIND
+
+
+def newest_continuation(governance_root: Path, task_id: str, card: str, *, contract: dict[str, Any], local_host: str | None = None,
+                        cache: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """AIPOS-F348 唯一判定(loop 等待 / loop status / 停线 / 回执重放同读): 本卡最近一次拉起若来自 `lybra session continue` = 它的此刻实况
+    {run_id, record, log, live, pid, supervisor_pid, supervisor_fingerprint, session_id, harness, started_at, ended_at, returncode, report_ready,
+    report_path, round, last_event_at, launch, meta}; 最近一次拉起是 loop 自己的 / 没有拉起 / 记录写于别的主机 = None。
+    live = 看护进程或会话进程仍在(唯一判活 process_alive; 会话刚退、看护还在收尾也算, 收尾有上限)。cache = 已结束记录不重读。"""
+    decl = run_record_declaration(contract)
+    host = local_host or socket.gethostname()
+    best: tuple[tuple[str, str], dict[str, Any], dict[str, Any] | None] | None = None
+    for path in _run_files(loop_runs_dir(Path(governance_root), task_id)):
+        meta = (cache or {}).get(str(path)) or read_run(path, decl)
+        if cache is not None and meta.get("status") == "ended":
+            cache[str(path)] = meta
+        cont = is_continuation(meta)
+        launches = [x for x in meta.get("launches") or [] if isinstance(x, dict) and str(x.get("card") or "") == card]
+        if not launches and not (cont and str((meta.get("continuation") or {}).get("card") or "") == card):
+            continue
+        launch = launches[-1] if launches else None
+        key = (str((launch or meta).get("started_at") or ""), str(meta.get("run_id") or ""))
+        if best is None or key > best[0]:
+            best = (key, meta, launch)
+    if best is None or not is_continuation(best[1]) or str(best[1].get("host") or "") != host:
+        return None
+    _key, meta, launch = best
+    info = meta.get("continuation") or {}
+    act = (launch or {}).get("activity") or {}
+    ended = meta.get("status") == "ended"
+    live = not ended and (process_alive(meta.get("pid"), meta.get("process_fingerprint"))
+                          or (launch is not None and not launch.get("ended_at")
+                              and process_alive(launch.get("pid"), launch.get("process_fingerprint"))))
+    return {"run_id": meta.get("run_id"), "record": meta.get("_path"), "log": meta.get("log_path"), "live": live,
+            "pid": (launch or {}).get("pid"), "supervisor_pid": meta.get("pid"), "supervisor_fingerprint": meta.get("process_fingerprint"),
+            "session_id": info.get("session_id") or (launch or {}).get("session_id"), "harness": (launch or {}).get("harness"),
+            "started_at": (launch or meta).get("started_at"), "ended_at": (launch or {}).get("ended_at") or meta.get("ended_at"),
+            "returncode": (launch or {}).get("returncode"), "report_ready": info.get("report_ready"), "report_path": info.get("report_path"),
+            "round": info.get("round"), "request_id": info.get("request_id"),
+            "last_event_at": act.get("last_event_at") or (launch or {}).get("started_at"), "launch": launch, "meta": meta}
 
 
 def latest_launch_session(governance_root: Path, task_id: str, card: str, *, own: dict[str, Any],
@@ -1110,6 +1209,8 @@ def live_run_conflict(governance_root: Path, task_id: str, *, own: dict[str, Any
         meta = read_run(path, decl)
         rid = str(meta.get("run_id") or "")
         if rid == own_id or meta.get("status") == "ended" or (str(meta.get("started_at") or ""), rid) >= own_key:
+            continue
+        if is_continuation(meta):  # AIPOS-F348: 接续会话不是另一个 loop, 本 loop 认它并等它(loop_driver._watch_wait)
             continue
         view = judge_run(meta, decl, now=now, local_host=local_host)
         age = _seconds(_parse_iso(meta.get("updated_at")), now)
@@ -1845,19 +1946,45 @@ def recheck_residual(path: Path, meta: dict[str, Any], cleanup: dict[str, Any]) 
     return meta
 
 
-def _latest_meta(governance_root: Path, task_id: str, decl: dict[str, Any], contract: dict[str, Any]) -> dict[str, Any] | None:
-    """本卡最近一次运行(单实例锁拒掉的启动不算, 与 loop status 同一口径)。"""
+def _latest_meta(governance_root: Path, task_id: str, decl: dict[str, Any], contract: dict[str, Any], *,
+                 continuations: bool = True) -> dict[str, Any] | None:
+    """本卡最近一次运行(单实例锁拒掉的启动不算, 与 loop status 同一口径); continuations=False = 不算接续会话的运行。"""
     refused = single_instance_declaration(contract)["end_reason"]
     metas = [m for m in (read_run(p, decl) for p in _run_files(loop_runs_dir(governance_root, task_id)))
-             if not (m.get("status") == "ended" and m.get("end_reason") == refused)]
+             if not (m.get("status") == "ended" and m.get("end_reason") == refused) and (continuations or not is_continuation(m))]
     metas.sort(key=lambda m: (str(m.get("started_at") or ""), str(m.get("run_id") or "")))
     return metas[-1] if metas else None
 
 
-def stop_run(governance_root: Path, task_id: str, *, requested_by: str, reason: str | None = None, owner_words: str | None = None,
+def stop_run(governance_root: Path, task_id: str, *, dry_run: bool = False, contract: dict[str, Any] | None = None,
+             **kwargs: Any) -> dict[str, Any]:
+    """`lybra loop stop` 的唯一实现: 先停本卡的 loop(_stop_run), 再停本卡仍在跑的接续会话(AIPOS-F348; 同一流程, 由它的看护进程收口)。
+    两者都有时 lines 相接, outcome 取未完成的那个。"""
+    from tools.aipos_cli.loop_driver import load_loop_contract
+
+    contract = contract or load_loop_contract()
+    decl = run_record_declaration(contract)
+    metas = [m for m in (read_run(p, decl) for p in _run_files(loop_runs_dir(Path(governance_root), task_id))) if is_continuation(m)]
+    sessions = [m for m in metas if m.get("status") != "ended"]
+    main = _latest_meta(Path(governance_root), task_id, decl, contract, continuations=False)
+    reports = []
+    if not sessions or (main is not None and (main.get("status") != "ended" or (main.get("resource_lock") or {}).get("state") == "residual")):
+        reports.append(_stop_run(governance_root, task_id, dry_run=dry_run, contract=contract, meta=main, **kwargs))
+    for meta in sessions:
+        current = read_run(Path(str(meta["_path"])), decl)
+        if current.get("status") != "ended":  # loop 停线期间它可能已自行结束
+            reports.append(_stop_run(governance_root, task_id, dry_run=dry_run, contract=contract, meta=current, **kwargs))
+    if not reports:
+        return {"outcome": "stopped", "lines": [str(stop_declaration(contract)["texts"]["rechecked"])], "meta": sessions[-1]}
+    order = ("unprobeable", "pending", "incomplete", "stopped", "dry_run", "no_live_run")
+    worst = min(reports, key=lambda r: order.index(r["outcome"]))
+    return {**worst, "lines": [line for r in reports for line in r["lines"]]}
+
+
+def _stop_run(governance_root: Path, task_id: str, *, requested_by: str, reason: str | None = None, owner_words: str | None = None,
              relayed_by: str | None = None, timeout: float | None = None, dry_run: bool = False,
-             contract: dict[str, Any] | None = None) -> dict[str, Any]:
-    """AIPOS-F231 件② `lybra loop stop` 的唯一实现(CLI = stop_cli 薄壳)。→ {outcome: stopped | incomplete | pending | no_live_run | dry_run,
+             contract: dict[str, Any] | None = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+    """AIPOS-F231 件②: 停一次运行(meta = 该运行记录; 对外入口 stop_run)。→ {outcome: stopped | incomplete | pending | no_live_run | dry_run,
     run_id, record, lines(人读), meta}。在跑(running / stalled / launch_dead)= 写停线请求后经唯一等待原语 run_fs_watch 有界等该运行写结束
     (≤ timeout); loop_dead = 本命令自做同一清理(stop_cleanup)并写终态(finish_dead_run); 最近运行以 stop_incomplete 结束(资源 residual)= 复核
     (recheck_residual); unprobeable = 拒(在治理根所在机执行)。"""
@@ -1878,7 +2005,6 @@ def stop_run(governance_root: Path, task_id: str, *, requested_by: str, reason: 
         raise StatusUsageError(f"--timeout 须在 (0, {sdecl['max_timeout_seconds']}] 秒")
     if owner_words and not str(relayed_by or "").strip():
         raise StatusUsageError("带 --owner-words(Owner 原话)须同时给 --relayed-by <转达的顾问实例>")
-    meta = _latest_meta(Path(governance_root), task_id, decl, contract)
     if meta is None:
         return {"outcome": "no_live_run", "lines": [str(texts["no_live_run"]).format(task_id=task_id, latest="(无运行记录)")], "meta": None}
     record = Path(str(meta["_path"]))
@@ -1937,8 +2063,8 @@ def stop_run(governance_root: Path, task_id: str, *, requested_by: str, reason: 
     final = read_run(record, decl)
     if final.get("status") != "ended":
         if _loop_gone():  # 等待中 loop 进程没了(被杀 / 崩溃)= 本命令接手清理
-            return stop_run(governance_root, task_id, requested_by=requested_by, reason=reason, owner_words=owner_words,
-                            relayed_by=relayed_by, timeout=timeout, contract=contract)
+            return _stop_run(governance_root, task_id, requested_by=requested_by, reason=reason, owner_words=owner_words,
+                             relayed_by=relayed_by, timeout=timeout, contract=contract, meta=final)
         lock = final.get("resource_lock") if isinstance(final.get("resource_lock"), dict) else None
         pending = [str(texts["pending"]).format(timeout=f"{timeout:g}")]
         pending.append(f"  {texts['saved_header']} 停线请求 {path}(loop 尚未存现场; 运行记录 {record})")
@@ -1967,6 +2093,41 @@ def _cleanup_lines(cleanup: dict[str, Any], texts: dict[str, Any]) -> list[str]:
     return out or ["  (无本卡进程需清理)"]
 
 
+def _stop_command_only(governance_root: Path, task_id: str, *, dry_run: bool, by: str, as_json: bool) -> int:
+    """AIPOS-F348: `lybra loop stop --command-only`: 只结束本卡在跑会话里工具起的那条命令, 会话进程与 loop 不动。run-long 不结束。"""
+    from tools.aipos_cli.loop_driver import load_loop_contract
+    from tools.aipos_cli.stuck_command import describe, end_command, find, stuck_declaration, stuck_texts
+    from tools.aipos_cli.verb_contract import declared_exit_code
+
+    contract = load_loop_contract()
+    decl, run_decl = stuck_declaration(contract), run_record_declaration(contract)
+    texts = stuck_texts(decl)
+    live = []
+    for path in _run_files(loop_runs_dir(governance_root, task_id)):
+        meta = read_run(path, run_decl)
+        launch = next((x for x in reversed(meta.get("launches") or []) if isinstance(x, dict) and not x.get("ended_at")), None)
+        if meta.get("status") != "ended" and launch is not None and str(meta.get("host") or "") == socket.gethostname() \
+                and process_alive(launch.get("pid"), launch.get("process_fingerprint")):
+            live.append(launch)
+    if not live:
+        report: dict[str, Any] = {"outcome": "no_live_run", "line": str(texts["no_session"]).format(task_id=task_id)}
+    else:
+        found = find(live[-1], decl)
+        if not found["found"]:
+            why = (texts["why"] or {}).get(found["why"], found["why"])
+            report = {"outcome": "no_live_run", "line": str(texts["none"]).format(task_id=task_id, why=why)}
+        elif dry_run:
+            report = {"outcome": "stopped", "command": found, "line": describe(found, decl, "would_end", task_id=task_id, governance_root=governance_root)}
+        else:
+            done = end_command(live[-1], found, decl)
+            key = "ended" if done["ended"] else "end_failed"
+            report = {"outcome": "stopped" if done["ended"] else "incomplete", "command": {**found, **done}, "by": by,
+                      "line": describe(found, decl, key, task_id=task_id, governance_root=governance_root, residual=done["residual"],
+                                       detail=done["detail"])}
+    print(json.dumps(report, ensure_ascii=False, indent=2) if as_json else report["line"])
+    return declared_exit_code(STOP_VERB, report["outcome"])
+
+
 def stop_cli(args: Any) -> int:
     """`lybra loop stop --task-id <卡> [--reason] [--owner-words --relayed-by] [--timeout] [--dry-run] [--json]`(声明 verbs.schema lybra_loop_stop)。"""
     import json
@@ -1982,6 +2143,9 @@ def stop_cli(args: Any) -> int:
         return declared_exit_code(STOP_VERB, "usage")
     try:
         governance_root = Path(_find_repo_root_for_args(args))
+        if getattr(args, "command_only", False):
+            return _stop_command_only(governance_root, str(task_id), dry_run=bool(getattr(args, "dry_run", False)),
+                                      by=str(getattr(args, "actor", None) or "advisor"), as_json=bool(getattr(args, "json", False)))
         report = stop_run(governance_root, str(task_id), requested_by=str(getattr(args, "actor", None) or getattr(args, "relayed_by", None) or "advisor"),
                           reason=getattr(args, "reason", None), owner_words=getattr(args, "owner_words", None),
                           relayed_by=getattr(args, "relayed_by", None), timeout=getattr(args, "stop_timeout", None),
@@ -2054,6 +2218,26 @@ def _loop_status_scoped(governance_root: Path, task_id: str | None = None, *, no
         return report
 
 
+def _attach_continuation(governance_root: Path, task_id: str, meta: dict[str, Any], metas: list[dict[str, Any]], view: dict[str, Any],
+                         contract: dict[str, Any]) -> None:
+    """AIPOS-F348: 本卡最近一次接续的会话此刻如何(在跑 / 何时退出 / 退出码 / 报告好没好)附进视图 session_continuation {…, line}; 所看的运行
+    本身就是在跑的接续会话 = 下一动作改给「跑 loop 等它写完」(没有 loop 在等它时, 仅看 status 收不了交回)。"""
+    from tools.aipos_cli.session_control import continue_texts, session_line
+
+    latest = next((m for m in reversed(metas) if is_continuation(m)), None)
+    if latest is None:
+        return
+    card = str((latest.get("continuation") or {}).get("card") or task_id)
+    now = newest_continuation(governance_root, task_id, card, contract=contract)
+    if now is None or now["run_id"] != latest.get("run_id"):
+        return  # 之后又有新的拉起, 或在别的主机上
+    line = session_line(now, card_id=card)
+    view["session_continuation"] = {k: v for k, v in now.items() if k not in ("launch", "meta")} | {"card": card, "line": line}
+    if latest is meta and now["live"]:
+        hint = str(continue_texts()["next_wait"]).format(task_id=task_id, card=card)
+        view["next_action"] = {**view["next_action"], "detail": line, "hint": hint}
+
+
 def _loop_status(governance_root: Path, task_id: str | None, *, now: datetime | None, contract: dict[str, Any] | None,
                  lane: str | list[str] | None, include_frozen: bool) -> dict[str, Any]:
     from tools.aipos_cli.machine_zone import visible_cards
@@ -2104,6 +2288,8 @@ def _loop_status(governance_root: Path, task_id: str | None, *, now: datetime | 
                 hint = str(view["next_action"].get("hint") or "")
                 view["next_action"] = {**view["next_action"], "legal_exits": exits,
                                        "hint": f"{hint}\n{exits['text']}" if hint else str(exits["text"])}
+        if task_id:
+            _attach_continuation(Path(governance_root), task_id, meta, metas, view, contract or load_loop_contract())
         if meta.get("lane_overlaps"):  # AIPOS-F188 件③: 起跑认领前判出的车道重叠(运行记录原样)
             view["lane_overlaps"] = list(meta["lane_overlaps"])
         warning = envelope_warning_view(Path(governance_root), view, now=now)  # AIPOS-F166 件②: 运行所用信封的用量预警
@@ -2141,6 +2327,11 @@ def card_runs(governance_root: Path, task_id: str, decl: dict[str, Any], contrac
     metas = [m for m in (read_run(p, decl) for p in _run_files(loop_runs_dir(governance_root, task_id)))
              if not (m.get("status") == "ended" and m.get("end_reason") == refused)]
     metas.sort(key=lambda m: (str(m.get("started_at") or ""), str(m.get("run_id") or "")))
+    # AIPOS-F348: 接续会话的运行晚于仍在跑的 loop 时, 本卡「最近一次运行」仍是那个 loop(接续另以 session_continuation 附上)
+    live = [m for m in metas if m.get("status") != "ended" and not is_continuation(m)]
+    if metas and is_continuation(metas[-1]) and live and process_alive(live[-1].get("pid"), live[-1].get("process_fingerprint")):
+        metas.remove(live[-1])
+        metas.append(live[-1])
     return metas
 
 
@@ -3230,6 +3421,15 @@ def render_status(report: dict[str, Any], decl_states: dict[str, Any]) -> str:
                            f"距最近输出 {_dur(la.get('idle_seconds'))}")
             out.append(f"  活动: 事件 {la.get('events')} 条; 最近 {la.get('last_activity_kind') or '(无)'} @ "
                        f"{la.get('last_activity_at') or '-'}; 计数 {la.get('counts') or {}}")
+            for gone in la.get("commands_ended") or []:  # AIPOS-F348
+                out.append(f"  已只结束命令 {gone.get('programs')}(pid {gone.get('pid')}, 工具 {gone.get('tool')}) @ {gone.get('at')}")
+            if la.get("stuck_command") and not la.get("ended_at"):
+                from tools.aipos_cli.stuck_command import stuck_declaration, stuck_texts
+
+                out.append("  " + str(stuck_texts(stuck_declaration())["status"]).format(
+                    task_id=v["task_id"], **{k: la["stuck_command"].get(k) for k in ("programs", "tool", "pid", "since")}))
+        if v.get("session_continuation"):
+            out.append(f"  {v['session_continuation']['line']}")
         if state == "ended":
             out.append(f"  已结束 {v.get('ended_at')}: outcome={v.get('outcome')} exit={v.get('exit_code')} "
                        f"reason={v.get('end_reason')}" + (f" — {v['end_message']}" if v.get("end_message") else ""))

@@ -4217,6 +4217,8 @@ def build_parser() -> argparse.ArgumentParser:
     loop_stop_parser.add_argument("--actor", default=argparse.SUPPRESS, help="请求者(顾问实例; 缺省 = --relayed-by)")
     loop_stop_parser.add_argument("--timeout", dest="stop_timeout", type=float, default=None,
                                   help="有界等待 / 清理秒数(缺省与上限读 verbs.schema lybra_loop.stop)")
+    loop_stop_parser.add_argument("--command-only", action="store_true", default=False,
+                                  help="AIPOS-F348: 只结束会话里正在跑的那条命令(run-long 除外), 会话进程不动、接着干; 可配 --dry-run 先看是哪条")
     loop_stop_parser.add_argument("--dry-run", action="store_true", default=False, help="预演: 只列将停的运行与将清理 / 未清理项, 零写入、不发信号")
     loop_stop_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output JSON")
 
@@ -4443,7 +4445,8 @@ def build_parser() -> argparse.ArgumentParser:
     session_continue_parser.add_argument("--request-id", default=None,
                                          help="Optional idempotency key (replays existing receipt without relaunching)")
     session_continue_parser.add_argument("--wait", type=float, default=None,
-                                         help="Bounded wait seconds to verify post-launch activity (default from schema: 15)")
+                                         help="How long this command waits to verify new activity before returning (default from schema: 15); "
+                                              "the session itself keeps running to its own end regardless")
     session_continue_phase = session_continue_parser.add_mutually_exclusive_group()
     session_continue_phase.add_argument("--dry-run", action="store_true",
                                         help="Preview binding, wrapped prompt, and target receipt path with zero writes (default)")

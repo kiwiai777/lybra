@@ -7,10 +7,12 @@ idempotent replay, and immutable delivery receipt).
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
 import secrets
+import signal
 import shutil
 import socket
 import sys
@@ -521,6 +523,24 @@ def _check_artifact_readiness(governance_root: Path, card_id: str, role: str,
     return ready, str(status["path"])
 
 
+def _remote_launch_alive(launch: dict[str, Any]) -> bool | None:
+    """Is a session on another machine still there: the ssh process here, else ask that machine. None = cannot be told."""
+    from tools.aipos_cli.harness_launch import remote_declaration, remote_signal
+    from tools.aipos_cli.loop_driver import launch_declaration, load_loop_contract
+    from tools.aipos_cli.loop_run_record import LoopRunRecordError, process_alive
+
+    try:
+        if process_alive(launch.get("pid"), launch.get("process_fingerprint")):
+            return True
+        if not launch.get("remote_pgid"):
+            return None
+        how = remote_signal(remote_declaration(launch_declaration(load_loop_contract())), str(launch.get("host") or ""),
+                            int(launch["remote_pgid"]), "0")
+    except (LoopRunRecordError, ValueError):
+        return None
+    return {"sent": True, "gone": False}.get(how)
+
+
 def _probe_launch_state(
     matched_run: dict[str, Any] | None,
     matched_launch: dict[str, Any] | None,
@@ -581,6 +601,13 @@ def _probe_launch_state(
     transport = str(matched_launch.get("transport") or "").strip()
     run_unprobeable = run_view is not None and run_view.get("state") == "unprobeable"
     remote_launch = (transport == "ssh") or (bool(launch_host) and launch_host != effective_local_host)
+    if transport == "remote" and not run_unprobeable:
+        # AIPOS-F348: launched from this host over ssh — the recorded pid is the ssh process here, the session's group is over there
+        alive = _remote_launch_alive(matched_launch)
+        out["probe_unprobeable"], out["process_alive"] = alive is None, alive
+        if alive and out["idle_seconds"] is not None and out["idle_seconds"] > stall_threshold:
+            out["is_stalled_alive"] = True
+        return out
     if run_unprobeable or remote_launch:
         out["probe_unprobeable"] = True
         out["process_alive"] = None
@@ -702,6 +729,11 @@ def _classify_state(
         return "waiting_model", reasons
 
     # Process is NOT alive (exited / dead), card not concluded, artifact not ready.
+    if session_info["file_missing"] and session_info["locator_available"] and str(matched_launch.get("transport") or "") == "remote" \
+            and matched_launch.get("ended_at"):
+        # AIPOS-F348: the session file lives on the other machine; the closed launch record and the fixed session id are the evidence
+        clean = probe.get("returncode") == 0 and str(matched_launch.get("termination") or "") in ("", "already_exited")
+        return ("waiting_input" if clean else "stalled"), reasons
     if session_info["file_corrupted"]:
         return "uncertain", ["session_file_corrupted"]
     if not session_info["locator_available"]:
@@ -921,6 +953,10 @@ def inspect_session(
         "card_concluded": card_concluded,
         "card_queue_state": queue_state,
         "loop_run_state": str(run_view.get("state")) if run_view and run_view.get("state") else None,
+        "transport": (str((matched_launch or {}).get("transport") or "") or None),
+        "exited_at": (matched_launch or {}).get("ended_at"),
+        "run_log": (matched_run or {}).get("log_path"),
+        "stuck_command": _stuck_evidence(matched_launch, eval_now) if probe["process_alive"] else None,
         "uncertainty_reasons": list(uncertainty_reasons),
     }
     return {
@@ -931,6 +967,20 @@ def inspect_session(
         "binding": binding,
         "evidence": evidence,
     }
+
+
+def _stuck_evidence(launch: dict[str, Any] | None, now: datetime) -> dict[str, Any] | None:
+    """AIPOS-F348: the command inside this session that has been silent longer than lybra_loop.stuck_command.notice_after_seconds."""
+    from tools.aipos_cli.loop_run_record import _parse_iso, _seconds
+    from tools.aipos_cli.stuck_command import find, stuck_declaration
+
+    decl = stuck_declaration()
+    act = (launch or {}).get("activity") or {}
+    silent = _seconds(_parse_iso(act.get("last_event_at")), now)
+    if not act.get("open_tool") or silent is None or silent < float(decl["notice_after_seconds"]):
+        return None
+    found = find(launch or {}, decl, now=now)
+    return {k: found[k] for k in ("pid", "command", "programs", "tool", "since", "silent_seconds")} if found["found"] else None
 
 
 def _fmt_bool(value: Any, texts: dict[str, Any]) -> str:
@@ -984,13 +1034,16 @@ def render_session_inspect(report: dict[str, Any], lang: str | None = None) -> s
         "last_entry_type", "last_entry_role", "stop_reason", "diagnosis_kind",
         "compaction_count", "has_pending_tool_call", "returncode",
         "artifact_ready", "artifact_path", "card_concluded", "card_queue_state",
-        "loop_run_state", "uncertainty_reasons",
+        "loop_run_state", "transport", "exited_at", "run_log", "stuck_command", "uncertainty_reasons",
     ):
         val = evidence.get(key)
         if key in ("process_alive", "has_pending_tool_call", "artifact_ready", "card_concluded"):
             rendered = _fmt_bool(val, t)
         elif key in ("idle_seconds", "stall_threshold_seconds"):
             rendered = str(t["seconds_unit"]).format(n=val) if isinstance(val, int) else none_val
+        elif key == "stuck_command" and isinstance(val, dict):
+            rendered = str(t["stuck_line"]).format(**{k: none_val if val.get(k) is None else val[k] for k in ("pid", "command", "tool", "silent_seconds")},
+                                                   task_id=binding.get("task_id"))
         elif key == "uncertainty_reasons":
             items = list(val or [])
             if not items:
@@ -1213,6 +1266,25 @@ def _acquire_continue_lock(
             os.close(fd)
         return token, None
     return None, None
+
+
+def take_over_continue_lock(lock_path: Path, owner_token: str) -> str | None:
+    """AIPOS-F348: the supervisor becomes the lock holder (own pid, new token), so the lock lives as long as the session and the
+    command's own release no longer matches. None = the lock no longer belongs to `owner_token` (do not launch)."""
+    from tools.aipos_cli.loop_run_record import process_fingerprint
+
+    try:
+        data = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("token") != owner_token:
+        return None
+    token = secrets.token_hex(12)
+    data.update({"token": token, "pid": os.getpid(), "process_fingerprint": process_fingerprint(os.getpid())})
+    tmp = lock_path.with_name(f".{lock_path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, lock_path)
+    return token
 
 
 def _release_continue_lock(lock_path: Path, owner_token: str) -> None:
@@ -1511,6 +1583,7 @@ def _build_continue_launch_plan(
     binding: dict[str, Any],
     dispatched_prompt: str,
     contract: dict[str, Any],
+    local_host: str,
 ) -> tuple[Any | None, dict[str, Any] | None, str, str]:
     """Build a `LaunchPlan` reusing `harness_launch.session_launch_args`,
     `privilege_guard_state`, and `autonomy_policy.launchable_harnesses` (zero second implementation).
@@ -1549,7 +1622,8 @@ def _build_continue_launch_plan(
             f"harness {harness!r} launch.argv placeholder is invalid",
         )
 
-    if not workstation or not Path(workstation).is_dir():
+    remote_host = str(binding.get("host") or "") if binding.get("transport") == "remote" else ""
+    if not workstation or (not remote_host and not Path(workstation).is_dir()):
         return (
             None,
             None,
@@ -1559,7 +1633,7 @@ def _build_continue_launch_plan(
 
     try:
         launch_decl = launch_declaration(contract)
-        priv_guard = privilege_guard_state(launch_decl, governance_root, "local")
+        priv_guard = privilege_guard_state(launch_decl, governance_root, "remote" if remote_host else "local")
     except (ValueError, OSError, SchemaLoadError) as exc:
         return (
             None,
@@ -1588,6 +1662,11 @@ def _build_continue_launch_plan(
     validated_sid, session_args = session_res
     argv_template = argv_template + session_args
 
+    if remote_host:
+        return _remote_continue_plan(launch_decl, priv_guard, card_id=card_id, binding=binding, prompt=dispatched_prompt, host=remote_host,
+                                     workstation=workstation, argv_template=argv_template, events=str(template.get("events") or ""),
+                                     session_id=validated_sid)
+
     exe = argv_template[0]
     exe_found = (os.path.isabs(exe) and os.access(exe, os.X_OK)) or bool(shutil.which(exe))
     if not exe_found:
@@ -1609,23 +1688,219 @@ def _build_continue_launch_plan(
         session_id=validated_sid,
         resumed_session=True,
         privilege_guard=priv_guard,
+        location={"transport": "local", "host": local_host, "dir": workstation},
     )
     return plan, launch_decl, "", ""
 
 
-class _ContinueCollector:
-    """Minimal collector compatible with `LaunchedHarness(plan, decl, say)`."""
+def _remote_continue_plan(launch_decl: dict[str, Any], priv_guard: dict[str, Any], *, card_id: str, binding: dict[str, Any], prompt: str,
+                          host: str, workstation: str, argv_template: list[str], events: str,
+                          session_id: str) -> tuple[Any | None, dict[str, Any] | None, str, str]:
+    """AIPOS-F348: continue a session whose workstation is on another machine: same ssh transport as the loop's launches; the output is
+    kept in a file there, so a dropped link does not end the session."""
+    from tools.aipos_cli.harness_launch import probe_remote, remote_declaration, remote_detached_launch_command
+    from tools.aipos_cli.loop_driver import LaunchPlan
 
-    def __init__(self) -> None:
-        self.progress_lines: list[str] = []
-        self.activities: list[str] = []
+    output_name = f"lybra-continue-{secrets.token_hex(8)}"
+    try:
+        remote = remote_declaration(launch_decl)
+        argv = remote_detached_launch_command(remote, host, workstation, output_name, argv_template)
+    except ValueError as exc:
+        return None, None, f"跨机拉起声明不可用: {exc}", "remote launch declaration unavailable"
+    why = probe_remote(remote, host, workstation, argv_template[0])
+    if why:
+        return None, None, why, f"remote workstation {host} is not ready for launch"
+    plan = LaunchPlan(card=card_id, harness=str(binding.get("harness") or ""), instance=str(binding.get("instance") or ""), cwd=workstation,
+                      argv=argv, kickoff=prompt, events=events, session_id=session_id, resumed_session=True, privilege_guard=priv_guard,
+                      location={"transport": "remote", "host": host, "dir": workstation},
+                      remote={"host": host, "dir": workstation, "identity_source": "run_record", "output_name": output_name})
+    return plan, launch_decl, "", ""
 
-    def progress(self, line: str) -> None:
-        if len(self.progress_lines) < 50:
-            self.progress_lines.append(line)
 
-    def activity(self, category: str) -> None:
-        self.activities.append(category)
+# ---------------------------------------------------------------------------
+# AIPOS-F348: what the supervisor (session_supervisor) records about a delivery, and how it is read back
+# ---------------------------------------------------------------------------
+
+def report_readiness(governance_root: Path, facts: dict[str, Any]) -> tuple[bool, str | None]:
+    """Is the report of the continued card ready right now (same judgement as inspect / the loop)."""
+    _p, _c, role, _path, _state, card_meta = _resolve_target_card(governance_root, facts["card_id"], None)
+    return _check_artifact_readiness(governance_root, facts["card_id"], role, card_meta)
+
+
+def _session_stamp(facts: dict[str, Any]) -> list[Any]:
+    from tools.aipos_cli.loop_driver import early_exit_declaration, load_loop_contract
+
+    info = _inspect_session_jsonl(facts["binding"].get("harness"), str(facts["session_id"]), early_exit_declaration(load_loop_contract()))
+    path = info.get("session_file")
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        st = None
+    return [path, st.st_mtime_ns if st else None, st.st_size if st else None, int(info.get("entries_count") or 0), info.get("session_mtime")]
+
+
+def continuation_baseline(governance_root: Path, facts: dict[str, Any]) -> dict[str, Any]:
+    """Session file and report as they were before launch; deliver_receipt compares against it."""
+    return {"session": _session_stamp(facts), "report_ready": report_readiness(governance_root, facts)[0]}
+
+
+def deliver_receipt(
+    governance_root: Path,
+    facts: dict[str, Any],
+    before: dict[str, Any],
+    *,
+    run: dict[str, Any],
+    launch_error: str = "",
+    pid: int | None = None,
+    exited: bool = False,
+    returncode: int | None = None,
+    stderr_tail: list[str] | None = None,
+    events: int = 0,
+    activities: list[str] | None = None,
+) -> dict[str, Any]:
+    """Judge the delivery and write its immutable receipt under
+    `5_tasks/records/session_continuations/<parent_task_id>/cont_<ts>_<short>.md`. The receipt states what was true at that moment;
+    what became of the session afterwards is in the run record it names (`continuation_run_id`)."""
+    from tools.aipos_cli.record_writer import record_dir, record_file_prefix
+    from tools.schema_constants import RecordType
+
+    after = _session_stamp(facts)
+    session_file_changed = bool(after[0]) and after[:4] != before["session"][:4]
+    ready, report_path = report_readiness(governance_root, facts)
+    became_ready = bool(ready and not before["report_ready"])
+    seen = [a for a in activities or [] if a != "stderr"]
+    verified = bool(not launch_error and (seen or events > 0 or session_file_changed or became_ready))
+    tail = list(stderr_tail or [])
+
+    error_summary: str | None = None
+    if launch_error:
+        status, error_summary = "delivery_failed", launch_error
+    elif exited and returncode != 0:
+        status = "delivery_failed"
+        joined = " | ".join(tail[-3:])
+        error_summary = f"harness exited with code {returncode}" + (f": {joined}" if joined else "")
+    elif exited:
+        status = "delivered_completed" if verified else "uncertain"
+    else:
+        status = "delivered_active" if verified else "uncertain"
+
+    evidence = {
+        "process_exited": exited,
+        "returncode": returncode,
+        "stdout_events_count": events,
+        "activity_categories": seen[:20],
+        "session_file_changed": session_file_changed,
+        "post_session_mtime": after[4],
+        "post_entries_count": after[3],
+        "artifact_became_ready": became_ready,
+        "stderr_tail": tail[-5:],
+    }
+    record_kind = str(continue_declaration()["record_kind"])
+    dispatched_dt = datetime.fromisoformat(facts["dispatched_dt"])
+    dispatched_at = iso_z(dispatched_dt)
+    binding = facts["binding"]
+    receipt_fm: dict[str, Any] = {
+        "record_type": RecordType.SESSION_CONTINUATION,
+        "request_id": facts["request_id"],
+        "actor": facts["actor"],
+        "project": binding.get("project"),
+        "task_id": facts["parent_task_id"],
+        "card_id": facts["card_id"],
+        "role": facts["role"],
+        "instance": binding.get("instance"),
+        "harness": binding.get("harness"),
+        "workstation": binding.get("workstation"),
+        "host": binding.get("host"),
+        "session_id": facts["session_id"],
+        "run_id": binding.get("run_id"),
+        "round": binding.get("round"),
+        "mode": facts["mode"],
+        "authorization_ref": facts["authorization_ref"],
+        "boundary_shell_applied": facts["boundary_applied"],
+        "message_sha256": facts["message_sha256"],
+        "pre_state": facts["pre_state"],
+        "delivery_status": status,
+        "pid": pid,
+        "returncode": returncode,
+        "post_activity_verified": verified,
+        "dispatched_at": dispatched_at,
+        "error_summary": error_summary,
+        "continuation_run_id": run.get("run_id"),
+        "report_ready": ready,
+        **facts["driver_trace"],
+    }
+    lines = [f"# Session Continuation Receipt: {facts['card_id']} ({facts['role']})", ""]
+    lines += [f"- `{key}`: `{receipt_fm[key]}`" for key in (
+        "request_id", "actor", "session_id", "mode", "pre_state", "delivery_status", "pid", "returncode", "post_activity_verified",
+        "boundary_shell_applied", "dispatched_at", "continuation_run_id", "report_ready")]
+    lines.append(f"- `run_log`: `{run.get('run_log')}`")
+    if facts["driver_trace"]:
+        trace = facts["driver_trace"]
+        lines.append(f"- `driver_mode`: `{trace.get('driver_mode')}` (delegation `{trace.get('delegation_id')}`)")
+    if error_summary:
+        lines.append(f"- `error_summary`: `{error_summary}`")
+    lines += ["", "## Original Message", "", facts["message"]]
+    if facts["boundary_applied"]:
+        lines += ["", "## Dispatched Prompt (Auditor Read-Only Boundary Shell)", "", facts["prompt"]]
+
+    observed = {"delivery_status": status, "pid": pid, "returncode": returncode, "post_activity_verified": verified,
+                "post_evidence": evidence, "error_summary": error_summary, "dispatched_at": dispatched_at,
+                "report_ready": ready, "report_path": report_path}
+    try:
+        written, _cid = _write_immutable_receipt(
+            record_dir(governance_root, record_kind, facts["parent_task_id"]),
+            prefix=record_file_prefix(record_kind),
+            ts_slug=file_slug("compact", dispatched_dt),
+            initial_short=hashlib.sha256(f"{facts['card_id']}|{facts['session_id']}|{facts['request_id']}".encode("utf-8")).hexdigest()[:8],
+            frontmatter=receipt_fm,
+            body="\n".join(lines) + "\n",
+        )
+    except OSError as exc:  # the session is running and must not be ended for this; the command reports it as a failure
+        return {**observed, "receipt_path": None, "receipt_error": f"{type(exc).__name__}: {exc}"}
+    return {**observed, "receipt_path": str(written)}
+
+
+def session_run_view(governance_root: Path, parent_task_id: str, card_id: str, *, run_id: str | None, local_host: str) -> dict[str, Any] | None:
+    """The continued session as it is now, from its own run record (not from what the receipt said). None = no such run record."""
+    from tools.aipos_cli.loop_driver import load_loop_contract
+    from tools.aipos_cli.loop_run_record import loop_runs_dir, newest_continuation, process_alive, read_run, run_record_declaration
+
+    if not run_id:
+        return None
+    contract = load_loop_contract()
+    now = newest_continuation(governance_root, parent_task_id, card_id, contract=contract, local_host=local_host)
+    if now is not None and now["run_id"] == run_id:
+        return {k: now[k] for k in ("run_id", "record", "log", "live", "pid", "harness", "session_id", "started_at", "ended_at", "returncode",
+                                    "report_ready", "report_path", "last_event_at")}
+    path = loop_runs_dir(governance_root, parent_task_id) / f"{run_id}.md"
+    if not path.is_file():
+        return None
+    meta = read_run(path, run_record_declaration(contract))  # an earlier continuation: a later launch of this card exists
+    launch = next((x for x in reversed(meta.get("launches") or []) if isinstance(x, dict)), {})
+    info = meta.get("continuation") or {}
+    return {"run_id": run_id, "record": str(path), "log": meta.get("log_path"),
+            "live": meta.get("status") != "ended" and process_alive(launch.get("pid"), launch.get("process_fingerprint")),
+            "pid": launch.get("pid"), "harness": launch.get("harness"), "session_id": info.get("session_id"),
+            "started_at": launch.get("started_at"), "ended_at": launch.get("ended_at") or meta.get("ended_at"),
+            "returncode": launch.get("returncode"), "report_ready": info.get("report_ready"), "report_path": info.get("report_path"),
+            "last_event_at": (launch.get("activity") or {}).get("last_event_at")}
+
+
+def settle_status(recorded: str, view: dict[str, Any] | None) -> str:
+    """AIPOS-F348: `delivered_active` is only repeated while the process is really there; once it is gone the status is `delivered_exited`."""
+    if recorded == "delivered_active" and not (view or {}).get("live"):
+        return "delivered_exited"
+    return recorded
+
+
+def session_line(view: dict[str, Any], *, card_id: str, lang: str | None = None) -> str:
+    """One line: is the continued session still running, or when did it exit, with which code, and is the report ready."""
+    t = continue_texts(lang)
+    none_val = str(t["none_value"])
+    fields = {k: none_val if view.get(k) is None else view[k] for k in ("harness", "pid", "started_at", "ended_at", "returncode", "run_id",
+                                                                       "log", "last_event_at")}
+    report = t["report_ready" if view.get("report_ready") else "report_missing"]
+    return str(t["session_live" if view.get("live") else "session_ended"]).format(card=card_id, report=report, **fields)
 
 
 def _format_continue_error(code: str, *, detail_zh: str, detail_en: str, lang: str) -> str:
@@ -1656,20 +1931,13 @@ def continue_session(
 
     Default `confirm=False` is strictly zero-write and zero-launch, returning complete binding,
     dispatched instruction preview, target receipt path, and `verdict=PASS|BLOCK`.
-    `confirm=True` acquires atomic lock, resumes the exact recorded `session_id` via
-    `harness_launch.session_launch_args` + `LaunchedHarness`, verifies post-activity within
-    `wait_seconds`, and writes an immutable receipt under `5_tasks/records/session_continuations/<task_id>/`.
+    `confirm=True` acquires the atomic lock and resumes the exact recorded `session_id` under its own supervisor process
+    (AIPOS-F348 `session_supervisor`: `harness_launch.session_launch_args` + `LaunchedHarness`), which writes the immutable receipt
+    under `5_tasks/records/session_continuations/<task_id>/` and keeps the session until it ends by itself. `wait_seconds` is only how
+    long this command waits to verify activity; it never limits the session.
     """
-    from tools.aipos_cli.harness_launch import (
-        LaunchedHarness,
-        PrivilegeGuardError,
-        RemoteLaunchError,
-        redact_progress,
-    )
     from tools.aipos_cli.i18n import resolve_language
-    from tools.aipos_cli.loop_driver import early_exit_declaration, load_loop_contract
-    from tools.aipos_cli.record_writer import record_dir, record_file_prefix
-    from tools.schema_constants import RecordType
+    from tools.aipos_cli.loop_driver import load_loop_contract
 
     decl = continue_declaration()
     effective_lang = resolve_language(lang)
@@ -1882,7 +2150,8 @@ def continue_session(
 
     # 3. Idempotent replay check for explicit `(task_id, card_id, session_id, request_id)`
     def _replay_payload(rpath: Path, rmeta: dict[str, Any]) -> dict[str, Any]:
-        recorded_status = str(rmeta.get("delivery_status") or "uncertain")
+        view = session_run_view(root, parent_task_id, card_id, run_id=rmeta.get("continuation_run_id"), local_host=host_here)
+        recorded_status = settle_status(str(rmeta.get("delivery_status") or "uncertain"), view)
         failed = recorded_status == "delivery_failed"
         return {
             "ok": not failed,
@@ -1915,7 +2184,8 @@ def continue_session(
             "receipt_path": str(rpath),
             "delivery_status": recorded_status,
             "pid": rmeta.get("pid"),
-            "returncode": rmeta.get("returncode"),
+            "returncode": view["returncode"] if view is not None and not view["live"] else rmeta.get("returncode"),
+            "session_run": view,
             "post_activity_verified": bool(rmeta.get("post_activity_verified")),
             "post_evidence": None,
             "dispatched_at": rmeta.get("dispatched_at"),
@@ -1971,13 +2241,13 @@ def continue_session(
 
     # 5. Build launch plan reusing `harness_launch.session_launch_args` & `loop_driver.LaunchPlan`
     contract = load_loop_contract()
-    early_decl = early_exit_declaration(contract)
     plan, launch_decl, plan_err_zh, plan_err_en = _build_continue_launch_plan(
         root,
         card_id=card_id,
-        binding=binding,
+        binding={**binding, "transport": evidence.get("transport")},
         dispatched_prompt=dispatched_prompt,
         contract=contract,
+        local_host=host_here,
     )
     if plan is None or launch_decl is None:
         return blocked(
@@ -2005,7 +2275,7 @@ def continue_session(
         request_id=resolved_req_id,
         moment=eval_now,
     )
-    argv_preview = [("<prompt>" if a == dispatched_prompt else a) for a in plan.argv]
+    argv_preview = [("<prompt>" if a == dispatched_prompt else a) for a in plan.argv]  # another machine: the prompt goes over stdin
     lock_path = session_continue_lock_path(root, card_id, str(bound_session_id))
 
     # 6. Dry-run (default): zero writes, zero launch, check lock read-only
@@ -2104,182 +2374,54 @@ def continue_session(
             if existing_locked is not None:
                 return _replay_payload(existing_locked[0], existing_locked[1])
 
-        # Capture pre-launch session file & artifact baseline for activity verification
-        pre_session_info = _inspect_session_jsonl(target_harness, str(bound_session_id), early_decl)
-        pre_session_file = pre_session_info.get("session_file")
-        pre_mtime_ns: int | None = None
-        pre_size: int | None = None
-        if pre_session_file:
-            try:
-                st_before = os.stat(pre_session_file)
-                pre_mtime_ns = st_before.st_mtime_ns
-                pre_size = st_before.st_size
-            except OSError:
-                pass
-        pre_entries_count = int(pre_session_info.get("entries_count") or 0)
-        pre_artifact_ready = bool(evidence.get("artifact_ready"))
-
-        dispatched_dt = now or utc_now()
-        dispatched_at = iso_z(dispatched_dt)
-
-        collector = _ContinueCollector()
-        launched: LaunchedHarness | None = None
-        launch_error = ""
-        launched_pid: int | None = None
-        launched_rc: int | None = None
-        exited = False
-        stderr_tail: list[str] = []
-        event_counts: dict[str, int] = {}
-
+        # AIPOS-F348: look again inside the lock — another continuation or the loop may have launched since the inspection above
         try:
-            launched = LaunchedHarness(plan, launch_decl, collector)
-            launched_pid = launched.pid
-            launched.pump(float(wait_seconds))
-            exited = launched.exited()
-            launched_rc = launched.proc.returncode
-            stderr_tail = list(launched.stderr_tail)
-            event_counts = dict(launched.counts)
-        except (OSError, PrivilegeGuardError, RemoteLaunchError) as exc:
-            launch_error = redact_progress(f"{type(exc).__name__}: {exc}")[:400]
-        finally:
-            if launched is not None:
-                launched.close()
-
-        # Re-probe session JSONL & artifact readiness after bounded wait
-        post_session_info = _inspect_session_jsonl(target_harness, str(bound_session_id), early_decl)
-        post_session_file = post_session_info.get("session_file")
-        session_file_changed = False
-        if post_session_file:
-            try:
-                st_after = os.stat(post_session_file)
-                if (
-                    pre_session_file is None
-                    or st_after.st_mtime_ns != pre_mtime_ns
-                    or st_after.st_size != pre_size
-                    or int(post_session_info.get("entries_count") or 0) != pre_entries_count
-                ):
-                    session_file_changed = True
-            except OSError:
-                pass
-        post_artifact_ready, _ = _check_artifact_readiness(root, card_id, resolved_role, card_meta)
-        artifact_became_ready = bool(post_artifact_ready and not pre_artifact_ready)
-        non_stderr_activities = [a for a in collector.activities if a != "stderr"]
-        stdout_events_total = sum(event_counts.values())
-        post_activity_verified = bool(
-            (not launch_error)
-            and (non_stderr_activities or stdout_events_total > 0 or session_file_changed or artifact_became_ready)
-        )
-
-        error_summary: str | None = None
-        if launch_error:
-            delivery_status = "delivery_failed"
-            post_activity_verified = False
-            error_summary = launch_error
-        elif exited and launched_rc != 0:
-            delivery_status = "delivery_failed"
-            tail_joined = " | ".join(stderr_tail[-3:])
-            error_summary = f"harness exited with code {launched_rc}" + (f": {tail_joined}" if tail_joined else "")
-        elif exited and launched_rc == 0:
-            delivery_status = "delivered_completed" if post_activity_verified else "uncertain"
-        else:
-            delivery_status = "delivered_active" if post_activity_verified else "uncertain"
-
-        post_evidence = {
-            "process_exited": exited,
-            "returncode": launched_rc,
-            "stdout_events_count": stdout_events_total,
-            "activity_categories": non_stderr_activities[:20],
-            "session_file_changed": session_file_changed,
-            "post_session_mtime": post_session_info.get("session_mtime"),
-            "post_entries_count": int(post_session_info.get("entries_count") or 0),
-            "artifact_became_ready": artifact_became_ready,
-            "stderr_tail": stderr_tail[-5:],
-        }
-
-        # Write immutable receipt under `5_tasks/records/session_continuations/<parent_task_id>/cont_<ts>_<short>.md`
-        receipt_dir = record_dir(root, record_kind, parent_task_id)
-        prefix = record_file_prefix(record_kind)
-        ts_slug = file_slug("compact", dispatched_dt)
-        short = hashlib.sha256(f"{card_id}|{bound_session_id}|{resolved_req_id}".encode("utf-8")).hexdigest()[:8]
-
-        receipt_fm: dict[str, Any] = {
-            "record_type": RecordType.SESSION_CONTINUATION,
-            "request_id": resolved_req_id,
-            "actor": actor_str,
-            "project": project_name,
-            "task_id": parent_task_id,
-            "card_id": card_id,
-            "role": resolved_role,
-            "instance": binding.get("instance"),
-            "harness": target_harness,
-            "workstation": binding.get("workstation"),
-            "host": binding.get("host"),
-            "session_id": bound_session_id,
-            "run_id": binding.get("run_id"),
-            "round": binding.get("round"),
-            "mode": str(mode),
-            "authorization_ref": auth_summary["policy_id"],
-            "boundary_shell_applied": boundary_applied,
-            "message_sha256": message_sha256,
-            "pre_state": pre_state,
-            "delivery_status": delivery_status,
-            "pid": launched_pid,
-            "returncode": launched_rc,
-            "post_activity_verified": post_activity_verified,
-            "dispatched_at": dispatched_at,
-            "error_summary": error_summary,
-            **_driver_trace(),
-        }
-        body_sections: list[str] = [
-            f"# Session Continuation Receipt: {card_id} ({resolved_role})",
-            "",
-            f"- `request_id`: `{resolved_req_id}`",
-            f"- `actor`: `{actor_str}`",
-            f"- `session_id`: `{bound_session_id}`",
-            f"- `mode`: `{mode}`",
-            f"- `pre_state`: `{pre_state}`",
-            f"- `delivery_status`: `{delivery_status}`",
-            f"- `pid`: `{launched_pid}`",
-            f"- `returncode`: `{launched_rc}`",
-            f"- `post_activity_verified`: `{post_activity_verified}`",
-            f"- `boundary_shell_applied`: `{boundary_applied}`",
-            f"- `dispatched_at`: `{dispatched_at}`",
-        ]
-        if driver_delegation:
-            body_sections.append(
-                f"- `driver_mode`: `{driver_delegation.get('driver_mode')}` (delegation `{driver_delegation.get('delegation_id')}`)"
+            again = inspect_session(root, task_id, session_id=session_id, role=role, now=now, local_host=host_here)
+        except SessionInspectError as exc:
+            return blocked(exc.code, detail_zh=exc.detail_zh, detail_en=exc.detail_en, exit_key=exc.exit_key, binding=binding,
+                           evidence=evidence, pre_state=pre_state, auth_summary=auth_summary, msg_sha=message_sha256)
+        if not again["can_continue"] or again["binding"]["run_id"] != binding["run_id"]:
+            texts_zh, texts_en = continue_texts("zh"), continue_texts("en")
+            return blocked(
+                "SESSION_CONTINUE_LOCKED",
+                detail_zh=str(texts_zh["changed_meanwhile"]).format(run_id=again["binding"]["run_id"], state=again["state"]),
+                detail_en=str(texts_en["changed_meanwhile"]).format(run_id=again["binding"]["run_id"], state=again["state"]),
+                exit_key="locked",
+                binding=dict(again["binding"]),
+                evidence=dict(again["evidence"]),
+                pre_state=str(again["state"]),
+                auth_summary=auth_summary,
+                boundary_applied=boundary_applied,
+                msg_sha=message_sha256,
+                msg_preview=message_text,
+                prompt_preview=dispatched_prompt,
+                req_id_val=resolved_req_id,
             )
-        if error_summary:
-            body_sections.append(f"- `error_summary`: `{error_summary}`")
-        body_sections.extend([
-            "",
-            "## Original Message",
-            "",
-            message_text,
-        ])
-        if boundary_applied:
-            body_sections.extend([
-                "",
-                "## Dispatched Prompt (Auditor Read-Only Boundary Shell)",
-                "",
-                dispatched_prompt,
-            ])
-        receipt_body = "\n".join(body_sections) + "\n"
 
-        written_path, _cid = _write_immutable_receipt(
-            receipt_dir,
-            prefix=prefix,
-            ts_slug=ts_slug,
-            initial_short=short,
-            frontmatter=receipt_fm,
-            body=receipt_body,
-        )
-
-        if delivery_status == "delivery_failed":
+        # 8. Hand the session to its supervisor (session_supervisor): it launches, keeps the session until the session ends by itself,
+        #    writes the receipt and the run record. This command only waits for the first result.
+        dispatched_dt = now or utc_now()
+        facts = {
+            "parent_task_id": parent_task_id, "card_id": card_id, "role": resolved_role, "round": binding.get("round"),
+            "actor": actor_str, "request_id": resolved_req_id, "session_id": str(bound_session_id), "binding": binding,
+            "mode": str(mode), "authorization_ref": auth_summary["policy_id"], "boundary_applied": boundary_applied,
+            "message": message_text, "message_sha256": message_sha256, "prompt": dispatched_prompt, "pre_state": pre_state,
+            "dispatched_dt": dispatched_dt.isoformat(), "driver_trace": _driver_trace(),
+        }
+        observed = _run_supervised({
+            "governance_root": str(root.resolve()), "host": host_here, "plan": dataclasses.asdict(plan), "facts": facts,
+            "wait_seconds": float(wait_seconds), "lock": {"path": str(lock_path), "token": lock_token},
+        }, lang=effective_lang)
+        view = session_run_view(root, parent_task_id, card_id, run_id=observed.get("run_id"), local_host=host_here)
+        delivery_status = settle_status(str(observed["delivery_status"]), view)
+        if delivery_status == "delivered_exited" and view is not None:
+            observed["returncode"] = view["returncode"]
+        failure = observed.get("error_summary") if delivery_status == "delivery_failed" else observed.get("receipt_error")
+        if failure:
             return blocked(
                 "SESSION_CONTINUE_DELIVERY_FAILED",
-                detail_zh=error_summary or "原会话续接投递失败",
-                detail_en=error_summary or "session continuation delivery failed",
+                detail_zh=str(failure),
+                detail_en=str(failure),
                 exit_key="delivery_failed",
                 binding=binding,
                 evidence=evidence,
@@ -2289,16 +2431,16 @@ def continue_session(
                 msg_sha=message_sha256,
                 msg_preview=message_text,
                 prompt_preview=dispatched_prompt,
-                receipt_path=str(written_path),
+                receipt_path=observed.get("receipt_path"),
                 delivery_status=delivery_status,
-                pid=launched_pid,
-                returncode=launched_rc,
-                post_activity_verified=post_activity_verified,
-                post_evidence=post_evidence,
-                dispatched_at=dispatched_at,
+                pid=observed.get("pid"),
+                returncode=observed.get("returncode"),
+                post_activity_verified=observed.get("post_activity_verified"),
+                post_evidence=observed.get("post_evidence"),
+                dispatched_at=observed.get("dispatched_at") or iso_z(dispatched_dt),
                 req_id_val=resolved_req_id,
                 argv_preview=argv_preview,
-            )
+            ) | {"session_run": view}
 
         return {
             "ok": True,
@@ -2319,18 +2461,47 @@ def continue_session(
             "message_sha256": message_sha256,
             "message_preview": message_text,
             "dispatched_prompt": dispatched_prompt,
-            "receipt_path": str(written_path),
+            "receipt_path": observed.get("receipt_path"),
             "delivery_status": delivery_status,
-            "pid": launched_pid,
-            "returncode": launched_rc,
-            "post_activity_verified": post_activity_verified,
-            "post_evidence": post_evidence,
-            "dispatched_at": dispatched_at,
+            "pid": observed.get("pid"),
+            "returncode": observed.get("returncode"),
+            "post_activity_verified": observed.get("post_activity_verified"),
+            "post_evidence": observed.get("post_evidence"),
+            "dispatched_at": observed.get("dispatched_at") or iso_z(dispatched_dt),
             "argv_preview": argv_preview,
+            "session_run": view,
             **_driver_trace(),
         }
     finally:
-        _release_continue_lock(lock_path, lock_token)
+        _release_continue_lock(lock_path, lock_token)  # no-op once the supervisor holds the lock
+
+
+def _run_supervised(request: dict[str, Any], *, lang: str) -> dict[str, Any]:
+    """Start the supervisor and wait for its first result (wait_seconds + a declared grace for start-up). No result in time = the session
+    is still owned by the supervisor: reported as uncertain, never ended from here."""
+    from tools.aipos_cli.session_supervisor import start, supervisor_declaration
+
+    observed: dict[str, Any] = {"delivery_status": "uncertain", "post_activity_verified": False}
+    link = start(request)
+    try:
+        for event in link.events(float(request["wait_seconds"]) + float(supervisor_declaration()["result_grace_seconds"])):
+            observed.update({k: v for k, v in event.items() if k != "event"})
+            if event.get("event") == "result":
+                break
+        else:
+            if not observed.get("run_id"):  # it never got as far as a run record
+                detail = " | ".join(link.noise[-3:]) or f"supervisor exit {link.proc.poll()}"
+                observed.update(delivery_status="delivery_failed", error_summary=detail)
+        if observed.get("launch_error"):
+            observed.update(delivery_status="delivery_failed", error_summary=observed["launch_error"])
+    except KeyboardInterrupt:
+        t = continue_texts(lang)
+        print(str(t["interrupted"]).format(**{k: observed.get(v) or t["none_value"] for k, v in (
+            ("pid", "pid"), ("run_id", "run_id"), ("log", "run_log"))}), file=sys.stderr)
+        raise SystemExit(128 + signal.SIGINT) from None
+    finally:
+        link.close()
+    return observed
 
 
 def render_session_continue(report: dict[str, Any], lang: str | None = None) -> str:
@@ -2380,6 +2551,12 @@ def render_session_continue(report: dict[str, Any], lang: str | None = None) -> 
             )
         )
         lines.append(str(t["dispatched_at_line"]).format(dispatched_at=report.get("dispatched_at") or none_val))
+    view = report.get("session_run")
+    if isinstance(view, dict):  # AIPOS-F348: the session as it is now, and what to do next
+        card = str(binding.get("card_id") or "")
+        lines.append(session_line(view, card_id=card, lang=lang))
+        step = "next_wait" if view.get("live") else "next_collect" if view.get("report_ready") else "next_continue"
+        lines.append(str(t[step]).format(task_id=binding.get("task_id"), card=card))
 
     if report.get("error_code"):
         reason_str = str(report.get("reason") or none_val)

@@ -222,6 +222,45 @@ _REMOTE_LAUNCH_SCRIPT = (
     'sh -c \'printf "%s%s\\n" "$1" "$$"; shift; exec "$@"\' lybra-harness "$m" "$@" </dev/null &\n'
     'wait "$!"\n'
 )
+# AIPOS-F348: 接续原会话用的拉起(参数同上, 多一个 $3 = 远端输出目录名)。harness 的输出写远端文件而不是 ssh 管道, 门机与工位之间断线
+# 不会让它写管道失败而退出; 外层把文件内容照常回传, 结束后写退出码文件。目录建在远端 ${TMPDIR:-/tmp} 下, 已存在 = 拒(exit 6), 不覆盖。
+_REMOTE_DETACHED_SCRIPT = (
+    'cd -- "$1" || exit 3\n'
+    'm=$2\n'
+    'd=${TMPDIR:-/tmp}/$3\n'
+    'shift 3\n'
+    'k=$(cat; printf x) || exit 5\n'
+    'k=${k%x}\n'
+    'for a do\n'
+    '  shift\n'
+    '  if [ "$a" = "{kickoff}" ]; then set -- "$@" "$k"; else set -- "$@" "$a"; fi\n'
+    'done\n'
+    'mkdir -m 700 "$d" || exit 6\n'
+    ': >"$d/out" && : >"$d/err" || exit 6\n'
+    'set -m\n'
+    'sh -c \'m=$1; d=$2; shift 2; printf "%s%s\\n" "$m" "$$"; exec >/dev/null 2>&1; "$@" </dev/null >"$d/out" 2>"$d/err"; '
+    'echo "$?" >"$d/rc.tmp" && mv "$d/rc.tmp" "$d/rc"\' lybra-harness "$m" "$d" "$@" </dev/null &\n'
+    'h=$!\n'
+    'tail -n +1 -f "$d/out" 2>/dev/null &\n'
+    'o=$!\n'
+    'tail -n +1 -f "$d/err" >&2 2>/dev/null &\n'
+    'e=$!\n'
+    'wait "$h"\n'
+    'sleep 1\n'
+    'kill "$o" "$e" 2>/dev/null\n'
+    'r=$(cat "$d/rc" 2>/dev/null) || r=143\n'
+    'exit "$r"\n'
+)
+# 断线后核实: $1=组号 $2=远端输出目录名; 输出 `alive|gone <退出码或 -> <输出字节数>`。
+_REMOTE_FOLLOW_SCRIPT = (
+    'd=${TMPDIR:-/tmp}/$2\n'
+    'if kill -s 0 -- "-$1" 2>/dev/null; then a=alive; else a=gone; fi\n'
+    'r=$(cat "$d/rc" 2>/dev/null) || r=-\n'
+    'n=$(cat "$d/out" "$d/err" 2>/dev/null | wc -c | tr -d " ")\n'
+    'printf "%s %s %s\\n" "$a" "${r:--}" "${n:-0}"\n'
+)
+# 收尾: 只删本次拉起自己建的四个文件与空目录
+_REMOTE_FORGET_SCRIPT = 'd=${TMPDIR:-/tmp}/$1\nrm -f "$d/out" "$d/err" "$d/rc" "$d/rc.tmp"\nrmdir "$d" 2>/dev/null\nexit 0\n'
 # 探测: $1=工位目录 $2=harness 可执行; 3 = 目录不存在, 4 = 可执行不在远端非交互 PATH
 _REMOTE_PROBE_SCRIPT = '[ -d "$1" ] || exit 3\ncommand -v "$2" >/dev/null 2>&1 || exit 4\nexit 0\n'
 # 对远端进程组发信号: $1=信号名 $2=组号; 0 = 已发, 1 = 组已不存在, 2 = 组在但发不出
@@ -264,6 +303,88 @@ def remote_launch_command(remote: dict[str, Any], host: str, workstation: str, a
     """拉起用 ssh argv: 参数 = 工位目录 + 组号行前缀 + harness.launch.argv 模板原样(含整参数 {kickoff}; kickoff 本身只走 stdin)。"""
     return remote_command(remote, host, _REMOTE_LAUNCH_SCRIPT, "lybra-launch",
                           [workstation, str(remote["pgid_marker"]), *argv_template])
+
+
+def remote_detached_launch_command(remote: dict[str, Any], host: str, workstation: str, output_name: str, argv_template: list[str]) -> list[str]:
+    """AIPOS-F348: 接续原会话的拉起 ssh argv(输出落远端目录 output_name, 断线不影响远端进程); 其余同 remote_launch_command。"""
+    return remote_command(remote, host, _REMOTE_DETACHED_SCRIPT, "lybra-continue",
+                          [workstation, str(remote["pgid_marker"]), output_name, *argv_template])
+
+
+def _remote_run(remote: dict[str, Any], host: str, script: str, name: str, args: list[str]) -> tuple[str | None, str]:
+    """经 ssh 跑一段固定只读 / 收尾脚本。返回 (stdout, "") 或 (None, 原因)。"""
+    import subprocess
+
+    try:
+        proc = subprocess.run(remote_command(remote, host, script, name, args), stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, errors="replace", timeout=float(remote["kill_timeout_seconds"]))
+    except subprocess.TimeoutExpired:
+        return None, f"ssh {host} 超时({remote['kill_timeout_seconds']}s)"
+    except OSError as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+    if proc.returncode != 0:
+        return None, f"ssh exit {proc.returncode}: {_ssh_failure_text(proc)}"
+    return proc.stdout, ""
+
+
+def remote_follow(remote: dict[str, Any], host: str, pgid: int, output_name: str) -> tuple[dict[str, Any] | None, str]:
+    """AIPOS-F348: 断线后核实远端进程组。返回 ({alive, returncode | None, output_bytes}, "") 或 (None, 核不了的原因)。"""
+    text, why = _remote_run(remote, host, _REMOTE_FOLLOW_SCRIPT, "lybra-follow", [str(int(pgid)), output_name])
+    if text is None:
+        return None, why
+    parts = text.split()
+    if len(parts) != 3 or parts[0] not in ("alive", "gone") or not parts[2].isdigit():
+        return None, f"ssh {host} 核实输出不合: {redact_progress(text.strip())[:120]!r}"
+    return {"alive": parts[0] == "alive", "returncode": int(parts[1]) if parts[1].isdigit() else None, "output_bytes": int(parts[2])}, ""
+
+
+def remote_forget(remote: dict[str, Any], host: str, output_name: str) -> str:
+    """AIPOS-F348: 删掉本次接续在远端建的输出目录。返回 "" 或没删成的原因。"""
+    return _remote_run(remote, host, _REMOTE_FORGET_SCRIPT, "lybra-forget", [output_name])[1]
+
+
+# 进程表(停线扫描、卡住命令判定同读): 各平台 ps 都有的列, -ww 不截断命令行
+_PROCESS_TABLE_SCRIPT = "ps -A -ww -o pid= -o ppid= -o etime= -o command=\n"
+
+
+def _etime_seconds(text: str) -> int | None:
+    """ps etime `[[dd-]hh:]mm:ss` → 秒; 形不合 = None。"""
+    days, sep, rest = text.partition("-")
+    parts = (rest if sep else text).split(":")
+    if not (2 <= len(parts) <= 3) or not all(p.isdigit() for p in parts) or (sep and not days.isdigit()):
+        return None
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return total + (int(days) * 86400 if sep else 0)
+
+
+def process_table(remote: dict[str, Any] | None = None, host: str = "") -> tuple[list[dict[str, Any]] | None, str]:
+    """AIPOS-F348: 一次进程表 [{pid, ppid, age, command}](本机直接跑 ps, 跨机经 ssh)。读不出 = (None, 原因)。只读。"""
+    import subprocess
+
+    if remote is not None:
+        text, why = _remote_run(remote, host, _PROCESS_TABLE_SCRIPT, "lybra-scan", [])
+        if text is None:
+            return None, why
+    else:
+        try:
+            proc = subprocess.run(["ps", *_PROCESS_TABLE_SCRIPT.split()[1:]], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  errors="replace", timeout=20, env={**os.environ, "LC_ALL": "C"})
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return None, f"{type(exc).__name__}: {exc}"
+        if proc.returncode != 0:
+            return None, f"ps exit {proc.returncode}"
+        text = proc.stdout
+    rows: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        cols = line.split(None, 3)
+        if len(cols) < 4 or not cols[0].isdigit() or not cols[1].isdigit():
+            continue
+        age = _etime_seconds(cols[2])
+        if age is not None:
+            rows.append({"pid": int(cols[0]), "ppid": int(cols[1]), "age": age, "command": cols[3]})
+    return rows, ""
 
 
 def _ssh_failure_text(proc: Any) -> str:
