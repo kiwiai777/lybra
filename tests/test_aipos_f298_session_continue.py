@@ -1150,7 +1150,7 @@ def test_g_en_zero_cjk_in_schema_and_cli_outputs(tmp_path: Path, monkeypatch: py
         assert not CJK_RE.search(s), f"CJK found in verbs.schema lybra_session_continue.texts.en: {s!r}"
     assert not CJK_RE.search(decl["auditor_boundary_shell"]["en"]), "CJK found in auditor_boundary_shell.en"
     assert decl["modes"] == ["feedback", "resume"]
-    assert decl["delivery_statuses"] == ["delivered_active", "delivered_completed", "delivery_failed", "uncertain"]
+    assert decl["delivery_statuses"] == ["delivered_active", "delivered_exited", "delivered_completed", "delivery_failed", "uncertain"]
     assert decl["single_implementation"] == "tools/aipos_cli/session_control.continue_session"
 
     # Verify governance_root_resolution.commands includes "session continue"

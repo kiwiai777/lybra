@@ -57,7 +57,7 @@ lybra loop note --task-id <卡ID> --ask "<要定什么>" --owner-reason <第一�
 
 - `loop status` 先看: 退出码即「顾问下一动作」(0 已完 / 3 继续等 / 5 要 Owner / 6 要查 / 7 例行门拒照声明修法), 不猜。
 - `loop --max-steps 1` = 一次只推一步, 推完再看状态; `--no-launch` 只收账不拉新会话。
-- `session inspect` 六态诊断 → `session continue --dry-run` 先预演 → `--confirm` 才写(`--mode feedback|resume`); 审计体会话只能只读边界续。
+- `session inspect` 六态诊断 → `session continue --dry-run` 先预演 → `--confirm` 才写(`--mode feedback|resume`); 审计体会话只能只读边界续。命令返回后会话自己跑完, 不用调大 `--wait`; 接着跑 `lybra loop` 等它写完并收交回。
 - `queue rework`: 按审计 FAIL 裁决落返工轮(点杀清单 + 验收标准来自裁决记录, 不自拟); 先 `--dry-run`。
 - 需要门能力的写命令(如授权升级)按子命令给的 `--token-role lybra-advisor --delegation-id <受托ID>` 出示受托身份; 没有这两个旗标的命令不要硬塞。
 

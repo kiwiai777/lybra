@@ -95,6 +95,10 @@ EXPECTED_EVIDENCE_KEYS = {
     "card_concluded",
     "card_queue_state",
     "loop_run_state",
+    "transport",  # AIPOS-F348: how it was launched / when it exited / its log / a silent command inside it
+    "exited_at",
+    "run_log",
+    "stuck_command",
     "uncertainty_reasons",
 }
 

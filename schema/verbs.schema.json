@@ -2986,6 +2986,7 @@
           "start_repo",
           "carried",
           "writable",
+          "search_bounds",
           "remote_note",
           "capability_line",
           "",
@@ -3020,6 +3021,7 @@
           "start_no_worktree",
           "start_repo",
           "writable",
+          "search_bounds",
           "remote_note",
           "",
           "validation_root_lines",
@@ -3044,6 +3046,7 @@
           "summary"
         ],
         "station": [
+          "search_bounds",
           "verify_runall",
           "verify_long",
           "verify_baseline",
@@ -3082,6 +3085,7 @@
         "writable": "4. 可写: {writable}。其余只读。",
         "writable_worktree": "工作树(车道以内)",
         "writable_report": "`{report_dir}`",
+        "search_bounds": "- 查文件先用给出的路径; 大目录不做无界搜索(限定目录与深度, 或加时限)。",
         "remote_note": "   你的会话在 {session_host}, 以上路径与以下命令都在 {gate_host} 上, 经 ssh 访问{host_hint}",
         "validation_root_lines": "{validation_root_lines}",
         "runtime_evidence_lines": "{runtime_evidence_lines}",
@@ -3209,6 +3213,49 @@
           "reason_activity": "进程存活, 最近事件 {last_event_at}(距今 {idle:g}s ≤ {window:g}s)",
           "reason_run_long": "本卡 run-long 仍在跑 {names}",
           "reason_idle": "进程存活但距最近事件 {idle:g}s > {window:g}s 且本卡无在跑的 run-long{run_long_note}"
+        }
+      },
+      "stuck_command": {
+        "description": "AIPOS-F348: 会话里一条命令长时间没有输出(一次无界搜索挂 34 分钟, 整个审计随后按无输出被终止)。判据 = 有工具调用在跑(launches[].activity.open_tool)且距该会话最近一行输出 ≥ notice_after_seconds; 命令 = 会话进程后代里晚于该工具开始的最上层进程(ps, 跨机经 ssh)。命中即提示一次是哪条命令(loop 输出 / loop status / session inspect), 之后每 recheck_seconds 复看。命令行含 exempt_patterns 的不提示也不结束(run-long 自有时限)。只提示, 不自动结束; 顾问用 `lybra loop stop --task-id <卡> --command-only` 只结束这条命令, 会话进程不动。例外: loop 等到上限、按 wait_limits.extension 本来就要终止整个会话时, 先只结束这条命令并续等一段, 每次拉起至多 end_max_per_launch 次, 仍受硬上限约束。运行记录只写程序名与 pid(stuck_command / commands_ended), 命令行打码后只上屏幕。唯一实现 tools/aipos_cli/stuck_command。",
+        "notice_after_seconds": 300,
+        "recheck_seconds": 60,
+        "exempt_patterns": [
+          "run-long\\s+(wait|start)",
+          "run_long\\s+supervise"
+        ],
+        "end_max_per_launch": 3,
+        "kill_grace_seconds": 5,
+        "texts": {
+          "zh": {
+            "notice": "会话里一条命令 {silent} 秒没有输出(工具 {tool}, pid {pid}): {command}。正常的长命令不用管; 卡住了就只结束它: lybra loop stop --task-id {task_id} --command-only --workspace-root {governance_root}",
+            "ended": "已只结束没有动静的命令(工具 {tool}, pid {pid}, {silent} 秒没有输出): {command}; 会话接着干",
+            "ended_at_limit": "等到上限而会话卡在一条命令上: 只结束这条命令, 会话接着干(工具 {tool}, pid {pid}, {silent} 秒没有输出): {command}",
+            "end_failed": "命令没结束干净, 仍在的 pid {residual}: {detail}",
+            "would_end": "预演: 将只结束这条命令(工具 {tool}, pid {pid}, {silent} 秒没有输出): {command}; 会话进程不动",
+            "none": "卡 {task_id} 的会话里没有可结束的命令({why})",
+            "no_session": "卡 {task_id} 没有在跑的会话",
+            "why": {
+              "no_tool": "没有工具在跑",
+              "no_process": "没有找到该工具起的进程",
+              "exempt": "在跑的是 run-long, 自有时限, 不结束"
+            },
+            "status": "没有动静的命令: {programs}(工具 {tool}, pid {pid}, 自 {since}); 只结束它: lybra loop stop --task-id {task_id} --command-only"
+          },
+          "en": {
+            "notice": "A command in the session has had no output for {silent} seconds (tool {tool}, pid {pid}): {command}. A normal long command needs nothing; if it hangs, end only this command: lybra loop stop --task-id {task_id} --command-only --workspace-root {governance_root}",
+            "ended": "Ended only the silent command (tool {tool}, pid {pid}, no output for {silent} seconds): {command}; the session goes on",
+            "ended_at_limit": "Wait limit reached while the session hangs on one command: ended only that command, the session goes on (tool {tool}, pid {pid}, no output for {silent} seconds): {command}",
+            "end_failed": "The command did not end cleanly, pids still there {residual}: {detail}",
+            "would_end": "Dry run: would end only this command (tool {tool}, pid {pid}, no output for {silent} seconds): {command}; the session process is not touched",
+            "none": "No command to end in the session of card {task_id} ({why})",
+            "no_session": "Card {task_id} has no running session",
+            "why": {
+              "no_tool": "no tool is running",
+              "no_process": "no process of that tool was found",
+              "exempt": "it is a run-long, which has its own time limit"
+            },
+            "status": "Silent command: {programs} (tool {tool}, pid {pid}, since {since}); end only this command: lybra loop stop --task-id {task_id} --command-only"
+          }
         }
       },
       "step_timeout_note": "AIPOS-F90 件①(缺陷③): loop/next --run 执行派生命令子进程的硬上限(next_resolver.loop_step_timeout_seconds 唯一读取口, 原写死 120s); 不变量(AIPOS-F338): ≥ two_phase_protocol.gate_landing.total_seconds(两阶段与重试共用)+ 超时回读一次, 且 ≥ 单次最大 client_timeout_ms, 夹具核。",
@@ -3982,10 +4029,15 @@
           "run_context_overflow": "AIPOS-F240: 拉起的 pi 以 stopReason=length 早退且首轮输入正常 = 运行中上下文累积超出模型窗口, 同会话续接(会话已压缩)/ 新会话附上次运行摘要重拉(无压缩)用尽仍超(launch.early_exit.run_overflow); 结束原文附首轮 / 末轮输入、读入最大的工具结果与出口全集(续跑 loop / 拆卡 / 换模型); exit_codes.wait_timeout",
           "launch_context_too_large": "AIPOS-F231 件⑤: 拉起 pi 前开局上下文估算超所用模型窗口安全上限, 精简(大节给路径不内联)后仍超, 未拉起(launch.context_budget; exit_codes.not_derivable)",
           "return_blocked": "AIPOS-F252 件②: 执行体交回声明 outcome=blocked, 推导核已派生 block 转移(卡进 blocked + needs_owner, Owner 收件箱「卡待 Owner」事项); 结束原文附续跑出口(补齐前置后 reopen 开新一轮再 loop); exit_codes.not_derivable",
-          "gate_unsettled": "AIPOS-F338: 写动作没有得到门的明确答复, 续等与重试用尽或无法确认(exit_codes.wait_timeout); 不是门拒, 不落交回拒收记录, 不计返工(见 two_phase_protocol.gate_landing)"
+          "gate_unsettled": "AIPOS-F338: 写动作没有得到门的明确答复, 续等与重试用尽或无法确认(exit_codes.wait_timeout); 不是门拒, 不落交回拒收记录, 不计返工(见 two_phase_protocol.gate_landing)",
+          "session_continue_done": "AIPOS-F348: 接续的会话已退出, 报告已写好(run_kind = session_continue 的运行)",
+          "session_continue_exited": "AIPOS-F348: 接续的会话已退出而报告没写好(接续的运行本身; 或等它的 loop 立即停下, exit_codes.wait_timeout)",
+          "session_continue_waiting": "AIPOS-F348: loop 等到上限而接续的会话仍在跑(没有动它), 再跑同一条 loop 命令接着等"
         },
         "resource_lock": "AIPOS-F179 件②: 卡声明了独占资源的运行另落 resource_lock {resources, card, state(waiting | held), requested_at, held_at, holder(排队时的占用者: run_id / task_id / pid / host / state)}; 无资源声明的运行不出现本键(存量记录形不变)。lybra loop status 运行行显示「独占资源」行; 判定见 lybra_loop.resource_lock。 AIPOS-F231 件③: 运行结束时 held / waiting 改记 state = released(released_at = 结束时刻), lybra loop status 显示「已随运行结束释放」(存量记录 state 仍为 held 的已结束运行同样显示释放, 判定 judge_run); 停线未清干净 = residual(仍算占用)。",
         "stop": "AIPOS-F231 件②: 停线处理后运行记录另落 stop {requested_at, requested_by, reason, owner_words, relayed_by, timeout, saved(各拉起: card / harness / session_id / pid / pgid / remote_pgid / process_fingerprint / started_at / returncode(仍在跑 = unknown) / last_activity / stderr_tail / log_path; 当前步), cleaned(已清理: pid / 归属依据 / 处置), residual(未清理项: 种类 / 说明 / 安全处置), outcome(stopped | incomplete), finished_at, rechecked_at}; 无停线的运行不出现本键。",
+        "continuation": "AIPOS-F348: `lybra session continue` 拉起的会话也写一份同形运行记录, 另带 run_kind = session_continue 与 continuation {request_id, session_id, card, role, round, receipt, report_ready, report_path, exited_at}; pid / process_fingerprint = 看护进程, launches[0] = 会话进程。loop 单实例判定不把它当另一个 loop; loop 等待时认得它(loop_driver._watch_wait, 唯一判定 loop_run_record.newest_continuation): 在跑就等, 写完就收, 已不在而报告没写好 = session_continue_exited。",
+        "stuck_command": "AIPOS-F348: launches[].stuck_command {pid, programs, tool, since, noticed_at}(有动静即去掉)、launches[].commands_ended [{at, pid, programs, tool, by}]、launches[].activity.open_tool {name, since}(在跑的工具, 结束即去掉); 都不含命令参数。声明 lybra_loop.stuck_command。",
         "launch_diagnosis": "AIPOS-F231 件④: 早退的拉起 launches[].diagnosis {kind, stop_reason, status, provider, model, input_size(本轮输入词元数), error_excerpt(经 redact_progress), session_file}; AIPOS-F240: stopReason=length 时另记 first_input_size(首轮输入词元)、assistant_turns、top_tool_results[{tool, chars}](读入量最大的几次工具结果, 不含正文)、compaction{count, after_overflow}(不含摘要正文); 运行记录 provider_retries[] {attempt, status, kind, backoff_seconds, at} 记 401 / 429 退避重试; lybra loop status 显示早退原因行与重试计数。",
         "context_checks": "AIPOS-F231 件⑤: 每次首次拉起前开局上下文估算追加 context_checks[] {card, outcome(ok | compacted | refused), estimate, limit, window(单位 词元), model, parts, kickoff_file, at}。",
         "launch_session": "AIPOS-F171B 件②: 每次拉起 launches[] 另记 session_id(harness 模板声明 session 时 loop 固定的会话 id; 无声明 = null)、resume(0 = 首次拉起, k = 同会话第 k 次续接)、resume_max(本次运行的续接上限, project.json launch_resume_max); 日志每次续接一行 [resume]。lybra loop status 拉起行显示「会话 <id> 续接 k/N」。AIPOS-F240: 另记 resume_kind(null = 首次拉起 / 半途停笔续接 / 退避重试等既有续接; launch.early_exit.run_overflow.resume_kind = 运行中上下文超限同会话续接; fresh_kind = 无压缩记录的新会话重拉), loop status 拉起行显示「续接类型 <值>」。无此键的存量记录 = F171B 前(未固定会话)。",
@@ -4423,7 +4475,10 @@
           "launch_context_too_large": "advisor_fix",
           "run_context_overflow": "advisor_fix",
           "return_blocked": "owner_needed",
-          "gate_unsettled": "advisor_fix"
+          "gate_unsettled": "advisor_fix",
+          "session_continue_done": "advisor_fix",
+          "session_continue_exited": "advisor_fix",
+          "session_continue_waiting": "advisor_fix"
         },
         "by_execution_mode": {
           "description": "AIPOS-F156 件①(gap #139): 按本卡执行方式分流的覆盖表(唯一声明, 与 by_end_reason 同节; 判定唯一实现 loop_run_record.next_action)。执行方式 = 运行最后一次等待的卡即本卡(执行体等待; 等审计 / 外部 FINALIZE / 同仓先合入卡的等待不适用)时, 经 workspace_config.card_execution_mode(只读 F143 执行方式声明唯一读取口 workspace_config.project_execution)判出; AIPOS-F157 件③(gap #125): 等待目标实例为无工位的子 agent 执行者(enrollment.instance_enrollment governance_root_mode, 与 lybra_loop.launch.manual_hint.subagent 同一判定 loop_driver.wait_instance_is_subagent)= subagent(未声明 execution 亦然, 等交回超时不再出工位 /go 口径); 未声明 execution 且非子 agent 执行者 / 判不出 = 不覆盖(行为不变)。modes 键 ⊆ config.schema project_json.execution.default_mode 值域。by_end_reason = 该执行方式下覆盖 by_end_reason 的结束原因映射(判为 advisor_fix 的须在 routine_rejections.end_reasons 有修法, 连续计数与其他例行结束原因同一实现); kickoff_detail = 手工等待(reason=manual_kickoff)时顾问下一动作 detail 的前缀(占位 {hint} = 运行记录里的开工提示)。pi 执行工位 / 手工工位(card_execution_mode = pi 或未声明)= 原口径(owner_needed / 向 Owner 说开工提示)。",
@@ -4817,6 +4872,26 @@
                 "核对这一步是否已落: lybra next --task-id {task_id} --workspace-root {governance_root}(只读); 停在合入发布一步的, 另核对产品仓主线与发布状态",
                 "门连不上或一直没有答复 = 先查门服务是否正常, 不要手工补写记录",
                 "顾问用原命令重跑 loop(本修法末行命令): 按已落的记录推导, 已完成的步骤不会再做"
+              ]
+            },
+            "session_continue_done": {
+              "why_routine": "AIPOS-F348: 接续的会话已写好报告并退出, 只差收交回; 修法固定 = 跑 loop",
+              "fix": [
+                "不改卡、不问 Owner: 报告已写好, 跑 loop 收交回(本修法末行命令)"
+              ]
+            },
+            "session_continue_exited": {
+              "why_routine": "AIPOS-F348: 接续的会话已退出而报告没写好, 没有进程在干活, 等也等不到; 修法固定 = 看清原因后再接续一次或让 loop 重新拉起",
+              "fix": [
+                "不改卡、不问 Owner: 看会话为什么停(退出时刻 / 退出码 / 早退诊断): `lybra session inspect --task-id {task_id} --workspace-root {governance_root}`(审计会话加 --role auditor)",
+                "可接续 = 用 `lybra session continue` 再接续一次(命令返回即可, 不用调大 --wait), 然后跑 loop 等它写完",
+                "不可接续 = 直接跑 loop(本修法末行命令, 不带 --no-launch)重新拉起; 有人在工位手工干活 = 同一命令再跑一次即继续等"
+              ]
+            },
+            "session_continue_waiting": {
+              "why_routine": "AIPOS-F348: 接续的会话仍在跑, loop 只是等到了上限, 没有终止它; 修法固定 = 接着等",
+              "fix": [
+                "不改卡、不问 Owner: 先看会话还有没有动静(`lybra loop status --task-id {task_id} --workspace-root {governance_root}`; 卡在一条命令 = `lybra loop stop --task-id {task_id} --command-only --workspace-root {governance_root}` 只结束它), 然后跑 loop 接着等(本修法末行命令)"
               ]
             }
           },
@@ -6967,7 +7042,7 @@
       }
     },
     "lybra_loop_stop": {
-      "description": "AIPOS-F231 件②: `lybra loop stop --task-id <卡> [--reason <原因>] [--owner-words <Owner 原话> --relayed-by <顾问实例>] [--timeout <秒>] [--dry-run] [--json]` —— 协作式停线(声明与流程见 lybra_loop.stop; 唯一实现 loop_run_record.stop_cli)。给本卡在跑的 loop 写停线请求并有界等其收口(≤ --timeout, 缺省 / 上限读 lybra_loop.stop), 输出已保存现场、已清理、未清理项与安全处置、独占资源是否释放; loop 进程已不在 = 本命令按运行记录自做同一清理并写终态; 最近运行以 stop_incomplete 结束 = 复核残留, 无残留即释放; --dry-run = 只列将停的运行与将清理 / 未清理项(零写入、不发信号)。",
+      "description": "AIPOS-F231 件②: `lybra loop stop --task-id <卡> [--reason <原因>] [--owner-words <Owner 原话> --relayed-by <顾问实例>] [--timeout <秒>] [--dry-run] [--json]` —— 协作式停线(声明与流程见 lybra_loop.stop; 唯一实现 loop_run_record.stop_cli)。给本卡在跑的 loop 写停线请求并有界等其收口(≤ --timeout, 缺省 / 上限读 lybra_loop.stop), 输出已保存现场、已清理、未清理项与安全处置、独占资源是否释放; loop 进程已不在 = 本命令按运行记录自做同一清理并写终态; 最近运行以 stop_incomplete 结束 = 复核残留, 无残留即释放; --dry-run = 只列将停的运行与将清理 / 未清理项(零写入、不发信号)。 AIPOS-F348: 本卡有接续的会话在跑时一并停(由它的看护进程收口); --command-only = 只结束会话里没有动静的那条命令。",
       "phase": "driver",
       "surface": [
         "cli"
@@ -7001,6 +7076,10 @@
             "type": "boolean",
             "description": "预演: 零写入、不发信号"
           },
+          "command_only": {
+            "type": "boolean",
+            "description": "AIPOS-F348: 只结束会话里正在跑的那条命令(声明 lybra_loop.stuck_command), 会话进程与 loop 不动, 会话接着干; 可配 --dry-run 先看是哪条"
+          },
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
@@ -7014,11 +7093,11 @@
       "exit_codes": {
         "stopped": {
           "code": 0,
-          "meaning": "已停线(核无残留, 资源已释放)/ 复核无残留 / 预演"
+          "meaning": "已停线(核无残留, 资源已释放)/ 复核无残留 / 预演 / --command-only 已结束该命令"
         },
         "no_live_run": {
           "code": 1,
-          "meaning": "本卡无在跑的 loop(且无待复核的未清理项)"
+          "meaning": "本卡无在跑的 loop(且无待复核的未清理项)/ --command-only 没有可结束的命令"
         },
         "usage": {
           "code": 2,
@@ -11709,6 +11788,10 @@
             "card_concluded": "卡已结案",
             "card_queue_state": "队列状态",
             "loop_run_state": "运行记录状态",
+            "transport": "拉起方式",
+            "exited_at": "退出时刻",
+            "run_log": "运行日志",
+            "stuck_command": "没有动静的命令",
             "uncertainty_reasons": "不确定原因"
           },
           "state_labels": {
@@ -11724,7 +11807,7 @@
             "SESSION_WAITING_MODEL": "会话进程正在等待模型响应, 禁止抢占或并发续接",
             "SESSION_ALREADY_COMPLETED": "目标卡已结案或有效报告产物已落盘, 无需续接",
             "SESSION_STATE_UNCERTAIN": "当前状态无法证实, 须先核实记录/远端主机/会话文件",
-            "SESSION_STALLED_PROCESS_ALIVE": "停滞进程仍然存活, 须先协作停线并清理进程后再决定是否续接",
+            "SESSION_STALLED_PROCESS_ALIVE": "停滞进程仍然存活: 若卡在一条命令, 先只结束那条命令(lybra loop stop --task-id <卡> --command-only)让会话接着干; 不行再停线(lybra loop stop), 清理后再续接",
             "SESSION_ID_MISSING": "未记录可续接的固定会话 ID"
           },
           "uncertainty": {
@@ -11744,7 +11827,8 @@
             "SESSION_BINDING_MISMATCH": "错误 [SESSION_BINDING_MISMATCH]: {detail}",
             "SESSION_GOVERNANCE_ROOT_UNRESOLVED": "错误 [SESSION_GOVERNANCE_ROOT_UNRESOLVED]: {detail}",
             "SESSION_RECORD_UNREADABLE": "错误 [SESSION_RECORD_UNREADABLE]: {detail}"
-          }
+          },
+          "stuck_line": "pid {pid}: {command}(工具 {tool}, 已 {silent_seconds} 秒没有输出); 只结束它: lybra loop stop --task-id {task_id} --command-only"
         },
         "en": {
           "title": "Session Read-Only Inspection: {card_id} ({role})",
@@ -11794,6 +11878,10 @@
             "card_concluded": "Card concluded",
             "card_queue_state": "Queue state",
             "loop_run_state": "Loop run state",
+            "transport": "Transport",
+            "exited_at": "Exited at",
+            "run_log": "Run log",
+            "stuck_command": "Silent command",
             "uncertainty_reasons": "Uncertainty reasons"
           },
           "state_labels": {
@@ -11809,7 +11897,7 @@
             "SESSION_WAITING_MODEL": "session process is waiting for model response; preemption and concurrent resume are refused",
             "SESSION_ALREADY_COMPLETED": "target card is concluded or valid report artifact is already on disk",
             "SESSION_STATE_UNCERTAIN": "true session state cannot be verified; inspect records, remote host, or session file first",
-            "SESSION_STALLED_PROCESS_ALIVE": "stalled process is still alive; stop and clean up the process before continuing",
+            "SESSION_STALLED_PROCESS_ALIVE": "Stalled process is still alive: if it hangs on one command, end only that command first (lybra loop stop --task-id <card> --command-only) so the session goes on; otherwise stop the line (lybra loop stop) and continue after cleanup",
             "SESSION_ID_MISSING": "no recorded fixed session ID is available to continue"
           },
           "uncertainty": {
@@ -11829,12 +11917,13 @@
             "SESSION_BINDING_MISMATCH": "Error [SESSION_BINDING_MISMATCH]: {detail}",
             "SESSION_GOVERNANCE_ROOT_UNRESOLVED": "Error [SESSION_GOVERNANCE_ROOT_UNRESOLVED]: {detail}",
             "SESSION_RECORD_UNREADABLE": "Error [SESSION_RECORD_UNREADABLE]: {detail}"
-          }
+          },
+          "stuck_line": "pid {pid}: {command} (tool {tool}, no output for {silent_seconds} seconds); end only this command: lybra loop stop --task-id {task_id} --command-only"
         }
       }
     },
     "lybra_session_continue": {
-      "description": "AIPOS-F298 (P1-3, P0-D): `lybra session continue --task-id <ID> --message <反馈> [--mode feedback|resume] [--session-id <SID>] [--role executor|auditor] [--actor <项目顾问实例>] [--envelope <授权ID>] [--request-id <幂等键>] [--wait <秒>] [--dry-run|--confirm] [--workspace-root <治理根>] [--lang zh|en] [--json]` —— 项目顾问在既有授权范围内自主向待输入(waiting_input)或已退出可恢复停滞(stalled)的 Pi 原会话追加工程反馈或恢复原会话。复用单源 session_control.inspect_session(6 态真态)、autonomy_policy(项目授权/旧信封范围与 launch_harnesses 核验)、credential_guard(明文凭据拦截)与 harness_launch.session_launch_args / LaunchedHarness(原 session_id 续接); 带非抢占并发锁、审计只读边界壳、request_id 幂等重放与不可变投递回执(5_tasks/records/session_continuations/<task_id>/cont_<ts>_<short>.md)。缺省 --dry-run 零写入零拉起, --confirm 执行投递并落盘回执, 不改写原报告/历史/裁决。",
+      "description": "AIPOS-F298 (P1-3, P0-D): `lybra session continue --task-id <ID> --message <反馈> [--mode feedback|resume] [--session-id <SID>] [--role executor|auditor] [--actor <项目顾问实例>] [--envelope <授权ID>] [--request-id <幂等键>] [--wait <秒>] [--dry-run|--confirm] [--workspace-root <治理根>] [--lang zh|en] [--json]` —— 项目顾问在既有授权范围内自主向待输入(waiting_input)或已退出可恢复停滞(stalled)的 Pi 原会话追加工程反馈或恢复原会话。复用单源 session_control.inspect_session(6 态真态)、autonomy_policy(项目授权/旧信封范围与 launch_harnesses 核验)、credential_guard(明文凭据拦截)与 harness_launch.session_launch_args / LaunchedHarness(原 session_id 续接); 带非抢占并发锁、审计只读边界壳、request_id 幂等重放与不可变投递回执(5_tasks/records/session_continuations/<task_id>/cont_<ts>_<short>.md)。缺省 --dry-run 零写入零拉起, --confirm 执行投递并落盘回执, 不改写原报告/历史/裁决。AIPOS-F348: 会话由独立的看护进程持有(supervisor), 命令返回 / 被中断 / 终端或 SSH 断开后继续跑到自己结束。",
       "phase": "driver",
       "surface": [
         "cli"
@@ -11850,11 +11939,26 @@
       "default_mode": "feedback",
       "delivery_statuses": [
         "delivered_active",
+        "delivered_exited",
         "delivered_completed",
         "delivery_failed",
         "uncertain"
       ],
       "default_wait_seconds": 15,
+      "supervisor": {
+        "description": "AIPOS-F348: 接续后的会话由看护进程(tools/aipos_cli/session_supervisor, 独立会话, 唯一脱离拉起口 post_merge_regression._popen_group)拉起并持有到它自己结束; 本命令只等首个结果。看护进程在会话存续期间持有续接锁, 写一份普通的 loop 运行记录(run_kind = session_continue, 见 lybra_loop.run_record.continuation)与日志, 写不可变回执, 并记下会话何时退出、退出码、报告好没好。收到停线请求(lybra loop stop)或 SIGTERM 才终止会话; SIGHUP 不处置。",
+        "single_implementation": "tools/aipos_cli/session_supervisor.supervise",
+        "result_grace_seconds": 60,
+        "result_grace_note": "命令在 --wait 之外为看护进程启动与写回执多等的秒数; 到点没有结果 = 报 uncertain 并给运行记录, 会话不受影响",
+        "slice_seconds": 1,
+        "link_check_seconds": 15,
+        "link_check_note": "会话在别的机器上且 ssh 断开后, 每隔本秒数去那台机器核实一次会话是否还在",
+        "end_reasons": {
+          "ready": "session_continue_done",
+          "exited": "session_continue_exited",
+          "waiting": "session_continue_waiting"
+        }
+      },
       "driver_delegation": {
         "description": "AIPOS-F306 件①: 发起方 --actor 属 roles.schema driver.fallback_driver_roles(lybra-advisor)时, 授权依据改为有效 Owner 委托(唯一判定 owner_delegation.resolve_driver_delegation: 覆盖本项目 + op project_advance; 委托档自身 owner_intent_ref 即意图来源, 本动词不另设意图参数), 不再按项目授权 / 旧信封与跨项目禁令核——委托即授权; 委托不成立(不存在 / 撤销 / 过期 / 不覆盖本项目 / 缺 op)= SESSION_CONTINUE_UNAUTHORIZED, 零写入零拉起。成立 = 回执 frontmatter 与报告多写 driver_mode=delegated_master_advancer + delegation_id(authorization_ref = 委托 ID); 非抢占并发锁与审计只读边界壳不变。项目顾问(actor 角色类 == driver.role_class)直驱路径不读委托, 行为与记录不变",
         "single_implementation": "tools/aipos_cli/owner_delegation.resolve_driver_delegation",
@@ -11908,7 +12012,7 @@
           },
           "wait": {
             "type": "number",
-            "description": "可选: 投递后有界等待观察活动变化的秒数(缺省 15)"
+            "description": "可选: 命令最多等多少秒来核实新活动就返回(缺省 15)。AIPOS-F348: 只影响命令何时返回, 不影响会话能跑多久, 不需要为长任务调大"
           },
           "dry_run": {
             "type": "boolean",
@@ -11951,7 +12055,7 @@
         "SESSION_CONTINUE_UNAUTHORIZED": "actor 未获本项目生效授权/旧信封覆盖, 跨项目, 授权过期/已撤销, 或未授权拉起目标 harness; AIPOS-F306: 受托代位(lybra-advisor)委托不成立(DELEGATION_NOT_FOUND / DELEGATION_REVOKED / DELEGATION_EXPIRED / DELEGATION_PROJECT_NOT_COVERED / DELEGATION_OP_NOT_ALLOWED, 拒因原文随 detail)",
         "SESSION_MESSAGE_EMPTY": "续接消息为空或仅空白字符",
         "SESSION_MESSAGE_CREDENTIAL_REJECTED": "续接消息命中明文凭据守卫(credential_guard), 拒绝投递与落盘",
-        "SESSION_CONTINUE_LOCKED": "目标 (card_id, session_id) 并发续接锁已被存活进程占用",
+        "SESSION_CONTINUE_LOCKED": "目标 (card_id, session_id) 已有一次接续在跑(锁随会话存续), 或检查之后又有了新的拉起",
         "SESSION_CONTINUE_INVALID_MODE": "不支持的续接 --mode(仅允许声明 modes)",
         "SESSION_CONTINUE_LAUNCH_UNAVAILABLE": "目标 harness 模板、工位目录或可执行文件不可用, 无法原会话续接",
         "SESSION_CONTINUE_DELIVERY_FAILED": "原会话续接拉起失败或进程返回非零退出码, 已如实记录 delivery_failed"
@@ -11959,7 +12063,7 @@
       "exit_codes": {
         "ok": {
           "code": 0,
-          "meaning": "预演 PASS, 或确认投递完成(delivered_active / delivered_completed / uncertain)或非失败幂等重放"
+          "meaning": "预演 PASS, 或确认投递完成(delivered_active / delivered_exited / delivered_completed / uncertain)或非失败幂等重放"
         },
         "not_found": {
           "code": 1,
@@ -12015,6 +12119,24 @@
           "pid_line": "拉起 PID: {pid}",
           "returncode_line": "退出码: {returncode}",
           "dispatched_at_line": "投递时刻: {dispatched_at}",
+          "session_live": "接续的会话在跑: {harness} {card} pid {pid}, 自 {started_at}, 最近输出 {last_event_at}; 运行 {run_id}, 日志 {log}",
+          "session_ended": "接续的会话已退出: {harness} {card} 于 {ended_at} 退出, 退出码 {returncode}, 报告{report}; 运行 {run_id}, 日志 {log}",
+          "report_ready": "已写好",
+          "report_missing": "还没写好",
+          "next_wait": "下一步: 会话会自己跑完, 不用留着终端; 跑 `lybra loop --task-id {task_id}` 等它写完并收交回(认得这个会话, 不会再拉起一个)",
+          "next_collect": "下一步: 报告已写好, 跑 `lybra loop --task-id {task_id}` 收交回",
+          "next_continue": "下一步: 会话已不在且报告没写好——先看 `lybra session inspect --task-id {card}`, 再接续一次, 或跑 `lybra loop --task-id {task_id}` 重新拉起",
+          "run_end": "接续的会话于 {ended_at} 退出, 退出码 {returncode}, 报告{report}",
+          "interrupted": "命令已中断, 会话不受影响, 仍在跑(pid {pid}); 运行 {run_id}, 日志 {log}",
+          "changed_meanwhile": "检查之后又有了新的拉起(运行 {run_id}, 状态 {state}), 本次不再接续; 看 lybra session inspect",
+          "loop_waiting": "等接续的会话写完, 不另起: {line}",
+          "loop_died": "接续的会话已不在而报告没写好, 停下不空等: {line}。",
+          "loop_told": "上次接续的会话已不在且报告没写好(上一次 loop 已提示过), 本次按有人在工位干活继续等: {line}",
+          "loop_collect": "报告已写好, 接续的会话{how}",
+          "loop_collect_self": "已自己退出",
+          "loop_collect_ended": "过了 {seconds} 秒还没退出, 已请看护进程结束它",
+          "loop_collect_left": "仍未退出(pid {pid}), 照常往下走",
+          "loop_still_running": "等到上限, 接续的会话仍在跑, 没有动它; 再跑同一条 loop 命令接着等",
           "authorization_line": "授权依据: {auth}",
           "boundary_shell_line": "审计只读边界壳: {applied}",
           "message_sha_line": "原始消息 SHA256: {sha}",
@@ -12031,7 +12153,8 @@
             "confirm": "正式投递(--confirm)"
           },
           "delivery_status_labels": {
-            "delivered_active": "已投递且原会话进程活跃运行中",
+            "delivered_active": "已投递, 会话进程在跑(刚核实)",
+            "delivered_exited": "已投递, 会话进程后来已退出",
             "delivered_completed": "已投递且本轮续接已正常退出并核实新活动",
             "delivery_failed": "投递失败(拉起报错或进程非零退出)",
             "uncertain": "已拉起但未核实到新活动变化(状态待确认)"
@@ -12072,6 +12195,24 @@
           "pid_line": "Launched PID: {pid}",
           "returncode_line": "Return code: {returncode}",
           "dispatched_at_line": "Dispatched at: {dispatched_at}",
+          "session_live": "Continued session is running: {harness} {card} pid {pid}, since {started_at}, last output {last_event_at}; run {run_id}, log {log}",
+          "session_ended": "Continued session has exited: {harness} {card} at {ended_at}, exit code {returncode}, report {report}; run {run_id}, log {log}",
+          "report_ready": "ready",
+          "report_missing": "not written yet",
+          "next_wait": "Next: the session runs to its own end, no terminal needed; run `lybra loop --task-id {task_id}` to wait for it and collect the return (it recognises this session and will not launch another)",
+          "next_collect": "Next: the report is ready, run `lybra loop --task-id {task_id}` to collect the return",
+          "next_continue": "Next: the session is gone and the report is not written: check `lybra session inspect --task-id {card}`, then continue once more, or run `lybra loop --task-id {task_id}` to launch again",
+          "run_end": "The continued session exited at {ended_at}, exit code {returncode}, report {report}",
+          "interrupted": "Command interrupted; the session is not affected and keeps running (pid {pid}); run {run_id}, log {log}",
+          "changed_meanwhile": "a newer launch appeared after the check (run {run_id}, state {state}); not continuing. See lybra session inspect",
+          "loop_waiting": "Waiting for the continued session, not launching another: {line}",
+          "loop_died": "The continued session is gone and the report is not written; stopping instead of waiting: {line}.",
+          "loop_told": "The last continued session is gone without a report (the previous loop run said so); waiting as if someone works at the workstation: {line}",
+          "loop_collect": "Report is ready; the continued session {how}",
+          "loop_collect_self": "has exited by itself",
+          "loop_collect_ended": "was still there after {seconds} seconds, its supervisor was asked to end it",
+          "loop_collect_left": "is still there (pid {pid}); going on",
+          "loop_still_running": "Wait limit reached; the continued session is still running and was left alone. Run the same loop command to keep waiting",
           "authorization_line": "Authorization: {auth}",
           "boundary_shell_line": "Auditor read-only boundary shell: {applied}",
           "message_sha_line": "Original message SHA256: {sha}",
@@ -12088,7 +12229,8 @@
             "confirm": "confirmed dispatch (--confirm)"
           },
           "delivery_status_labels": {
-            "delivered_active": "delivered and resumed session process is actively running",
+            "delivered_active": "delivered, the session process is running (just checked)",
+            "delivered_exited": "delivered, the session process has exited since",
             "delivered_completed": "delivered, exited cleanly, and post-activity verified",
             "delivery_failed": "delivery failed (launch error or non-zero exit code)",
             "uncertain": "launched but no verifiable new activity observed yet"

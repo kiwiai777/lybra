@@ -51,6 +51,7 @@ from tools.aipos_cli.harness_launch import (  # AIPOS-F95: 拉起进程封装(�
     signals_deferred as _signals_deferred,
     signals_raise_interrupt as _signals_raise_interrupt,
 )
+from tools.aipos_cli.stuck_command import StuckWatch
 from tools.aipos_cli.verb_contract import declared_exit_code  # AIPOS-F101 件③: 退出码唯一读取口
 from tools.aipos_cli.loop_run_record import LoopRunRecorder, LoopRunRecordError, model_label  # AIPOS-F169 model_label; AIPOS-F131: 运行记录 + 日志(唯一实现)
 from tools.aipos_cli.controlled_execute import gate_landing_declaration, gate_landing_texts
@@ -1503,6 +1504,12 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
     AIPOS-F171B 件②: 进程 exit 0 而产物未就绪(半途停笔)且计划固定了会话(plan.session_id)= 以同一会话续接(plan.resumed, 指令
     plan.resume_prompt), 至多 plan.resume_max 次, 等待总时长仍为同一 --max-wait(续接用剩余时长); 用尽 / 无剩余时长才判早退。
     非 0 退出 / 被信号终止 / 超时不续接(_should_resume 唯一判定)。"""
+    def _attached() -> str:  # AIPOS-F348: 接续的会话在跑 = 等它, 不另拉起(每次拉起 / 续接 / 重试之前都看)
+        return _continued_session_wait(index, step, plan.card, governance_root, result, contract=contract, decl=decl, watch=watch,
+                                       watch_args=watch_args, ready=ready, say=say, recorder=recorder, manual=False)
+
+    if found := _attached():
+        return found == "ended"
     if _charter_before_launch(index, step, plan, governance_root, result, contract=contract, say=say, recorder=recorder):
         return True  # AIPOS-F164 件②: 章程不新鲜且未能 sync = 不拉起
     if not plan.resumed_session:
@@ -1511,9 +1518,7 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
     wait_timeout = exit_code_for(contract, "wait_timeout")
     deadline = utc_now() + timedelta(seconds=float(watch_args.timeout))  # 续接共用同一 --max-wait(F73D: 本模块不计时自旋)
     # AIPOS-F237 件③: 到上限仍在干活 = 续等至硬上限(hard_cap_factor × 上限, 从等待开始计; 判定 wait_extension_decision)
-    wait_decl = wait_limits_declaration(contract)
-    extension = {"decl": wait_decl, "soft": deadline, "max_wait": float(watch_args.timeout),
-                 "hard": utc_now() + timedelta(seconds=float(wait_decl["extension"]["hard_cap_factor"]) * float(watch_args.timeout))}
+    extension = {**_wait_extension(contract, float(watch_args.timeout)), "soft": deadline}
     artifact = str(Path(str(watch_args.workspace_root)) / wait_patterns[0]) if wait_patterns else "(产物落点)"
     attempt, resume, retries = plan, 0, 0
     early = early_exit_declaration(contract)
@@ -1526,6 +1531,8 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
     with _signals_raise_interrupt():
         while True:
             relaunch = resume + retries + ctx_resumes + fresh
+            if relaunch and (found := _attached()):
+                return found == "ended"
             args = watch_args if relaunch == 0 else SimpleNamespace(**{**vars(watch_args), "timeout": (deadline - utc_now()).total_seconds()})
             why = launch_why or (f"模型服务 {diag.get('status')} 退避重试 {retries}/{early['max_retries']}"
                                  if retries and diag.get("kind") in early["retry_statuses"].values() else "")
@@ -1636,13 +1643,16 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
             return True
 
 
-def _extend_wait(index: int, plan: LaunchPlan, governance_root: Path, rc: int, *, harness: LaunchedHarness, recorder: LoopRunRecorder,
+def _extend_wait(index: int, card: str, governance_root: Path, rc: int, *, exited: Callable[[], bool],
+                 last_event_at: Callable[[], str | None], recorder: LoopRunRecorder,
                  say: Callable[[str], None], watch: Callable[..., int], watch_args: SimpleNamespace, ready: Callable[[list[str]], bool],
-                 stop_when: Callable[[], bool], sleeper: Callable[[float], None], watch_out: io.StringIO,
-                 extension: dict[str, Any]) -> tuple[int, str]:
+                 stop_when: Callable[[], bool], sleeper: Callable[[float], None] | None, watch_out: io.StringIO,
+                 extension: dict[str, Any], unstick: Callable[[], bool] | None = None) -> tuple[int, str]:
     """AIPOS-F237 件③: 唯一哨兵到上限(timeout 且已到上限时刻)而拉起进程仍存活时, 按 wait_extension_decision 续等(同一哨兵、同一 sleeper),
     每次续等进运行记录 launches[].wait_extensions 与日志一行; 不再续等 = launches[].wait_extension_end。哨兵提前结束(未到上限时刻,
-    如注入的靶场 watch)/ 进程已退 / 停线请求 = 原判不续等。返回 (最终哨兵退出码, 不再续等的人读原因 | "")。"""
+    如注入的靶场 watch)/ 进程已退 / 停线请求 = 原判不续等。返回 (最终哨兵退出码, 不再续等的人读原因 | "")。
+    AIPOS-F348: exited / last_event_at = 所等进程的判活与最近输出(本 loop 拉起的, 或接续的会话); unstick = 判 idle(本来要终止整个会话)时
+    先只结束没有动静的那条命令(stuck_command.end_stuck), 结束成 = 再等一步, 仍受硬上限约束。"""
     from tools.aipos_cli.clock import iso_z
 
     timeout_rc = declared_exit_code("lybra_agent_watch", "timeout")
@@ -1650,12 +1660,16 @@ def _extend_wait(index: int, plan: LaunchPlan, governance_root: Path, rc: int, *
     slack = float(watch_args.interval) + 1.0
     count = 0
     expected_end = extension["soft"]  # 本轮哨兵应结束的时刻(首轮 = 上限时刻; 续等轮 = 续等开始 + 续等秒数)
-    while rc == timeout_rc and recorder.stop_request() is None and not harness.exited():
+    while rc == timeout_rc and recorder.stop_request() is None and not exited():
         now = utc_now()
         if (expected_end - now).total_seconds() > slack:
             return rc, ""  # 哨兵未到本轮时刻即结束(另有原因, 如注入的靶场 watch)= 原判, 不续等
-        decision = wait_extension_decision(governance_root, plan.card, decl=extension["decl"], last_event_at=recorder.launch_last_event_at(),
+        decision = wait_extension_decision(governance_root, card, decl=extension["decl"], last_event_at=last_event_at(),
                                            now=now, hard_deadline=extension["hard"], max_wait=extension["max_wait"], slack=slack)
+        left = (extension["hard"] - now).total_seconds()
+        if decision["kind"] == "idle" and unstick is not None and left > slack and unstick():
+            decision = {**decision, "extend": True, "seconds": min(float(extension["decl"]["extension"]["step_seconds"]), left),
+                        "hard_cap": float(extension["decl"]["extension"]["hard_cap_factor"]) * float(extension["max_wait"])}
         if not decision["extend"]:
             recorder.wait_extension_end(decision["kind"], decision["reason"])
             say(f"[{index}] extend_end: {decision['line']}")
@@ -1668,8 +1682,178 @@ def _extend_wait(index: int, plan: LaunchPlan, governance_root: Path, rc: int, *
         expected_end = utc_now() + timedelta(seconds=float(decision["seconds"]))
         with contextlib.redirect_stdout(watch_out):
             rc = watch(SimpleNamespace(**{**vars(watch_args), "timeout": float(decision["seconds"])}), expect_ready=ready,
-                       stop_when=stop_when, sleeper=sleeper)
+                       stop_when=stop_when, **({"sleeper": sleeper} if sleeper is not None else {}))
     return rc, ""
+
+
+def _wait_extension(contract: dict[str, Any], max_wait: float) -> dict[str, Any]:
+    """AIPOS-F237 件③: 续等口径(到上限仍在干活 = 续等至硬上限 hard_cap_factor × 上限, 从此刻起算)。"""
+    decl = wait_limits_declaration(contract)
+    return {"decl": decl, "soft": utc_now() + timedelta(seconds=max_wait), "max_wait": max_wait,
+            "hard": utc_now() + timedelta(seconds=float(decl["extension"]["hard_cap_factor"]) * max_wait)}
+
+
+def _new_continuation_wakeup(governance_root: Path, recorder: LoopRunRecorder, card: str, contract: dict[str, Any]) -> dict[str, Any]:
+    """AIPOS-F348: {"stop_when": 出现了比此刻更新的接续会话} | {}(本卡没有固定会话的拉起记录 = 无从接续)。"""
+    from tools.aipos_cli.loop_run_record import latest_launch_session
+
+    if latest_launch_session(governance_root, recorder.meta["task_id"], card, own={}, contract=contract) is None:
+        return {}
+    probe = ContinuedSession(governance_root, recorder.meta["task_id"], card, contract)
+    before = (probe.now() or {}).get("run_id")
+    return {"stop_when": lambda: (probe.now() or {"run_id": before})["run_id"] != before}
+
+
+class ContinuedSession:
+    """AIPOS-F348: 本卡接续会话(`lybra session continue`)的此刻实况, 供 loop 等待; 判定唯一 loop_run_record.newest_continuation。"""
+
+    def __init__(self, governance_root: Path, task_id: str, card: str, contract: dict[str, Any]) -> None:
+        self.root, self.task_id, self.card, self.contract = governance_root, task_id, card, contract
+        self._cache: dict[str, dict[str, Any]] = {}
+
+    def now(self) -> dict[str, Any] | None:
+        from tools.aipos_cli.loop_run_record import newest_continuation
+
+        return newest_continuation(self.root, self.task_id, self.card, contract=self.contract, cache=self._cache)
+
+    def starting(self) -> bool:
+        """接续命令正持锁(正在拉起, 运行记录还没写出)。"""
+        import socket
+
+        from tools.aipos_cli.loop_run_record import latest_launch_session
+        from tools.aipos_cli.session_control import _inspect_lock_holder, session_continue_lock_path
+
+        last = latest_launch_session(self.root, self.task_id, self.card, own={}, contract=self.contract)
+        return last is not None and _inspect_lock_holder(session_continue_lock_path(self.root, self.card, last["session_id"]),
+                                                         socket.gethostname())[0]
+
+    def told(self, cont: dict[str, Any], own_run_id: str) -> bool:
+        """接续的会话退出之后已有另一次 loop 收过尾 = 已提示过, 不再因同一件事停下。"""
+        from tools.aipos_cli.loop_run_record import _run_files, is_continuation, loop_runs_dir, read_run, run_record_declaration
+
+        decl = run_record_declaration(self.contract)
+        for path in _run_files(loop_runs_dir(self.root, self.task_id)):
+            meta = self._cache.get(str(path)) or read_run(path, decl)
+            if (meta.get("run_id") != own_run_id and not is_continuation(meta) and meta.get("ended_at")
+                    and str(meta["ended_at"]) >= str(cont.get("ended_at") or "")):
+                return True
+        return False
+
+
+def _continued_session_wait(index: int, step: LoopStep, card: str, governance_root: Path, result: LoopResult, *, contract: dict[str, Any],
+                            decl: dict[str, Any], watch: Callable[..., int], watch_args: SimpleNamespace,
+                            ready: Callable[[list[str]], bool], say: Callable[[str], None], recorder: LoopRunRecorder,
+                            manual: bool) -> str:
+    """AIPOS-F348: 等待执行体 / 审计体之前(与手工等待途中)先认本卡接续的会话, 不另拉起。返回:
+    "" = 没有接续的会话要等(调用方照常拉起 / 手工等); "ready" = 报告已就绪, 继续推导; "ended" = 已按出口填 result(停线 / 会话已退出而报告
+    没写好 / 等到上限)。在跑 = 经唯一哨兵等(会话退出也唤醒), 到上限按 F237 续等; loop 从不因超时结束它。报告就绪后宽限 grace_seconds,
+    仍未退 = 请它的看护进程收尾(SIGTERM)。已退而报告没写好 = 立即停下(session_continue_exited); 手工等待时只为同一次退出停一次(told)。"""
+    from tools.aipos_cli.session_control import continue_texts, session_line
+    from tools.aipos_cli.session_supervisor import supervisor_declaration
+    from tools.aipos_cli.stuck_command import stuck_declaration, stuck_texts
+
+    probe = ContinuedSession(governance_root, recorder.meta["task_id"], card, contract)
+    wait_timeout, changed = exit_code_for(contract, "wait_timeout"), declared_exit_code("lybra_agent_watch", "change")
+    cont = probe.now()
+    if (cont is None or not cont["live"]) and probe.starting():
+        grace = {**vars(watch_args), "timeout": float(supervisor_declaration()["result_grace_seconds"])}
+        with contextlib.redirect_stdout(io.StringIO()):
+            watch(SimpleNamespace(**grace), expect_ready=lambda _m: False,
+                  stop_when=lambda: recorder.stop_request() is not None or bool((probe.now() or {}).get("live")) or not probe.starting())
+        cont = probe.now()
+    if cont is None:
+        return ""
+    texts = continue_texts("zh")  # loop 输出与运行记录同文(运行记录用缺省语言)
+    end_reason = str(supervisor_declaration()["end_reasons"]["exited"])
+
+    def _end(message: str, reason: str) -> str:
+        step.ok, step.message = False, message
+        say(f"[{index}] exit {wait_timeout} — {message}")
+        result.outcome, result.exit_code, result.message, result.reason = "wait_timeout", wait_timeout, message, reason
+        return "ended"
+
+    def _died(now: dict[str, Any]) -> str:
+        diag = ((now.get("launch") or {}).get("diagnosis") or {}).get("line")
+        return _end(str(texts["loop_died"]).format(line=session_line(now, card_id=card, lang="zh")) + (f"{diag}" if diag else ""), end_reason)
+
+    if not cont["live"]:
+        if cont["report_ready"] or not manual or ready([]):
+            return ""
+        if probe.told(cont, recorder.run_id):
+            say(f"[{index}] session: " + str(texts["loop_told"]).format(line=session_line(cont, card_id=card, lang="zh")))
+            return ""
+        return _died(cont)
+
+    say(f"[{index}] session: " + str(texts["loop_waiting"]).format(line=session_line(cont, card_id=card, lang="zh")))
+    step.launch = {**(step.launch or {}), "continued_run": cont["run_id"], "pid": cont["pid"], "session_id": cont["session_id"]}
+    recorder.meta["current_step"].update(mode="attached", hint=None)
+    recorder.flush(force=True)
+    seen: dict[str, Any] = {"cont": cont, "stuck": None}
+
+    def _look() -> dict[str, Any]:
+        now = probe.now()
+        if now is not None:
+            seen["cont"] = now
+            stuck = (now.get("launch") or {}).get("stuck_command") if now["live"] else None
+            if stuck and stuck.get("pid") != seen["stuck"]:
+                seen["stuck"] = stuck.get("pid")
+                say(f"[{index}] " + str(stuck_texts(stuck_declaration(contract), "zh")["status"]).format(
+                    task_id=recorder.meta["task_id"], **{k: stuck.get(k) for k in ("programs", "tool", "pid", "since")}))
+        return seen["cont"]
+
+    def _stop_when() -> bool:
+        return recorder.stop_request() is not None or not _look()["live"]
+
+    extension = _wait_extension(contract, float(watch_args.timeout))
+    watch_out = io.StringIO()
+    with contextlib.redirect_stdout(watch_out):
+        rc = watch(watch_args, expect_ready=ready, stop_when=_stop_when)
+    rc, why = _extend_wait(index, card, governance_root, rc, exited=lambda: not _look()["live"], last_event_at=lambda: _look()["last_event_at"],
+                           recorder=recorder, say=say, watch=watch, watch_args=watch_args, ready=ready, stop_when=_stop_when, sleeper=None,
+                           watch_out=watch_out, extension=extension)
+    step.exit_code, step.output = int(rc), watch_out.getvalue().strip()
+    if rc != changed and recorder.stop_request() is not None:
+        step.ok, step.message = False, "等待中收到停线请求"
+        _stop_requested_end(index, governance_root, result, contract=contract, recorder=recorder, say=say)
+        return "ended"
+    if rc != changed:
+        if _look()["live"]:
+            return _end(str(texts["loop_still_running"]) + (f"; {why}" if why else ""),
+                        str(supervisor_declaration()["end_reasons"]["waiting"]))
+        return "ready" if ready([]) else _died(_look())
+    how = _collect_continued(watch, watch_args, _look, recorder, decl, texts)
+    step.ok, step.message = True, str(texts["loop_collect"]).format(how=how)
+    say(f"[{index}] ready: {step.message}")
+    return "ready"
+
+
+def _collect_continued(watch: Callable[..., int], watch_args: SimpleNamespace, look: Callable[[], dict[str, Any]], recorder: LoopRunRecorder,
+                       decl: dict[str, Any], texts: dict[str, Any]) -> str:
+    """AIPOS-F348: 报告已就绪, 与 loop 自己拉起的同一口径收尾: 宽限 grace_seconds 等会话自行退出; 仍在 = 核对启动指纹后给它的看护进程发 SIGTERM
+    (看护进程按 TERM → 等 → KILL 清会话进程组并写退出记录)。返回一句话结果。"""
+    import signal
+
+    from tools.aipos_cli.loop_run_record import process_alive
+
+    def _settle(seconds: float) -> dict[str, Any]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            watch(SimpleNamespace(**{**vars(watch_args), "timeout": seconds, "interval": min(1.0, float(watch_args.interval))}),
+                  expect_ready=lambda _m: False, stop_when=lambda: not look()["live"] or recorder.stop_request() is not None)
+        return look()
+
+    now, asked = look(), False
+    if now["live"]:
+        now = _settle(float(decl["grace_seconds"]))
+    if now["live"] and process_alive(now["supervisor_pid"], now["supervisor_fingerprint"]):
+        try:
+            os.kill(int(now["supervisor_pid"]), signal.SIGTERM)
+            asked = True
+        except ProcessLookupError:  # 刚好自行收尾
+            asked = False
+        now = _settle(3 * float(decl["terminate_wait_seconds"]))
+    if now["live"]:
+        return str(texts["loop_collect_left"]).format(pid=now["pid"])
+    return str(texts["loop_collect_ended"]).format(seconds=decl["grace_seconds"]) if asked else str(texts["loop_collect_self"])
 
 
 def _report_slot_listing(artifact: str, overflow: dict[str, Any]) -> str:
@@ -1728,6 +1912,23 @@ def _fresh_session_plan(governance_root: Path, plan: LaunchPlan, base: LaunchPla
     note = str(overflow["fresh_note"]).format(session_id=base.session_id, summary=summary, artifacts=values["artifacts"],
                                               read_discipline=values["read_discipline"])
     return base.fresh_session(session[0], f"{plan.kickoff}\n\n{note}"), ""
+
+
+def _end_stuck_command(index: int, card: str, governance_root: Path, recorder: LoopRunRecorder, stuck: Any, say: Callable[[str], None]) -> bool:
+    """AIPOS-F348: 只结束会话里没有动静的那条命令(次数受 stuck_command.end_max_per_launch 约束), 记 launches[].commands_ended; True = 已结束。"""
+    from tools.aipos_cli.stuck_command import describe, end_stuck
+
+    launch = recorder.active_launch() or {}
+    done = end_stuck(launch, stuck.decl, already_ended=len(launch.get("commands_ended") or []))
+    if done is None:
+        return False
+    if not done["ended"]:
+        say(f"[{index}] stuck_command: " + describe(done, stuck.decl, "end_failed", task_id=card, governance_root=governance_root, lang="zh",
+                                                  residual=done["residual"], detail=done["detail"]))
+        return False
+    recorder.command_ended({"pid": done["pid"], "programs": done["programs"], "tool": done["tool"], "by": "loop"})
+    say(f"[{index}] stuck_command: " + describe(done, stuck.decl, "ended_at_limit", task_id=card, governance_root=governance_root, lang="zh"))
+    return True
 
 
 def _should_resume(plan: LaunchPlan, returncode: Any, resumed: int, remaining_seconds: float) -> bool:
@@ -1792,7 +1993,13 @@ def _launch_once(index: int, step: LoopStep, plan: LaunchPlan, governance_root: 
         def _pump(seconds: float) -> None:  # 唯一哨兵的 sleeper: 读拉起进程输出(select 事件驱动), 再按节流落运行记录
             running.pump(seconds)
             recorder.flush()
+            stuck.check()
 
+        def _unstick() -> bool:  # AIPOS-F348: 到上限而会话卡在一条命令上 = 先只结束这条命令
+            return _end_stuck_command(index, plan.card, governance_root, recorder, stuck, say)
+
+        stuck = StuckWatch(recorder, governance_root=governance_root, task_id=recorder.meta["task_id"],
+                           say=lambda line: say(f"[{index}] stuck_command: {line}"), contract=contract)
         watch_out = io.StringIO()
 
         def _stop_when() -> bool:  # 进程退出或本运行收到停线请求(AIPOS-F231 件②)都唤醒
@@ -1802,9 +2009,10 @@ def _launch_once(index: int, step: LoopStep, plan: LaunchPlan, governance_root: 
             rc = watch(watch_args, expect_ready=ready, stop_when=_stop_when, sleeper=_pump)
         extension_end = ""
         if extension is not None:  # AIPOS-F237 件③: 到上限仍在干活 = 续等(不先杀)
-            rc, extension_end = _extend_wait(index, plan, governance_root, rc, harness=harness, recorder=recorder, say=say, watch=watch,
+            rc, extension_end = _extend_wait(index, plan.card, governance_root, rc, exited=harness.exited,
+                                             last_event_at=recorder.launch_last_event_at, recorder=recorder, say=say, watch=watch,
                                              watch_args=watch_args, ready=ready, stop_when=_stop_when, sleeper=_pump,
-                                             watch_out=watch_out, extension=extension)
+                                             watch_out=watch_out, extension=extension, unstick=_unstick)
         step.exit_code, step.output = int(rc), watch_out.getvalue().strip()
         if rc != declared_exit_code("lybra_agent_watch", "change") and recorder.stop_request() is not None:
             # AIPOS-F231 件②: 先存现场(进程仍在 = 退出状态 unknown), finally 收尾按 TERM → 等 → KILL 终止整个进程组
@@ -2620,8 +2828,24 @@ def _drive(
             def _ready_or_stop(matched: list[str], _inner: Callable[[list[str]], bool] = _ready) -> bool:
                 return recorder.stop_request() is not None or _inner(matched)  # AIPOS-F231 件②: 停线请求也唤醒
 
-            with contextlib.redirect_stdout(watch_out):
-                rc = watch(watch_args, expect_ready=_ready_or_stop, **guard_kw)
+            # AIPOS-F348: 先认本卡在跑的接续会话; 有可接续的会话 = 手工等待途中出现新的接续也醒来(没有则不传 stop_when, 注入的靶场 watch 签名不变)
+            session_kw = {} if launch_card is None else _new_continuation_wakeup(governance_root, recorder, launch_card, contract)
+            attached = "" if not session_kw else _continued_session_wait(
+                index, step, launch_card, governance_root, result, contract=contract, decl=launch_decl, watch=watch, watch_args=watch_args,
+                ready=_ready, say=say, recorder=recorder, manual=True)
+            if not attached:
+                with contextlib.redirect_stdout(watch_out):
+                    rc = watch(watch_args, expect_ready=_ready_or_stop, **guard_kw, **session_kw)
+                if session_kw and rc != declared_exit_code("lybra_agent_watch", "change") and recorder.stop_request() is None \
+                        and session_kw["stop_when"]():
+                    attached = _continued_session_wait(
+                        index, step, launch_card, governance_root, result, contract=contract, decl=launch_decl, watch=watch,
+                        watch_args=watch_args, ready=_ready, say=say, recorder=recorder, manual=True) or "ready"
+            if attached:
+                steps.append(step)
+                if attached == "ended":
+                    return result
+                continue
             step.exit_code, step.output = int(rc), watch_out.getvalue().strip()
             if recorder.stop_request() is not None:
                 step.ok, step.message = False, "等待中收到停线请求"
