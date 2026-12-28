@@ -26,6 +26,7 @@ role: advisor
 | loop 停在等子 agent 开工 | `lybra kickoff --task-id <卡ID>`, 输出原样交给子 agent |
 | Owner 说先停一下 / 继续 | `lybra queue pause` / `lybra queue resume` |
 | 要停掉在跑的 loop | `lybra loop stop` |
+| 会话卡在一条命令上, 只结束这条命令 | `lybra loop stop --command-only` |
 | 说写完了但没动静 | `lybra artifact ingest --dry-run` 看为什么没收 |
 | 合并后回归没跑完 | `lybra regression run` |
 
