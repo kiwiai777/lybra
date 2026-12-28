@@ -65,9 +65,10 @@ tools/aipos_cli/validation_root.py 直接 import 本模块的同名函数(声明
       <本 run>/.lybra-vr/deliverables.jsonl; 不一致 = DENY [DELIVERABLE_SHA_MISMATCH](FAIL 线索)。
 
   AIPOS-F331 临时目录清单与清理(计划由治理根侧 `lybra project scratch` 产出, 经 ssh 送入标准输入; 只认已声明的根):
-  scratch-scan | scratch-inspect | scratch-usage | scratch-delete --expect-fingerprint <hfp1:…>
+  scratch-scan | scratch-inspect | scratch-usage | scratch-hash | scratch-delete --expect-fingerprint <hfp1:…>
       scan / inspect / usage(AIPOS-F332: 只问哪些进程在用给定目录)只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
-      看见的条目; 任何不符 = 跳过。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
+      看见的条目; 任何不符 = 跳过。计划带 parts(AIPOS-F346)= 只清条目里的这几部分, 逐部分复核, 构建副本删前重读两份、删后确认保留副本还在;
+      hash 只读, 算点到的文件的 SHA-256。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
   scratch-manifest | scratch-pack | scratch-restore --expect-fingerprint <hfp1:…>
       AIPOS-F339 归档与恢复: manifest / pack 只读(逐项清单 / 分段打包, 可从任一段接着打); restore 只写进空目录, 复核一致才改名到位。
 
@@ -1375,6 +1376,14 @@ class ScratchChanged(Exception):
     """复核时内容与预期不符。"""
 
 
+class ScratchSkip(Exception):
+    """这一项不动: reason = 原因码, detail = 补充。"""
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(reason)
+        self.reason, self.detail = reason, detail
+
+
 def scratch_key(root: str, rel: str) -> str:
     """一个条目的短键(预演摘要里认条目用; 不含内容)。"""
     return hashlib.sha256(f"{root}\0{rel}".encode("utf-8", "surrogateescape")).hexdigest()[:12]
@@ -1384,6 +1393,16 @@ def path_norm(text: str, case_insensitive: bool) -> str:
     """路径比较用的归一形: Unicode 组合形统一; 大小写不敏感的文件系统再折叠大小写。"""
     out = unicodedata.normalize("NFC", text)
     return out.casefold() if case_insensitive else out
+
+
+_NAME_CHAR = re.compile(r"[A-Za-z0-9_-]")
+_LINKS_KEPT = 5000
+
+
+def paths_touch(one: str, other: str) -> bool:
+    """两个条目内路径是否互相包含("" = 整个条目)。文字与命令行里的路径遇空格就断, 所以断在名字边界上的前半段也算。"""
+    short, long = sorted((one, other), key=len)
+    return long.startswith(short) and (not short or len(short) == len(long) or not _NAME_CHAR.match(long[len(short):]))
 
 
 def _is_case_insensitive() -> bool:
@@ -1499,6 +1518,45 @@ def content_rule_problem(rule: Any) -> str | None:
     return None if rule.get("listed_in") is None or rule["listed_in"] in rule["inside"] else "listed_in"
 
 
+def pair_rule_problem(rule: Any, spec: dict[str, Any]) -> str | None:
+    """一条重复包声明 {id, label, copy: 构建位置, keep: 保留位置} 的形状问题(None = 可用; AIPOS-F346)。两个位置都从同一个构建目录写起, 层数固定,
+    末段写明后缀; 后缀属于保留物名字(安装包、签名材料、日志、源码)或 spec.copy_never 的不收。"""
+    if not isinstance(rule, dict) or set(rule) != {"id", "label", "copy", "keep"}:
+        return "keys"
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", str(rule["id"] or "")):
+        return "id"
+    if not isinstance(rule["label"], str) or not rule["label"].strip() or "\n" in rule["label"]:
+        return "label"
+    never = _any_glob([g.casefold() for g in spec["copy_never"]])
+    rules = ContentRules({**spec, "caches": [], "pairs": []})
+    for key in ("copy", "keep"):
+        parts = rule[key].split("/") if isinstance(rule[key], str) else [""]
+        tail = re.search(r"\.[A-Za-z0-9]+$", parts[-1])
+        if any(p in ("", ".", "..") or "**" in p or "<" in p or re.search(r"\[[!^]|[\x00-\x1f]", p) for p in parts) or not tail:
+            return key
+        if key == "copy" and (never.fullmatch(f"x{tail.group(0)}".casefold()) or rules.named(f"x{tail.group(0)}")):
+            return key
+        try:
+            re.compile(_path_glob(rule[key]))
+        except re.error:
+            return key
+    return "copy = keep" if rule["copy"] == rule["keep"] else None
+
+
+class PairRules:
+    """项目声明的成对位置(AIPOS-F346): 一个文件在哪个构建目录里、是构建副本还是保留副本。只看路径。"""
+
+    def __init__(self, rules: list[dict[str, Any]]) -> None:
+        self.sides = [(index, role, rule[role].count("/") + 1, re.compile(_path_glob(rule[role]))) for index, rule in enumerate(rules) for role in ("copy", "keep")]
+        self.tails = tuple({rule[role][rule[role].rindex("."):] for rule in rules for role in ("copy", "keep")})
+
+    def roles(self, rel: str) -> list[tuple[int, str, str]]:
+        """[(第几条声明, copy | keep, 构建目录)]。"""
+        parts = rel.split("/")
+        return [(index, role, "/".join(parts[:-depth])) for index, role, depth, pattern in self.sides
+                if len(parts) >= depth and pattern.fullmatch("/".join(parts[-depth:]))]
+
+
 class ContentRules:
     """config.schema scratch.content(加上项目补充的缓存认法)的解释器: 只看名字、位置、类型。"""
 
@@ -1506,7 +1564,8 @@ class ContentRules:
         # 名字的四种写法: 名字 / 名字* / *后缀 / *包含*(逐个文件都要认, 用字符串比较, 比正则快几倍)
         self.kept = [(kind, frozenset(g for g in globs if "*" not in g), tuple(g[:-1] for g in globs if g.count("*") == 1 and g[-1] == "*"),
                       tuple(g[1:] for g in globs if g.count("*") == 1 and g[0] == "*"), [g[1:-1] for g in globs if g.count("*") == 2])
-                     for kind, globs in ((k, [g.casefold() for g in spec["protected"][k]]) for k in PROTECTED)]
+                     for kind, globs in ((k, [g.casefold() for g in (*spec["protected"][k], *([spec["evidence_dir"]] if k == "evidence" else []))]) for k in PROTECTED)]
+        self.pairs = PairRules(spec.get("pairs") or [])
         self.known: dict[str, str | None] = {}
         self.caches = [{**r, "names_re": _any_glob(r["names"]), "holds_re": _any_glob(r["holds"]), "beside_re": [_any_glob([g]) for g in r.get("beside") or []],
                         "inside_plain": frozenset(g.split("/")[0] for g in r["inside"] if not re.search(r"[*?\[<]", g.split("/")[0])),
@@ -1568,8 +1627,12 @@ class _ScratchWalk:
     """一个条目的只读遍历(全程基于目录描述符, 不跟符号链接): 内容指纹 / 大小 / 文件数 / 最近修改 / 保护线索。
     给了 rules(ContentRules)= 顺带按内容分类: content 各类占用与文件数, caches 找到的可再生缓存。"""
 
-    def __init__(self, deadline: float, keep_tree: bool = False, rules: ContentRules | None = None) -> None:
-        self.deadline, self.keep_tree, self.rules = deadline, keep_tree, rules
+    def __init__(self, deadline: float, keep_tree: bool = False, rules: ContentRules | None = None, tolerant: bool = False) -> None:
+        self.deadline, self.keep_tree, self.rules, self.tolerant = deadline, keep_tree, rules, tolerant
+        self.tails = rules.pairs.tails if rules is not None else ()
+        self.picks: list[dict[str, Any]] = []
+        self.links: list[str] | None = []  # 里面的符号链接(None = 太多, 没记全)
+        self.trouble: dict[str, str] = {}  # 看不全的子目录 → 原因(tolerant = 记下并继续看别处; 整个条目仍算读不出)
         self.uid = os.getuid()
         self.hash = hashlib.sha256()
         self.size = self.files = self.mtime = self.ticks = 0
@@ -1633,7 +1696,7 @@ class _ScratchWalk:
         total = self.content.setdefault(kind, [0, 0])
         total[0] += 1
         total[1] += blocks
-        return {"class": kind, "fits": fits, "drop": drop}
+        return {"class": kind, "fits": fits, "drop": drop, "unknown": named is None and not drop and stat.S_ISREG(st.st_mode)}
 
     def _enter(self, fd: int, name: str, rel: str, names: frozenset[str], place: _Place) -> _Place:
         """走进一个目录: 它是保留物(整个算那一类, 其下不再认缓存)、git 仓、还是一块缓存。"""
@@ -1648,7 +1711,7 @@ class _ScratchWalk:
         if not sealed and rel and repo != rel:
             found = self.rules.cache_at(fd, name, names, place.around)
             if found:
-                cache = {"rel": rel, "rule": found[0], "marks": found[1], "repo": repo, "drop": [0, 0], "kept": [0, 0]}
+                cache = {"rel": rel, "rule": found[0], "marks": found[1], "repo": repo, "drop": [0, 0], "kept": [0, 0], "hash": hashlib.sha256(), "foreign": False, "mount": False}
                 self.caches.append(cache)
                 return _Place(None, cache, repo, True)
         return _Place(forced, None, repo, sealed, names)
@@ -1681,22 +1744,52 @@ class _ScratchWalk:
             prefix = f"{rel}/" if rel else ""
             children: dict[str, Any] = {}
             folders: list[tuple[str, os.stat_result]] = []
+            cache = inner.cache if inner is not None and inner.cache is not None and "hash" in inner.cache else None
             for child in names:
                 seen = os.stat(child, dir_fd=fd, follow_symlinks=False)
+                if cache is not None:
+                    cache["foreign"] = cache["foreign"] or seen.st_uid != self.uid
+                    cache["mount"] = cache["mount"] or seen.st_dev != dev
                 if stat.S_ISDIR(seen.st_mode) and seen.st_dev == dev:
                     folders.append((child, seen))
                     continue
                 self.mount = self.mount or seen.st_dev != dev
                 children[child] = self._node(seen, prefix + child, os.readlink(child, dir_fd=fd) if stat.S_ISLNK(seen.st_mode) else "", inner, child)
-            self.hash.update("".join(self.lines).encode("utf-8", "surrogateescape"))
+                if stat.S_ISLNK(seen.st_mode) and self.links is not None:
+                    self.links.append(prefix + child)
+                    if len(self.links) > _LINKS_KEPT:
+                        self.links = None
+                if child.endswith(self.tails):
+                    self._pick(prefix + child, seen, inner, dev)
+            told = "".join(self.lines).encode("utf-8", "surrogateescape")
+            self.hash.update(told)
+            if cache is not None:  # 这一块缓存自己的指纹: 别处的变化不影响它
+                cache["hash"].update(told)
             self.lines.clear()
             for child, seen in folders:
-                children[child] = self._folder(fd, child, dev, prefix + child, inner, seen)
+                children[child] = self._deeper(fd, child, dev, prefix + child, inner, seen)
             if node is not None:
                 node["children"] = children
             return node
         finally:
             os.close(fd)
+
+    def _deeper(self, fd: int, child: str, dev: int, rel: str, inner: _Place | None, seen: os.stat_result) -> dict[str, Any] | None:
+        try:
+            return self._folder(fd, child, dev, rel, inner, seen)
+        except (OSError, ScratchChanged) as exc:
+            if not self.tolerant or not isinstance(exc, ScratchChanged) and exc.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EACCES, errno.EPERM):
+                raise
+            self.lines.clear()  # 只剩那个目录没写完的部分
+            self.trouble[rel] = f"{type(exc).__name__}: {rel}"
+            return None
+
+    def _pick(self, rel: str, st: os.stat_result, place: _Place | None, dev: int) -> None:
+        """落在项目声明的成对位置上的文件(AIPOS-F346): 记下比对与复核要用的事实。kept = 路径里有保留物名字(哪一类)。"""
+        for index, role, home in self.rules.pairs.roles(rel):
+            self.picks.append({"rel": rel, "pair": index, "role": role, "home": home, "ident": file_ident(st), "blocks": getattr(st, "st_blocks", 0) * 512,
+                               "links": st.st_nlink, "regular": stat.S_ISREG(st.st_mode) and st.st_dev == dev, "mine": st.st_uid == self.uid,
+                               "repo": place.repo if place else None, "kept": next((k for part in rel.split("/") if (k := self.rules.named(part))), None)})
 
     def fingerprint(self) -> str:
         if self.lines:
@@ -1707,7 +1800,12 @@ class _ScratchWalk:
     def cache_rows(self) -> list[dict[str, Any]]:
         """找到的可再生缓存: 位置、认出它的规则、可清的文件数与占用、其中要留下的文件数、所在 git 仓。"""
         return [{"rel": c["rel"], "rule": c["rule"]["id"], "kind": c["rule"]["kind"], "files": c["drop"][0], "size": c["drop"][1], "kept": c["kept"][0],
-                 "repo": c["repo"]} for c in sorted(self.caches, key=lambda c: c["rel"]) if c["drop"][0]]
+                 "repo": c["repo"], "fp": c["hash"].hexdigest(), "foreign": c["foreign"], "mount": c["mount"]} for c in sorted(self.caches, key=lambda c: c["rel"]) if c["drop"][0]]
+
+
+def file_ident(st: os.stat_result) -> list[int]:
+    """认一个普通文件还是不是刚才那一个、有没有被写过。"""
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
 def _mount_points() -> list[str]:
@@ -1810,6 +1908,35 @@ def path_in_use(processes: list[tuple[int, str, bool]], forms: list[str], case_i
     return sorted(hits)
 
 
+def used_inside(processes: list[tuple[int, str, bool]], forms: list[str], case_insensitive: bool) -> list[list[Any]]:
+    """AIPOS-F346: 这些进程用着目录(forms = 它的各种写法)里的哪些部分: [[进程号, 条目内相对路径]]("" = 目录本身, 或说不清是哪一部分)。判法与 path_in_use 相同。"""
+    found: set[tuple[int, str]] = set()
+    for pid, text, cmdline in processes:
+        hay = path_norm(text, case_insensitive)
+        for form in forms:
+            needle = path_norm(form, case_insensitive)
+            if cmdline:
+                tails = [hay[m.end():] for m in re.finditer(re.escape(needle) + r"(?![A-Za-z0-9._-])", hay)]
+                tails = [re.match(r"[^\s\"'`;|&<>()=,:]*", t).group(0) if t.startswith("/") else "" for t in tails]
+            else:
+                tails = [""] if hay == needle or hay.startswith(needle + " (deleted)") else [hay[len(needle):].removesuffix(" (deleted)")] if hay.startswith(needle + "/") else []
+            for tail in tails:
+                parts = [p for p in tail.split("/") if p not in ("", ".")]
+                vague = ".." in parts or (cmdline and re.search(r"[*?\[{$\\]", tail))
+                found.add((pid, "" if vague else "/".join(parts)))
+    return [list(hit) for hit in sorted(found)]
+
+
+def users_of(used: list[list[Any]], region: str) -> list[int]:
+    """正在用 region(或它的上级、它里面任何一处)的进程号。"""
+    return sorted({pid for pid, rel in used if paths_touch(rel, region)})
+
+
+def region_of(rel: str, repo: str | None) -> str:
+    """一块可删内容的「邻近范围」: 它所在的 git 仓; 不在仓里 = 条目下第一层目录(自己就在第一层 = 整个条目)。有程序在这个范围里干活 = 它可能正在用。"""
+    return repo if repo is not None else rel.split("/")[0] if "/" in rel else ""
+
+
 def scratch_usage(spec: dict[str, Any]) -> dict[str, Any]:
     """AIPOS-F332: 只读, 只问「这些目录有没有进程在用」, 不遍历目录内容。spec = {roots: [它们所在的声明根], paths: [目录], seconds}。
     返回 {processes_visible, pids: {目录: [进程号]}}; 看不到进程表 / 到时限 = processes_visible False。目录不在盘 = 没有进程在用。"""
@@ -1858,11 +1985,12 @@ def _read_ahead(path: str, dev: int, deadline: float) -> None:
 def _scratch_item(fd: int, name: str, root_dev: int, deadline: float, rules: ContentRules | None = None) -> dict[str, Any]:
     """一个条目的只读事实(不含归属)。读不出 = error。"""
     item: dict[str, Any] = {"type": "other", "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False,
-                            "mount": False, "device": False, "error": None, "content": {}, "caches": []}
+                            "mount": False, "device": False, "error": None, "content": {}, "caches": [], "picks": [], "links": [], "trouble": [], "ident": []}
     try:
         name.encode("utf-8")
         item["type"] = node_type(name, fd)
-        walk = _ScratchWalk(deadline, rules=rules)
+        walk = _ScratchWalk(deadline, rules=rules, tolerant=True)
+        top = os.stat(name, dir_fd=fd, follow_symlinks=False)
         walk.walk(fd, name, root_dev)
         if item["type"] == "dir":
             inner = _open_dir(name, dir_fd=fd)
@@ -1871,7 +1999,8 @@ def _scratch_item(fd: int, name: str, root_dev: int, deadline: float, rules: Con
             finally:
                 os.close(inner)
         item.update(size=walk.size, files=walk.files, mtime=walk.mtime, fp=walk.fingerprint(), git=walk.git, foreign=walk.foreign,
-                    mount=walk.mount, device=walk.device, content=walk.content, caches=walk.cache_rows())
+                    mount=walk.mount, device=walk.device, content=walk.content, caches=walk.cache_rows(), picks=walk.picks, links=walk.links, trouble=sorted(walk.trouble), ident=[top.st_dev, top.st_ino],
+                    error="; ".join(list(walk.trouble.values())[:3]) or None)
     except (OSError, UnicodeError, ScratchChanged, RecursionError) as exc:
         item["error"] = f"{type(exc).__name__}: {exc}".encode("utf-8", "backslashreplace").decode("utf-8")
     return item
@@ -1925,8 +2054,11 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
                 if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
                     _read_ahead(f"{real}/{rel}", entry["dev"], deadline)
                 item = {"rel": rel, **_scratch_item(fd, name, entry["dev"], deadline, rules)}
-                item["mount"] = item["mount"] or any(is_within(m, f"{real}/{rel}") for m in mounts)
-                item["pids"] = path_in_use(processes or [], sorted({f"{root}/{rel}", f"{real}/{rel}"}), ci)
+                item["mounts"] = [m[len(f"{real}/{rel}/"):] for m in mounts if is_within(m, f"{real}/{rel}")]
+                item["mount"] = item["mount"] or bool(item["mounts"])
+                forms = sorted({f"{root}/{rel}", f"{real}/{rel}"})
+                item["pids"] = path_in_use(processes or [], forms, ci)
+                item["used"] = used_inside(processes or [], forms, ci)
                 entry["items"].append(item)
 
         try:
@@ -2171,7 +2303,7 @@ def _same_blob(path: str, seen: dict[str, Any], mode: str, sha: str, left: Any) 
 
 def expired_plan(base: str, want: dict[str, Any], deadline: float) -> dict[str, Any]:
     """一个到期草稿目录里删什么、留什么(只读)。留下: 安装包、签名材料、日志与报告(HELD, 按名字认; 目录命中 = 其下全部), 被引用的文件,
-    证明不了内容都在正式仓里的 git 仓(整个)。其余删除。want = {fp, content, official: [正式仓], roots: [草稿根], pointed: [被引用的文件], memo: 几个目录共用的正式仓与借用情况}。
+    证明不了内容都在正式仓里的 git 仓(整个), 以及认不出是什么的文件(AIPOS-F346: 原始取证常常名字不像证据)。删除: 可再生的缓存、已证明的 git 仓、源码与脚本、链接。want = {fp, content, official: [正式仓], roots: [草稿根], pointed: [被引用的文件], memo: 几个目录共用的正式仓与借用情况}。
     返回 {changed, kept: [[相对路径, 原因码, 文件数, 占用]], removed: [[相对路径, clone | files, 文件数, 占用]], keep: 交给删除的保留清单, whole: 要一口气删完的仓, unfinished: 有仓没来得及查}。"""
     ci = _is_case_insensitive()
     parent = open_dir_chain(os.path.dirname(base))
@@ -2218,7 +2350,7 @@ def expired_plan(base: str, want: dict[str, Any], deadline: float) -> dict[str, 
             return "git_unreadable"
 
     def visit(node: dict[str, Any], rel: str) -> str:
-        """plain = 整个可删(由上层一并列出); told = 可删, 已列出; kept = 里面有留下的。"""
+        """plain = 整个可删, other = 整个认不出要留(这两种由上层一并列出); told = 可删, 已列出; kept = 里面有留下的。"""
         why = "referenced" if path_norm(rel, ci) in pointed else node["class"] if node.get("class") in HELD and node["files"] else gap(rel, node) if rel in repos else None
         if why is None and rel in repos:
             out["removed"].append([rel, "clone", node["files"], node["bytes"]])
@@ -2228,22 +2360,69 @@ def expired_plan(base: str, want: dict[str, Any], deadline: float) -> dict[str, 
             out["kept"].append([rel, why, node["files"], node["bytes"]])
             return "kept"
         if node["children"] is None:
-            return "plain"
+            return "other" if node.get("unknown") else "plain"
         inner = {f"{rel}/{name}" if rel else name: child for name, child in node["children"].items() if rel or name != SCRATCH_MARKER}
         states = {name: visit(child, name) for name, child in inner.items()}
         if rel and set(states.values()) <= {"plain"}:
             return "plain"
+        if rel and set(states.values()) == {"other"}:
+            return "other"
         out["removed"] += [[name, "files", inner[name]["files"], inner[name]["bytes"]] for name, state in states.items() if state == "plain"]
-        return "kept" if "kept" in states.values() else "told"
+        out["kept"] += [[name, "other", inner[name]["files"], inner[name]["bytes"]] for name, state in states.items() if state == "other"]
+        return "kept" if {"kept", "other"} & set(states.values()) else "told"
 
     visit(top, "")
     out["keep"] = [name for rel, *_facts in out["kept"] for name in ([rel] if rel else [n for n in top["children"] if n != SCRATCH_MARKER])]
     return out
 
 
+def _tracked(folder: str, rels: list[str], deadline: float) -> list[str] | None:
+    """一处 git 仓的索引里, 落在这些相对路径上(或其下)的文件; None = 读不出。只读索引, 不碰工作区, 不往上级找别的仓。"""
+    admin = os.path.join(folder, ".git")
+    if not os.path.lexists(admin) or os.path.islink(admin):
+        return None
+    found: list[str] = []
+    try:
+        for start in range(0, len(rels), 500):
+            done = _git_run("-C", folder, f"--git-dir={admin}", f"--work-tree={folder}", "--literal-pathspecs", "ls-files", "-z", "--full-name", "--", *rels[start:start + 500],
+                            timeout=max(1.0, min(120.0, deadline - time.monotonic())))
+            if done.stderr.strip():
+                return None
+            found += [os.fsdecode(name) for name in done.stdout.split(b"\0") if name]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return found
+
+
+def tracked_parts(base: str, repos: dict[str, list[str]], every: list[str], deadline: float) -> dict[str, Any]:
+    """AIPOS-F346: 要删的这些部分(every)里, 哪些文件受 git 跟踪。repos = {条目内的仓(相对目录): [它管着的部分]}; 包着整个条目的仓也查。
+    返回 {files: [受跟踪的相对路径], unreadable: [读不出索引的仓所管的相对路径]}。"""
+    out: dict[str, Any] = {"files": [], "unreadable": []}
+    for repo, rels in repos.items():
+        lead = repo + "/" if repo else ""
+        found = _tracked(os.path.join(base, repo) if repo else base, [r[len(lead):] for r in rels], deadline)
+        if found is None:
+            out["unreadable"] += rels
+        else:
+            out["files"] += [lead + name for name in found]
+    above = os.path.dirname(base)
+    while every:
+        if os.path.lexists(os.path.join(above, ".git")):
+            lead = os.path.relpath(base, above) + "/"
+            found = _tracked(above, [lead + r for r in every], deadline)
+            if found is None:
+                out["unreadable"] = every
+            else:
+                out["files"] += [name[len(lead):] for name in found]
+        if above == os.path.dirname(above):
+            break
+        above = os.path.dirname(above)
+    return out
+
+
 def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
-    """只读补查。spec = {items: [{root, rel, stat: [条目内相对路径], git: [仓相对目录], expired: 见 expired_plan(可缺)}], seconds}。
-    返回 {complete, items: [{root, rel, stat: {路径: [file | dir | missing | other, 占用字节]}, git: 原因 | None, expired: expired_plan 的结果(没问 = 无此键)}]}。"""
+    """只读补查。spec = {items: [{root, rel, stat: [条目内相对路径], git: [仓相对目录], tracked: 见 tracked_parts(可缺), expired: 见 expired_plan(可缺)}], seconds}。
+    返回 {complete, items: [{root, rel, stat: {路径: [file | dir | missing | other, 占用字节]}, git: 原因 | None, tracked / expired: 各自的结果(没问 = 无此键)}]}。"""
     deadline = time.monotonic() + float(spec["seconds"])
     out: dict[str, Any] = {"complete": True, "items": []}
     for want in spec["items"]:
@@ -2274,6 +2453,8 @@ def scratch_inspect(spec: dict[str, Any]) -> dict[str, Any]:
             if problem:
                 break
         out["items"].append({"root": want["root"], "rel": want["rel"], "stat": kinds, "git": problem})
+        if want.get("tracked"):
+            out["items"][-1]["tracked"] = tracked_parts(base, want["tracked"], want["parts"], deadline)
         if want.get("expired"):
             try:
                 out["items"][-1]["expired"] = expired_plan(base, want["expired"], deadline)
@@ -2337,32 +2518,6 @@ def _seen_files(node: dict[str, Any], rel: str = "") -> dict[str, tuple[Any, ...
     return {k: v for name, child in node["children"].items() for k, v in _seen_files(child, f"{rel}/{name}" if rel else name).items()}
 
 
-def _clear_caches(parent_fd: int, name: str, walk: _ScratchWalk, node: dict[str, Any], roots: list[str], freed: dict[str, int], ci: bool, deadline: float) -> None:
-    """只清点到的几块可再生缓存。认出缓存用的标志文件留到最后删: 中途停下, 剩下的下次仍认得出。"""
-    found = {c["rel"]: c for c in walk.caches}
-    if set(roots) - set(found):
-        raise ScratchChanged(", ".join(sorted(set(roots) - set(found))[:3]))
-    item = _open_dir(name, dir_fd=parent_fd)
-    try:
-        st = os.fstat(item)
-        if (st.st_dev, st.st_ino) != (node["dev"], node["ino"]):
-            raise ScratchChanged("")
-        for rel in roots:
-            target = node
-            for part in rel.split("/"):
-                target = target["children"][part]
-            above, last = posixpath.split(rel)
-            folder = open_dir_chain(above, item)
-            try:
-                marks = {path_norm(f"{rel}/{m}", ci) for m in found[rel]["marks"]}
-                for keep in (marks, set()):
-                    _remove_seen(folder, last, target, rel, keep, freed, ci, deadline)
-            finally:
-                os.close(folder)
-    finally:
-        os.close(item)
-
-
 def _attach_blocks(node: dict[str, Any], rel: str, sizes: dict[str, int]) -> None:
     for name, child in (node["children"] or {}).items():
         _attach_blocks(child, f"{rel}/{name}" if rel else name, sizes)
@@ -2370,84 +2525,286 @@ def _attach_blocks(node: dict[str, Any], rel: str, sizes: dict[str, int]) -> Non
         node["blocks"] = sizes.get(rel, 0)
 
 
+def _open_parent(want: dict[str, Any]) -> tuple[int, str, str]:
+    """按计划打开一个条目的上级目录(逐级不跟符号链接): (描述符, 根的真实路径, 条目名)。根与预演时不同 / 路径不合规 = ScratchSkip。"""
+    root, rel = str(want["root"]), str(want["rel"])
+    if canonical_problem(root) or canonical_problem(f"{root}/{rel}") or not rel or not is_within(f"{root}/{rel}", root):
+        raise ScratchSkip("path_refused")
+    real = os.path.realpath(root)
+    if real != want["real"]:
+        raise ScratchSkip("root_changed")
+    parts = rel.split("/")
+    base = open_dir_chain(real)
+    try:
+        st = os.fstat(base)
+        if (st.st_dev, st.st_ino) != (want["dev"], want["ino"]):
+            raise ScratchSkip("root_changed")
+        return open_dir_chain("/".join(parts[:-1]), base), real, parts[-1]
+    finally:
+        os.close(base)
+
+
 def scratch_delete_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
     """按计划复核并删除一个条目。want = {root, real, dev, ino, rel, fp, keep: [保留文件]}。任何不符 = 不删。
-    want 带 caches(+ content 分类声明)= 只清这几块可再生缓存, 其余原样留下; 清后重看一遍盘上, 该留的一项不能少。
     want 带 whole(到期草稿)= 到 deadline 就停在两项之间, whole 里的 git 仓不拆开删。
     返回 {root, rel, result: deleted | kept_files | skipped | partial | not_started, reason, detail, bytes, files}。"""
     ci = _is_case_insensitive()
     root, rel = str(want["root"]), str(want["rel"])
     out: dict[str, Any] = {"root": root, "rel": rel, "result": "skipped", "reason": "", "detail": "", "bytes": 0, "files": 0}
     freed = {"bytes": 0, "files": 0}
-
-    def skip(reason: str, detail: str = "") -> dict[str, Any]:
-        return {**out, "reason": reason, "detail": detail}
-
     if time.monotonic() > deadline:
         return {**out, "result": "not_started", "reason": "time_limit"}
-    if canonical_problem(root) or canonical_problem(f"{root}/{rel}") or not rel or not is_within(f"{root}/{rel}", root):
-        return skip("path_refused")
-    real = os.path.realpath(root)
-    if real != want["real"]:
-        return skip("root_changed")
-    parts = rel.split("/")
     parent = -1
     try:
-        base = open_dir_chain(real)
-        try:
-            st = os.fstat(base)
-            if (st.st_dev, st.st_ino) != (want["dev"], want["ino"]):
-                return skip("root_changed")
-            parent = open_dir_chain("/".join(parts[:-1]), base)
-        finally:
-            os.close(base)
-        walk = _ScratchWalk(deadline, keep_tree=True, rules=ContentRules(want["content"]) if want.get("caches") else None)
-        node = walk.walk(parent, parts[-1], want["dev"])
+        parent, real, name = _open_parent(want)
+        walk = _ScratchWalk(deadline, keep_tree=True)
+        node = walk.walk(parent, name, want["dev"])
         if walk.fingerprint() != want["fp"]:
-            return skip("changed")
+            raise ScratchSkip("changed")
         if walk.mount or any(is_within(m, f"{real}/{rel}") for m in _mount_points()):
-            return skip("mount")
+            raise ScratchSkip("mount")
         if walk.foreign or walk.device or stat.S_ISLNK(node["kind"]):
-            return skip("changed")
+            raise ScratchSkip("changed")
         forms = sorted({f"{root}/{rel}", f"{real}/{rel}"})
         processes = process_paths(forms)
         if processes is None:
-            return skip("in_use_unknown")
+            raise ScratchSkip("in_use_unknown")
         pids = path_in_use(processes, forms, ci)
         if pids:
-            return skip("in_use", ", ".join(map(str, pids)))
+            raise ScratchSkip("in_use", ", ".join(map(str, pids)))
         _attach_blocks(node, "", walk.sizes)
         keep = {path_norm(k, ci) for k in want.get("keep") or []}
         try:
-            if want.get("caches"):
-                _clear_caches(parent, parts[-1], walk, node, want["caches"], freed, ci, deadline)
-                after = _ScratchWalk(time.monotonic() + _RECHECK_SECONDS, keep_tree=True)
-                left, now = _seen_files(node), _seen_files(after.walk(parent, parts[-1], want["dev"]))
-                lost = sorted(k for k, seen in left.items() if now.get(k) != seen)
-                if lost:  # 我们没动它: 别人这期间改了或删了
-                    raise ScratchChanged(", ".join(lost[:3]))
-                whole = False
-            else:
-                whole = _remove_seen(parent, parts[-1], node, "", keep, freed, ci, stop=(deadline, set(want["whole"])) if want.get("whole") is not None and "" not in want["whole"] else None)
+            whole = _remove_seen(parent, name, node, "", keep, freed, ci, stop=(deadline, set(want["whole"])) if want.get("whole") is not None and "" not in want["whole"] else None)
         except (OSError, ScratchChanged, ScratchTimeUp, RecursionError) as exc:
             return {**out, "result": "partial" if freed["files"] else "skipped", "reason": "time_limit" if isinstance(exc, ScratchTimeUp) else "delete_stopped",
                     "detail": f"{type(exc).__name__}: {exc}", **freed}
         return {**out, "result": "deleted" if whole else "kept_files", **freed}
     except ScratchTimeUp:
         return {**out, "result": "not_started", "reason": "time_limit"}
+    except ScratchSkip as exc:
+        return {**out, "reason": exc.reason, "detail": exc.detail}
     except (OSError, UnicodeError, ScratchChanged, RecursionError) as exc:
-        gone = isinstance(exc, FileNotFoundError)
-        return skip("gone" if gone else "changed", f"{type(exc).__name__}: {exc}")
+        return {**out, "reason": "gone" if isinstance(exc, FileNotFoundError) else "changed", "detail": f"{type(exc).__name__}: {exc}"}
     finally:
         if parent >= 0:
             os.close(parent)
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F346: 只清条目里点到的部分(可再生缓存 / 与保留副本一致的构建副本), 其余一项不碰
+# ---------------------------------------------------------------------------
+
+_HASH_READ = 1 << 20
+
+
+def _read_sha256(fd: int, limit: float) -> str:
+    """一个已打开文件的 SHA-256。读完让系统放掉这些页: 几十 GB 的核对不该挤掉别人的缓存。"""
+    digest = hashlib.sha256()
+    os.lseek(fd, 0, os.SEEK_SET)
+    while chunk := os.read(fd, _HASH_READ):
+        digest.update(chunk)
+        if time.monotonic() > limit:
+            raise ScratchTimeUp()
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    return digest.hexdigest()
+
+
+class _Held:
+    """一个打开着的普通文件(逐级不跟符号链接), 身份须与看过的一致。"""
+
+    def __init__(self, item: int, rel: str, ident: list[int]) -> None:
+        above, self.name = posixpath.split(rel)
+        self.rel, self.ident, self.fd = rel, ident, -1
+        self.folder = open_dir_chain(above, item)
+        try:
+            self.fd = os.open(self.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=self.folder)
+            self.check()
+        except BaseException:
+            self.close()
+            raise
+
+    def check(self) -> os.stat_result:
+        """打开着的这个文件没变, 而且路径上现在仍是它。"""
+        mine, there = os.fstat(self.fd), os.stat(self.name, dir_fd=self.folder, follow_symlinks=False)
+        if not stat.S_ISREG(mine.st_mode) or file_ident(mine) != self.ident or file_ident(there) != self.ident:
+            raise ScratchChanged(self.rel)
+        return mine
+
+    def close(self) -> None:
+        for fd in (self.fd, self.folder):
+            if fd >= 0:
+                os.close(fd)
+
+
+def scratch_hash(spec: dict[str, Any]) -> dict[str, Any]:
+    """只读: 算点到的文件的 SHA-256。spec = {items: [{root, rel, files: [[条目内路径, 身份]]}], seconds: 过了就不再开始下一个, limit: 最迟到此}。
+    返回 {hashes: [[root, rel, 路径, sha256 | None(与看到时不同或读不出)]]}; 没轮到的不在其中。"""
+    soft, hard = time.monotonic() + float(spec["seconds"]), time.monotonic() + float(spec["limit"])
+    out: list[list[Any]] = []
+    todo = sorted((ident[1], want["root"], want["rel"], path, ident) for want in spec["items"] for path, ident in want["files"])
+    for _ino, root, rel, path, ident in todo:
+        if out and time.monotonic() > soft:
+            break
+        try:
+            item = open_dir_chain(f"{os.path.realpath(root)}/{rel}")
+            try:
+                held = _Held(item, path, ident)
+                try:
+                    digest = _read_sha256(held.fd, hard)
+                    held.check()
+                finally:
+                    held.close()
+            finally:
+                os.close(item)
+        except ScratchTimeUp:
+            break
+        except (OSError, UnicodeError, ScratchChanged):
+            digest = None
+        out.append([root, rel, path, digest])
+    return {"hashes": out}
+
+
+def _clear_cache_part(item: int, part: dict[str, Any], dev: int, rules: ContentRules, ci: bool, deadline: float, freed: dict[str, int]) -> bool:
+    """清一块可再生缓存: 按同一套认法重新认出它、指纹与预演一致才动; 认出它用的标志文件留到最后删(中途停下, 剩下的下次仍认得出)。返回是否一个不剩。"""
+    rel = part["rel"]
+    above, name = posixpath.split(rel)
+    if any(rules.named(p) in HELD for p in above.split("/")):
+        raise ScratchSkip("changed", above)
+    folder = open_dir_chain(above, item)
+    try:
+        around = frozenset(os.listdir(folder))
+        walk = _ScratchWalk(deadline, keep_tree=True, rules=rules)
+        node = walk._folder(folder, name, dev, rel, _Place(around=around), os.stat(name, dir_fd=folder, follow_symlinks=False))
+        cache = next((c for c in walk.caches if c["rel"] == rel and c["rule"]["id"] == part["rule"]), None)
+        if cache is None or cache["hash"].hexdigest() != part["fp"]:
+            raise ScratchSkip("changed")
+        if cache["mount"] or walk.mount:
+            raise ScratchSkip("mount")
+        if cache["foreign"]:
+            raise ScratchSkip("foreign")
+        _attach_blocks(node, rel, walk.sizes)
+        stay = {path_norm(k, ci) for k in part["keep"]}
+        for keep in (stay | {path_norm(f"{rel}/{m}", ci) for m in cache["marks"]}, stay):
+            gone = _remove_seen(folder, name, node, rel, keep, freed, ci, deadline)
+        if not gone:
+            after = _ScratchWalk(time.monotonic() + _RECHECK_SECONDS, keep_tree=True)
+            now = _seen_files(after._folder(folder, name, dev, rel, None, os.stat(name, dir_fd=folder, follow_symlinks=False)), rel)
+            lost = sorted(k for k, seen in _seen_files(node, rel).items() if now.get(k) != seen)
+            if lost:  # 我们没动它: 别人这期间改了或删了
+                raise ScratchChanged(", ".join(lost[:3]))
+        return gone
+    finally:
+        os.close(folder)
+
+
+def _remove_copy(item: int, part: dict[str, Any], limit: float, in_use: Any, freed: dict[str, int]) -> None:
+    """删一个构建副本: 两份现在都重新读一遍, 大小与 SHA-256 都等于预演所见, 不是同一个文件; 删后再确认保留副本原样还在。"""
+    copy = _Held(item, part["rel"], part["ident"])
+    try:
+        try:
+            keep = _Held(item, part["keep"], part["keep_ident"])
+        except (OSError, ScratchChanged) as exc:
+            raise ScratchSkip("keep_changed", part["keep"]) from exc
+        try:
+            mine, other = copy.check(), keep.check()
+            if (mine.st_dev, mine.st_ino) == (other.st_dev, other.st_ino) or mine.st_nlink != 1:
+                raise ScratchSkip("hard_link")
+            if mine.st_uid != os.getuid():
+                raise ScratchSkip("foreign")
+            for held, reason in ((keep, "keep_changed"), (copy, "changed")):
+                if os.fstat(held.fd).st_size != part["ident"][2] or _read_sha256(held.fd, limit) != part["sha256"]:
+                    raise ScratchSkip(reason, held.rel)
+            os.close(copy.fd)  # 自己不再占着它
+            copy.fd = -1
+            in_use()
+            there = os.stat(copy.name, dir_fd=copy.folder, follow_symlinks=False)
+            if file_ident(there) != part["ident"] or there.st_nlink != 1:
+                raise ScratchSkip("changed")
+            try:
+                keep.check()
+            except (OSError, ScratchChanged) as exc:
+                raise ScratchSkip("keep_changed", part["keep"]) from exc
+            os.unlink(copy.name, dir_fd=copy.folder)
+            freed["bytes"] += getattr(there, "st_blocks", 0) * 512
+            freed["files"] += 1
+            keep.check()
+        finally:
+            keep.close()
+    finally:
+        copy.close()
+
+
+def scratch_clear_one(want: dict[str, Any], deadline: float) -> dict[str, Any]:
+    """只清一个条目里的几部分。want = {root, real, dev, ino, rel, ident: [条目自己的设备号, inode], region: 见 region_of, content: 分类声明,
+    parts: [{rel, rule, fp, keep: [其中要留下的文件]} 缓存 | {rel, keep: 保留副本, sha256, ident, keep_ident} 构建副本]}。每一部分各自复核, 不符 = 只跳过它。
+    返回 {root, rel, chunk(原样带回), result, reason, detail, bytes, files, parts: [{rel, result, reason, detail, bytes, files}]}。"""
+    ci = _is_case_insensitive()
+    out: dict[str, Any] = {"root": want["root"], "rel": want["rel"], "chunk": want["chunk"], "result": "skipped", "reason": "", "detail": "", "bytes": 0, "files": 0, "parts": []}
+    parent = item = -1
+    try:
+        parent, real, name = _open_parent(want)
+        item = _open_dir(name, dir_fd=parent)
+        st = os.fstat(item)
+        if [st.st_dev, st.st_ino] != want["ident"]:
+            raise ScratchSkip("changed")
+        forms = sorted({f"{want['root']}/{want['rel']}", f"{real}/{want['rel']}"})
+        rules = ContentRules(want["content"])
+
+        def in_use() -> None:
+            processes = process_paths(forms)
+            if processes is None:
+                raise ScratchSkip("in_use_unknown")
+            pids = users_of(used_inside(processes, forms, ci), path_norm(want["region"], ci))
+            if pids:
+                raise ScratchSkip("in_use", ", ".join(map(str, pids)))
+
+        for part in want["parts"]:
+            freed = {"bytes": 0, "files": 0}
+            told = {"rel": part["rel"], "result": "skipped", "reason": "", "detail": ""}
+            try:
+                if time.monotonic() > deadline:
+                    raise ScratchTimeUp()
+                if any(paths_touch(m[len(f) + 1:], part["rel"]) for m in _mount_points() for f in forms if is_within(m, f)):
+                    raise ScratchSkip("mount")
+                in_use()
+                if "sha256" in part:
+                    _remove_copy(item, part, deadline, in_use, freed)
+                    told["result"] = "deleted"
+                else:
+                    told["result"] = "deleted" if _clear_cache_part(item, part, want["dev"], rules, ci, deadline, freed) else "kept_files"
+            except ScratchSkip as exc:
+                told.update(reason=exc.reason, detail=exc.detail)
+            except ScratchTimeUp:
+                told.update(result="partial" if freed["files"] else "not_started", reason="time_limit")
+            except (OSError, UnicodeError, ScratchChanged, RecursionError) as exc:
+                told.update(result="partial" if freed["files"] else "skipped", detail=f"{type(exc).__name__}: {exc}",
+                            reason="delete_stopped" if freed["files"] else "gone" if isinstance(exc, FileNotFoundError) else "changed")
+            out["parts"].append({**told, **freed})
+    except ScratchSkip as exc:
+        return {**out, "reason": exc.reason, "detail": exc.detail}
+    except (OSError, UnicodeError, ScratchChanged) as exc:
+        return {**out, "reason": "gone" if isinstance(exc, FileNotFoundError) else "changed", "detail": f"{type(exc).__name__}: {exc}"}
+    finally:
+        for fd in (item, parent):
+            if fd >= 0:
+                os.close(fd)
+    out.update(bytes=sum(p["bytes"] for p in out["parts"]), files=sum(p["files"] for p in out["parts"]))
+    undone = next((p for p in out["parts"] if p["result"] not in ("deleted", "kept_files")), None)
+    if undone is None:
+        out["result"] = "kept_files"
+    else:
+        out.update(result="partial" if out["files"] else undone["result"], reason=undone["reason"], detail=undone["detail"])
+    return out
 
 
 def scratch_delete(spec: dict[str, Any], emit: Any) -> int:
     """逐项执行删除计划, 每项完成即 emit(结果)(emit 抛或返回 False = 立即停, 后面的不删)。返回处理项数。"""
     deadline = time.monotonic() + float(spec["seconds"])
     for count, want in enumerate(spec["items"], start=1):
-        one = scratch_reclaim_one if want.get("rows") is not None else scratch_delete_one  # AIPOS-F339: 已归档的按归档清单逐文件删
+        # AIPOS-F339: 已归档的按归档清单逐文件删; AIPOS-F346: 带 parts = 只清条目里的这几部分
+        one = scratch_reclaim_one if want.get("rows") is not None else scratch_clear_one if want.get("parts") is not None else scratch_delete_one
         if emit(one({**want, "content": spec.get("content")}, deadline)) is False:
             return count
     return len(spec["items"])
@@ -3034,7 +3391,7 @@ def _scratch_cli(args: argparse.Namespace) -> int:
     elif args.command == "scratch-delete":
         count = scratch_delete(spec, emit_and_wait)
     else:
-        emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage}[args.command](spec))
+        emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage, "scratch-hash": scratch_hash}[args.command](spec))
         count = 1
     emit({"done": count})
     return EXIT_ALLOW
@@ -3131,6 +3488,7 @@ def _parser() -> argparse.ArgumentParser:
     for name, text in (("scratch-scan", "AIPOS-F331: list temporary directories under declared roots (read-only)"),
                        ("scratch-inspect", "AIPOS-F331: look up referenced files and git state inside listed items (read-only)"),
                        ("scratch-usage", "AIPOS-F332: tell which processes use the given directories, without walking them (read-only)"),
+                       ("scratch-hash", "AIPOS-F346: SHA-256 of the given files inside listed items (read-only)"),
                        ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items"),
                        ("scratch-manifest", "AIPOS-F339: list one directory entry by entry, optionally with SHA-256 (read-only)"),
                        ("scratch-pack", "AIPOS-F339: stream one directory as gzip segments of a tar archive (read-only)"),

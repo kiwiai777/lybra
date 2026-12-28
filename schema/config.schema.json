@@ -754,17 +754,21 @@
           "type": "object",
           "required": false,
           "default": null,
-          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
+          "description": "AIPOS-F331 件④⑧: 临时目录的保留期与手工登记。缺段 = 保留期取 defaults.retention_days、无登记(行为不变)。唯一读取口 scratch_lifecycle.project_scratch(形不合 = 拒); 唯一写入口 scratch_lifecycle.apply_scratch_change(`lybra project scratch register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule`, update_project_json 唯一写路径 + 两阶段 + 写后落账)。卡草稿目录与验证 run 目录的归属不在此登记(由 paths.scratch_root / validation_roots 推导); 本段只登记顾问手工建的目录, 路径须落在已声明的根内。",
           "schema": {
             "retention_days": "结案后保留天数(正整数; 缺省 defaults.retention_days)",
             "entries": "登记清单: {host 主机标签, path 绝对路径, mode temporary|keep, purpose 用途或保留原因(单行), expires_at 到期时刻(keep = null), registered_by, registered_at}",
             "archive_root": "AIPOS-F339 可选: 归档放在治理根所在机的哪个目录(绝对路径; 须在一切 git 仓与临时目录根之外; 缺 = 不能归档)",
             "auto_reclaim": "AIPOS-F340 可选布尔(缺 = true): 卡结案时自动回收该卡自己目录里明确可再生的缓存, 并清理本机全部过了保留期的卡草稿目录(AIPOS-F342); false = 两样都关(清单与手动清理不受影响)",
-            "cache_rules": "AIPOS-F340 可选: 本项目补充的可再生缓存认法, 形同 content.caches 的一条(另加 label 一行说明), 排在产品自带的后面; 只能多认缓存, 不能放宽 content.protected"
+            "cache_rules": "AIPOS-F340 可选: 本项目补充的可再生缓存认法, 形同 content.caches 的一条(另加 label 一行说明), 排在产品自带的后面; 只能多认缓存, 不能放宽 content.protected",
+            "duplicate_rules": "AIPOS-F346 可选: 重复构建包的成对位置 [{id, label, copy 构建位置, keep 保留位置}]。两个位置都从同一个构建目录写起(* 只在一层内, 末段写明后缀, 不用 **); 只在同一构建目录里一对一比, 大小与 SHA-256 都一致才算重复, 只删 copy 那份, 且须附 Owner 依据; 结案自动回收不碰。后缀属于 content.protected 或 content.copy_never 的不收"
           },
           "defaults": {
             "retention_days": 14,
             "list_seconds": 900,
+            "inside_seconds": 3600,
+            "reference_seconds": 900,
+            "hash_seconds": 3600,
             "clean_seconds": 3600,
             "auto_seconds": 45,
             "max_confirm_items": 200,
@@ -773,7 +777,7 @@
             "archive_spare_mb": 1024,
             "auto_grace_seconds": 5
           },
-          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单的总时限(到时 = 清单标为不完整, 不得用于删除); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做); archive_seconds = 归档 / 恢复每一步的时限(到时停下, 重跑接着做); archive_segment_mb = 传输一段的大小(续传以段为单位, 也是内存占用上限); archive_spare_mb = 归档前除归档与核对副本外还要留出的空间; auto_grace_seconds = 结案自动回收到他机时, 时限之外再等连接几秒",
+          "defaults_description": "retention_days = 结案满多少天才可清; list_seconds = 一次清单遍历目录的时限(到时 = 清单标为不完整, 不得用于删除); inside_seconds = 点名目录只清里面几部分时的遍历时限; reference_seconds = 查治理仓引用自己的时限, 不与遍历共用; hash_seconds = 核对重复包哈希的时限(到时停下, 已核对的存着, 重跑接着做); clean_seconds = 一次确认删除的时限(剩余项如实报未做); auto_seconds = 结案后自动清理的单次时限(须远小于门客户端等待上限, 剩余下次继续); max_confirm_items = 一份预演摘要最多带几项(超出的下一批再做); archive_seconds = 归档 / 恢复每一步的时限(到时停下, 重跑接着做); archive_segment_mb = 传输一段的大小(续传以段为单位, 也是内存占用上限); archive_spare_mb = 归档前除归档与核对副本外还要留出的空间; auto_grace_seconds = 结案自动回收到他机时, 时限之外再等连接几秒",
           "closure_time_fields": [
             "closed_at",
             "completed_at",
@@ -783,6 +787,8 @@
             "reopened_at"
           ],
           "closure_time_fields_description": "卡面上可作结案时刻的字段(多个取最晚; 一个都没有 = 结案时间未知 = 保留, 不按别的时间猜)",
+          "cache_dir": "~/.cache/lybra",
+          "cache_dir_description": "AIPOS-F346: 产品放可重算缓存的用户目录(设了 XDG_CACHE_HOME 则用它下面的 lybra): 查引用的索引、预演算过的哈希、预演清单。随时可删; 读不出或对不上 = 重算, 不当作没有引用。唯一读取口 reference_index.cache_dir",
           "reference_excludes": [
             "**/project.json",
             "**/*.log",
@@ -1187,7 +1193,13 @@
                 "sources"
               ]
             },
-            "protected_description": "按名字(文件与目录, 不分大小写)认的四类: signing 签名材料、installer 安装包、evidence 日志与报告等证据、source 源码。在缓存里也优先: 命中 = 留下。目录命中 = 其下整个算这一类"
+            "protected_description": "按名字(文件与目录, 不分大小写)认的四类: signing 签名材料、installer 安装包、evidence 日志与报告等证据、source 源码。在缓存里也优先: 命中 = 留下。目录命中 = 其下整个算这一类",
+            "evidence_dir": "evidence",
+            "evidence_dir_description": "AIPOS-F346: 卡草稿目录里放原始取证与大文件证据的子目录名(整个算 evidence, 到期清理不删)。开工说明写给执行体的位置与自动清理的认法都取自这一处",
+            "copy_never": [
+              "*.original"
+            ],
+            "copy_never_description": "AIPOS-F346: 这些名字永不当作重复的构建副本(打包工具改写前的原件)"
           }
         },
         "release_targets": {

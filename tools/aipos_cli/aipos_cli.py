@@ -2084,6 +2084,8 @@ def _scratch_cli(args: argparse.Namespace, home: Path | None) -> int:
         return _project_json_two_phase_emit("scratch set-auto-reclaim", target, outcome, actor=args.actor, **common)
     if args.scratch_command == "set-cache-rule":
         return _project_json_two_phase_emit("scratch set-cache-rule", target, outcome, actor=args.actor, **common)
+    if args.scratch_command == "set-duplicate-rule":
+        return _project_json_two_phase_emit("scratch set-duplicate-rule", target, outcome, actor=args.actor, **common)
     return _project_json_two_phase_emit("scratch set-retention", target, outcome, actor=args.actor, **common)
 
 
@@ -3734,6 +3736,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                                             "required for items without a known owner")
     scratch_clean.add_argument("--owner-ref", default=None, help="Owner approval reference (single line, no credentials); required for items "
                                                                 "without a known owner")
+    scratch_clean.add_argument("--inside", action="store_true", help="AIPOS-F346: keep the named --path directories and clear only what is rebuildable inside them; "
+                                                                     "with --owner-ref also built packages identical to their retained copy")
     scratch_clean.add_argument("--archive-id", default=None, help="AIPOS-F339: instead of listed items, reclaim the original of this verified and "
                                                                   "pushed archive (own preview and digest; --owner-ref required)")
     scratch_clean.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
@@ -3798,6 +3802,17 @@ def build_parser() -> argparse.ArgumentParser:
         scratch_rule.add_argument(rule_flag, action="append", default=None, help=f"{rule_help}; repeatable")
     scratch_rule.add_argument("--remove", action="store_true", help="Remove the rule with this id")
     _project_json_two_phase_flags(scratch_rule, "scratch set-cache-rule")
+    scratch_pair = project_scratch_sub.add_parser(
+        "set-duplicate-rule", help="AIPOS-F346: declare where build directories of this project hold a built package and the retained copy of it (or --remove "
+                                   "the declaration), so `scratch clean --inside` can offer the built copy when both are identical. Paths start at the "
+                                   "build directory; * within one level")
+    _vr_common(scratch_pair)
+    scratch_pair.add_argument("--id", required=True, help="Rule id (lower case letters, digits, _)")
+    scratch_pair.add_argument("--label", default=None, help="What it is, shown in previews (single line)")
+    scratch_pair.add_argument("--copy", default=None, metavar="PATTERN", help="The built copy that may be deleted, e.g. work/*/target/*.jar")
+    scratch_pair.add_argument("--keep", default=None, metavar="PATTERN", help="The retained copy it is compared with, e.g. package/*.jar; never deleted")
+    scratch_pair.add_argument("--remove", action="store_true", help="Remove the rule with this id")
+    _project_json_two_phase_flags(scratch_pair, "scratch set-duplicate-rule")
     # AIPOS-F252 件①: 项目卡号形状声明(card_policy task_id_pattern; 唯一实现 card_policy_loader.apply_task_id_pattern / task_id_pattern_view)
     project_cp_parser = project_subparsers.add_parser(
         "card-policy",

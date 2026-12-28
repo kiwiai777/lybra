@@ -16,36 +16,46 @@
 from __future__ import annotations
 
 import base64
+import bisect
 import contextlib
 import fnmatch
 import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from tools.aipos_cli import reference_index
 from tools.aipos_cli import validation_root as vr
 from tools.aipos_cli import validation_root_helper as helper
 
 VERB = "lybra_project_scratch"
-WRITE_ACTIONS = ("register", "keep", "release", "set-retention", "set-archive-root", "set-auto-reclaim", "set-cache-rule")
+WRITE_ACTIONS = ("register", "keep", "release", "set-retention", "set-archive-root", "set-auto-reclaim", "set-cache-rule", "set-duplicate-rule")
+_RULE_KEYS = {"set-cache-rule": "cache_rules", "set-duplicate-rule": "duplicate_rules"}
 CLEARABLE, KEEP, PENDING, UNREADABLE = "clearable", "keep", "pending", "unreadable"
 VERDICTS = (CLEARABLE, PENDING, KEEP, UNREADABLE)
-#: 这些理由只护住其他内容, 护不住可再生的缓存(没结案、有人在用、还没收口、读不出等一律连缓存也不动; git 仓有问题时仓外的缓存仍可清)
+#: 这些理由护住整个目录, 护不住里面单独的几部分(可再生缓存、重复的构建包): 占用、挂载、别人的文件、登记保留与引用另按每一部分自己判(_part_problem)。
+#: 没列的(没结案、有人接着做、还没收口、有在途卡要用、整个读不出等)= 里面也一律不动
 _CONTENT_ONLY = frozenset({"retention", "closure_time_unknown", "referenced", "only_evidence_left", "content_kept", "git_worktree", "git_has_worktrees", "git_dirty", "git_unpushed",
-                           "git_unreadable"})
+                           "git_unreadable", "in_use", "foreign_owner", "mount", "marked_keep", "registered_until"})
+#: 只在点名目录并加 --inside 时才算护不住里面(AIPOS-F346: 不知道是谁的目录, 平常的清理不进去)
+_INSIDE_ONLY = frozenset({"owner_unknown", "owner_ambiguous", "reviewed_unknown", "looks_like_card", "marker_mismatch"})
 _ENTRY_KEYS = ("host", "path", "mode", "purpose", "expires_at", "registered_by", "registered_at")
 _TOKEN_PREFIX = "sc1"
 _KEY_BYTES, _HASH_BYTES = 6, 9
-_SUB_LIMIT = 200
+_SUB_LIMIT = 100_000  # 一个目录最多分清这么多处引用, 再多 = 当作说不清
+_ROWS_KEPT = 200
 _CACHES_SHOWN = 20
+_HASH_STEP = 60.0  # 每核对这么久存一次进度
 
 #: ssh 送入的引导段(一行): 只核对收到的 helper 原文摘要, 对得上才执行(对不上 = 拒, 什么也不做)
 _BOOT = ("import sys,hashlib;n,h=int(sys.argv[1]),sys.argv[2];b=sys.stdin.buffer.read(n);"
@@ -80,9 +90,11 @@ def declaration() -> dict[str, Any]:
     if not isinstance(decl, dict):
         raise SchemaLoadError(f"{where} 未声明")
     defaults = decl.get("defaults")
-    keys = ("retention_days", "list_seconds", "clean_seconds", "auto_seconds", "auto_grace_seconds", "max_confirm_items", "archive_seconds", "archive_segment_mb", "archive_spare_mb")
+    keys = ("retention_days", "list_seconds", "inside_seconds", "reference_seconds", "hash_seconds", "clean_seconds", "auto_seconds", "auto_grace_seconds", "max_confirm_items", "archive_seconds", "archive_segment_mb", "archive_spare_mb")
     if not isinstance(defaults, dict) or any(not isinstance(defaults.get(k), int) or isinstance(defaults[k], bool) or defaults[k] < 1 for k in keys):
         raise SchemaLoadError(f"{where}.defaults 须为 {list(keys)} 各一个正整数")
+    if not isinstance(decl.get("cache_dir"), str) or not decl["cache_dir"].startswith(("/", "~/")):
+        raise SchemaLoadError(f"{where}.cache_dir 须为绝对路径或 ~/ 开头")
     for key in ("closure_time_fields", "reference_excludes", "retention_words"):
         if not isinstance(decl.get(key), list) or not decl[key] or not all(isinstance(v, str) and v for v in decl[key]):
             raise SchemaLoadError(f"{where}.{key} 须为非空字符串列表")
@@ -90,7 +102,8 @@ def declaration() -> dict[str, Any]:
 
 
 def content_declaration() -> dict[str, Any]:
-    """config.schema project_json.scratch.content 唯一读取口: caches(缓存认法)、protected(保留物名字)。形不合 = SchemaLoadError。"""
+    """config.schema project_json.scratch.content 唯一读取口: caches(缓存认法)、protected(保留物名字)、evidence_dir(草稿目录里放原始取证的子目录名)、
+    copy_never(永不当作重复包的名字)。形不合 = SchemaLoadError。"""
     from tools.schema_loader import SchemaLoadError
 
     content = declaration().get("content") or {}
@@ -99,13 +112,16 @@ def content_declaration() -> dict[str, Any]:
     if not content.get("caches") or broken or set(named) != set(helper.PROTECTED) or any(
             not named[k] or any(not re.fullmatch(r"\*?[^*?\[/]+\*?", g) for g in named[k]) for k in named):
         raise SchemaLoadError(f"config.schema.json project_json.scratch.content 不合: {broken or 'protected'}")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", str(content.get("evidence_dir") or "")) or not content.get("copy_never"):
+        raise SchemaLoadError("config.schema.json project_json.scratch.content 不合: evidence_dir / copy_never")
     return content
 
 
 def content_spec(settings: dict[str, Any]) -> dict[str, Any]:
     """送给 helper 的内容分类声明: 产品自带的缓存认法在前, 项目补充的在后; 保留物的名字只由产品定。"""
     content = content_declaration()
-    return {"caches": [*content["caches"], *settings["cache_rules"]], "protected": content["protected"]}
+    return {"caches": [*content["caches"], *settings["cache_rules"]], "protected": content["protected"], "evidence_dir": content["evidence_dir"],
+            "copy_never": content["copy_never"], "pairs": settings["duplicate_rules"]}
 
 
 def _verb_declaration(verb: str = VERB) -> dict[str, Any]:
@@ -161,20 +177,20 @@ def size_text(size: int) -> str:
 # ---------------------------------------------------------------------------
 
 def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> dict[str, Any]:
-    """project.json scratch 唯一读取口: {retention_days, entries: [...], archive_root, auto_reclaim, cache_rules}(缺段 = 缺省保留期、无登记、没有归档位置、结案自动回收开着)。形不合 = ScratchRefused。只读。"""
+    """project.json scratch 唯一读取口: {retention_days, entries: [...], archive_root, auto_reclaim, cache_rules, duplicate_rules}(缺段 = 缺省保留期、无登记、没有归档位置、结案自动回收开着)。形不合 = ScratchRefused。只读。"""
     from tools.aipos_cli.workspace_config import read_project_json
 
     data = project if project is not None else read_project_json(governance_root)
     raw = data.get("scratch")
     default = int(declaration()["defaults"]["retention_days"])
     if raw is None:
-        return {"retention_days": default, "entries": [], "archive_root": None, "auto_reclaim": True, "cache_rules": []}
+        return {"retention_days": default, "entries": [], "archive_root": None, "auto_reclaim": True, "cache_rules": [], "duplicate_rules": []}
 
     def bad(problem: str) -> ScratchRefused:
         return ScratchRefused("declaration_invalid", problem=problem)
 
-    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries", "archive_root", "auto_reclaim", "cache_rules"}:
-        raise bad("scratch: {retention_days, entries, archive_root, auto_reclaim, cache_rules}")
+    if not isinstance(raw, dict) or set(raw) - {"retention_days", "entries", "archive_root", "auto_reclaim", "cache_rules", "duplicate_rules"}:
+        raise bad("scratch: {retention_days, entries, archive_root, auto_reclaim, cache_rules, duplicate_rules}")
     auto = raw.get("auto_reclaim", True)
     if not isinstance(auto, bool):
         raise bad(f"scratch.auto_reclaim = {auto!r}")
@@ -186,6 +202,14 @@ def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | No
         if problem or not label or "\n" in label or {"links", "code", "listed_in"} & set(rule) or rule["id"] in taken:
             raise bad(f"scratch.cache_rules[{index}]: {problem or ('id' if label and rule['id'] in taken else 'label / links / code / listed_in')}")
         taken.add(rule["id"])
+    pairs = raw.get("duplicate_rules", [])
+    content = content_declaration() if pairs else {}
+    known: set[str] = set()
+    for index, rule in enumerate(pairs if isinstance(pairs, list) else [None]):
+        problem = helper.pair_rule_problem(rule, content) if isinstance(pairs, list) else "duplicate_rules"
+        if problem or rule["id"] in known:
+            raise bad(f"scratch.duplicate_rules[{index}]: {problem or 'id'}")
+        known.add(rule["id"])
     archive_root = raw.get("archive_root")
     if archive_root is not None and (not isinstance(archive_root, str) or helper.canonical_problem(archive_root)):
         raise bad(f"scratch.archive_root = {archive_root!r}")
@@ -213,7 +237,7 @@ def project_scratch(governance_root: str | Path, *, project: dict[str, Any] | No
             raise bad(f"{at}: {entry['path']}")
         seen.add(key)
     return {"retention_days": days, "entries": [dict(e) for e in entries], "archive_root": archive_root, "auto_reclaim": auto,
-            "cache_rules": [dict(r) for r in rules]}
+            "cache_rules": [dict(r) for r in rules], "duplicate_rules": [dict(r) for r in pairs]}
 
 
 def _moment(value: Any) -> datetime | None:
@@ -235,7 +259,7 @@ def _moment(value: Any) -> datetime | None:
 def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, host: str | None = None,
                          path: str | None = None, purpose: str | None = None, expires_at: str | None = None, days: int | None = None,
                          now: datetime | None = None, enabled: bool | None = None, rule: dict[str, Any] | None = None) -> dict[str, Any]:
-    """register / keep / release / set-retention / set-archive-root / set-auto-reclaim / set-cache-rule(rule 只有 id = 删这一条)的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
+    """register / keep / release / set-retention / set-archive-root / set-auto-reclaim / set-cache-rule / set-duplicate-rule(rule 只有 id = 删这一条)的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。"""
     from tools.aipos_cli.clock import iso_z, utc_now
     from tools.aipos_cli.file_layout import advisor_dir
     from tools.aipos_cli.workspace_config import update_project_json
@@ -254,8 +278,8 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
     elif action == "set-auto-reclaim":
         if not isinstance(enabled, bool):
             raise ScratchRefused("declaration_invalid", problem=repr(enabled))
-    elif action == "set-cache-rule":
-        if set(rule or {}) == {"id"} and rule["id"] not in {r["id"] for r in current["cache_rules"]}:
+    elif action in _RULE_KEYS:
+        if set(rule or {}) == {"id"} and rule["id"] not in {r["id"] for r in current[_RULE_KEYS[action]]}:
             raise ScratchRefused("declaration_invalid", problem=f"--id {rule['id']}")
     elif action == "set-archive-root":
         from tools.aipos_cli.scratch_archive import archive_root_problem
@@ -304,9 +328,9 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
             section["archive_root"] = clean
         elif action == "set-auto-reclaim":
             section["auto_reclaim"] = enabled
-        elif action == "set-cache-rule":
-            others = [r for r in section.get("cache_rules") or [] if r["id"] != rule["id"]]
-            section["cache_rules"] = others + ([rule] if set(rule) != {"id"} else [])
+        elif action in _RULE_KEYS:
+            others = [r for r in section.get(_RULE_KEYS[action]) or [] if r["id"] != rule["id"]]
+            section[_RULE_KEYS[action]] = others + ([rule] if set(rule) != {"id"} else [])
         else:
             kept = [e for e in section.get("entries") or [] if not (vr.same_host(e["host"], target["host"]) and e["path"] == clean)]
             section["entries"] = kept + ([entry] if entry else [])
@@ -450,7 +474,7 @@ def _ancestors(rel: str) -> list[str]:
 # 执行口: 本机直接调 helper, 他机经 ssh 送同一份 helper
 # ---------------------------------------------------------------------------
 
-_READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage}
+_READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage, "hash": helper.scratch_hash}
 
 
 def remote_helper(scope: dict[str, Any], op: str) -> tuple[list[str], bytes]:
@@ -463,7 +487,7 @@ def remote_helper(scope: dict[str, Any], op: str) -> tuple[list[str], bytes]:
 
 
 def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = None, *, grace: float | None = None) -> dict[str, Any]:
-    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒(缺省 scope.grace 或 60), 到时即停。scan / inspect / usage 返回其结果;
+    """跑一个 helper 动作。他机最多等 spec.seconds + grace 秒(缺省 scope.grace 或 60), 到时即停。scan / inspect / usage / hash 返回其结果;
     delete 逐项回调 on_row(行)(抛 = 停), 返回 {done: 是否正常走完, error}。"""
     if scope["local"]:
         if op == "delete":
@@ -482,7 +506,7 @@ def _run_op(scope: dict[str, Any], op: str, spec: dict[str, Any], on_row: Any = 
     errors: list[bytes] = []
     drain = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
     drain.start()
-    limit = float(spec["seconds"]) + (grace if grace is not None else scope.get("grace", 60.0))
+    limit = float(spec.get("limit", spec["seconds"])) + (grace if grace is not None else scope.get("grace", 60.0))
     expired = threading.Event()
 
     def expire() -> None:
@@ -630,25 +654,65 @@ def _path_forms(root: str, real: str, home: str, darwin: bool) -> list[str]:
     return sorted(forms, key=len, reverse=True)
 
 
-_NAME_CHAR = re.compile(r"[A-Za-z0-9_-]")
+_NAME_CHAR = helper._NAME_CHAR
 _SUB = re.compile(r"/([^\s\"'`<>|,，。；;、）】」』《》]*)")
 
 
 class _References:
     """条目 → 引用点到的条目内路径, 值 = 首个引用它的文件。None 键 = 只笼统提到整个目录; "" 键 = 落点说不清(整个目录都按被点到处理)。
-    sources = 条目 → {引用它的文件: 点到的路径}, 供分清在途卡点到了哪一部分。"""
+    sources = 条目 → {引用它的文件: 点到的路径}, 供分清在途卡点到了哪一部分。dotted = 条目 → [(文件, 途经的目录, 最窄的上级)]: 路径里写了 ..,
+    先算说不清; vague = 另有别的说不清的条目。看过条目里的符号链接之后, narrowed 才把 dotted 收窄。"""
 
     def __init__(self) -> None:
         self.hits: dict[tuple[str, str], dict[str | None, str]] = {}
         self.sources: dict[tuple[str, str], dict[str, set[str | None]]] = {}
+        self.dotted: dict[tuple[str, str], list[tuple[str, list[str], str]]] = {}
+        self.vague: set[tuple[str, str]] = set()
         self.broad = 0
 
-    def add(self, key: tuple[str, str], sub: str | None, source: str) -> None:
+    def add(self, key: tuple[str, str], sub: str | None, source: str, dotted: tuple[list[str], str] | None = None) -> None:
         found = self.hits.setdefault(key, {})
         if sub is not None and sub not in found and len(found) >= _SUB_LIMIT:
-            sub = ""
+            sub, dotted = "", None
+        if dotted is not None:
+            self.dotted.setdefault(key, []).append((source, *dotted))
+        elif sub == "":
+            self.vague.add(key)
         found.setdefault(sub, source)
         self.sources.setdefault(key, {}).setdefault(source, set()).add(sub)
+
+
+    def narrowed(self, key: tuple[str, str], links: list[str] | None, ci: bool) -> tuple[dict[str | None, str], dict[str, set[str | None]]]:
+        """这个条目的 (hits, sources)。说不清只因为路径里写了 ..、途经的目录又都不是符号链接 = 落点必在回退到的最上一层之下。"""
+        found, sources = self.hits.get(key) or {}, self.sources.get(key) or {}
+        dotted = self.dotted.get(key)
+        if not dotted or key in self.vague or links is None or any(
+                helper.is_within(helper.path_norm(place, ci), helper.path_norm(link, ci)) for _source, through, _top in dotted for place in through for link in links):
+            return found, sources
+        found, sources = {k: v for k, v in found.items() if k != ""}, {k: v - {""} for k, v in sources.items()}
+        for source, _through, top in dotted:
+            found.setdefault(top, source)
+            sources[source].add(top)
+        return found, sources
+
+
+def _dotted_path(raw: str) -> tuple[list[str], str] | None:
+    """带 .. 的条目内路径: (每次回退前所在的目录, 回退到的最上一层); 退出了条目、退到条目本身或有通配 = None。"""
+    if re.search(r"[*?\[{$<…]", raw) or "..." in raw:
+        return None
+    stack: list[str] = []
+    through: list[str] = []
+    top: list[str] | None = None
+    for part in raw.split("/"):
+        if part == "..":
+            through.append("/".join(stack))
+            stack = stack[:-1]
+            if not stack:
+                return None
+            top = stack[:] if top is None or len(stack) < len(top) else top
+        elif part not in ("", "."):
+            stack.append(part)
+    return (through, "/".join(top)) if top else None
 
 
 def _inner_path(raw: str) -> str | None:
@@ -664,10 +728,25 @@ def _inner_path(raw: str) -> str | None:
     return "" if any(p in ("..", "...", "…") for p in parts) else "/".join(parts) or None
 
 
-def _touches(one: str, other: str) -> bool:
-    """两个条目内路径是否互相包含。文字里的路径遇空格就断, 所以断在名字边界上的前半段也算。"""
-    short, long = sorted((one, other), key=len)
-    return long.startswith(short) and (not short or len(short) == len(long) or not _NAME_CHAR.match(long[len(short):]))
+class _Pointed:
+    """一批引用点到的条目内路径(已归一), 查一处有没有被点到: 与逐条 helper.paths_touch 同一结果, 引用再多也只看相关的几条。"""
+
+    def __init__(self, subs: Any) -> None:
+        self.known = set(subs)
+        self.sorted = sorted(self.known)
+
+    def hit(self, rel: str) -> str | None:
+        if "" in self.known:
+            return ""
+        cuts = [i for i in range(1, len(rel) + 1) if (i == len(rel) or not _NAME_CHAR.match(rel[i])) and rel[:i] in self.known]
+        if cuts:
+            return rel[:cuts[-1]]
+        for i in range(bisect.bisect_left(self.sorted, rel), len(self.sorted)):
+            if not self.sorted[i].startswith(rel):
+                return None
+            if helper.paths_touch(rel, self.sorted[i]):
+                return self.sorted[i]
+        return None
 
 
 def _git_toplevel(governance_root: Path) -> Path | None:
@@ -686,36 +765,24 @@ def collect_references(governance_root: Path, forms: dict[str, list[str]], items
                 where.setdefault(helper.path_norm(form, ignore_case), []).append(root)
     if not where:
         return refs
+    if time.monotonic() >= deadline:
+        raise OSError(text("incomplete.time"))
     top = _git_toplevel(governance_root)
     base = top or governance_root
-    argv = ["git", "-C", str(base), "grep", *([] if top else ["--no-index"]), "-l", "-z", "-I", "-F", *(["-i"] if ignore_case else []),
-            *(["--untracked"] if top else [])]
-    for form in sorted({f for root in items for f in forms.get(root, [])}):
-        argv += ["-e", form]
-    argv += ["--", ".", *reference_exclude_specs()]
-    left = deadline - time.monotonic()
-    if left <= 0:
-        raise OSError(text("incomplete.time"))
-    try:
-        proc = subprocess.run(argv, capture_output=True, timeout=left)
-    except subprocess.TimeoutExpired as exc:
-        raise OSError(text("incomplete.time")) from exc
-    if proc.returncode not in (0, 1):
-        raise OSError(proc.stderr.decode("utf-8", "replace").strip()[:300])
     index = {root: {helper.path_norm(rel, ignore_case): rel for rel in rels} for root, rels in items.items()}
     middle = {root: {helper.path_norm(a, ignore_case) for a in names} for root, names in ancestors.items()}
-    pattern = re.compile("(" + "|".join(re.escape(f) for f in sorted(where, key=len, reverse=True)) + r")/+(?=([^\n]{0,2048}))")
-    for name in sorted(n for n in proc.stdout.split(b"\0") if n):
+    try:
+        names = reference_index.text_files(base, top is not None, reference_exclude_specs(), deadline)
+        found = reference_index.mentions(governance_root, base, names, sorted(where, key=lambda f: (-len(f), f)), ignore_case=ignore_case, deadline=deadline)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(text("incomplete.time")) from exc
+    for name, hits in found:
         if time.monotonic() > deadline:
             raise OSError(text("incomplete.time"))
         source = _shown(name.decode("utf-8", "surrogateescape"))
-        try:
-            body = (base / name.decode("utf-8", "surrogateescape")).read_text(encoding="utf-8", errors="replace")
-        except FileNotFoundError:
-            continue
-        for match in pattern.finditer(helper.path_norm(body, ignore_case)):
-            for root in where[match.group(1)]:
-                _match_reference(refs, root, match.group(2), index[root], middle.get(root) or set(), source)
+        for form, tail in hits:
+            for root in where[form]:
+                _match_reference(refs, root, tail, index[root], middle.get(root) or set(), source)
     return refs
 
 
@@ -735,7 +802,9 @@ def _match_reference(refs: _References, root: str, tail: str, index: dict[str, s
             continue
         sub = _SUB.match(tail, length)
         blank = re.match(r"<\S*", tail[sub.end():]) if sub else None  # 「<模块>」这样的占位写法同通配
-        refs.add((root, rel), _inner_path(sub.group(1) + (blank.group(0) if blank else "")) if sub else None, source)
+        raw = sub.group(1) + (blank.group(0) if blank else "") if sub else ""
+        inner = _inner_path(raw) if sub else None
+        refs.add((root, rel), inner, source, _dotted_path(raw) if inner == "" else None)
         return
     head = re.match(r"[^\s\"'`|,，。；;、）】」』《》]*", tail).group(0).rstrip("/.")
     if head in middle:  # 提到的是上一层目录 = 其下条目都算被整个引用
@@ -771,10 +840,13 @@ def _once(shared: dict[str, Any] | None, key: str, make: Any) -> Any:
 
 
 def assess(governance_root: str | Path, host: str | None = None, *, now: datetime | None = None, seconds: float | None = None,
-           only_keys: set[str] | None = None, scope: dict[str, Any] | None = None, shared: dict[str, Any] | None = None, expired: bool = False) -> dict[str, Any]:
+           only_keys: set[str] | None = None, scope: dict[str, Any] | None = None, shared: dict[str, Any] | None = None, expired: bool = False,
+           inside: bool = False, owner_ref: str | None = None) -> dict[str, Any]:
     """列一台主机上全部(或 only_keys 点名的)临时目录并逐项判定(只读, 唯一判据)。
     返回 {host, scope, complete, problems: [清单不完整的原因], notes, items: [条目 + verdict / reasons / keep_files / reclaim / owner / clear], retention_days}。
     clear = 只清这几块可再生缓存(空 = 判为可清 / 待确认时删整个条目); content = 各类内容的 [文件数, 占用]。
+    inside(AIPOS-F346)= 点到的目录都不整个删, 只看里面能单独清的部分: clear 之外再算 copies(与保留副本一致的构建副本; 没有 Owner 依据 owner_ref 就只列不清)与 passed(没清的部分与原因)。
+    seconds = 遍历与查引用共用的总时限; 不给 = 各用各的(遍历再久, 查引用也有自己的时间)。
     shared = 同一次自动清理里几次判定共用的卡与引用(只读一遍)。expired = 只问到期草稿的自动清理(AIPOS-F342): 可清的条目按 helper.expired_plan 分出删与留, 写进 row["expired"]。"""
     from tools.aipos_cli.clock import utc_now
 
@@ -783,7 +855,8 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     scope = scope or resolve_scope(gov, host)
     settings = project_scratch(gov)
     scope["content"] = content_spec(settings)
-    budget = float(seconds if seconds is not None else declaration()["defaults"]["list_seconds"])
+    limits = declaration()["defaults"]
+    budget = float(seconds if seconds is not None else limits["inside_seconds" if inside else "list_seconds"])
     deadline = time.monotonic() + budget
     out: dict[str, Any] = {"host": scope["host"], "scope": scope, "complete": True, "problems": [], "notes": [], "items": [],
                            "retention_days": settings["retention_days"]}
@@ -799,14 +872,17 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
         out["problems"].append(text("incomplete.cards", paths=", ".join(cards["unreadable"][:5])))
     ci = bool(scan["case_insensitive"])
     out["items"] = _judge_scan(scope, scan, cards, settings, now=now)
-    live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING) or _only_cache_open(r)]
+    live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING) or _parts_open(r, inside)]
     if live and not out["problems"]:
         try:
-            _judge_references(gov, scope, scan, out, live, cards, ci=ci, deadline=deadline, shared=shared, expired=expired)
+            _judge_references(gov, scope, scan, out, live, cards, ci=ci, deadline=deadline if seconds is not None else time.monotonic() + limits["reference_seconds"],
+                              shared=shared, expired=expired, inside=inside)
+            if inside:
+                _judge_copies(gov, scope, out, live, owner_ref=owner_ref, deadline=time.monotonic() + limits["hash_seconds"])
         except (OSError, subprocess.SubprocessError) as exc:
             out["problems"].append(text("incomplete.references", error=str(exc)))
     for row in live if not expired else []:
-        _judge_content(row, checked=not out["problems"])
+        _judge_content(row, checked=not out["problems"], inside=inside)
     out["complete"] = not out["problems"]
     out["items"].sort(key=lambda r: (-r["reclaim"] if r["verdict"] in (CLEARABLE, PENDING) else 0, -r["size"], r["path"]))
     return out
@@ -822,7 +898,7 @@ def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, An
         meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
         for facts in root["items"]:
             row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
-                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False, "clear": []}
+                   "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False, "clear": [], "copies": [], "passed": [], "shut": False, "reserved": []}
             _judge_item(row, scope, meta, cards, entries, scan, retention_days=settings["retention_days"], now=now)
             rows.append(row)
     return rows
@@ -839,7 +915,7 @@ def owned(governance_root: Path, scope: dict[str, Any], *, now: datetime, deadli
             if not os.path.lexists(f"{root['root']}/{name}"):
                 continue  # 别人刚清掉
             root["items"].append({"rel": name, "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False, "mount": False,
-                                  "device": False, "error": root["error"], "pids": [], "content": {}, "caches": [], "type": helper.node_type(f"{root['root']}/{name}")})
+                                  "device": False, "error": root["error"], "pids": [], "used": [], "mounts": [], "links": [], "trouble": [], "picks": [], "ident": [], "content": {}, "caches": [], "type": helper.node_type(f"{root['root']}/{name}")})
     cards = _once(shared, "cards", lambda: _cards(governance_root))
     rows = _judge_scan(scope, scan, cards, project_scratch(governance_root), now=now)
     live = [r for r in rows if r["verdict"] in (CLEARABLE, PENDING)]
@@ -880,6 +956,11 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
             add(PENDING, "marker_mismatch", claimed=str(marker["fields"].get("task_id") or "-"))
     registered = [e for e in entries if e["path"] == row["path"]]
     for entry in (e for e in entries if e["path"] == row["path"] or helper.is_within(e["path"], row["path"]) or helper.is_within(row["path"], e["path"])):
+        live = entry["mode"] == "keep" or _moment(entry["expires_at"]) > now
+        if live and entry["path"] != row["path"] and helper.is_within(entry["path"], row["path"]):
+            row["reserved"].append(entry["path"][len(row["path"]) + 1:])  # 只登记了里面一部分: 整个目录要留, 别的部分仍可单独清
+        elif live:
+            row["shut"] = True
         if entry["mode"] == "keep":
             add(KEEP, "marked_keep", why=entry["purpose"], by=entry["registered_by"])
         elif _moment(entry["expires_at"]) > now:
@@ -924,15 +1005,43 @@ def _settle(row: dict[str, Any]) -> None:
     row["verdict"] = row["reasons"][0][0] if row["reasons"] else PENDING
 
 
-def _only_cache_open(row: dict[str, Any]) -> bool:
-    """整个条目要留着, 但留它的理由护不住里面的可再生缓存。"""
-    return row["verdict"] == KEEP and bool(row["caches"]) and all(v in (KEEP, CLEARABLE) and (v == CLEARABLE or code in _CONTENT_ONLY) for v, code, _x in row["reasons"])
+def _parts_open(row: dict[str, Any], inside: bool) -> bool:
+    """留着整个目录的那些理由, 都护不住里面单独的几部分。"""
+    return (row["type"] == "dir" and not row["shut"] and bool(row["caches"] or row["picks"])
+            and all(v == CLEARABLE or code in _CONTENT_ONLY or (inside and code in _INSIDE_ONLY) or (code == "unreadable" and bool(row["trouble"])) for v, code, _x in row["reasons"]))
+
+
+def _part_problem(row: dict[str, Any], part: dict[str, Any], pointed: _Pointed, sources: dict[str, str], user: dict[str, Any] | None, ci: bool) -> tuple[str, dict[str, Any]] | None:
+    """条目里这一部分为什么不能单独清(原因码, 参数); None = 可以。只看它自己: 别处被引用、在用或在变都不影响它; 说不清的算有关。"""
+    rel = helper.path_norm(part["rel"], ci)
+    if user:
+        return "needed_by", {"task_id": user["task_id"], "state": user["state"]}
+    hit = pointed.hit(rel)
+    if hit is not None:
+        return "part_referenced", {"source": sources[hit], "path": hit or "*"}
+    if any(helper.paths_touch(helper.path_norm(r, ci), rel) for r in row["reserved"]):
+        return "part_reserved", {}
+    if any(helper.paths_touch(helper.path_norm(t, ci), rel) for t in row["trouble"]):
+        return "part_unreadable", {}
+    if part["mount"] or any(helper.paths_touch(helper.path_norm(m, ci), rel) for m in row["mounts"]):
+        return "mount", {}
+    if part["foreign"]:
+        return "foreign_owner", {}
+    pids = helper.users_of(row["used"], helper.path_norm(helper.region_of(part["rel"], part["repo"]), ci))
+    return ("in_use", {"pids": ", ".join(map(str, pids[:5]))}) if pids else None
+
+
+def _repos_over(row: dict[str, Any], rel: str) -> list[str]:
+    """条目里哪些 git 仓包着这一处(由外到内)。"""
+    repos = set(row["git"])
+    return [r for r in ("", *_ancestors(rel)) if r in repos and r.rpartition("/")[2] != ".git"]
 
 
 def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[str, Any], live: list[dict[str, Any]], cards: dict[str, Any], *,
-                      ci: bool, deadline: float, shared: dict[str, Any] | None = None, expired: bool = False) -> None:
+                      ci: bool, deadline: float, shared: dict[str, Any] | None = None, expired: bool = False, inside: bool = False) -> None:
     """对仍可能删的条目查引用、在途卡与 git 仓。整个目录: 被引用 / 引用落不到具体文件 = 保留, 只引用到个别文件 = 那几个文件原地留下。
-    其中的可再生缓存(row["clear"]): 引用点到的那一块不动, 其余仍可清; 没结束的卡要用这个目录、或只写了原卡号没说用哪部分 = 都不动。"""
+    其中能单独清的部分(可再生缓存 row["clear"], inside 时还有构建副本 row["copies"])逐块判(_part_problem), 不能清的连同原因进 row["passed"];
+    没结束的卡要用这个目录、或只写了原卡号没说用哪部分 = 都不动。git 只看要删的文件自己有没有被跟踪, 不问仓里别处干不干净。"""
     darwin = scan["platform"] == "Darwin"
     forms = {r["root"]: _path_forms(r["root"], r["scan"]["real"], str(scan["home"]), darwin) for r in scope["roots"]}
     used = {row["root"] for row in live}
@@ -942,24 +1051,38 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
     if refs.broad:
         out["notes"].append(text("note_broad", count=refs.broad))
     ask: list[dict[str, Any]] = []
+    cited: dict[tuple[str, str], tuple[dict[str | None, str], dict[str, set[str | None]]]] = {}
     for row in live:
         key = (row["root"], row["rel"])
-        found = refs.hits.get(key) or {}
-        user = _needed_by(row, refs.sources.get(key) or {}, unfinished)
+        found, by_file = cited[key] = refs.narrowed(key, row["links"], ci)
+        user = _needed_by(row, by_file, unfinished)
         if user:
             row["reasons"].append((KEEP, "needed_by", {"task_id": user["task_id"], "state": user["state"]}))
-        pointed = [helper.path_norm(sub, ci) for sub in found if sub is not None]
-        row["clear"] = [c for c in row["caches"] if not user and not any(_touches(p, helper.path_norm(c["rel"], ci)) for p in pointed)]
+        sources = {helper.path_norm(sub, ci): source for sub, source in found.items() if sub is not None}
+        pointed = _Pointed(sources)
+        copies = _pair_up(row) if inside else []
+        for part, bucket in (*((c, "clear") for c in row["caches"]), *((c, "copies") for c in copies)):
+            problem = _part_problem(row, part, pointed, sources, user, ci)
+            if problem:
+                _pass(row, part, *problem)
+            else:
+                row[bucket].append({**part, "keep": []} if bucket == "clear" else part)
         if None in found or "" in found or (found and row["type"] != "dir"):
             row["reasons"].append((KEEP, "referenced", {"source": found.get(None) or found.get("") or next(iter(found.values()))}))
         _settle(row)
-        files = sorted(s for s in found if s) if row["verdict"] in (CLEARABLE, PENDING) else []
+        whole = row["verdict"] in (CLEARABLE, PENDING) and not inside
+        files = sorted(s for s in found if s) if whole else []
+        parts = [p["rel"] for p in (*row["clear"], *row["copies"])]
         if expired and row["verdict"] == CLEARABLE:
             ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": [], "expired": {
                 "fp": row["fp"], "content": scope["content"], "official": _official_repos(gov), "roots": [r["scan"]["real"] for r in scope["roots"]], "pointed": files,
                 "memo": _once(shared, "repositories", dict)}})
-        elif not expired and (files or (row["git"] and (row["clear"] or row["verdict"] in (CLEARABLE, PENDING)))):
-            ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": row["git"]})
+        elif not expired and (files or parts or (row["git"] and whole)):
+            repos: dict[str, list[str]] = {}
+            for rel in parts:
+                for repo in _repos_over(row, rel):
+                    repos.setdefault(repo, []).append(rel)
+            ask.append({"root": row["root"], "rel": row["rel"], "stat": files, "git": row["git"] if whole else [], "tracked": repos, "parts": parts})
     if not ask:
         return
     left = deadline - time.monotonic()
@@ -971,7 +1094,7 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
     rows = {(r["root"], r["rel"]): r for r in live}
     for facts in answer["items"]:
         row = rows[(facts["root"], facts["rel"])]
-        found = refs.hits.get((row["root"], row["rel"])) or {}
+        found = cited[(row["root"], row["rel"])][0]
         loose = next((sub for sub, (kind, _size) in facts["stat"].items() if kind != "file"), None)
         if loose is not None:
             row["reasons"].append((KEEP, "referenced", {"source": found[loose]}))
@@ -982,9 +1105,147 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
                 row["reasons"].append((KEEP, "only_evidence_left", {"count": row["files"]}))
         if facts["git"]:
             row["reasons"].append((KEEP, f"git_{facts['git']}", {}))
-            row["clear"] = [c for c in row["clear"] if c["repo"] is None]
+        if facts.get("tracked"):
+            _drop_tracked(row, facts["tracked"])
         row["expired"] = facts.get("expired")
         _settle(row)
+
+
+def _pass(row: dict[str, Any], part: dict[str, Any], code: str, values: dict[str, Any] | None = None) -> None:
+    """这一部分不清: 连同原因记下(预演列给人看)。"""
+    row["passed"].append({"rel": part["rel"], "size": part["size"], "code": code, "values": values or {}, **{k: part[k] for k in ("rule", "other", "sha256") if k in part}})
+
+
+def _drop_tracked(row: dict[str, Any], tracked: dict[str, Any]) -> None:
+    """受 git 跟踪的文件不删: 缓存里的 = 只留下那几个文件, 构建副本 = 整个不删; 仓的索引读不出 = 它管着的都不动。"""
+    unreadable, files = set(tracked["unreadable"]), sorted(tracked["files"])
+    clear, copies = row["clear"], row["copies"]
+    row["clear"], row["copies"] = [], []
+    for part in clear:
+        if part["rel"] in unreadable:
+            _pass(row, part, "git_unreadable")
+            continue
+        lo = bisect.bisect_left(files, part["rel"] + "/")
+        part["keep"] = files[lo:bisect.bisect_left(files, part["rel"] + "0")]  # "0" = "/" 的下一个字符
+        row["clear"].append(part)
+    for part in copies:
+        if part["rel"] in unreadable or part["rel"] in files:
+            _pass(row, part, "git_unreadable" if part["rel"] in unreadable else "part_tracked")
+        else:
+            row["copies"].append(part)
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F346: 与保留副本一致的构建副本
+# ---------------------------------------------------------------------------
+
+def _pair_up(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """按项目声明的成对位置, 在同一构建目录里一对一配对(还没比内容); 配不上的连同原因进 row["passed"]。"""
+    keeps: dict[tuple[int, str], list[dict[str, Any]]] = {}
+    for pick in row["picks"]:
+        if pick["role"] == "keep":
+            keeps.setdefault((pick["pair"], pick["home"]), []).append(pick)
+    guarded = {k["rel"] for found in keeps.values() for k in found}
+    paired: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for copy in (p for p in row["picks"] if p["role"] == "copy"):
+        part = {"rel": copy["rel"], "size": copy["blocks"], "length": copy["ident"][2], "ident": copy["ident"], "repo": copy["repo"], "foreign": not copy["mine"], "mount": False}
+        there = keeps.get((copy["pair"], copy["home"])) or []
+        named = [k for k in there if k["rel"].rpartition("/")[2] == copy["rel"].rpartition("/")[2]]
+        match = named or [k for k in there if k["ident"][2] == copy["ident"][2]]
+        if match:
+            part["other"] = match[0]["rel"]
+        if copy["rel"] in seen:  # 落在两条声明里: 说不清以哪份为准
+            paired.pop(copy["rel"], None)
+            _pass(row, part, "pair_ambiguous")
+            continue
+        seen.add(copy["rel"])
+        if not copy["regular"]:
+            _pass(row, part, "not_regular")
+        elif copy["kept"]:
+            _pass(row, part, "part_protected", {"kind": copy["kept"]})
+        elif copy["links"] != 1:
+            _pass(row, part, "hard_link")
+        elif not match:
+            _pass(row, part, "pair_missing")
+        elif len(match) > 1 or copy["rel"] in guarded:
+            _pass(row, part, "pair_ambiguous")
+        elif not match[0]["regular"]:
+            _pass(row, part, "pair_missing")
+        elif match[0]["ident"][2] != copy["ident"][2]:
+            _pass(row, part, "pair_differs")
+        else:
+            paired[copy["rel"]] = (part, match[0])
+    shared = Counter(keep["rel"] for _part, keep in paired.values())
+    out = []
+    for part, keep in paired.values():
+        if shared[keep["rel"]] > 1:
+            _pass(row, part, "pair_ambiguous")
+        else:
+            out.append({**part, "keep_ident": keep["ident"]})
+    return out
+
+
+def _judge_copies(gov: Path, scope: dict[str, Any], out: dict[str, Any], live: list[dict[str, Any]], *, owner_ref: str | None, deadline: float) -> None:
+    """配上对的逐对比 SHA-256: 一致且有 Owner 依据的留在 row["copies"], 其余连同原因进 row["passed"]。没比完 = 清单不完整, 进度已存, 重跑接着比。"""
+    want: dict[tuple[str, str], dict[str, list[int]]] = {}
+    for row in live:
+        for part in row["copies"]:
+            want.setdefault((row["root"], row["rel"]), {}).update({part["rel"]: part["ident"], part["other"]: part["keep_ident"]})
+    known, left = _hashes(gov, scope, want, deadline)
+    if left:
+        out["problems"].append(text("incomplete.hashes", done=len(known), total=len(known) + left))
+        return
+    for row in live:
+        copies, row["copies"] = row["copies"], []
+        for part in copies:
+            mine, other = (known[(row["root"], row["rel"], name)] for name in (part["rel"], part["other"]))
+            if mine is None or other is None:
+                _pass(row, part, "changed")
+            elif mine != other:
+                _pass(row, part, "pair_differs")
+            elif not _owner_basis(owner_ref):
+                _pass(row, {**part, "sha256": mine}, "part_owner_ref")
+            else:
+                row["copies"].append({**part, "sha256": mine})
+        spare = [c["other"] for c in row["copies"]]
+        for cache in row["clear"]:  # 保留副本若落在某块缓存里, 清缓存时也留下它
+            cache["keep"] = sorted({*cache["keep"], *(k for k in spare if k.startswith(cache["rel"] + "/"))})
+
+
+def _hashes(gov: Path, scope: dict[str, Any], want: dict[tuple[str, str], dict[str, list[int]]], deadline: float) -> tuple[dict[tuple[str, str, str], str | None], int]:
+    """这些文件的 SHA-256: ({(根, 条目, 路径): 值 | None(期间变了或读不出)}, 还剩几个没算)。算过且文件丝毫没变的直接用上次的——只用于预演; 删除前总是重读。"""
+    path = reference_index.cache_dir(gov) / "hashes-content.json"
+    key = ["hashes", scope["host"], scope["fingerprint"]]
+    if key[2]:
+        path = path.with_name(f"hashes-{key[2].split(':')[-1]}.json")
+    memo: dict[str, str] = reference_index.load(path, key) or {}
+    known: dict[tuple[str, str, str], str | None] = {}
+    todo: dict[tuple[str, str], list[list[Any]]] = {}
+    for (root, rel), files in want.items():
+        for name, ident in files.items():
+            digest = memo.get(":".join(map(str, ident)))
+            if digest:
+                known[(root, rel, name)] = digest
+            else:
+                todo.setdefault((root, rel), []).append([name, ident])
+    left = sum(map(len, todo.values()))
+    while left and (limit := deadline - time.monotonic()) > 0:
+        started = time.time_ns()
+        answer = _run_op(scope, "hash", {"items": [{"root": r, "rel": rel, "files": files} for (r, rel), files in todo.items()], "seconds": min(_HASH_STEP, limit), "limit": limit})
+        if not answer["hashes"]:
+            break
+        for root, rel, name, digest in answer["hashes"]:
+            known[(root, rel, name)] = digest
+            ident = want[(root, rel)][name]
+            if digest and scope["local"] and max(ident[3:]) + reference_index.SETTLED_NS < started:
+                memo[":".join(map(str, ident))] = digest
+            elif digest and not scope["local"]:
+                memo[":".join(map(str, ident))] = digest
+        todo = {place: rest for place, files in todo.items() if (rest := [f for f in files if (*place, f[0]) not in known])}
+        left = sum(map(len, todo.values()))
+        reference_index.save(path, key, dict(list(memo.items())[-20_000:]))
+    return known, left
 
 
 def _official_repos(gov: Path) -> list[str]:
@@ -1014,23 +1275,27 @@ def _needed_by(row: dict[str, Any], sources: dict[str, set[str | None]], unfinis
     return None
 
 
-def _judge_content(row: dict[str, Any], *, checked: bool) -> None:
+def _judge_content(row: dict[str, Any], *, checked: bool, inside: bool = False) -> None:
     """最后看里面有什么: 整个条目都可再生才删整个; 有该留下的东西 = 只清其中的缓存; 没有缓存可清 = 待确认(归档, 或 Owner 点名)。
-    checked = 引用与在途卡都查完了(没查完 = 不给任何缓存)。写 row 的 clear / reclaim / verdict。"""
+    checked = 引用与在途卡都查完了(没查完 = 不给任何部分)。inside = 只清里面的几部分, 从不删整个。写 row 的 clear / copies / reclaim / verdict。"""
+    opened = _parts_open(row, inside)
     if not checked:
-        row["clear"] = []
+        row["clear"], row["copies"] = [], []
     kept = [k for k in helper.CONTENT_CLASSES if k in row["content"] and k not in helper.REGENERABLE]
-    if row["verdict"] == CLEARABLE:
+    if row["verdict"] == CLEARABLE and not inside:
         if not kept:
             row["clear"] = []
             return
         row["reasons"].append((PENDING, "content_kept", {"kinds": kept}))
         _settle(row)
-    elif not _only_cache_open(row):
-        row["clear"] = []
-    if row["clear"]:
-        row["reasons"].insert(0, (CLEARABLE, "cache_only", {}))
-        row.update(verdict=CLEARABLE, keep_files=[], reclaim=sum(c["size"] for c in row["clear"]))
+    elif not opened:
+        row["clear"], row["copies"] = [], []
+    if row["clear"] or row["copies"]:
+        row["reasons"].insert(0, (CLEARABLE, "inside_only" if inside else "cache_only", {}))
+        row.update(verdict=CLEARABLE, keep_files=[], reclaim=sum(c["size"] for c in (*row["clear"], *row["copies"])))
+    elif inside:
+        row["reasons"].insert(0, (KEEP, "inside_nothing", {}))
+        row.update(verdict=KEEP, keep_files=[])
 
 
 def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
@@ -1038,14 +1303,20 @@ def reason_text(row: dict[str, Any], lang: str | None = None) -> str:
     if row.get("reason"):
         return row["reason"]
     _verdict, code, values = row["reasons"][0]
-    if code == "cache_only":  # 其余为什么留下 = 下一条理由
-        return text("reasons.cache_only", lang=lang, why=reason_text({**row, "reasons": row["reasons"][1:], "verdict": KEEP}, lang))
+    if code in ("cache_only", "inside_only", "inside_nothing"):  # 其余为什么留下 = 下一条理由
+        return text(f"reasons.{code}", lang=lang, why=reason_text({**row, "reasons": row["reasons"][1:], "verdict": KEEP}, lang))
     if code == "content_kept":
         values = {"kinds": ", ".join(text(f"content.{k}", lang=lang) for k in values["kinds"])}
     line = text(f"reasons.{code}", lang=lang, **values)
     if row["keep_files"] and not row.get("expired") and row["verdict"] in (CLEARABLE, PENDING):
         line += text("keep_files_suffix", lang=lang, count=len(row["keep_files"]))
     return line
+
+
+def part_reason(part: dict[str, Any], lang: str | None = None) -> str:
+    """一部分为什么没清(人话)。"""
+    values = {**part["values"], **({"kind": text(f"content.{part['values']['kind']}", lang=lang)} if "kind" in part["values"] else {})}
+    return text(f"{'results' if part['code'] == 'changed' else 'reasons'}.{part['code']}", lang=lang, **values)
 
 
 def _cache_label(scope: dict[str, Any], rule_id: str) -> str:
@@ -1064,7 +1335,10 @@ def item_view(row: dict[str, Any]) -> dict[str, Any]:
     """JSON 视图。"""
     return {**{k: row[k] for k in ("path", "root", "type", "size", "files", "verdict", "reclaim", "keep_files", "owner")},
             "content": {k: {"files": n, "size": size} for k, (n, size) in row["content"].items()},
-            "clear": [{k: c[k] for k in ("rel", "rule", "kind", "files", "size", "kept")} for c in row["clear"]],
+            "clear": [{**{k: c[k] for k in ("rel", "rule", "kind", "files", "size", "kept")}, "keep": c["keep"]} for c in row["clear"]],
+            "duplicates": [{"path": f"{row['path']}/{c['rel']}", "kept_copy": f"{row['path']}/{c['other']}", "size": c["length"], "sha256": c["sha256"]} for c in row["copies"]],
+            "skipped": [{"path": f"{row['path']}/{p['rel']}", "size": p["size"], "reason": part_reason(p), "reason_code": p["code"],
+                         **({"kept_copy": f"{row['path']}/{p['other']}"} if "other" in p else {}), **({"sha256": p["sha256"]} if "sha256" in p else {})} for p in row["passed"]],
             "modified_at": _day(row["mtime"]), "reason": reason_text(row), "reason_codes": [code for _v, code, _values in row["reasons"]]}
 
 
@@ -1104,6 +1378,9 @@ def render_list(report: dict[str, Any], *, workspace: str) -> list[str]:
             lines.append("      " + reason_text(row))
             if verdict != KEEP and content_line(row):
                 lines.append("      " + content_line(row))
+            spare = 0 if row["clear"] or verdict == CLEARABLE or not _parts_open(row, True) else sum(c["size"] for c in row["caches"]) + sum(p["blocks"] for p in row["picks"] if p["role"] == "copy")
+            if spare:
+                lines.append("      " + text("inside_hint", size=size_text(spare), command=f"{_command(report, workspace, 'clean')} --inside --path {shlex.quote(row['path'])}"))
     return lines
 
 
@@ -1116,29 +1393,64 @@ def _command(report: dict[str, Any], workspace: str, action: str) -> str:
 # 件⑥ 预演摘要 → 确认删除
 # ---------------------------------------------------------------------------
 
-def _item_digest(report: dict[str, Any], row: dict[str, Any]) -> bytes:
+def _part_lines(row: dict[str, Any]) -> list[str]:
+    """只清几部分的条目: 每一部分一行(位置、按什么认的、当时的内容指纹、其中留下哪些; 副本另带保留副本与哈希), 确认时逐行比。"""
+    return sorted([json.dumps(["cache", c["rel"], c["rule"], c["fp"], c["keep"]]) for c in row["clear"]]
+                  + [json.dumps(["copy", c["rel"], c["other"], c["sha256"], c["ident"], c["keep_ident"]]) for c in row["copies"]])
+
+
+def _item_digest(report: dict[str, Any], row: dict[str, Any], lines: list[str] | None = None) -> bytes:
+    """一个条目在确认码里的摘要。整个删的 = 整个条目的内容指纹; 只清几部分的 = 只含那几部分, 别处的变化不影响它。"""
     root = next(r for r in report["scope"]["roots"] if r["root"] == row["root"])
-    body = json.dumps([row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"]),
-                       [c["rel"] for c in row["clear"]], report["scope"]["content"] if row["clear"] else None], sort_keys=True)
+    lines = _part_lines(row) if lines is None else lines
+    body = json.dumps(["parts", root["scan"], row["ident"], lines, report["scope"]["content"]] if lines
+                      else [row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"]), [], None], sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).digest()[:_HASH_BYTES]
 
 
-def _token_head(report_scope: dict[str, Any], body: str, paths: list[str], owner_ref: str | None) -> str:
+def _plan_path(gov: Path, digest: bytes) -> Path:
+    return reference_index.cache_dir(gov) / f"plan-{digest.hex()}.json"
+
+
+def _still_planned(gov: Path, report: dict[str, Any], row: dict[str, Any], want: bytes) -> list[dict[str, Any]] | None:
+    """预演之后有几部分变了: 按预演时存下的清单, 只留下一点没变的那些, 返回变了的 [{rel, …}]; 没有那份清单或对不上 = None(整个条目跳过)。"""
+    lines = reference_index.load(_plan_path(gov, want), ["plan", want.hex()])
+    if not isinstance(lines, list) or not lines or _item_digest(report, row, lines) != want:
+        return None
+    planned = set(lines)
+    now = {line: json.loads(line)[1] for line in _part_lines(row)}
+    fine = {rel for line, rel in now.items() if line in planned}
+    why = {p["rel"]: part_reason(p) for p in row["passed"]}
+    row["clear"] = [c for c in row["clear"] if c["rel"] in fine]
+    row["copies"] = [c for c in row["copies"] if c["rel"] in fine]
+    lost = [json.loads(line) for line in sorted(planned - set(now))]
+    return [{"rel": rel, "result": "skipped", "bytes": 0, "files": 0, "reason": text("results.now_protected", reason=why[rel]) if rel in why else text("results.changed")}
+            for _kind, rel, *_rest in lost]
+
+
+def _token_head(report_scope: dict[str, Any], body: str, paths: list[str], owner_ref: str | None, inside: bool = False) -> str:
     context = json.dumps([str(report_scope["governance_root"]), report_scope["host"], report_scope["fingerprint"], vr.helper_sha256(), sorted(paths),
-                          owner_ref or "", body])
+                          owner_ref or "", body, *(["inside"] if inside else [])])
     return hashlib.sha256(context.encode("utf-8", "surrogateescape")).hexdigest()[:16]
 
 
 def plan(governance_root: str | Path, host: str | None = None, *, paths: list[str] | None = None, owner_ref: str | None = None,
-         now: datetime | None = None) -> dict[str, Any]:
-    """预演(零写入): 要删哪些、摘要是什么。不点名 = 全部可清项; 点名 = 只扫描并只删这些(待确认项须附 Owner 依据; 保留 / 读不出 = 拒, 无强删)。"""
+         now: datetime | None = None, inside: bool = False) -> dict[str, Any]:
+    """预演(工作区零写入; 只清几部分的条目把清单存进用户缓存目录, 供确认时逐部分比): 要删哪些、摘要是什么。不点名 = 全部可清项; 点名 = 只扫描并只删这些
+    (待确认项须附 Owner 依据; 保留 / 读不出 = 拒, 无强删)。inside(须点名)= 目录都留着, 只清里面的可再生缓存与重复的构建副本(后者须附 Owner 依据)。"""
     named = [str(p).strip().rstrip("/") for p in paths or []]
+    if inside and not named:
+        raise ScratchRefused("inside_needs_path")
     scope = resolve_scope(governance_root, host)
-    report = assess(governance_root, host, now=now, scope=scope, only_keys=_named_keys(scope, named) if named else None)
-    chosen = _choose(report, named, owner_ref) if report["complete"] else []
+    report = assess(governance_root, host, now=now, scope=scope, only_keys=_named_keys(scope, named) if named else None, inside=inside, owner_ref=owner_ref)
+    chosen = _choose(report, named, owner_ref, inside) if report["complete"] else []
     limit = int(declaration()["defaults"]["max_confirm_items"])
     body = base64.urlsafe_b64encode(b"".join(bytes.fromhex(r["key"]) + _item_digest(report, r) for r in chosen[:limit])).decode("ascii")
-    token = f"{_TOKEN_PREFIX}.{_token_head(report['scope'], body, named, owner_ref)}.{body}" if chosen else None
+    token = f"{_TOKEN_PREFIX}.{_token_head(report['scope'], body, named, owner_ref, inside)}.{body}" if chosen else None
+    for row in chosen[:limit]:
+        if lines := _part_lines(row):  # 写不成 = 确认时有任何一部分变了就整个跳过
+            digest = _item_digest(report, row)
+            reference_index.save(_plan_path(Path(governance_root), digest), ["plan", digest.hex()], lines)
     return {"report": report, "items": chosen[:limit], "more": max(0, len(chosen) - limit), "digest": token,
             "interrupted": interrupted_runs(Path(governance_root), report["host"])}
 
@@ -1155,7 +1467,7 @@ def _named_keys(scope: dict[str, Any], named: list[str]) -> set[str]:
     return keys
 
 
-def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None) -> list[dict[str, Any]]:
+def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None, inside: bool = False) -> list[dict[str, Any]]:
     if not named:
         return [r for r in report["items"] if r["verdict"] == CLEARABLE]
     by_path = {r["path"]: r for r in report["items"]}
@@ -1164,6 +1476,8 @@ def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None) -> 
         row = by_path.get(path)
         if row is None:
             raise ScratchRefused("path_not_listed", path=path)
+        if inside and row["verdict"] == KEEP:
+            continue  # 里面没有可清的: 预演照列原因
         if row["verdict"] in (KEEP, UNREADABLE):
             raise ScratchRefused("path_protected", path=path, reason=reason_text(row))
         if row["verdict"] == PENDING and not _owner_basis(owner_ref):
@@ -1179,9 +1493,9 @@ def _owner_basis(value: str | None) -> str:
 
 def execute(governance_root: str | Path, host: str | None = None, *, digest: str, actor: str, paths: list[str] | None = None,
             owner_ref: str | None = None, now: datetime | None = None, trigger: str = "manual", record_key: str | None = None,
-            prepared: dict[str, Any] | None = None, seconds: float | None = None, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+            prepared: dict[str, Any] | None = None, seconds: float | None = None, extra: dict[str, Any] | None = None, inside: bool = False) -> dict[str, Any]:
     """按预演摘要逐项重判并删除。摘要不符 / 主机 helper 已变 = ScratchRefused(零删除); 单项有变 = 只跳过该项。
-    先落意图记录, 写不成即拒; 每删一项把结果落进结果记录, 写不成即停。prepared = 别处已判好的 {report, items}
+    只清几部分的条目: 每部分各自复核, 变了的只跳过那一部分。先落意图记录, 写不成即拒; 每删一项把结果落进结果记录, 写不成即停。prepared = 别处已判好的 {report, items}
     (自动清理 / 归档后回收; 同一执行路径; 条目带 rows = 只按这份清单逐文件删)。extra = 一并写进记录的键。"""
     gov = Path(governance_root).expanduser().resolve()
     named = [str(p).strip().rstrip("/") for p in paths or []]
@@ -1189,10 +1503,10 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     pinned: dict[str, Any] | None = None
     if prepared is None:
         scope = resolve_scope(gov, host)
-        expected = _decode_token(scope, digest, named, owner_ref)
+        expected = _decode_token(scope, digest, named, owner_ref, inside)
         if not scope["local"]:
             pinned = vr.pin_helper_snapshot(gov, dry_run=False)  # 本次送入目标主机的那份原文留底(内容寻址, 与 run 固定同一快照库)
-        report = assess(gov, host, now=now, only_keys=set(expected), scope=scope)
+        report = assess(gov, host, now=now, only_keys=set(expected), scope=scope, inside=inside, owner_ref=owner_ref)
         if not report["complete"]:
             raise ScratchRefused("incomplete", why="; ".join(report["problems"]))
         rows = {r["key"]: r for r in report["items"]}
@@ -1202,6 +1516,10 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
             if row is None:
                 skipped.append({"path": f"#{key}", "size": 0, "reason": text("results.gone"), "result": "skipped", "bytes": 0})
             elif _item_digest(report, row) != want:
+                lost = _still_planned(gov, report, row, want)
+                if lost is not None and (row["clear"] or row["copies"]):
+                    items.append({**row, "lost": lost})
+                    continue
                 changed = row["verdict"] in (KEEP, UNREADABLE)
                 skipped.append({"path": row["path"], "size": row["size"], "result": "skipped", "bytes": 0,
                                 "reason": text("results.now_protected", reason=reason_text(row)) if changed else text("results.changed")})
@@ -1218,13 +1536,12 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
         record.finish(None)
         return out
     roots = {r["root"]: r for r in report["scope"]["roots"]}
-    todo = {(r["root"], r["rel"]): r for r in items}
+    todo = {(r["root"], r["rel"], w.get("chunk")): r for r in items for w in _wants(r)}
     spec = {"seconds": float(seconds if seconds is not None else declaration()["defaults"]["clean_seconds"]), "items": [
-        {"root": r["root"], "rel": r["rel"], "fp": r["fp"], "keep": r["keep_files"],
-         **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **({"rows": r["rows"]} if "rows" in r else {}),
-         **({"caches": [c["rel"] for c in r["clear"]]} if r.get("clear") else {}), **({"whole": r["expired"]["whole"]} if r.get("expired") else {})} for r in items], "content": report["scope"].get("content")}
+        {"root": r["root"], "rel": r["rel"], **{k: roots[r["root"]]["scan"][k] for k in ("real", "dev", "ino")}, **w} for r in items for w in _wants(r)],
+        "content": report["scope"].get("content")}
     try:
-        done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"])), row))
+        done = _run_op(report["scope"], "delete", spec, lambda row: record.add(todo.pop((row["root"], row["rel"], row.get("chunk"))), row))
         out.update(done=done["done"] and not todo, error=done["error"])
     except _RecordFailed as exc:
         out.update(done=False, error=text("record_failed", error=str(exc)))
@@ -1232,17 +1549,31 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     except ScratchRefused as exc:
         out.update(done=False, error=str(exc))
     try:
-        for row in todo.values():
-            record.add(row, {"result": "unknown", "bytes": 0, "detail": "", "reason": "no_answer"})
+        for (_root, _rel, chunk), row in todo.items():
+            record.add(row, {"result": "unknown", "bytes": 0, "detail": "", "reason": "no_answer",
+                             "chunk": chunk})
         record.finish(out["error"])
     except _RecordFailed as exc:
         out.update(done=False, error=text("record_failed", error=str(exc)))
     return out
 
 
-def _decode_token(scope: dict[str, Any], digest: str, named: list[str], owner_ref: str | None) -> dict[str, bytes]:
+def _wants(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """交给执行口的一步或几步。整个删 / 按归档清单删 = 一步; 只清几部分 = 同一范围的缓存一步, 每个构建副本各一步(每步做完即落记录), 缓存在前。"""
+    if "rows" in row:
+        return [{"fp": row["fp"], "keep": row["keep_files"], "rows": row["rows"]}]
+    if not row.get("clear") and not row.get("copies"):
+        return [{"fp": row["fp"], "keep": row["keep_files"], **({"whole": row["expired"]["whole"]} if row.get("expired") else {})}]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for c in row["clear"]:
+        groups.setdefault(helper.region_of(c["rel"], c["repo"]), []).append({k: c[k] for k in ("rel", "rule", "fp", "keep")})
+    steps = [*groups.items(), *((helper.region_of(c["rel"], c["repo"]), [{"rel": c["rel"], "keep": c["other"], **{k: c[k] for k in ("sha256", "ident", "keep_ident")}}]) for c in row["copies"])]
+    return [{"ident": row["ident"], "region": region, "parts": parts, "chunk": n} for n, (region, parts) in enumerate(steps)]
+
+
+def _decode_token(scope: dict[str, Any], digest: str, named: list[str], owner_ref: str | None, inside: bool = False) -> dict[str, bytes]:
     parts = str(digest or "").strip().split(".")
-    if len(parts) != 3 or parts[0] != _TOKEN_PREFIX or parts[1] != _token_head(scope, parts[2], named, owner_ref):
+    if len(parts) != 3 or parts[0] != _TOKEN_PREFIX or parts[1] != _token_head(scope, parts[2], named, owner_ref, inside):
         raise ScratchRefused("digest_mismatch")
     raw = base64.urlsafe_b64decode(parts[2])
     step = _KEY_BYTES + _HASH_BYTES
@@ -1267,6 +1598,7 @@ class _RunRecord:
 
         self.root, self.key, self.host = governance_root, key, host
         self.results: list[dict[str, Any]] = list(skipped)
+        self.told: dict[str, dict[str, dict[str, Any]]] = {}  # 只清几部分的条目: 路径 → 各部分到目前的结果
         self.paths: list[str] = []
         at = utc_now()
         name = key or host
@@ -1280,7 +1612,7 @@ class _RunRecord:
         self._flush("running", None)
 
     def _planned(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": [_shown(name) for name in row["keep_files"][:_SUB_LIMIT]], **_cleared(row)}
+        return {"path": row["path"], "size": row["size"], "reason": reason_text(row), "keep_files": [_shown(name) for name in row["keep_files"][:_ROWS_KEPT]], **_cleared(row)}
 
     def _directory(self) -> Path:
         from tools.aipos_cli.record_writer import record_dir
@@ -1295,7 +1627,7 @@ class _RunRecord:
         metadata: dict[str, Any] = {"record_type": RecordType.TASK_PROGRESS_EVENT if self.key else kind,
                                     "event_type": self.prefix, **({"task_id": self.key} if self.key else {}), **meta,
                                     "items": [json.dumps(i, ensure_ascii=False, sort_keys=True) for i in items]}
-        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']}{' → ' + i['target'] if i.get('target') else ''} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}{_expired_lines(i)}" for i in items), ""])
+        body = "\n".join([f"# {record_id}", "", *(f"- {i['path']}{' → ' + i['target'] if i.get('target') else ''} · {size_text(i['size'])} · {i.get('result', 'planned')} · {i['reason']}{_expired_lines(i)}{_copy_lines(i)}" for i in items), ""])
         try:
             written = write_records_atomic(self.root, [("event" if self.key else kind, record_id,
                                                         render_markdown(metadata, body, list(metadata)), self.key or self.host)])
@@ -1311,24 +1643,59 @@ class _RunRecord:
                                               "freed_bytes": sum(r["bytes"] for r in self.results), "error": error or "-"}, self.results)
 
     def add(self, row: dict[str, Any], outcome: dict[str, Any]) -> None:
-        reason = reason_text(row) if outcome["result"] in ("deleted", "kept_files") else text(f"results.{outcome['reason']}")
-        self.results.append({"path": row["path"], "size": row["size"], "reason": reason, "result": outcome["result"], "bytes": outcome["bytes"],
-                             "detail": outcome.get("detail") or "", "keep_files": [_shown(name) for name in row["keep_files"][:_SUB_LIMIT]], **_cleared(row)})
+        entry = next((r for r in self.results if r["path"] == row["path"]), None)
+        if entry is None:
+            entry = {"path": row["path"], "size": row["size"], "bytes": 0, "detail": "", "keep_files": [_shown(name) for name in row["keep_files"][:_ROWS_KEPT]]}
+            self.results.append(entry)
+        if row.get("clear") or row.get("copies"):
+            told = self.told.setdefault(row["path"], {p["rel"]: p for p in row.get("lost") or []})
+            entry.update(_parts_result(row, outcome, told))
+        else:
+            reason = reason_text(row) if outcome["result"] in ("deleted", "kept_files") else text(f"results.{outcome['reason']}")
+            entry.update(reason=reason, result=outcome["result"], bytes=outcome["bytes"], detail=outcome.get("detail") or "", **_cleared(row))
         self._flush("running", None)
 
     def finish(self, error: str | None) -> None:
         self._flush("incomplete" if error else "finished", error)
 
 
-def _cleared(row: dict[str, Any]) -> dict[str, Any]:
-    """只清缓存的条目在记录里写明清哪几块, 到期草稿写明删什么、留什么(太多时按大小取前面的, 其余只记块数)。"""
+def _cleared(row: dict[str, Any], told: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """只清几部分的条目在记录里写明清哪几块缓存、删哪些构建副本(连同保留副本与哈希, 一个不省)与各自结果(told), 到期草稿写明删什么、留什么(太多时按大小取前面的, 其余只记块数)。"""
     if row.get("expired"):
         return {k: v for key in ("removed", "kept") for k, v in (
-            (key, [[_shown(rel), *facts] for rel, *facts in sorted(row["expired"][key], key=lambda e: -e[3])[:_SUB_LIMIT]]), (f"{key}_total", len(row["expired"][key])))}
-    if not row.get("clear"):
-        return {}
-    shown = sorted(row["clear"], key=lambda c: -c["size"])[:_SUB_LIMIT]
-    return {"caches": [[c["rel"], c["rule"], c["size"], c["files"]] for c in shown], "caches_total": len(row["clear"])}
+            (key, [[_shown(rel), *facts] for rel, *facts in sorted(row["expired"][key], key=lambda e: -e[3])[:_ROWS_KEPT]]), (f"{key}_total", len(row["expired"][key])))}
+    out: dict[str, Any] = {}
+
+    def result(rel: str) -> list[str]:
+        return [] if told is None else [told[rel]["result"], told[rel]["reason"]] if rel in told else ["not_started", ""]
+
+    if row.get("clear"):
+        shown = sorted(row["clear"], key=lambda c: (told is None or told.get(c["rel"], {}).get("result") in ("deleted", "kept_files"), -c["size"]))[:_ROWS_KEPT]
+        out.update(caches=[[c["rel"], c["rule"], c["size"], c["files"], *result(c["rel"])] for c in shown], caches_total=len(row["clear"]))
+    if row.get("copies"):
+        out["duplicates"] = [{"path": c["rel"], "kept_copy": c["other"], "size": c["length"], "sha256": c["sha256"], **dict(zip(("result", "reason"), result(c["rel"])))} for c in row["copies"]]
+    return out
+
+
+def _parts_result(row: dict[str, Any], outcome: dict[str, Any], told: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """一步做完: 其中每一部分的结果并进 told, 返回条目到目前的结果 = 全部部分合起来(有没做成或还没做的 = 只做了一部分)。"""
+    parts = outcome.get("parts") or [{**outcome, "rel": p["rel"], "files": 0} for p in _wants(row)[outcome["chunk"]]["parts"]]  # 没有逐部分的结果 = 整个条目没进去, 或没有回报
+    for part in parts:
+        why = "" if part["result"] in ("deleted", "kept_files") else text(f"results.{part['reason']}") + (f" ({part['detail']})" if part.get("detail") else "")
+        told[part["rel"]] = {**part, "reason": why}
+    every = [c["rel"] for c in (*row["clear"], *row["copies"])] + [p["rel"] for p in row.get("lost") or []]
+    undone = [told[rel] for rel in every if rel in told and told[rel]["reason"]]
+    waiting = sum(rel not in told for rel in every)
+    touched = any(p["result"] in ("deleted", "kept_files", "partial") for p in told.values())
+    return {"bytes": sum(p["bytes"] for p in told.values()), "result": "kept_files" if not undone and not waiting else "partial" if touched else undone[0]["result"],
+            "reason": undone[0]["reason"] if undone else reason_text(row), "detail": text("parts_undone", count=len(undone) + waiting, total=len(every)) if undone or waiting else "",
+            "skipped_parts": [[_shown(p["rel"]), p["reason"]] for p in undone][:_ROWS_KEPT], **_cleared(row, told)}
+
+
+def _copy_lines(item: dict[str, Any]) -> str:
+    """重复的构建副本在记录正文里逐个列出: 删了哪个、保留的是哪个、大小与哈希。"""
+    return "".join(f"\n  - {text('duplicate_line', path=d['path'], keep=d['kept_copy'], size=size_text(d['size']), sha256=d['sha256'])}{' · ' + d['result'] if d.get('result') else ''}{' · ' + d['reason'] if d.get('reason') else ''}"
+                   for d in item.get("duplicates") or [])
 
 
 def _expired_lines(item: dict[str, Any]) -> str:
@@ -1418,7 +1785,7 @@ def _reclaim_on(gov: Path, host: str | None, task_id: str, *, trigger: str, acto
             return []
         if not report["complete"]:
             raise ValueError(text("incomplete.line", why="; ".join(report["problems"])))
-        items = [r if r["clear"] else {**r, "clear": r["caches"]} for r in found
+        items = [r if r["clear"] else {**r, "clear": [{**c, "keep": []} for c in r["caches"]]} for r in found
                  if r["verdict"] == CLEARABLE and not r["keep_files"] and (r["auto"] or (r["root"], r["rel"]) in scope["runs"])]
         lines = [text("auto_kept", path=r["path"], size=size_text(sum(c["size"] for c in r["caches"])), reason=reason_text(r))
                  for r in found if r["key"] not in {i["key"] for i in items}]
@@ -1556,16 +1923,14 @@ def _own_keys(gov: Path, scope: dict[str, Any], task_id: str) -> set[str]:
 # CLI 薄壳
 # ---------------------------------------------------------------------------
 
-def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | None, owner_ref: str | None) -> list[str]:
-    import shlex
-
+def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | None, owner_ref: str | None, inside: bool = False) -> list[str]:
     report = outcome["report"]
     lines = [text("interrupted", **run) for run in outcome["interrupted"]]
     if not report["complete"]:
         return lines + [text("incomplete.line", why="; ".join(report["problems"]))]
     items = outcome["items"]
     if not items:
-        return lines + [text("plan_empty", host=report["host"])]
+        return lines + [text("plan_empty", host=report["host"])] + ([line for row in report["items"] for line in (f"  {row['path']}: {reason_text(row)}", *_passed_lines(row))] if inside else [])
     lines.append(text("plan_title", host=report["host"], count=len(items), size=size_text(sum(r["reclaim"] for r in items))))
     for row in items:
         lines.append("  " + text("item_line", path=row["path"], size=size_text(row["size"]), files=row["files"], modified=_day(row["mtime"]),
@@ -1575,29 +1940,45 @@ def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | N
         blocks = sorted(row["clear"], key=lambda c: -c["size"])
         lines += ["      " + text("cache_line", path=f"{row['path']}/{c['rel']}", label=_cache_label(report["scope"], c["rule"]), size=size_text(c["size"]), files=c["files"], kept=c["kept"])
                   for c in blocks[:_CACHES_SHOWN]]
+        lines += ["      " + text("duplicate_line", path=f"{row['path']}/{c['rel']}", keep=f"{row['path']}/{c['other']}", size=size_text(c["length"]), sha256=c["sha256"]) for c in row["copies"]]
         if len(blocks) > _CACHES_SHOWN:
             lines.append("      " + text("cache_more", count=len(blocks) - _CACHES_SHOWN, size=size_text(sum(c["size"] for c in blocks[_CACHES_SHOWN:]))))
-        lines += ["      " + text("keep_file_line", path=f"{row['path']}/{name}") for name in row["keep_files"]]
+        lines += ["      " + text("keep_file_line", path=f"{row['path']}/{name}") for name in (*row["keep_files"], *(k for c in blocks for k in c.get("keep") or []))]
+        lines += _passed_lines(row) if inside else []
     if outcome["more"]:
         lines.append(text("plan_more", count=outcome["more"]))
-    extra = "".join(f" --path {shlex.quote(p)}" for p in paths or []) + (f" --owner-ref {shlex.quote(owner_ref)}" if owner_ref else "")
+    extra = (" --inside" if inside else "") + "".join(f" --path {shlex.quote(p)}" for p in paths or []) + (f" --owner-ref {shlex.quote(owner_ref)}" if owner_ref else "")
     lines.append(text("plan_confirm", command=f"{_command(report, workspace, 'clean')}{extra} --confirm {outcome['digest']}"))
+    return lines
+
+
+def _passed_lines(row: dict[str, Any]) -> list[str]:
+    """里面没清的部分: 按原因归在一起, 每种列几个例子(全部见 --json)。"""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for part in row["passed"]:
+        groups.setdefault(part["code"], []).append(part)
+    lines = []
+    for parts in sorted(groups.values(), key=lambda g: -sum(p["size"] for p in g)):
+        lines.append("      " + text("passed_group", count=len(parts), size=size_text(sum(p["size"] for p in parts)), reason=part_reason(parts[0])))
+        lines += [f"        {row['path']}/{p['rel']}" + (f" ({text('passed_pair', keep=p['other'], sha256=p.get('sha256') or '-')})" if "other" in p else "")
+                  for p in sorted(parts, key=lambda p: -p["size"])[:_CACHES_SHOWN if parts[0]["code"] != "part_owner_ref" else None]]
     return lines
 
 
 def render_results(outcome: dict[str, Any]) -> list[str]:
     results = outcome["results"]
     gone = [r for r in results if r["result"] in ("deleted", "kept_files")]
-    lines = [text("done_title", host=outcome["host"], count=len(gone), size=size_text(sum(r["bytes"] for r in gone)), rest=len(results) - len(gone))]
+    lines = [text("done_title", host=outcome["host"], count=len(gone), size=size_text(sum(r["bytes"] for r in results)), rest=len(results) - len(gone))]
     lines += ["  " + text("result_line", path=r["path"], result=text(f"outcomes.{r['result']}"), reason=r["reason"])
               + (f" ({r['detail']})" if r.get("detail") else "") for r in results]
+    lines += [f"    {r['path']}/{rel}: {why}" for r in results for rel, why in r.get("skipped_parts") or []]
     if outcome["error"]:
         lines.append(text("stopped", error=outcome["error"]))
     return lines
 
 
 def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
-    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule`。target = 目标项目解析结果。
+    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule`。target = 目标项目解析结果。
     list / clean / 被拒 = 退出码; 写 project.json 的动作 = 交给两阶段输出包装的参数 {outcome, extra, details}(由 aipos_cli 薄壳落账与出声)。"""
     from tools.aipos_cli.verb_contract import declared_exit_codes
     from tools.schema_loader import SchemaLoadError
@@ -1628,11 +2009,12 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
         outcome = apply_scratch_change(root, args.scratch_command, dry_run=not args.confirm, actor=args.actor, host=getattr(args, "host", None),
                                        path=getattr(args, "path", None), purpose=getattr(args, "purpose", None) or getattr(args, "reason", None),
                                        expires_at=getattr(args, "expires_at", None), days=getattr(args, "days", None),
-                                       enabled=getattr(args, "mode", "on") == "on", rule=_rule_from(args) if args.scratch_command == "set-cache-rule" else None)
+                                       enabled=getattr(args, "mode", "on") == "on", rule=_rule_from(args) if args.scratch_command in _RULE_KEYS else None)
     except (ScratchRefused, vr.ValidationRootError, SchemaLoadError, OSError, ValueError) as exc:
         print(text("refused", error=str(exc)), file=sys.stderr)
         return codes["refused"]
-    changed = {"set-auto-reclaim": f"set_auto_reclaim_{getattr(args, 'mode', '')}", "set-cache-rule": "remove_cache_rule" if getattr(args, "remove", False) else "set_cache_rule"}
+    changed = {"set-auto-reclaim": f"set_auto_reclaim_{getattr(args, 'mode', '')}", "set-cache-rule": "remove_cache_rule" if getattr(args, "remove", False) else "set_cache_rule",
+               "set-duplicate-rule": "remove_duplicate_rule" if getattr(args, "remove", False) else "set_duplicate_rule"}
     details = [text(f"changed.{changed.get(args.scratch_command, args.scratch_command.replace('-', '_'))}", path=outcome["path"], days=outcome["days"], id=getattr(args, "id", None),
                     until=(outcome["entry"] or {}).get("expires_at") or "-", why=(outcome["entry"] or {}).get("purpose") or "-")]
     if outcome["make_on"]:
@@ -1644,23 +2026,25 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
 def _rule_from(args: Any) -> dict[str, Any]:
     if args.remove:
         return {"id": args.id}
+    if args.scratch_command == "set-duplicate-rule":
+        return {"id": args.id, "label": str(args.label or ""), "copy": str(args.copy or ""), "keep": str(args.keep or "")}
     return {"id": args.id, "kind": args.kind, "label": str(args.label or ""), "names": args.dir_name or [], "beside": args.beside or [], "inside": args.inside or [], "holds": args.holds or []}
 
 
 def _clean_cli(args: Any, root: Path, codes: dict[str, int], as_json: bool) -> int:
     if args.confirm is None:
-        outcome = plan(root, args.host, paths=args.path, owner_ref=args.owner_ref)
+        outcome = plan(root, args.host, paths=args.path, owner_ref=args.owner_ref, inside=args.inside)
         report = outcome["report"]
         if as_json:
             print(json.dumps({"host": report["host"], "complete": report["complete"], "problems": report["problems"], "digest": outcome["digest"],
-                              "more": outcome["more"], "interrupted": outcome["interrupted"], "items": [item_view(r) for r in outcome["items"]]},
+                              "more": outcome["more"], "interrupted": outcome["interrupted"], "items": [item_view(r) for r in (report["items"] if args.inside else outcome["items"])]},
                              ensure_ascii=False, indent=2))
         else:
-            print("\n".join(render_plan(outcome, workspace=str(root), paths=args.path, owner_ref=args.owner_ref)))
+            print("\n".join(render_plan(outcome, workspace=str(root), paths=args.path, owner_ref=args.owner_ref, inside=args.inside)))
         return codes["ok"] if report["complete"] else codes["incomplete"]
     from tools.aipos_cli.board_adapter import land_after_write, landing_view
 
-    done = execute(root, args.host, digest=args.confirm, actor=args.actor, paths=args.path, owner_ref=args.owner_ref)
+    done = execute(root, args.host, digest=args.confirm, actor=args.actor, paths=args.path, owner_ref=args.owner_ref, inside=args.inside)
     landing = land_after_write(root, done["records"], actor=args.actor, command="scratch_clean", host=done["host"])
     if as_json:
         print(json.dumps({**done, "landing": landing_view(landing)}, ensure_ascii=False, indent=2))

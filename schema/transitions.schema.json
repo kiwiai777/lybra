@@ -1853,7 +1853,7 @@
         ],
         "timestamp_style": "compact",
         "legacy_filenames": [],
-        "note": "AIPOS-F331 件⑥: 确认删除临时目录的记录, 每次两份: 意图(先写, 写后不改)与 <同名>_result(每删一项改写一次, 中断后看得出删到哪)。结案后自动清理用同一形写在 records/events/<卡>/。写入唯一实现 scratch_lifecycle._RunRecord, 读取 scratch_lifecycle.interrupted_runs"
+        "note": "AIPOS-F331 件⑥: 确认删除临时目录的记录, 每次两份: 意图(先写, 写后不改)与 <同名>_result(每删一项改写一次, 中断后看得出删到哪)。只清目录里几部分的条目(AIPOS-F346)逐部分写结果: caches 与 duplicates(构建副本路径、保留副本、大小、SHA-256、结果与原因)。结案后自动清理用同一形写在 records/events/<卡>/。写入唯一实现 scratch_lifecycle._RunRecord, 读取 scratch_lifecycle.interrupted_runs"
       },
       "scratch_archives": {
         "location": "5_tasks/records/scratch_archives/{host}/scratch_archive_{host}_{timestamp}.md",

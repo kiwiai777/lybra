@@ -34,6 +34,7 @@ from test_aipos_f73d_loop_driver import init_governance_repo  # noqa: E402
 from test_aipos_f95_harness_launch import _land as _land_ws, _workstation  # noqa: E402
 from test_aipos_f149_test_audit_hygiene import _cli as _subcli, _range, _record  # noqa: E402  — 三态靶场与记录 writer 同源
 from test_aipos_f187_kickoff_worktree_cleanup import _cli, _land_subagent, _update_project  # noqa: E402
+from tools.aipos_cli import agent_watch_fs  # noqa: E402
 from tools.aipos_cli import post_merge_regression as pmr  # noqa: E402
 from tools.aipos_cli.loop_run_record import process_fingerprint  # noqa: E402
 
@@ -116,7 +117,7 @@ def test_item1_three_states_raw_and_json(tmp_path):
     assert res.returncode == 0 and "结论: 已记录, 可复用" in res.stdout and "tests/test_x.py" in res.stdout
 
 
-def test_item1_wait_concluded_still_running_and_process_gone(tmp_path):
+def test_item1_wait_concluded_still_running_and_process_gone(tmp_path, monkeypatch):
     gov, _repo, head = _range(tmp_path)
     base = ["--workspace-root", str(gov), "regression", "baseline", "--sha", head]
     # ① 等待中回归进程落结论 = recorded(concluded)
@@ -144,12 +145,27 @@ def test_item1_wait_concluded_still_running_and_process_gone(tmp_path):
         assert js["status"] == pmr.AUDIT_BASELINE_SELF_RUN and js["waited"]["outcome"] == "still_running" and "pending" not in js
     finally:
         _reap(proc)
-    # ③ 回归进程不落结论就退出 = 醒来 self_run_required(process_gone)
+    # ③ 回归进程不落结论就退出 = 醒来 self_run_required(process_gone)。AIPOS-F346: 进程何时退出不靠掐时间——等待已经开始、并且看过它一次还在跑, 才让它退出
     gov3, _r3, head3 = _range(tmp_path, "rangethree")
-    proc = _sleeper(1.0)
+    proc = _sleeper(120)
+    seen_alive: list[bool] = []
+    real_watch = agent_watch_fs.run_fs_watch
+
+    def watch(args, *, stop_when, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        def gone() -> bool:
+            now = stop_when()
+            if not seen_alive:
+                seen_alive.append(not now)
+                _reap(proc)
+            return now
+
+        return real_watch(args, stop_when=gone, **kwargs)
+
+    monkeypatch.setattr(agent_watch_fs, "run_fs_watch", watch)
     try:
         _running(gov3, "PRJ-4", "post_merge_regression_PRJ-4_1.md", head3, proc.pid)
-        js = json.loads(_subcli(["--workspace-root", str(gov3), "regression", "baseline", "--sha", head3, "--wait", "20", "--json"]).stdout)
+        js = json.loads(_cli("--workspace-root", str(gov3), "regression", "baseline", "--sha", head3, "--wait", "20", "--json")[1])
+        assert seen_alive == [True], "进程退出之前, 等待确实已经开始"
         _show(f"[件① --wait 20(进程不落结论退出)] status={js['status']} waited={js['waited']}")
         assert js["status"] == pmr.AUDIT_BASELINE_SELF_RUN and js["waited"]["outcome"] == "process_gone" and js["waited"]["waited_seconds"] < 20
     finally:

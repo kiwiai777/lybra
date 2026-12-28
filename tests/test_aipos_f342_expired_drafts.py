@@ -1,4 +1,4 @@
-"""AIPOS-F342 — 到期草稿目录的自动清理: 任一张卡结案时, 顺带清理本项目本机全部过了保留期的卡草稿, 只留安装包、签名材料、日志与报告, 以及证明不了的 git 仓。
+"""AIPOS-F342 — 到期草稿目录的自动清理: 任一张卡结案时, 顺带清理本项目本机全部过了保留期的卡草稿, 只留安装包、签名材料、日志与报告、认不出的文件(AIPOS-F346), 以及证明不了的 git 仓。
 
 靶场同 F331(tmp_path 内自建治理仓与草稿根), 另建一个「正式仓」, 由 project.json code_repo 声明; 不碰真实目录, 不联网。
 R1 范围: 不限刚结案的卡; 未到期 / 没结束 / 占用 / 引用 / 保留 / 登记 / 无标记 / 标记不符 / 运行目录 / 开关关闭都不删。
@@ -30,8 +30,8 @@ from tools.aipos_cli.frontmatter import require_frontmatter  # noqa: E402
 
 SILENT = {"line": "", "records": [], "deleted": [], "error": None}
 ID = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
-KEEPABLE = {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs/src/run.txt": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence"}
-LOOSE = ("probe.py", "notes.dat", "work/src/Main.java", "work/a.patch", ".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids")
+KEEPABLE = {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs/src/run.txt": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence", "notes.dat": "other"}
+LOOSE = ("probe.py", "work/src/Main.java", "work/a.patch", ".pytest_cache/CACHEDIR.TAG", ".pytest_cache/v/cache/nodeids")
 
 
 class Yard(Box):
@@ -109,9 +109,9 @@ def test_expired_draft_full_chain(yard):
     assert len(out["records"]) == 2 and all("/events/DEMO-9/" in p for p in out["records"])
     item = yard.result(out)
     removed, kept = ({e[0]: e[1] for e in item[k]} for k in ("removed", "kept"))
-    assert removed == {"clones/clean": "clone", "probe.py": "files", "notes.dat": "files", "work/src/Main.java": "files", "work/a.patch": "files", ".pytest_cache": "files"}
-    assert kept == {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence", "clones/changed": "git_dirty"}
-    assert (item["removed_total"], item["kept_total"], item["result"]) == (6, 8, "kept_files") and item["bytes"] > 0
+    assert removed == {"clones/clean": "clone", "probe.py": "files", "work/src/Main.java": "files", "work/a.patch": "files", ".pytest_cache": "files"}
+    assert kept == {"out/app-debug.apk": "installer", "work/src/app-release.aab": "installer", "release.keystore": "signing", "logs": "evidence", "runall-tip.log": "evidence", "最终报告.md": "evidence", "RETURN.md": "evidence", "notes.dat": "other", "clones/changed": "git_dirty"}
+    assert (item["removed_total"], item["kept_total"], item["result"]) == (5, 9, "kept_files") and item["bytes"] > 0
     meta, body = require_frontmatter(yard.gov / out["records"][-1])
     assert meta["status"] == "finished" and meta["trigger"] == "close" and meta["freed_bytes"] == item["bytes"]
     for line in (sl.text("expired_what.clone"), sl.text("expired_what.git_dirty"), sl.text("expired_what.installer"), "clones/clean", "最终报告.md"):
@@ -124,7 +124,7 @@ def test_expired_draft_full_chain(yard):
 def test_everything_removable_removes_the_directory(yard):
     path = yard.expired(*LOOSE)
     yard.clone(path / "clone")
-    second = yard.expired("a.txt", task_id="DEMO-2")
+    second = yard.expired("a.py", task_id="DEMO-2")
     out = yard.auto()
     assert set(out["deleted"]) == {str(path), str(second)} and not path.exists() and not second.exists() and yard.drafts.is_dir()
 
@@ -147,7 +147,7 @@ def test_audit_card_waits_for_the_reviewed_card(yard):
 
 def test_only_a_pointed_file_is_kept(yard):
     """引用只点到个别文件 = 那几个文件原地留下, 其余照清; 点进克隆里 = 整个克隆留下。"""
-    path = yard.expired("a.py", "b.py", "sub/c.txt")
+    path = yard.expired("a.py", "b.py", "sub/c.py")
     yard.clone(path / "clone")
     _write(yard.gov / "n.md", f"见 {path}/b.py 与 {path}/clone/app.py\n")
     yard.auto()
@@ -677,6 +677,6 @@ def test_every_reason_has_words():
     import re
 
     source = Path(helper.__file__).read_text(encoding="utf-8")
-    used = set(re.findall(r'return "(git_[a-z]+(?:_[a-z]+)?)"', source)) | {"clone", "files", "referenced", "time_limit", *helper.HELD}
+    used = set(re.findall(r'return "(git_[a-z]+(?:_[a-z]+)?)"', source)) | {"clone", "files", "referenced", "time_limit", "other", *helper.HELD}
     texts = sl._verb_declaration()["texts"]
     assert used == set(texts["zh"]["expired_what"]) == set(texts["en"]["expired_what"])
