@@ -82,7 +82,7 @@ def start(request: dict[str, Any]) -> SupervisorLink:
     link = SupervisorLink(proc)
     assert proc.stdin is not None
     try:
-        proc.stdin.write(json.dumps(request, ensure_ascii=True))
+        proc.stdin.write(json.dumps({**request, "pythonpath": os.environ.get("PYTHONPATH")}, ensure_ascii=True))
         proc.stdin.close()
     except OSError as exc:  # it died before reading: the caller sees the closed pipe and link.noise
         link.noise.append(f"{type(exc).__name__}: {exc}")
@@ -137,6 +137,9 @@ class _Emitter:
 
 def supervise() -> int:
     request = json.loads(sys.stdin.read())
+    os.environ.pop("PYTHONPATH", None)  # ours was only for finding this module: the session gets the caller's, or none
+    if request.get("pythonpath") is not None:
+        os.environ["PYTHONPATH"] = str(request["pythonpath"])
     emit = _Emitter()
     signals: list[int] = []
     for sig in (signal.SIGTERM, signal.SIGINT):

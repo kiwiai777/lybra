@@ -261,6 +261,7 @@ def do_work(task_id: str, kickoff: str, sha: str | None = None) -> None:
 def slow_mode(task_id: str, kickoff: str, mode: str) -> None:
     """AIPOS-F348: a session that runs longer than whoever started it waits."""
     end = time.monotonic() + float(os.environ.get("FAKE_SLOW_SECONDS", "3"))
+    Path(os.environ["FAKE_HARNESS_LOG"], f"{task_id}.pythonpath").write_text(os.environ.get("PYTHONPATH", "(unset)"), encoding="utf-8")
     while time.monotonic() < end:
         emit({"type": "message_update", "usage": {}, "assistantMessageEvent": {"type": "text_delta", "delta": "x"}})
         time.sleep(0.1)

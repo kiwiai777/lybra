@@ -125,12 +125,14 @@ def _loop(r, **kw):
 
 def test_session_outlives_the_wait_and_every_view_follows_the_process(scene, monkeypatch):
     sid = _stopped_session(scene, monkeypatch)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
     began = time.monotonic()
     res = _continue(scene, monkeypatch, "slow_work", wait=1.0, slow=5.0)
     assert time.monotonic() - began < 5.0, "the command returns after its own wait, not after the session"
     assert res["ok"] and res["delivery_status"] == "delivered_active" and res["session_run"]["live"], (res["reason"], res)
     pid = res["pid"]
     assert _alive(pid)
+    assert (scene.log / f"{TASK}.pythonpath").read_text() == "(unset)", "the supervisor's own import path must not reach the session"
     now = _inspect(scene)
     assert now["state"] in ALIVE and not now["can_continue"] and now["evidence"]["pid"] == pid, now
     status = lrr.loop_status(scene.gov, TASK)
