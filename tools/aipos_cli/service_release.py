@@ -13,6 +13,7 @@ import json
 import posixpath
 import re
 import secrets
+import shlex
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -141,13 +142,119 @@ def declared_service(governance_root: Path, path: str) -> dict[str, Any]:
             **{k: data.get(k, default) for k, default in OPTIONAL.items()}, **{k: data[k] for k in PLACES if k in data}}
 
 
-def validation_overlap(governance_root: Path, entry: dict[str, Any]) -> list[str]:
-    """发布目录(含声明的其他几类目录)不能与验证目录重叠: 那边按卡清理, 会删掉在跑的版本。"""
+# ---------------------------------------------------------------------------
+# AIPOS-F356: 发布目录与验证目录不能同时管一批文件; 存量的旧验证目录可以接管
+# ---------------------------------------------------------------------------
+
+def _overlaps(left: str, right: str) -> bool:
+    return vr.helper.is_within(left, right) or vr.helper.is_within(right, left)
+
+
+def _asked_paths(gov: Path, entry: dict[str, Any], asked: list[str], known: set[str], entries: list[dict[str, Any]]) -> list[str]:
+    """`--take-over` 给的目录逐个核对: 须正好是这台主机上登记过的验证目录、这份声明用得上, 且不是本项目放工作文件的标准目录。"""
+    from tools.aipos_cli import file_layout
     from tools.aipos_cli.release_dirs import places
 
-    bases = {e["base"] for e in vr.project_validation_roots(governance_root) if not e.get("revoked_at") and vr.same_host(e["host"], entry["host"])}
-    return [text("declare.validation_overlap", root=root, base=b) for root in dict.fromkeys(p for _kind, p in places(entry)) for b in sorted(bases)
-            if vr.helper.is_within(root, b) or vr.helper.is_within(b, root)]
+    here = {e["base"] for e in entries if vr.same_host(e["host"], entry["host"])}
+    used = [p for _kind, p in places(entry) if p != entry["release_root"]]
+    out, problems = [], []
+    for raw in asked:
+        path = raw.strip().rstrip("/") or raw
+        work = file_layout.is_work_root(gov, path) or (vr.is_local_host(entry["host"]) and any(_overlaps(path, str(root)) for root, _standard in file_layout.draft_roots(gov)))
+        if vr.helper.canonical_problem(path):
+            problems.append(f"--take-over {vr.helper.canonical_problem(path)}")
+        elif path not in here | known:
+            others = sorted({e["host"] for e in entries if e["base"] == path})
+            problems.append(text("take_over.other_host", path=path, host=entry["host"], others=", ".join(others)) if others else
+                            text("take_over.not_registered", path=path, host=entry["host"], known=", ".join(sorted(here)) or "-"))
+        elif work:
+            problems.append(text("take_over.work_root", path=path))
+        elif not any(_overlaps(path, p) for p in used):
+            problems.append(text("take_over.not_used", path=path))
+        out.append(path)
+    if problems:
+        raise rt._err("RT_DECLARATION_INVALID", *problems)
+    return list(dict.fromkeys(out))
+
+
+def _affected(entries: list[dict[str, Any]], cards: dict[str, Any], host: str, path: str) -> dict[str, Any]:
+    """接管一个旧验证目录会牵涉哪些登记与运行(只读): 逐条的卡状态、到期、收口情况, 与拦住接管的(登记没到期、卡没结束、运行没收口)。"""
+    from tools.aipos_cli.validation_run_finish import _card_reason
+
+    rows, blocked = [], []
+    for e in entries:
+        if e["base"] != path or not vr.same_host(e["host"], host) or e["revoked_at"]:
+            continue
+        state, reason = _card_reason(cards, e["task_id"])
+        open_runs = [r["run_id"] for r in e["runs"] if not r["finished_at"]]
+        row = {"id": e["id"], "task_id": e["task_id"], "card": state, "ended": reason is None, "expires_at": e["expires_at"],
+               "expired": vr.declaration_status(e) == "expired", "runs": [r["run_id"] for r in e["runs"]], "open_runs": open_runs}
+        rows.append(row)
+        if open_runs and not row["expired"] and not row["ended"]:
+            blocked.append(row)
+    return {"path": path, "declarations": rows, "blocked": blocked,
+            "revoked": sum(1 for e in entries if e["base"] == path and vr.same_host(e["host"], host) and e["revoked_at"])}
+
+
+def _affected_lines(item: dict[str, Any]) -> list[str]:
+    rows = item["declarations"]
+    out = [text("take_over.summary", path=item["path"], count=len(rows), expired=sum(r["expired"] for r in rows), runs=sum(len(r["runs"]) for r in rows),
+                open=sum(len(r["open_runs"]) for r in rows), revoked=item["revoked"])]
+    for r in rows:
+        runs = text("take_over.runs_open" if r["open_runs"] else "take_over.runs_done", runs=", ".join(r["open_runs"])) if r["runs"] else text("take_over.no_runs")
+        out.append("  " + text("take_over.line", id=r["id"], task_id=r["task_id"], state=r["card"] or text("take_over.no_card"), expires=r["expires_at"],
+                               expiry=text("take_over.expired" if r["expired"] else "take_over.valid"), runs=runs))
+    unended = list(dict.fromkeys(r["task_id"] for r in rows if not r["ended"]))
+    return out + ([text("take_over.unended", cards=", ".join(unended))] if unended else [])
+
+
+def take_over(gov: Path, entry: dict[str, Any], asked: list[str], *, target_id: str, actor: str, taken_at: str, command: str,
+              project: dict[str, Any] | None = None) -> dict[str, Any]:
+    """发布目录与未撤销的验证登记重叠时怎么办(只读判定, 预演与锁内写入同一份; project = 盘上现状)。
+    没重叠 = 照旧; 重叠而没写 `--take-over` = 拒并给出接管命令; 写了 = 核对后返回 {taken: [新增的接管标记], affected: [各目录的登记与运行], already: [以前接管过的]}。
+    旧登记与运行记录一条不改。新版本的发布目录任何时候都不能放在旧验证目录里。"""
+    from tools.aipos_cli import scratch_lifecycle as sl
+    from tools.aipos_cli.release_dirs import places
+
+    try:
+        entries = vr.project_validation_roots(gov, project=project)
+        known = {t["path"] for t in vr.project_takeovers(gov, project=project, host=entry["host"])}
+    except vr.ValidationRootError as exc:
+        raise rt._err("RT_DECLARATION_INVALID", *exc.problems) from exc
+    paths = _asked_paths(gov, entry, asked, known, entries)
+    live = {e["base"] for e in entries if not e["revoked_at"] and vr.same_host(e["host"], entry["host"])}
+    root, others = entry["release_root"], [p for _kind, p in places(entry) if p != entry["release_root"]]
+    inside = sorted(b for b in live | known | set(paths) if _overlaps(root, b))
+    shared = [(p, b) for p in dict.fromkeys(others) for b in sorted(live - known - set(paths)) if _overlaps(p, b)]
+    problems = [text("declare.validation_overlap", root=root, base=b) for b in inside] + [text("take_over.shared", root=p, base=b) for p, b in shared]
+    if shared:
+        need = [*paths, *dict.fromkeys(b for _p, b in shared)]
+        problems.append(text("take_over.command", command=command + "".join(f" --take-over {shlex.quote(b)}" for b in need)))
+    if problems:
+        raise rt._err("RT_ROOT_FORBIDDEN", *problems)
+    cards = sl._cards(gov) if set(paths) - known else {}
+    affected = [_affected(entries, cards, entry["host"], p) for p in paths if p not in known]
+    blocked = [r for item in affected for r in item["blocked"]]
+    if blocked:
+        finish = f"lybra project validation-root run-finish --workspace-root {shlex.quote(str(gov))}"
+        raise rt._err("RT_STATE_CONFLICT", text("take_over.blocked", count=len(blocked)), *(
+            text("take_over.blocked_line", id=r["id"], task_id=r["task_id"], state=r["card"] or text("take_over.no_card"), run=", ".join(r["open_runs"]), expires=r["expires_at"],
+                 command=f"{finish} --id {r['id']} --run-id {r['open_runs'][0]} --actor {shlex.quote(actor)} --confirm") for r in blocked),
+            *(line for item in affected for line in _affected_lines(item)))
+    taken = [{"host": entry["host"], "path": p, "target_id": target_id, "owner_ref": entry["owner_ref"], "taken_by": actor, "taken_at": taken_at} for p in paths if p not in known]
+    return {"taken": taken, "affected": affected, "already": [p for p in paths if p in known]}
+
+
+def take_over_notes(gov: Path, entry: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """声明输出里关于接管的几行: 牵涉什么、接管后归谁管、下一步。"""
+    lines = [text("take_over.already", path=p) for p in plan["already"]] + [line for item in plan["affected"] for line in _affected_lines(item)]
+    if not plan["taken"]:
+        return lines
+    fresh = {t["path"] for t in plan["taken"]}
+    listed = {p for kind in ("releases", "temporary") for p in (entry.get("directories") or {}).get(kind) or []}
+    lines += [text("take_over.not_listed", path=p) for p in sorted(fresh - listed)]
+    host = "" if vr.is_local_host(entry["host"]) else f" --host {entry['host']}"
+    return [*lines, text("take_over.after"), text("take_over.next", command=f"lybra project scratch adopt --workspace-root {shlex.quote(str(gov))}{host}")]
 
 
 def owned_path(entry: dict[str, Any], target_id: str, path: str) -> str | None:

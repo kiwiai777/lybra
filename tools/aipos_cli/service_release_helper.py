@@ -1198,7 +1198,27 @@ def _named_files(tokens: list[str], pattern: str, cwd: str) -> set[str]:
     return found
 
 
+def _pointed(params: dict[str, Any], pattern: str, places: list[str]) -> set[str]:
+    """一份启动参数(程序、参数、环境变量值、工作目录)里指到 places 之内的路径, 服务包自己不算: 只取路径这一段, 其余原文不带出来(AIPOS-F356)。"""
+    found = set()
+    for text in [params["cwd"], *params["argv"], *(value for name, value in _pairs(params, "env") if name not in ("PWD", "OLDPWD", "_"))]:
+        for piece in {p for marks in (r"[\"'`;|&<>=,:?#]+", r"[\s\"'`;|&<>()=,:?#]+") for p in re.split(marks, text) if "/" in p}:
+            for path in {os.path.normpath(os.path.join(params["cwd"], piece)), os.path.normpath(piece[piece.index("/"):])}:
+                if not fnmatch.fnmatchcase(os.path.basename(path), pattern):
+                    found |= {p for p in (path, os.path.realpath(path)) if any(p.startswith(root + "/") for root in places)}
+    return found
+
+
+def _unit_params(run: dict[str, Any], start: dict[str, list[str]]) -> dict[str, Any]:
+    """单元下次启动会用的参数(只为找其中的路径)。"""
+    cwd = (start.get("WorkingDirectory") or ["/"])[0].lstrip("!-") or "/"
+    files = [line.rsplit(" (ignore_errors=", 1)[0] for line in start.get("EnvironmentFiles", [])]
+    env = [*start.get("Environment", []), *(f"file={f}" for f in files), *(f"{k}={v}" for f in files for k, v in _env_file(f).items())]
+    return {"argv": start.get("ExecStart", []), "env": [e if "=" in e else f"{e}=" for e in env], "cwd": cwd if cwd.startswith("/") else "/"}
+
+
 def _svc_where(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
+    """现在用着哪些包。named = 启动参数(正在用的、单元里的、saved 各状态目录保存的)指到 places 之内的路径, 不知道参数 = None; unsaved = 读不出的保存参数。"""
     service, run = req["service"], req["service"]["run"]
     managed = run["manager"] == "systemd"
     start = _unit(run) if managed else {}
@@ -1214,6 +1234,10 @@ def _svc_where(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
         if not used:
             raise Refused("unsupported", _p("package_not_found", pattern=service["package"], count=0))
         out.update(state="running", pid=proc["pid"], packages=sorted(used), cwd=params["cwd"], configs=sorted(c["path"] for c in _configs(params, service["config_files"], "")))
+    saved = {path: _read_json(path) for state in req.get("saved") or [] for path in (os.path.join(state, side + ".json") for side in ("before", "after"))}
+    seen = [params] * bool(params) + [_unit_params(run, start)] * managed + [value for value in saved.values() if value]
+    out["named"] = sorted(set().union(*(_pointed(p, service["package"], req.get("places") or []) for p in seen))) if seen else None
+    out["unsaved"] = sorted(path for path, value in saved.items() if not value)
     return out
 
 

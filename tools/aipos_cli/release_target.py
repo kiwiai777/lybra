@@ -27,6 +27,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import subprocess
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -334,6 +335,7 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
     now = _now()
     targets = project_release_targets(gov)
     notes: list[str] = []
+    taking: dict[str, Any] | None = None
     tid = str(kw.get("target_id") or "").strip()
     if not _ID_RE.match(tid):
         raise _err("RT_DECLARATION_INVALID", f"--id {tid!r} 须为 [a-z0-9][a-z0-9._-]*")
@@ -346,7 +348,7 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
                        f"出口: 顾问先 `lybra project validation-root set-host --host {host} --ssh-alias <别名>`")
         service = None
         if kw.get("service_file"):
-            from tools.aipos_cli.service_release import declared_service, validation_overlap
+            from tools.aipos_cli.service_release import declared_service
 
             service = declared_service(gov, str(kw["service_file"]))
         repo = str(service["repo"] if service else kw.get("repo") or "").strip()
@@ -371,9 +373,7 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         problems = entry_problems(tid, entry, at=f"发布目标 {tid}")
         if problems:
             raise _err("RT_DECLARATION_INVALID", *problems)
-        shared = validation_overlap(gov, entry) if service else []
-        if shared:
-            raise _err("RT_ROOT_FORBIDDEN", *shared)
+        taking = _take_over(gov, entry, tid, actor=actor, kw=kw) if service else None
         from tools.aipos_cli.release_dirs import places
 
         overlap = _protected_problems(gov, [*([p for _kind, p in places(entry)] if service else [entry["release_root"]]), *(l["path"] for l in links)]) if vr.is_local_host(host) else []
@@ -384,9 +384,9 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
             notes.append(f"发布目标 {tid} 原声明(by {previous['declared_by']} @ {previous['declared_at']}, "
                          f"{'已撤销' if previous.get('revoked_at') else '有效'})本次覆盖(修改须同样的 Owner 确认; 提交史可追溯)")
         if service:
-            from tools.aipos_cli.service_release import text
+            from tools.aipos_cli.service_release import take_over_notes, text
 
-            notes.append(text("declare.done"))
+            notes += [*take_over_notes(gov, entry, taking), text("declare.done")]
         else:
             notes.append("声明本身不放行任何写入: 写入只经 `lybra release apply`(计划哈希一致 + 本卡项目授权放开 production 且含该主机 + 源提交已审计)")
     else:
@@ -396,14 +396,41 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         if entry.get("revoked_at"):
             raise _err("RT_STATE_CONFLICT", f"发布目标 {tid} 已于 {entry['revoked_at']} 撤销")
         entry.update({"revoked_at": _iso(now), "revoked_by": actor, "revoke_reason": _single_line(kw.get("reason"), "--reason")})
+        from tools.aipos_cli.service_release import text
+
+        notes += [text("take_over.revoked", path=t["path"]) for t in _takeovers(gov, entry["host"])] if is_service(entry) else []
 
     def mutate(data: dict[str, Any]) -> None:
+        if action == "declare" and is_service(entry):  # 锁内按盘上现状再判一次; 服务声明与接管标记同一次写入(AIPOS-F356)
+            fresh = _take_over(gov, entry, tid, actor=actor, kw=kw, project=data)["taken"]
+            if fresh:
+                data["validation_takeovers"] = [*(data.get("validation_takeovers") or []), *fresh]
         section = dict(data.get("release_targets") or {})
         section[tid] = entry
         data["release_targets"] = section
 
-    result = update_project_json(gov, mutate, verify=project_release_targets, dry_run=dry_run)
-    return {**result, "action": action, "target_id": tid, "entry": entry, "notes": notes}
+    def verify(root: Path, *, project: dict[str, Any] | None = None) -> None:
+        project_release_targets(root, project=project)
+        _takeovers(root, entry["host"], project=project)
+
+    result = update_project_json(gov, mutate, verify=verify, dry_run=dry_run)
+    return {**result, "action": action, "target_id": tid, "entry": entry, "notes": notes, "take_over": (taking or {}).get("affected") or []}
+
+
+def _takeovers(governance_root: Path, host: str | None, *, project: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    try:
+        return vr.project_takeovers(governance_root, project=project, host=host)
+    except vr.ValidationRootError as exc:
+        raise _err("RT_DECLARATION_INVALID", *exc.problems) from exc
+
+
+def _take_over(gov: Path, entry: dict[str, Any], tid: str, *, actor: str, kw: dict[str, Any], project: dict[str, Any] | None = None) -> dict[str, Any]:
+    """service_release.take_over + 出错时可照抄的完整预演命令。"""
+    from tools.aipos_cli.service_release import take_over
+
+    given = {"--workspace-root": gov, "--id": tid, "--host": entry["host"], "--service": kw.get("service_file"), "--owner-ref": kw.get("owner_ref"), "--actor": actor}
+    command = "lybra project release-target declare" + "".join(f" {flag} {shlex.quote(str(value))}" for flag, value in given.items() if value)
+    return take_over(gov, entry, list(kw.get("take_over") or []), target_id=tid, actor=actor, taken_at=entry["declared_at"], command=command, project=project)
 
 
 # ---------------------------------------------------------------------------
@@ -1453,6 +1480,9 @@ def render_list_lines(targets: dict[str, dict[str, Any]], hosts: dict[str, dict[
         for path in e["entry_order"]:
             link = next(l for l in e["entry_links"] if l["path"] == path)
             out.append(f"  入口 {path} → {e['release_root']}/{link['target']}")
+    from tools.aipos_cli.service_release import text
+
+    out += [text("take_over.listed", **item) for item in _takeovers(governance_root, None)]
     return out or ["(无发布目标声明)"]
 
 
