@@ -130,7 +130,7 @@ def test_adopt_a_server_with_over_a_hundred_directories(server):
     for n in range(91, 106):
         server.card(f"WEB-{n}")
         server.folder(f"WEB-{n}", run__log="only copy", summary__txt="x")
-    for n in range(12):
+    for n in range(39):
         server.folder(f"misc-{n}", app_x__py="?")
     server.card("WEB-110", queue="claimed")
     server.folder("WEB-110", notes__txt="now")
@@ -148,10 +148,10 @@ def test_adopt_a_server_with_over_a_hundred_directories(server):
     rows = server.rows()
     count = {k: sum(r["class"] == k for r in rows.values()) for k in rd.CLASSES}
     _show(f"[接管后] {count}")
-    assert count == {"running": 1, "rollback": 1, "history": 40, "unused_plan": 0, "temporary": 31, "evidence": 15, "config": 0, "data": 0, "unknown": 12}
+    assert count == {"running": 1, "rollback": 1, "history": 40, "unused_plan": 0, "temporary": 31, "evidence": 15, "config": 0, "data": 0, "unknown": 39}
     assert rows["WEB-20"]["class"] == "running" and str(pid) in rows["WEB-20"]["basis"]
     assert rows["WEB-19"]["class"] == "rollback" and "接管时登记" in rows["WEB-19"]["basis"] and rows["WEB-110"]["verdict"] == "keep"
-    assert all(r["basis"].strip("-") and r["reason"] for r in rows.values())
+    assert len(rows) == 127 and all(r["basis"].strip("-") and r["reason"] for r in rows.values())
     assert {r["verdict"] for k, r in rows.items() if k.startswith("misc")} == {"keep"} and {r["verdict"] for r in rows.values() if r["class"] == "evidence"} == {"keep"}
     assert _state(server.public) == before and svc.pid() == pid
     record, = (server.gov / "5_tasks" / "records" / "release_adoptions").rglob("*.md")
