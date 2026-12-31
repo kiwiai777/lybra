@@ -430,7 +430,8 @@ def test_invariant_flock_and_no_deploy_single_reader():
                   and isinstance(n.value, ast.Name) and n.value.id == "fcntl")
     _show(f"[不变量·fcntl.flock] {flock}")
     # Gate code keeps the single exclusive_flock. (AIPOS-F313: relay/ and its own per-channel lock retired; the list is now gate-only.)
-    assert flock == [("tools/aipos_cli/workspace_config.py", "exclusive_flock")], flock
+    # AIPOS-F349: service_release_helper is sent to the target host and runs there alone (stdlib only), so it carries its own lock.
+    assert flock == [("tools/aipos_cli/service_release_helper.py", "_lock"), ("tools/aipos_cli/workspace_config.py", "exclusive_flock")], flock
     readers = _scan(REPO_ROOT, lambda n: isinstance(n, ast.Constant) and n.value == "no_deploy")
     _show(f"[不变量·no_deploy 字面] {readers}")
     # 解析 = project_repos(唯一读取口); 写 = set_project_repos(唯一写入口) 与其 CLI 薄壳; 判定 = deploy_mechanism_present(唯一消费方)

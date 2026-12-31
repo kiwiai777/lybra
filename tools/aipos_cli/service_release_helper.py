@@ -53,6 +53,8 @@ ACCOUNT_ENV = ("HOME", "USER", "LOGNAME", "SHELL")
 SHELL_ENV = frozenset(("_", "SHLVL", "PWD", "OLDPWD"))
 LIMITS = {name[7:].lower(): getattr(resource, name) for name in ("RLIMIT_NOFILE", "RLIMIT_NPROC", "RLIMIT_CORE", "RLIMIT_STACK", "RLIMIT_MEMLOCK")
           if hasattr(resource, name)}
+#: 主进程就是启动命令本身的 systemd 服务类型
+UNIT_TYPES = frozenset("simple exec notify notify-reload".split())
 CLOCK_SLACK = 2.0
 SETTLE_SECONDS = 3.0
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -868,7 +870,7 @@ def _svc_plan(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
         problems.append(_p("old_package_since_start", path=old["path"]))
     if run["manager"] == "systemd":
         unit = _unit(run)
-        if (unit.get("Type") or [""])[0] not in ("simple", "exec", "notify", "notify-reload") or (unit.get("DynamicUser") or ["no"])[0] == "yes":
+        if (unit.get("Type") or [""])[0] not in UNIT_TYPES or (unit.get("DynamicUser") or ["no"])[0] == "yes":
             raise Refused("unsupported", _p("unit_type", unit=run["unit"]))
         if _account(unit, run) != before["uid"][1]:
             problems.append(_p("unit_user", unit=run["unit"]))
