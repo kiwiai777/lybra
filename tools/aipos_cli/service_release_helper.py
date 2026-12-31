@@ -12,6 +12,7 @@ op:
   svc_apply     重新核对现状 → 停旧 → 起新 → 复核; 切换由独立会话里的子进程做, 连接断了也会走完, 进度写在状态目录
   svc_rollback  核对旧包、保存的参数与配置文件 → 停新 → 按原参数起旧 → 复核
   svc_verify    只读: 运行中的参数、业务检查、不许动的服务
+  svc_where     只读: 现在用着哪些包和配置文件、单元下次会启动哪个包、是不是正在切换(AIPOS-F350, 给发布目录清单用)
 
 回答里只有参数的名字和「变了 / 少了 / 多了」; 只有项目声明可以明文显示的几项带值。原值、日志和保存的配置只在状态目录里。
 只支持 Linux 的 systemd 服务与直接启动的进程。不调 sudo; 只停声明认出的那一个进程。
@@ -1177,7 +1178,46 @@ def _svc_verify(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
             "kept": _kept_drift(ctx.service, ctx.plan["kept"]), "kept_ids": [item["id"] for item in ctx.plan["kept"]]}
 
 
-SERVICE_OPS = {"svc_plan": _svc_plan, "svc_stage": _svc_stage, "svc_apply": _svc_apply, "svc_rollback": _svc_rollback, "svc_verify": _svc_verify}
+def _switching(state_root: str) -> bool:
+    """是不是正在更新或退回(只看系统的锁表, 不去抢锁)。"""
+    try:
+        inode = os.stat(os.path.join(state_root, "lock")).st_ino
+    except FileNotFoundError:
+        return False
+    return any(line.split()[-3].rsplit(":", 1)[-1] == str(inode) for line in _text(_slurp("/proc/locks")).splitlines() if " FLOCK " in line)
+
+
+def _named_files(tokens: list[str], pattern: str, cwd: str) -> set[str]:
+    """命令行里名字对得上的文件: 原写法的绝对路径与解析后的路径。"""
+    found = set()
+    for token in tokens:
+        for piece in {token, *re.split("[=:,;]", token)}:
+            if piece and fnmatch.fnmatchcase(os.path.basename(piece), pattern):
+                path = os.path.normpath(os.path.join(cwd, piece))
+                found |= {path, os.path.realpath(path)}
+    return found
+
+
+def _svc_where(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
+    service, run = req["service"], req["service"]["run"]
+    managed = run["manager"] == "systemd"
+    start = _unit(run) if managed else {}
+    command = [re.search(r"argv\[\]=(.*?) ; ignore_errors=", line) for line in start.get("ExecStart", [])]
+    unit = _named_files([w for m in command if m for w in m.group(1).split()], service["package"], (start.get("WorkingDirectory") or ["/"])[0] or "/")
+    out = {"state": "stopped", "pid": None, "packages": [], "unit": sorted(unit), "configs": [], "cwd": None, "switching": _switching(req["state_root"])}
+    proc = _find(run)
+    params = _snapshot(proc["pid"], managed=managed) if proc else None
+    if proc and params is None:
+        raise Refused("state", _p("not_running"))  # 正好在看的时候退出了
+    if params:
+        used = _named_files(params["argv"], service["package"], params["cwd"])
+        if not used:
+            raise Refused("unsupported", _p("package_not_found", pattern=service["package"], count=0))
+        out.update(state="running", pid=proc["pid"], packages=sorted(used), cwd=params["cwd"], configs=sorted(c["path"] for c in _configs(params, service["config_files"], "")))
+    return out
+
+
+SERVICE_OPS = {"svc_where": _svc_where, "svc_plan": _svc_plan, "svc_stage": _svc_stage, "svc_apply": _svc_apply, "svc_rollback": _svc_rollback, "svc_verify": _svc_verify}
 
 
 def serve_service(stream: Any) -> int:

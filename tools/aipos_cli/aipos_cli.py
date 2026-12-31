@@ -3763,6 +3763,15 @@ def build_parser() -> argparse.ArgumentParser:
                                                                   "pushed archive (own preview and digest; --owner-ref required)")
     scratch_clean.add_argument("--confirm", default=None, metavar="DIGEST", help="Digest printed by the preview; same --host/--path/--owner-ref")
     scratch_clean.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the cleanup record")
+    scratch_adopt = project_scratch_sub.add_parser(
+        "adopt", help="AIPOS-F350: preview how every existing release directory on a host is classified (default, writes nothing); --confirm <code> records "
+                      "it. Directories are only read, never moved, renamed or deleted")
+    _vr_common(scratch_adopt)
+    scratch_adopt.add_argument("--host", default=None, help="Host of a declared service release target (default: this host)")
+    scratch_adopt.add_argument("--rollback", action="append", default=None, help="Directory to keep as a version to go back to; repeatable, most recent first "
+                                                                                 "(default: judged from records and packages)")
+    scratch_adopt.add_argument("--confirm", default=None, metavar="CODE", help="Code printed by the preview; same --host/--rollback")
+    scratch_adopt.add_argument("--actor", default=_default_actor(), help="Commit identity for landing the record")
     scratch_archive = project_scratch_sub.add_parser(
         "archive", help="AIPOS-F339: preview archiving one directory (or a part of it) to the declared archive root (default, writes nothing); "
                         "--confirm <digest> transfers, restores a copy to verify it, and records it. The original is never touched")

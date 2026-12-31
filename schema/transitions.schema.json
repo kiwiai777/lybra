@@ -1864,6 +1864,15 @@
         "legacy_filenames": [],
         "note": "AIPOS-F339: 归档记录, 一份归档一条, 核对通过后写, 写后不改; 原路径 → 归档位置与恢复命令的唯一登记。写入 scratch_archive._write_record, 读取 scratch_archive.archive_records; 原件是否已回收看 scratch_cleanups 里带同一 archive_id 的结果记录"
       },
+      "release_adoptions": {
+        "location": "5_tasks/records/release_adoptions/{host}/release_adoption_{host}_{timestamp}.md",
+        "record_types": [
+          "release_adoption"
+        ],
+        "timestamp_style": "compact",
+        "legacy_filenames": [],
+        "note": "AIPOS-F350: 发布目录接管登记, 一次接管一条, 写后不改; 记下每个目录的类别与依据、各服务在跑与可退回的目录、主机指纹。写入 release_dirs.execute_adoption, 读取 release_dirs.latest_adoption"
+      },
       "file_tidies": {
         "location": "5_tasks/records/file_tidies/{host}/file_tidy_{host}_{timestamp}.md",
         "record_types": [

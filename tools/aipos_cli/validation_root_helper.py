@@ -69,6 +69,8 @@ tools/aipos_cli/validation_root.py 直接 import 本模块的同名函数(声明
       scan / inspect / usage(AIPOS-F332: 只问哪些进程在用给定目录)只读; delete 逐项按计划里的内容指纹复核后删除: 逐级以目录描述符打开, 不跟符号链接、不跨文件系统、只删复核时
       看见的条目; 任何不符 = 跳过。计划带 parts(AIPOS-F346)= 只清条目里的这几部分, 逐部分复核, 构建副本删前重读两份、删后确认保留副本还在;
       hash 只读, 算点到的文件的 SHA-256。结果逐行 JSON, 末行 {"done": 项数}(没有末行 = 中途断了, 未回报的项按未知处理)。
+  scratch-refs | scratch-find --expect-fingerprint <hfp1:…>
+      AIPOS-F350 只读: refs = 启动配置(systemd / cron / 脚本等)里写到了哪些目录, 只回名字和来源, 不回内容; find = 在另一台主机的保留位置找同样大小的包。
   scratch-manifest | scratch-pack | scratch-restore --expect-fingerprint <hfp1:…>
       AIPOS-F339 归档与恢复: manifest / pack 只读(逐项清单 / 分段打包, 可从任一段接着打); restore 只写进空目录, 复核一致才改名到位。
 
@@ -99,6 +101,7 @@ import os
 import platform
 import plistlib
 import posixpath
+import pwd
 import re
 import shutil
 import signal
@@ -1627,8 +1630,11 @@ class _ScratchWalk:
     """一个条目的只读遍历(全程基于目录描述符, 不跟符号链接): 内容指纹 / 大小 / 文件数 / 最近修改 / 保护线索。
     给了 rules(ContentRules)= 顺带按内容分类: content 各类占用与文件数, caches 找到的可再生缓存。"""
 
-    def __init__(self, deadline: float, keep_tree: bool = False, rules: ContentRules | None = None, tolerant: bool = False) -> None:
+    def __init__(self, deadline: float, keep_tree: bool = False, rules: ContentRules | None = None, tolerant: bool = False, wanted: list[str] | None = None) -> None:
         self.deadline, self.keep_tree, self.rules, self.tolerant = deadline, keep_tree, rules, tolerant
+        self.wanted = wanted  # AIPOS-F350: 发布目录里要认的包名; packages = 名字对得上的文件, pointers = 全部符号链接
+        self.packages: list[dict[str, Any]] = []
+        self.pointers: list[str] = []
         self.tails = rules.pairs.tails if rules is not None else ()
         self.picks: list[dict[str, Any]] = []
         self.links: list[str] | None = []  # 里面的符号链接(None = 太多, 没记全)
@@ -1761,6 +1767,8 @@ class _ScratchWalk:
                         self.links = None
                 if child.endswith(self.tails):
                     self._pick(prefix + child, seen, inner, dev)
+                if self.wanted is not None:
+                    self._release_file(prefix + child, child, seen)
             told = "".join(self.lines).encode("utf-8", "surrogateescape")
             self.hash.update(told)
             if cache is not None:  # 这一块缓存自己的指纹: 别处的变化不影响它
@@ -1790,6 +1798,14 @@ class _ScratchWalk:
             self.picks.append({"rel": rel, "pair": index, "role": role, "home": home, "ident": file_ident(st), "blocks": getattr(st, "st_blocks", 0) * 512,
                                "links": st.st_nlink, "regular": stat.S_ISREG(st.st_mode) and st.st_dev == dev, "mine": st.st_uid == self.uid,
                                "repo": place.repo if place else None, "kept": next((k for part in rel.split("/") if (k := self.rules.named(part))), None)})
+
+    def _release_file(self, rel: str, name: str, st: os.stat_result) -> None:
+        """AIPOS-F350: 发布目录里的一个文件: 服务包(名字正好对上 = exact; 只是包含包名的多半是旧包备份)或符号链接。"""
+        if stat.S_ISLNK(st.st_mode):
+            self.pointers.append(rel)
+        elif stat.S_ISREG(st.st_mode) and (hit := [p for p in self.wanted if fnmatch.fnmatchcase(name, f"*{p}*")]):
+            self.packages.append({"rel": rel, "ident": file_ident(st), "blocks": getattr(st, "st_blocks", 0) * 512, "links": st.st_nlink, "mine": st.st_uid == self.uid,
+                                  "patterns": hit, "exact": [p for p in hit if fnmatch.fnmatchcase(name, p)], "kept": self.rules.named(name) if self.rules else None})
 
     def fingerprint(self) -> str:
         if self.lines:
@@ -1829,9 +1845,10 @@ def _ancestor_pids() -> set[int]:
     return pids
 
 
-def process_paths(prefixes: list[str], deadline: float | None = None) -> list[tuple[int, str, bool]] | None:
+def process_paths(prefixes: list[str], deadline: float | None = None, unseen: list[tuple[int, str]] | None = None) -> list[tuple[int, str, bool]] | None:
     """正在使用这些前缀下路径的进程 [(pid, 路径或命令行, 是否命令行)]: 工作目录 / 根 / 可执行文件 / 已打开文件 / 命令行参数。
-    看不到进程表 / 到 deadline 仍没看完 = None(调用方按「判不出」处理, 不删)。他人进程的打开文件本用户无权读, 只看其命令行。"""
+    看不到进程表 / 到 deadline 仍没看完 = None(调用方按「判不出」处理, 不删)。他人进程的打开文件本用户无权读, 只看其命令行。
+    给了 unseen(AIPOS-F350, 发布目录)= 另看环境变量与内存映射, 并把看不全的他人进程 (pid, 命令行) 记进去(只在 Linux)。"""
     found: list[tuple[int, str, bool]] = []
 
     def add(pid: int, text: str, cmdline: bool) -> None:
@@ -1875,10 +1892,14 @@ def process_paths(prefixes: list[str], deadline: float | None = None) -> list[tu
             return None
         base = f"/proc/{pid}"
         links = [f"{base}/{n}" for n in ("cwd", "root", "exe")]
+        hidden = False
         try:
             links += [f"{base}/fd/{n}" for n in os.listdir(f"{base}/fd")]
-        except OSError:
-            pass  # 他人进程 / 刚退出: 只剩命令行可看
+        except OSError as exc:
+            hidden = isinstance(exc, PermissionError)  # 他人进程 / 刚退出: 只剩命令行可看
+        if unseen is not None and not hidden and pid not in me:
+            for text in _deep_texts(base):
+                add(pid, text, True)
         for link in links:
             try:
                 add(pid, os.readlink(link), False)
@@ -1887,10 +1908,26 @@ def process_paths(prefixes: list[str], deadline: float | None = None) -> list[tu
         if pid not in me:
             try:
                 with open(f"{base}/cmdline", "rb") as handle:
-                    add(pid, handle.read().replace(b"\0", b" ").decode("utf-8", "surrogateescape"), True)
+                    command = handle.read().replace(b"\0", b" ").decode("utf-8", "surrogateescape")
             except OSError:
                 continue
+            add(pid, command, True)
+            if hidden and unseen is not None and command:  # 没有命令行的是内核线程
+                unseen.append((pid, command))
     return found
+
+
+def _deep_texts(base: str) -> list[str]:
+    """一个进程的环境变量值(当前目录类的不算: 那是启动它的终端带进来的)与映射着的文件。读不到 = 没有。"""
+    texts: list[str] = []
+    try:
+        with open(f"{base}/environ", "rb") as handle:
+            texts += [value for name, sep, value in (e.decode("utf-8", "surrogateescape").partition("=") for e in handle.read().split(b"\0")) if sep and name not in ("PWD", "OLDPWD", "_")]
+        with open(f"{base}/maps", encoding="utf-8", errors="surrogateescape") as lines:
+            texts += {parts[5].rstrip("\n") for line in lines if len(parts := line.split(None, 5)) == 6 and parts[5].startswith("/")}
+    except OSError:
+        return texts
+    return texts
 
 
 def path_in_use(processes: list[tuple[int, str, bool]], forms: list[str], case_insensitive: bool) -> list[int]:
@@ -1982,20 +2019,24 @@ def _read_ahead(path: str, dev: int, deadline: float) -> None:
         level = below
 
 
-def _scratch_item(fd: int, name: str, root_dev: int, deadline: float, rules: ContentRules | None = None) -> dict[str, Any]:
+def _scratch_item(fd: int, name: str, root_dev: int, deadline: float, rules: ContentRules | None = None, wanted: list[str] | None = None) -> dict[str, Any]:
     """一个条目的只读事实(不含归属)。读不出 = error。"""
     item: dict[str, Any] = {"type": "other", "size": 0, "files": 0, "mtime": 0, "fp": "", "git": [], "marker": None, "foreign": False,
                             "mount": False, "device": False, "error": None, "content": {}, "caches": [], "picks": [], "links": [], "trouble": [], "ident": []}
     try:
         name.encode("utf-8")
         item["type"] = node_type(name, fd)
-        walk = _ScratchWalk(deadline, rules=rules, tolerant=True)
+        walk = _ScratchWalk(deadline, rules=rules, tolerant=True, wanted=wanted)
         top = os.stat(name, dir_fd=fd, follow_symlinks=False)
         walk.walk(fd, name, root_dev)
+        if wanted is not None:
+            item.update(packages=walk.packages, pointers=walk.pointers if item["type"] == "dir" else [""] if item["type"] == "symlink" else [])
         if item["type"] == "dir":
             inner = _open_dir(name, dir_fd=fd)
             try:
                 item["marker"] = _read_scratch_marker(inner, os.fstat(inner))
+                if wanted is not None:
+                    item["tops"] = sorted(os.listdir(inner))
             finally:
                 os.close(inner)
         item.update(size=walk.size, files=walk.files, mtime=walk.mtime, fp=walk.fingerprint(), git=walk.git, foreign=walk.foreign,
@@ -2007,7 +2048,8 @@ def _scratch_item(fd: int, name: str, root_dev: int, deadline: float, rules: Con
 
 
 def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
-    """只读列举。spec = {roots: [{root, descend: [相对目录], skip: [相对目录]}], only_keys: [短键] | None, seconds, content: 分类声明(可缺 = 不分类)}。
+    """只读列举。spec = {roots: [{root, descend: [相对目录], skip: [相对目录], packages: 包名写法(只有发布目录才有)}], only_keys: [短键] | None, seconds, content: 分类声明(可缺 = 不分类)}。
+    发布目录(AIPOS-F350)总是全部遍历(哪几版用于回退要一起看), 每项另有 packages / links_to(里面的符号链接实际指到哪) / tops(第一层的名字); 结果另有 unseen。
     descend = 其下另有已声明 run 的目录(不当一个条目, 往下一层列); skip = 另一个声明根。时限内没列完 = complete False。
     only_keys 点名时只遍历点到的条目; names 始终是全部条目的相对路径(只列名字, 供治理根侧分清引用指的是哪一个)。"""
     ci = _is_case_insensitive()
@@ -2017,8 +2059,12 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"platform": platform.system(), "case_insensitive": ci, "home": os.path.expanduser("~"), "label": host_label(),
                            "complete": True, "processes_visible": True, "roots": []}
     reals = [os.path.realpath(r["root"]) for r in spec["roots"]]
-    processes = process_paths(sorted(set(reals) | {r["root"] for r in spec["roots"]}), deadline)
+    wanted = sorted({p for r in spec["roots"] for p in r.get("packages") or []})
+    unseen: list[tuple[int, str]] | None = [] if wanted else None
+    processes = process_paths(sorted(set(reals) | {r["root"] for r in spec["roots"]}), deadline, unseen)
     out["processes_visible"] = processes is not None
+    if unseen is not None:
+        out["unseen"] = _unseen(unseen, wanted)
     mounts = _mount_points()
     for want, real in zip(spec["roots"], reals):
         root = want["root"]
@@ -2047,13 +2093,16 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
                         os.close(inner)
                     continue
                 entry["names"].append(rel)
-                if only is not None and scratch_key(root, rel) not in only:
+                if only is not None and want.get("packages") is None and scratch_key(root, rel) not in only:
                     continue
                 if time.monotonic() > deadline:
                     raise ScratchTimeUp()
                 if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
                     _read_ahead(f"{real}/{rel}", entry["dev"], deadline)
-                item = {"rel": rel, **_scratch_item(fd, name, entry["dev"], deadline, rules)}
+                item = {"rel": rel, **_scratch_item(fd, name, entry["dev"], deadline, rules, want.get("packages"))}
+                if "pointers" in item:
+                    there = {os.path.realpath(f"{real}/{rel}/{p}" if p else f"{real}/{rel}") for p in item.pop("pointers")}
+                    item["links_to"] = sorted(t for t in there if any(is_within(t, r) for r in reals) and not is_within(t, f"{real}/{rel}"))
                 item["mounts"] = [m[len(f"{real}/{rel}/"):] for m in mounts if is_within(m, f"{real}/{rel}")]
                 item["mount"] = item["mount"] or bool(item["mounts"])
                 forms = sorted({f"{root}/{rel}", f"{real}/{rel}"})
@@ -2075,6 +2124,125 @@ def scratch_scan(spec: dict[str, Any]) -> dict[str, Any]:
         except (OSError, UnicodeError) as exc:
             entry["error"] = f"{type(exc).__name__}: {exc}"
             out["complete"] = False
+    return out
+
+
+def _unseen(processes: list[tuple[int, str]], wanted: list[str]) -> dict[str, Any]:
+    """看不到打开了哪些文件的他人进程: {count, users, names: 命令行里只写了文件名、说不清在哪个目录的包名}。"""
+    users, names = set(), set()
+    for pid, command in processes:
+        try:
+            users.add(pwd.getpwuid(os.stat(f"/proc/{pid}").st_uid).pw_name)
+        except (OSError, KeyError):
+            users.add("?")
+        for token in re.split(r"[\s=:,;]+", command):
+            if token and not token.startswith("/") and any(fnmatch.fnmatchcase(posixpath.basename(token), p) for p in wanted):
+                names.add(posixpath.basename(token))
+    return {"count": len(processes), "users": sorted(users), "names": sorted(names)}
+
+
+# ---------------------------------------------------------------------------
+# AIPOS-F350: 启动配置引用 / 另一台主机上的保留包(都只读)
+# ---------------------------------------------------------------------------
+
+_WORD = re.compile(r"[\w.-]+")
+
+
+def scratch_refs(spec: dict[str, Any]) -> dict[str, Any]:
+    """启动配置里写到了哪些名字。spec = {places: [文件或目录, 目录逐层看], shallow: [只看第一层的目录], names: [目录名], file_bytes: 单个文件最多读多少, seconds}。
+    名字整个对得上就算(「变量/目录名」这样拼出来的路径也认得); 符号链接看它指到的路径。只回 {complete, hits: [[名字, 来源]], unreadable: [读不出的位置]}, 不回内容。"""
+    deadline = time.monotonic() + float(spec["seconds"])
+    names, limit = set(spec["names"]), int(spec["file_bytes"])
+    odd = [n for n in names if not _WORD.fullmatch(n) or n.endswith(".")]
+    hits: set[tuple[str, str]] = set()
+    unreadable: set[str] = set()
+    seen: set[tuple[int, int]] = set()
+    complete = True
+
+    def told(text: str, source: str) -> None:
+        words = {w for found in _WORD.findall(text) for w in (found, found.rstrip("."))}
+        hits.update((n, source) for n in names & words)
+        hits.update((n, source) for n in odd if n in text)
+
+    def look(path: str, depth: int) -> None:
+        nonlocal complete
+        if time.monotonic() > deadline:
+            complete = False
+            return
+        try:
+            if os.path.islink(path):
+                told(f"{os.readlink(path)}\n{os.path.realpath(path)}", path)
+            st = os.stat(path)
+            if (st.st_dev, st.st_ino) in seen:
+                return
+            if stat.S_ISDIR(st.st_mode):
+                if depth:
+                    seen.add((st.st_dev, st.st_ino))
+                    for name in sorted(os.listdir(path)):
+                        look(f"{path}/{name}", depth - 1)
+            elif stat.S_ISREG(st.st_mode):
+                seen.add((st.st_dev, st.st_ino))
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+                with os.fdopen(fd, "rb") as handle:
+                    data = handle.read(limit + 1)
+                if b"\0" not in data[:4096]:
+                    if len(data) > limit:
+                        unreadable.add(path)
+                    told(data.decode("utf-8", "replace"), path)
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        except OSError:
+            unreadable.add(path)
+
+    for place in spec["places"]:
+        look(os.path.expanduser(place), 6)
+    for place in spec["shallow"]:
+        look(place, 1)
+    try:
+        table = subprocess.run(["crontab", "-l"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20)
+        told(table.stdout, "crontab -l")
+    except (OSError, subprocess.SubprocessError):
+        unreadable.add("crontab -l")
+    return {"complete": complete, "hits": [list(h) for h in sorted(hits)], "unreadable": sorted(unreadable)}
+
+
+def scratch_find(spec: dict[str, Any]) -> dict[str, Any]:
+    """在保留位置里找大小正好是这几个的普通文件(不跟符号链接、不进别的文件系统)。spec = {places: [目录], sizes: [字节], seconds}。
+    返回 {complete, places: {目录: {real, error, files: [[相对路径, 身份]]}}}。"""
+    deadline, sizes = time.monotonic() + float(spec["seconds"]), set(spec["sizes"])
+    out: dict[str, Any] = {"complete": True, "places": {}}
+    for place in spec["places"]:
+        entry: dict[str, Any] = {"real": os.path.realpath(place), "error": None, "files": []}
+        out["places"][place] = entry
+
+        def visit(fd: int, prefix: str, dev: int) -> None:
+            for name in sorted(os.listdir(fd)):
+                if time.monotonic() > deadline:
+                    raise ScratchTimeUp()
+                st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode) and st.st_dev == dev:
+                    try:
+                        inner = _open_dir(name, dir_fd=fd)
+                    except PermissionError:
+                        continue  # 看不到的地方 = 那里没有副本
+                    try:
+                        visit(inner, f"{prefix}{name}/", dev)
+                    finally:
+                        os.close(inner)
+                elif stat.S_ISREG(st.st_mode) and st.st_size in sizes:
+                    entry["files"].append([prefix + name, file_ident(st)])
+
+        try:
+            fd = open_dir_chain(entry["real"])
+            try:
+                visit(fd, "", os.fstat(fd).st_dev)
+            finally:
+                os.close(fd)
+        except ScratchTimeUp:
+            out["complete"] = False
+            break
+        except (OSError, UnicodeError) as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -3391,7 +3559,8 @@ def _scratch_cli(args: argparse.Namespace) -> int:
     elif args.command == "scratch-delete":
         count = scratch_delete(spec, emit_and_wait)
     else:
-        emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage, "scratch-hash": scratch_hash}[args.command](spec))
+        emit({"scratch-scan": scratch_scan, "scratch-inspect": scratch_inspect, "scratch-usage": scratch_usage, "scratch-hash": scratch_hash, "scratch-refs": scratch_refs,
+              "scratch-find": scratch_find}[args.command](spec))
         count = 1
     emit({"done": count})
     return EXIT_ALLOW
@@ -3489,6 +3658,8 @@ def _parser() -> argparse.ArgumentParser:
                        ("scratch-inspect", "AIPOS-F331: look up referenced files and git state inside listed items (read-only)"),
                        ("scratch-usage", "AIPOS-F332: tell which processes use the given directories, without walking them (read-only)"),
                        ("scratch-hash", "AIPOS-F346: SHA-256 of the given files inside listed items (read-only)"),
+                       ("scratch-refs", "AIPOS-F350: which directory names the start-up configuration mentions (read-only; never prints contents)"),
+                       ("scratch-find", "AIPOS-F350: files of the given sizes under the retained-package places (read-only)"),
                        ("scratch-delete", "AIPOS-F331: re-check and delete exactly the planned items"),
                        ("scratch-manifest", "AIPOS-F339: list one directory entry by entry, optionally with SHA-256 (read-only)"),
                        ("scratch-pack", "AIPOS-F339: stream one directory as gzip segments of a tar archive (read-only)"),
