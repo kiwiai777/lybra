@@ -87,6 +87,16 @@ def _runs(governance_root: Path, task_id: str) -> tuple[list[dict[str, Any]], di
     return [read_run(p, decl) for p in _run_files(loop_runs_dir(Path(governance_root), task_id))], decl
 
 
+def _subject(governance_root: Path, task_id: str) -> tuple[str, dict[str, Any]]:
+    """(接手与归属按哪张卡判, 该卡 frontmatter): 审计卡 = 被审卡, 其余 = 本卡。"""
+    from tools.aipos_cli.next_resolver import _find_task_in_queue, _read_frontmatter
+
+    path, _queue = _find_task_in_queue(governance_root, task_id)
+    card = (_read_frontmatter(path) if path else None) or {}
+    reviewed = str(card.get("reviewed_task_id") or "")
+    return _subject(governance_root, reviewed) if reviewed and reviewed != task_id else (task_id, card)
+
+
 def original_advisor(governance_root: Path, task_id: str) -> str | None:
     """这张卡原来由哪位项目顾问推进: 最近一次 loop 的驱动顾问 → 卡面派发顾问 → 本项目唯一已接入顾问; 都不是, 或派发实例的角色类认不出 =
     None(不猜, 免得借错别人的授权范围)。审计卡按被审卡判。"""
@@ -94,13 +104,8 @@ def original_advisor(governance_root: Path, task_id: str) -> str | None:
     from tools.aipos_cli.custom_roles import resolve_instance_role_class
     from tools.aipos_cli.enrollment import card_dispatch_advisor
     from tools.aipos_cli.naming_profile import parse_instance_name
-    from tools.aipos_cli.next_resolver import _find_task_in_queue, _read_frontmatter
 
-    path, _queue = _find_task_in_queue(governance_root, task_id)
-    card = (_read_frontmatter(path) if path else None) or {}
-    reviewed = str(card.get("reviewed_task_id") or "")
-    if reviewed and reviewed != task_id:
-        return original_advisor(governance_root, reviewed)
+    task_id, card = _subject(governance_root, task_id)
     runs, _decl = _runs(governance_root, task_id)
     dispatched = str(card_dispatch_advisor(card) or "")
     found = next((c for c in [*(str(r.get("driver") or "") for r in reversed(runs)), dispatched] if is_advisor(governance_root, c)), None)
@@ -112,27 +117,19 @@ def original_advisor(governance_root: Path, task_id: str) -> str | None:
     return enrolled[0] if len(enrolled) == 1 else None
 
 
-def seat_identities(governance_root: Path, *, actor: str, task_id: str) -> list[tuple[str, str, str | None]]:
+def seat_identities(governance_root: Path, *, actor: str, task_id: str, need_takeover: bool = False) -> list[tuple[str, str, str | None]]:
     """受托方推进这张卡时可借用的原项目顾问身份(信封 / 项目授权按它核对 = 只用已签的范围)。非总顾问 / 无有效委托 / 认不出原顾问 = []。
-    loop 与门同调本函数, 门只多核一次委托, 不另立判据。"""
+    loop 与门同调本函数; 门传 need_takeover=True = 还须有本人进行中的接手记录(loop 起跑前核授权时记录尚未写出)。"""
     from tools.aipos_cli.autonomy_policy import driver_envelope_identities
     from tools.aipos_cli.custom_roles import resolve_instance_role_class
 
     if not is_master(governance_root, actor) or not delegation_for(governance_root, actor).get("allowed"):
         return []
+    if need_takeover and (current_takeover(governance_root, _subject(governance_root, task_id)[0]) or {}).get("from_actor") != actor:
+        return []
     seat = original_advisor(governance_root, task_id)
     pair = resolve_instance_role_class(seat, project_root=governance_root) if seat else None
     return driver_envelope_identities(seat, *pair) if pair else []
-
-
-def gate_driver_identity(governance_root: Path, *, role_class: str, instance: str) -> str | None:
-    """门侧: 请求凭据(角色类 + 实例)是否可作本项目的驱动方。项目顾问 = 其角色类; 总顾问 = 持覆盖本项目的有效委托时按驱动方角色类放行; 其余 = None。"""
-    from tools.aipos_cli.two_phase_shell_factory import driver_role_class
-
-    wanted = driver_role_class()
-    if role_class == wanted:
-        return wanted
-    return wanted if is_master(governance_root, instance) and delegation_for(governance_root, instance).get("allowed") else None
 
 
 def delegate_connection_json(governance_root: Path, actor: str) -> str | None:
@@ -266,7 +263,8 @@ def card_role_gate(governance_root: str | Path, task_id: str, instance: str, req
     refusal = change_refusal(governance_root, task_id, instance)
     if refusal is not None:
         return {**gate, "ok": False, "reason": str(refusal)}
-    return {**gate, "ok": True, "reason": None} if is_master(Path(governance_root), instance) else gate
+    held = current_takeover(Path(governance_root), task_id)
+    return {**gate, "ok": True, "reason": None} if held is not None and held["from_actor"] == instance else gate
 
 
 def take_over(governance_root: Path, *, task_id: str, actor: str, reason: str | None = None, confirm: bool = False) -> dict[str, Any]:

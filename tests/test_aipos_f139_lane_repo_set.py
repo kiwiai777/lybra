@@ -242,7 +242,8 @@ def test_item2_four_commands_multi_repo_lane_filter(quad):
     rc, out, err = _cli(["next", "--workspace-root", str(gov), *lane_args])
     _show("[件②·lybra next --lane oak-contracts --lane shared-web]\n" + out)
     assert rc == 0, err
-    assert "lane oak-contracts, shared-web" in out.splitlines()[1]  # AIPOS-F144: 首行 = 治理根标注
+    head = next(line for line in out.splitlines() if "project scan" in line)  # AIPOS-F353: 扫描标题之前先列未处理交接
+    assert "lane oak-contracts, shared-web" in head
     listed = out.split("未归 lane", 1)[0]  # AIPOS-F141 件②: 不可解析 lane 不混入, 末尾单独计数
     assert "HCD-OC1" in listed and "HCD-SW1" in listed and "HCD-X1" not in listed and "HCD-X1" in out.split("未归 lane", 1)[1]
     assert "HCD-OA1" not in out and "HCD-LT1" not in out

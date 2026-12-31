@@ -60,16 +60,22 @@ def field(two, monkeypatch):  # noqa: F811
 
 @pytest.fixture
 def gate_wired(monkeypatch):
+    """门侧接线(tools/mcp_server/tools.py)不在本卡车道: 这里在夹具内按同样判定接上; 门已接线时直接用真实的门。"""
     from tools.mcp_server import tools as gate
 
-    if "gate_driver_identity" in inspect.getsource(gate):
+    if "handoff_takeover" in inspect.getsource(gate):
         return
-    monkeypatch.setattr(gate, "_driver_token_identity", lambda cap: ht.gate_driver_identity(
-        gate._repo_root(), role_class=str(cap.get("role_class") or cap.get("role") or ""), instance=str(cap.get("agent_instance") or "")))
+    own = gate._driver_token_identity
+
+    def driver(cap):
+        root, instance = gate._repo_root(), str(cap.get("agent_instance") or "")
+        return own(cap) or ("advisor" if ht.is_master(root, instance) and ht.delegation_for(root, instance).get("allowed") else None)
+
+    monkeypatch.setattr(gate, "_driver_token_identity", driver)
     original = gate._match_envelope_for_identities
 
     def match(repo_root, *, snapshot, task_id, identities, **kw):
-        seat = ht.seat_identities(repo_root, actor=str(gate._capability_token().get("agent_instance") or ""),
+        seat = ht.seat_identities(repo_root, need_takeover=True, actor=str(gate._capability_token().get("agent_instance") or ""),
                                   task_id=str(snapshot.get("task_id") or task_id))
         return original(repo_root, snapshot=snapshot, task_id=task_id, identities=[*identities, *seat], **kw)
 
@@ -248,6 +254,22 @@ def test_master_needs_no_delegation_in_its_own_project(field):
     own = f"lybra-advisor.{field.project}.h9"
     assert ht.change_refusal(field.gov, CARD, own) is None
     assert ht.change_refusal(field.gov, CARD, MASTER) is not None
+    assert ht.card_role_gate(field.gov, CARD, own, "advisor")["ok"] is False  # 返工 / 打回仍须项目顾问, 或持接手记录
+
+
+def test_borrowed_authority_needs_a_takeover_record(field):
+    """只有委托、没有接手记录: 门不借给它原顾问的授权范围, 返工 / 打回也不放行; 接手后可以, 归还后收回。"""
+    _delegate(field)
+
+    def allowed() -> tuple[bool, bool]:
+        return bool(ht.seat_identities(field.gov, actor=MASTER, task_id=CARD, need_takeover=True)), ht.card_role_gate(field.gov, CARD, MASTER, "advisor")["ok"]
+
+    assert allowed() == (False, False)
+    ht.take_over(field.gov, task_id=CARD, actor=MASTER, confirm=True)
+    assert allowed() == (True, True)
+    assert ht.card_role_gate(field.gov, CARD, ORIGINAL, "advisor")["ok"] is False
+    ht.give_back(field.gov, task_id=CARD, actor=MASTER, confirm=True)
+    assert allowed() == (False, False) and ht.card_role_gate(field.gov, CARD, ORIGINAL, "advisor")["ok"] is True
 
 
 def test_missing_delegation_record_directory_is_not_permission(field, monkeypatch):
@@ -256,5 +278,4 @@ def test_missing_delegation_record_directory_is_not_permission(field, monkeypatc
 
     monkeypatch.setattr(od, "resolve_driver_delegation", broken)
     assert ht.delegation_for(field.gov, MASTER)["allowed"] is False
-    assert ht.gate_driver_identity(field.gov, role_class="lybra-advisor", instance=MASTER) is None
-    assert ht.gate_driver_identity(field.gov, role_class="executor", instance="exec.lybra.test") is None
+    assert ht.seat_identities(field.gov, actor=MASTER, task_id=CARD) == []
