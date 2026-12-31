@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from tools.aipos_cli import release_target as rt
+from tools.aipos_cli.workspace_config import lybra_command_prefix
 
 FIELD = "test_deploy"
 TEST_ENVIRONMENT = "test"
@@ -125,7 +126,7 @@ def pending(gov: Path, task_id: str, card: dict[str, Any]) -> bool:
 
 
 def step_command(gov: Path, task_id: str, actor: str) -> str:
-    return f"lybra --workspace-root {shlex.quote(str(gov))} release deploy --task-id {shlex.quote(task_id)} --actor {shlex.quote(actor)}"
+    return f"{lybra_command_prefix(gov)} release deploy --task-id {shlex.quote(task_id)} --actor {shlex.quote(actor)}"
 
 
 # ---------------------------------------------------------------------------
@@ -212,18 +213,23 @@ def deploy_card(governance_root: Path | str, *, task_id: str, actor: str) -> dic
 
 def stopped_message(gov: Path, task_id: str, exc: rt.ReleaseTargetError) -> str:
     """停因全文: 首行原因, 其后怎么办。缺授权照授权的错误码出声(由 Owner 处理), 其余归顾问。"""
-    from tools.aipos_cli.next_resolver import _read_frontmatter
-    from tools.aipos_cli.task_loader import find_task_card
-
     reason = "; ".join(str(p).rstrip("。.") for p in exc.problems) or exc.code
     if exc.code == "RELEASE_NOT_AUTHORIZED":
         return "\n".join([f"{exc.code}: {text('stopped', reason=reason)}", *([exc.command] if exc.command else [])])
+    return "\n".join([f"{STOPPED}: {text('stopped', reason=reason)}", fix(gov, task_id)])
+
+
+def fix(gov: Path, task_id: str) -> str:
+    """停下后怎么接着做(带本卡实际的目标与提交)。"""
+    from tools.aipos_cli.next_resolver import _read_frontmatter
+    from tools.aipos_cli.task_loader import find_task_card
+
     path, _state = find_task_card(gov, task_id)
     declared = _read_frontmatter(path).get(FIELD) if path else None
     target = str(declared.get("target") or "") if isinstance(declared, dict) else ""
-    command = (f"lybra --workspace-root {shlex.quote(str(gov))} release plan --task-id {task_id} --target {target or '<target>'} "
+    command = (f"{lybra_command_prefix(gov)} release plan --task-id {task_id} --target {target or '<target>'} "
                f"--commit {merged_commit(gov, task_id) or '<commit>'} --package <{text('package_word')}>")
-    return "\n".join([f"{STOPPED}: {text('stopped', reason=reason)}", text("fix", command=command, field=FIELD)])
+    return text("fix", command=command, field=FIELD)
 
 
 # AIPOS-316: Guard against direct invocation

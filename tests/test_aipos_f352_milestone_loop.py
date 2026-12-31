@@ -227,6 +227,10 @@ def test_authorization_that_runs_out_midway_finishes_the_running_card(rig, monke
     text = "\n".join(lines)
     assert result.exit_code == CODES["no_envelope"] and result.closed == ["PROBE-A"], text
     assert "授权中途失效" in text and result.commands and not records(rig, "claims", "PROBE-C"), text
+    assert "没有推进任何卡" not in text and "这些卡开不了:\n  - PROBE-C: " in text, text
+    # 等人那一步的说明因提到凭据被隐去时, 指到原文所在的日志
+    log = ml.run_dir(rig.gov, mr.MILESTONE) / "PROBE-A.log"
+    assert "整行已隐去" not in text and f"看 {log} 末尾" in text and "敲 /go" in log.read_text(encoding="utf-8"), text
 
 
 def test_second_driver_steps_back(rig, monkeypatch):

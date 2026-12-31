@@ -83,11 +83,12 @@ def test_changed_parameters_stop_before_the_switch_and_the_merge_stands(rig, mon
     text = "\n".join(lines)
     stop = result.stops[0]
     assert result.exit_code == CODES["milestone_stopped"] and stop.subject == CARD and stop.who == "顾问", text
-    assert "代码已合入" in stop.why and "--accept=--config.location" in stop.why and "release plan --task-id" in stop.todo, text
+    assert "代码已合入" in stop.why and "--accept=--config.location" in stop.why and "--reason" in stop.todo, text
     assert rig.svc.started() == ["1"] and not _deployments(rig)
     assert mr._git(rig.code_repo, "show", "main:a/service.py") == "VALUE = 1" and records(rig, "finalizations", CARD)
     # 顾问核过这处改动, 自己预演一份; 重跑直接执行它
     merge = mr.nr._read_frontmatter(records(rig, "finalizations", CARD)[0])["merge_commit"]
+    assert f"release plan --task-id {CARD} --target {sr.TARGET} --commit {merge} --package " in stop.todo, text
     done = mr.advisor_cli(rig, "release", "plan", "--task-id", CARD, "--target", sr.TARGET, "--commit", merge, "--actor", mr.DRIVER,
                           "--package", str(rig.tmp / "app-2.py"), "--accept=--config.location", "--reason", "配置改动已核对")
     assert done.returncode == 0, done.stdout + done.stderr

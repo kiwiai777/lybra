@@ -592,6 +592,7 @@ class Driver:
 
     def _explain(self, view: View, tid: str, code: int) -> None:
         """停因取单卡 loop 的「顾问下一动作」(loop_run_record.loop_status, 与 lybra loop status 同一判定)。"""
+        from tools.aipos_cli import card_deploy
         from tools.aipos_cli.loop_run_record import loop_status
 
         report = loop_status(self.gov, tid)
@@ -610,6 +611,8 @@ class Driver:
         if codes and f"{codes[0]}: " in detail:  # 从错误码说起, 去掉前面的步骤前缀
             detail = detail[detail.index(f"{codes[0]}: "):]
         todo = [x for x in str(action.get("hint") or "").splitlines() if x.strip() and not x.strip().startswith(f"lybra loop --task-id {tid}")]
+        if card_deploy.STOPPED in codes:
+            todo = card_deploy.fix(self.gov, tid).splitlines()
         self.stop(view, tid, why=detail.splitlines()[0][:400], who="who_owner" if action.get("action") == "owner_needed" else "who_advisor",
                   todo="\n".join(todo[:8]) or detail)
 
@@ -628,6 +631,8 @@ class Driver:
 
     def tick(self) -> None:
         """没有事件的一轮: 别处推进的卡是否结束; 单卡走到哪一步(变了才说)。"""
+        from tools.aipos_cli.harness_launch import REDACT_HIDDEN_LINE
+
         for tid, since in list(self.foreign.items()):
             live = self._live(tid)
             if live is None:
@@ -646,7 +651,8 @@ class Driver:
             what = cur.get("hint") or (text("wait_files", path=files[0] if isinstance(files, list) else files) if files else "")
             if cur.get("kind") == "wait" and what and self.told.get(tid) != key:
                 self.told[tid] = key
-                self.say(text("card_wait", task_id=tid, what=what))
+                self.say(text("card_wait_hidden", task_id=tid, log=self.dir / f"{tid}.log") if REDACT_HIDDEN_LINE in what
+                         else text("card_wait", task_id=tid, what=what))
 
     # -- 主循环 ------------------------------------------------------------
 
