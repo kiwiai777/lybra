@@ -149,6 +149,15 @@ def test_a_card_that_deploys_is_always_audited_and_its_host_must_be_granted(rig,
     auth = _grant(rig, hosts=[])
     coverage = ml.check_coverage(rig.gov, view_cards, actor=mr.DRIVER, role="advisor", policy_id=auth)
     assert not coverage.ok and sr.f251.HOST in coverage.reasons[0][1] and f"--host {sr.f251.HOST}" in " ".join(coverage.commands), coverage
+    # 单卡推进走到部署这一步也同样停下, 交 Owner 扩大
+    from tools.aipos_cli import release_target as rt
+
+    monkeypatch.setattr(rt, "_latest_claim_ref", lambda *a: auth)
+    monkeypatch.setattr(card_deploy, "merged_commit", lambda *a: mr._git(rig.code_repo, "rev-parse", "main"))
+    with pytest.raises(rt.ReleaseTargetError) as refused:
+        card_deploy.deploy_card(rig.gov, task_id=CARD, actor=mr.EXEC)
+    told = card_deploy.stopped_message(rig.gov, CARD, refused.value)
+    assert told.startswith("RELEASE_NOT_AUTHORIZED: ") and f"--host {sr.f251.HOST}" in told and rig.svc.started() == ["1"], told
     _grant(rig, hosts=[sr.f251.HOST], action="extend")
     assert ml.check_coverage(rig.gov, view_cards, actor=mr.DRIVER, role="advisor", policy_id=auth).ok
     # 低档改动也不走自动检查

@@ -51,7 +51,7 @@ lybra release rollback --task-id <卡> --target demo-admin
 卡面写 `test_deploy: {"target": "demo-admin", "package": "app-*.jar"}`(`package` 可省), 目标须是 `environment` 为 `test` 的服务, 且与代码卡同仓。
 执行体用 `lybra run-long start --artifact <包>` 登记构建产物; 审计通过并合入后, `lybra loop` 在结案前执行上面同一套预演与切换。
 参数、配置或包有变就停在切换之前, 服务照常运行, 已合入的代码不受影响; 顾问核对后重新 `release plan`, 重跑 loop 会直接执行最新这份计划。
-授权仍须含目标主机。目标上已是这份代码(或包含它的更新代码)时不再部署。生产不走这里。
+用项目授权的卡, 授权须含目标主机; 用旧式授权的卡, 以声明目标时的 Owner 确认为准。目标上已是这份代码(或包含它的更新代码)时不再部署。生产不走这里。
 
 ## 目标主机上留下什么
 
