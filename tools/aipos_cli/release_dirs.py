@@ -570,12 +570,14 @@ def _kept_hashes(gov: Path, scope: dict[str, Any], kept: list[dict[str, str]], s
         try:
             access = {"governance_root": gov, "roots": [], "grace": 60.0, **sl.host_access(gov, host, vr.project_validation_roots(gov), live=True)}
             scope.setdefault("fingerprints", {})[access["host"]] = access["fingerprint"] or helper.host_fingerprint()
+            same = (access["fingerprint"] or helper.host_fingerprint()) == (scope["fingerprint"] or helper.host_fingerprint())
+            own = [r["scan"]["real"] for r in scope["roots"] if "packages" in r] if same else []  # 同一台机器: 发布目录里的包不能给自己作证
             listing = sl._run_op(access, "find", {"places": spots, "sizes": sorted(sizes), "seconds": max(1.0, deadline - time.monotonic())})
             want: dict[tuple[str, str], dict[str, list[int]]] = {}
             for place, entry in listing["places"].items():
                 if entry["error"]:
                     trouble.append(f"{host}:{place}: {entry['error']}")
-                files = {rel: ident for rel, ident in entry["files"] if not (access["local"] and scope["local"] and any(helper.is_within(entry["real"], r["scan"]["real"]) for r in scope["roots"] if "packages" in r))}
+                files = {rel: ident for rel, ident in entry["files"] if not any(helper.is_within(f"{entry['real']}/{rel}", root) for root in own)}
                 if files:
                     want[(entry["real"], "")] = files
             if not listing["complete"]:

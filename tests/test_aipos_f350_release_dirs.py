@@ -327,6 +327,22 @@ def test_packages_need_an_identical_copy_on_the_declared_host(server):
     _stuck(server, "WEB-64", "保留位置没有查成", "no route")
 
 
+def test_a_package_is_never_its_own_retained_copy(server):
+    """反向: 保留位置写成同一台主机、又把发布目录包在里面时, 历史版本不能拿自己(或另一个历史版本)当副本。"""
+    svc = server.svc
+    first, second = server.history(66, 67)
+    shutil.copy(first / "app-66.py", second / "app-67.py")
+    svc.start()
+    assert svc.declare(kept_packages=[{"host": f251.HOST, "path": str(server.public.parent)}])[0] == 0
+    server.adopt()
+    _stuck(server, "WEB-66", "没有找到大小与 SHA-256 都一致的包")
+    _stuck(server, "WEB-67", "没有找到大小与 SHA-256 都一致的包")
+    kept = server.public.parent / "kept"
+    kept.mkdir()
+    shutil.copy(first / "app-66.py", kept / "app-66.py")
+    assert {server.rows()[n]["verdict"] for n in ("WEB-66", "WEB-67")} == {"clearable"}  # 同一台机器上发布目录之外的一份算数
+
+
 def test_interrupted_run_resumes_without_touching_anything_else(server):
     """验收 ⑤: 只删目录里的包, 其余原样; 中途断线后重跑接着做, 不重复、不多删。"""
     svc = server.svc
@@ -450,7 +466,7 @@ def test_places_are_declared_separately_and_only_two_kinds_are_listed(server):
     (temp / "WEB-95").mkdir(parents=True)
     (temp / "WEB-95" / "note.txt").write_text("x")
     svc.start()
-    kinds = {"temporary": [str(temp)], "data": [str(server.public / "uploads")], "config": [str(server.public / "conf")], "evidence": [str(server.public / "audit-2026")]}
+    kinds = {"temporary": [str(temp), str(svc.tmp / "not-yet")], "data": [str(server.public / "uploads")], "config": [str(server.public / "conf")], "evidence": [str(server.public / "audit-2026")]}
     for bad, said in (({"cache": []}, "directories"), ({"releases": [str(temp)], "temporary": [str(temp)]}, "不能同时归两类"), ({"temporary": ["/etc/demo"]}, "系统目录"),
                       ({"data": [str(server.public.parent)]}, "从不回收")):
         rc, out, err = svc.declare(directories=bad)

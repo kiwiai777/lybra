@@ -91,7 +91,7 @@ role: advisor
 
 更新运行中的服务: 同四个命令, 参数默认一项不变; 先用 `lybra project release-target declare --service <JSON>` 声明一次, 写法见 `docs/service-release.md`。
 
-服务器上发布目录越攒越多: 第一次先 `lybra project scratch adopt --host <主机>` 接管(只登记, 不动目录), 之后用 `lybra project scratch list` 看哪个在跑、哪个用于回退、哪个可回收; 回收走 `lybra project scratch clean --host <主机> --owner-ref <Owner 依据>`, 先预演再确认。
+服务器上发布目录越攒越多: 第一次先 `lybra project scratch adopt --host <主机>` 接管(只登记, 不动目录), 之后用 `lybra project scratch list` 看哪个在跑、哪个用于回退、哪个可回收; 回收走 `lybra project scratch clean --host <主机> --owner-ref <依据>`(Owner 的依据), 先预演再确认。
 
 ## 工位与身份
 
