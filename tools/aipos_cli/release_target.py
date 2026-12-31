@@ -16,6 +16,7 @@ verify`(回退 `rollback`)完成发布, 不再需要也不允许裸 ssh 写生�
   - 授权 = 本卡认领记录 owner_policy_ref 指向的项目授权(autonomy_policy.load_authorization / envelope_usage / card_zones), 越界出口 =
     autonomy_policy.authorization_refusal_message / render_authorization_command 同一渲染。
   - 主机侧 = release_helper(纯标准库单文件)经 stdin 下发, 引导钉 sha256(validation_root_helper 同一模式: helper 不落目标主机)。
+  - AIPOS-F349: 声明带 kind=service 的目标 = 更新运行中的服务, 四个动词转给 service_release(参数沿用与复核); 不带 kind = 静态发布, 行为不变。
 fail-closed: 声明缺 = SchemaLoadError; 不合 = ReleaseTargetError(拒因码); 主机侧失败 = 停, 不继续、不猜。
 """
 from __future__ import annotations
@@ -78,14 +79,20 @@ def _project_json_decl() -> dict[str, Any]:
     spec = (((load_schema("config", code_repo_schema_root()).get("configuration_sources") or {}).get("project_json") or {})
             .get("schema") or {}).get("release_targets")
     if (not isinstance(spec, dict) or not isinstance((spec.get("schema") or {}).get("entry_schema"), dict)
-            or not isinstance((spec.get("schema") or {}).get("entry_link_schema"), dict) or not spec.get("reject_codes")):
+            or not isinstance((spec.get("schema") or {}).get("entry_link_schema"), dict)
+            or not isinstance((spec.get("schema") or {}).get("service_entry_schema"), dict) or not spec.get("reject_codes")):
         raise SchemaLoadError("config.schema.json configuration_sources.project_json.schema.release_targets(schema.entry_schema / "
                               "entry_link_schema / reject_codes)未声明齐")
     return spec
 
 
-def entry_keys() -> tuple[str, ...]:
-    return tuple(_project_json_decl()["schema"]["entry_schema"])
+def entry_keys(*, service: bool = False) -> tuple[str, ...]:
+    return tuple(_project_json_decl()["schema"]["service_entry_schema" if service else "entry_schema"])
+
+
+def is_service(entry: Any) -> bool:
+    """AIPOS-F349: 这个发布目标是不是「服务」一类。"""
+    return isinstance(entry, dict) and entry.get("kind") == "service"
 
 
 def entry_link_keys() -> tuple[str, ...]:
@@ -171,7 +178,7 @@ def _default_order(paths: list[str]) -> list[str]:
 
 def entry_problems(tid: Any, entry: Any, *, at: str) -> list[str]:
     """一条发布目标声明的形与值校验(读取口与写入口同用)。返回问题原文列表。"""
-    keys = entry_keys()
+    keys = entry_keys(service=is_service(entry))
     if not isinstance(tid, str) or not _ID_RE.match(tid):
         return [f"{at}: 发布目标 id 须为 [a-z0-9][a-z0-9._-]*: {tid!r}"]
     if not isinstance(entry, dict) or set(entry) != set(keys):
@@ -197,6 +204,10 @@ def entry_problems(tid: Any, entry: Any, *, at: str) -> list[str]:
         problems.append(f"{at}.release_root {problem}")
     elif root in forbidden:
         problems.append(f"{at}.release_root={root} 是禁区目录本身(roles.schema write_boundary.release_target.forbidden_roots)")
+    if is_service(entry):
+        from tools.aipos_cli.service_release import service_problems
+
+        return problems + service_problems(entry, at)
     allow = entry["allowlist"]
     if not isinstance(allow, list) or not allow or not all(isinstance(a, str) for a in allow):
         problems.append(f"{at}.allowlist 须为非空串列表")
@@ -330,7 +341,12 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         if not vr.is_local_host(host) and host not in vr.project_validation_hosts(gov):
             raise _err("RT_HOST_UNDECLARED", f"主机 {host} 不是本机且未声明 ssh 别名(project.json validation_roots.hosts)",
                        f"出口: 顾问先 `lybra project validation-root set-host --host {host} --ssh-alias <别名>`")
-        repo = str(kw.get("repo") or "").strip()
+        service = None
+        if kw.get("service_file"):
+            from tools.aipos_cli.service_release import declared_service, validation_overlap
+
+            service = declared_service(gov, str(kw["service_file"]))
+        repo = str(service["repo"] if service else kw.get("repo") or "").strip()
         repos = project_repos(gov)
         if repo not in (repos.get("items") or {}):
             raise _err("RT_DECLARATION_INVALID", f"--repo {repo!r} 不在 project.json repos 清单 {sorted(repos.get('items') or {})} 内"
@@ -340,16 +356,21 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         except vr.ValidationRootError as exc:
             code = "RT_HOST_NOT_AUTHORIZED" if exc.code == "VR_HOST_NOT_AUTHORIZED" else "RT_DECLARATION_INVALID"
             raise _err(code, *exc.problems) from exc
-        links = _parse_entries(kw.get("entries"))
+        links = [] if service else _parse_entries(kw.get("entries"))
         order = list(kw.get("entry_order") or []) or _default_order([l["path"] for l in links])
-        if not kw.get("entry_order"):
+        if not kw.get("entry_order") and not service:
             notes.append(f"入口顺序缺省 = 声明顺序且首页最后: {order}")
-        entry = {"host": host, "repo": repo, "allowlist": list(kw.get("allowlist") or []), "release_root": str(kw.get("release_root") or ""),
-                 "entry_links": links, "entry_order": order, "owner_ref": owner_ref, "declared_by": actor, "declared_at": _iso(now),
+        about = ({"kind": "service", **service} if service else
+                 {"repo": repo, "allowlist": list(kw.get("allowlist") or []), "release_root": str(kw.get("release_root") or ""),
+                  "entry_links": links, "entry_order": order})
+        entry = {"host": host, **about, "owner_ref": owner_ref, "declared_by": actor, "declared_at": _iso(now),
                  "revoked_at": None, "revoked_by": None, "revoke_reason": None}
         problems = entry_problems(tid, entry, at=f"发布目标 {tid}")
         if problems:
             raise _err("RT_DECLARATION_INVALID", *problems)
+        shared = validation_overlap(gov, entry) if service else []
+        if shared:
+            raise _err("RT_ROOT_FORBIDDEN", *shared)
         overlap = _protected_problems(gov, [entry["release_root"], *(l["path"] for l in links)]) if vr.is_local_host(host) else []
         if overlap:
             raise _err("RT_ROOT_FORBIDDEN", *overlap)
@@ -357,7 +378,12 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         if previous:
             notes.append(f"发布目标 {tid} 原声明(by {previous['declared_by']} @ {previous['declared_at']}, "
                          f"{'已撤销' if previous.get('revoked_at') else '有效'})本次覆盖(修改须同样的 Owner 确认; 提交史可追溯)")
-        notes.append("声明本身不放行任何写入: 写入只经 `lybra release apply`(计划哈希一致 + 本卡项目授权放开 production 且含该主机 + 源提交已审计)")
+        if service:
+            from tools.aipos_cli.service_release import text
+
+            notes.append(text("declare.done"))
+        else:
+            notes.append("声明本身不放行任何写入: 写入只经 `lybra release apply`(计划哈希一致 + 本卡项目授权放开 production 且含该主机 + 源提交已审计)")
     else:
         entry = dict(targets.get(tid) or {})
         if not entry:
@@ -404,6 +430,15 @@ def judge_access(governance_root: str | Path, *, host: str | None, raw_path: str
     exact: list[tuple[str, dict[str, Any], str]] = []
     context: list[tuple[str, dict[str, Any], str]] = []
     for tid, entry in targets:
+        if is_service(entry):
+            from tools.aipos_cli.service_release import owned_path
+
+            what = owned_path(entry, tid, path)
+            if what:
+                exact.append((tid, entry, what))
+            elif vr.helper.is_within(path, entry["release_root"]):
+                context.append((tid, entry, ""))
+            continue
         p = _release_paths(entry)
         if path in (p["root"], p["releases"], p["current"]):
             exact.append((tid, entry, {p["root"]: "发布根", p["releases"]: "releases 目录", p["current"]: "current 链接"}[path]))
@@ -425,6 +460,10 @@ def judge_access(governance_root: str | Path, *, host: str | None, raw_path: str
         return deny("PATH_NOT_CANONICAL", f"目标{problem}(发布面路径须规范, 穿越一律拒)")
     if not exact:
         tid, entry, _ = context[0]
+        if is_service(entry):
+            from tools.aipos_cli.service_release import text
+
+            return deny("RELEASE_PATH_NOT_DECLARED", text("paths.outside", path=path, target=tid, root=entry["release_root"]), target_id=tid)
         p = _release_paths(entry)
         return deny("RELEASE_PATH_NOT_DECLARED",
                     f"路径 {path} 不是发布目标 {tid} 声明的精确路径(主机 {label}): 面 {SURFACE} 只覆盖发布根 {p['root']}、"
@@ -491,17 +530,47 @@ def run_helper(governance_root: Path, entry: dict[str, Any], op: str, request: d
     """在目标主机执行 helper 一个 op。返回 {rc, result, command(展示, 引导略), helper_sha256}。无 JSON 结果 = result.ok False(HOST_NO_RESULT)。"""
     src = helper_source()
     sha = hashlib.sha256(src).hexdigest()
-    way = transport(governance_root, entry)
-    argv = ["python3", "-I", "-c", bootstrap_code(sha)]
-    shown = f"python3 -I -c <引导: 钉 helper sha256 {sha}>"
     stdin = f"{len(src)}\n".encode("ascii") + src + json.dumps({"schema": helper.SCHEMA, "op": op, **request}, ensure_ascii=False).encode("utf-8")
+    return run_program(governance_root, entry, bootstrap_code(sha), sha, stdin, timeout=int(declaration()["helper_timeout_seconds"]))
+
+
+def _run_with_file(argv: list[str], head: bytes, upload: Path, timeout: int) -> subprocess.CompletedProcess:
+    """stdin = head + 文件内容(边读边送, 不整个装进内存)。对端先退出 = 停止送, 以对端的回答为准。"""
+    import shutil
+    import threading
+
+    read_end, write_end = os.pipe()
+
+    def feed() -> None:
+        try:
+            with os.fdopen(write_end, "wb") as pipe, upload.open("rb") as handle:
+                pipe.write(head)
+                shutil.copyfileobj(handle, pipe, 1024 * 1024)
+        except OSError:
+            return  # 对端关了或文件读不了: 收到的字节数对不上, 主机侧会拒收
+
+    feeder = threading.Thread(target=feed, daemon=True)
+    feeder.start()
+    try:
+        return subprocess.run(argv, stdin=read_end, capture_output=True, timeout=timeout)
+    finally:
+        os.close(read_end)
+        feeder.join(timeout=30)
+
+
+def run_program(governance_root: Path, entry: dict[str, Any], code: str, sha: str, stdin: bytes, *, timeout: int,
+                upload: Path | None = None) -> dict[str, Any]:
+    """在目标主机起一次 python3 引导并取回 stdout 末行 JSON(静态发布与服务发布同用)。"""
+    way = transport(governance_root, entry)
+    argv = ["python3", "-I", "-c", code]
+    shown = f"python3 -I -c <引导: 钉 helper sha256 {sha}>"
     try:
         if not way["local"]:
             from tools.aipos_cli.enroll_deliver import ssh_argv  # 本机 ssh 调用唯一拼接口(`ssh -- <别名> <逐参转义命令>`, 拒 '-' 起首别名)
 
             argv = ssh_argv(way["alias"], argv)
             shown = f"ssh -- {way['alias']} '{shown}'"
-        proc = subprocess.run(argv, input=stdin, capture_output=True, timeout=int(declaration()["helper_timeout_seconds"]))
+        proc = _run_with_file(argv, stdin, upload, timeout) if upload else subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         return {"rc": None, "command": shown, "helper_sha256": sha,
                 "result": {"ok": False, "code": "HOST_NO_RESULT", "reason": f"{type(exc).__name__}: {exc}"}}
@@ -687,21 +756,25 @@ def _latest_claim_ref(governance_root: Path, task_id: str) -> str:
 def release_authorization(governance_root: Path, task_id: str, fm: dict[str, Any], entry: dict[str, Any], *,
                           target_id: str, now: datetime | None = None) -> dict[str, Any]:
     """件③ 发布写入授权(唯一判定): 卡面 authorization_zones 含 production → 本卡认领所用项目授权 → 最新修订生效 → zones_open 含 production →
-    hosts 含目标主机。返回 {ok, code, reason, command, authorization_id, revision}; 越界出口复用 autonomy_policy 同一渲染。"""
+    hosts 含目标主机。返回 {ok, code, reason, command, authorization_id, revision}; 越界出口复用 autonomy_policy 同一渲染。
+    AIPOS-F349: 声明为测试环境的服务不要求 production 禁区; 本卡用的项目授权仍须有效且含该主机, 没有项目授权 = 按声明时的 Owner 确认。"""
     from tools.aipos_cli import autonomy_policy as ap
 
     host = entry["host"]
+    production = not (is_service(entry) and entry["environment"] != PRODUCTION_ZONE)
     what = f"发布目标 {target_id} 写主机 {host} 被拒"
     card_host = ap.card_host(fm) or "<卡主机>"
     sign = ap.render_authorization_command(governance_root, "sign", [
         "--grant-lane <仓> --task-mode <类型> --driver <驱动方>", f"--host {card_host}", f"--host {host}", f"--open-zone {PRODUCTION_ZONE}",
         "--max-tasks <总卡数> --expires-at <到期>"])
     zones = ap.card_zones(fm)
-    if PRODUCTION_ZONE not in zones:
+    if production and PRODUCTION_ZONE not in zones:
         return {"ok": False, "code": "RELEASE_ZONE_UNDECLARED", "authorization_id": None, "revision": None,
                 "reason": f"卡 {task_id} 卡面 authorization_zones={zones} 未声明触及禁区 {PRODUCTION_ZONE}(card.schema authorization_zones)",
                 "command": f"顾问改卡: authorization_zones: [{PRODUCTION_ZONE}](卡面须声明触及生产禁区)"}
     ids = ap.authorization_ids(governance_root)
+    if not production and _latest_claim_ref(governance_root, task_id) not in ids:
+        return {"ok": True, "code": "OK", "authorization_id": None, "revision": None, "command": None, "reason": f"owner_ref={entry['owner_ref']}"}
     if not ids:
         return {"ok": False, "code": "RELEASE_NOT_AUTHORIZED", "authorization_id": None, "revision": None,
                 "reason": f"项目无常设授权(只用旧信封 / 无授权的项目不能发布生产); {what}", "command": sign}
@@ -721,7 +794,7 @@ def release_authorization(governance_root: Path, task_id: str, fm: dict[str, Any
         msg = ap.authorization_refusal_message(governance_root, refusal, what=what, now=now) if auth else {"message": f"授权 {ref} 读不出", "command": sign}
         return {"ok": False, "code": "RELEASE_NOT_AUTHORIZED", "authorization_id": ref, "revision": (auth or {}).get("revision"),
                 "reason": msg["message"], "command": msg["command"]}
-    for dim, closed, facts in (("zone", PRODUCTION_ZONE not in (auth.get("zones_open") or []), {"zones_closed": [PRODUCTION_ZONE]}),
+    for dim, closed, facts in (("zone", production and PRODUCTION_ZONE not in (auth.get("zones_open") or []), {"zones_closed": [PRODUCTION_ZONE]}),
                                ("host", host not in (auth.get("hosts") or []), {"host": host})):
         if not closed:
             continue
@@ -733,7 +806,7 @@ def release_authorization(governance_root: Path, task_id: str, fm: dict[str, Any
         return {"ok": False, "code": "RELEASE_NOT_AUTHORIZED", "authorization_id": ref, "revision": auth["revision"],
                 "reason": msg["message"], "command": msg["command"]}
     return {"ok": True, "code": "OK", "authorization_id": ref, "revision": auth["revision"], "command": None,
-            "reason": f"本卡认领所用项目授权 {ref} r{auth['revision']} 放开禁区 {PRODUCTION_ZONE} 且允许主机含 {host}"}
+            "reason": (f"本卡认领所用项目授权 {ref} r{auth['revision']} " + (f"放开禁区 {PRODUCTION_ZONE} 且" if production else "") + f"允许主机含 {host}")}
 
 
 def _require_authorized(governance_root: Path, task_id: str, fm: dict[str, Any], entry: dict[str, Any], target_id: str) -> dict[str, Any]:
@@ -854,16 +927,27 @@ def _creates_upgrade(entry: dict[str, Any], commit: str, manifest: dict[str, Any
 
 
 def plan_release(governance_root: str | Path, *, task_id: str, target_id: str, commit: str, tree: str | None = None,
-                 paths: list[str] | None = None, actor: str, upgrade: bool = False) -> dict[str, Any]:
+                 paths: list[str] | None = None, actor: str, upgrade: bool = False,
+                 service_options: dict[str, Any] | None = None) -> dict[str, Any]:
     """件④ plan(目标主机只读): 源提交已审计 → 白名单枚举 + sha256 → 写边界逐路径判 → 主机侧只读探测(已存在含悬空链接 = 拒)→ 计划记录。
 
     AIPOS-F328: upgrade=True 时走升级路径(保留旧版本回退锚点、原子切换 current 软链、防漂移防重复 apply)。
+    AIPOS-F349: 服务一类 = service_release.plan_service(service_options = 包、改动、依据等只对服务有意义的选项)。
     """
     from tools.aipos_cli.deployment_authorization import commit_pass_coverage
     from tools.aipos_cli.write_boundary import check_access
 
     gov = Path(governance_root).expanduser().resolve()
     entry = active_target(gov, target_id)
+    options = {k: v for k, v in (service_options or {}).items() if v}
+    if is_service(entry) and not (paths or upgrade):
+        from tools.aipos_cli.service_release import plan_service
+
+        return plan_service(gov, entry, task_id=task_id, target_id=target_id, commit=commit, tree=tree, actor=actor, **options)
+    if is_service(entry) or options:
+        from tools.aipos_cli.service_release import text
+
+        raise _err("RELEASE_PLAN_REFUSED", text("wrong_options"))
     fm, queue = _card(gov, task_id)
     repo = _source_repo(gov, entry)
     tree_got = commit_tree(repo, commit, tree)
@@ -1091,6 +1175,10 @@ def apply_release(governance_root: str | Path, *, task_id: str, target_id: str, 
 
     gov = Path(governance_root).expanduser().resolve()
     entry = active_target(gov, target_id)
+    if is_service(entry):  # AIPOS-F349
+        from tools.aipos_cli.service_release import apply_service
+
+        return apply_service(gov, entry, task_id=task_id, target_id=target_id, plan_hash=plan_hash, actor=actor)
     fm, queue = _card(gov, task_id)
     if queue != "claimed":
         raise _err("RELEASE_CARD_INVALID", f"卡 {task_id} 在 {queue or '?'} 队列; 发布只在本卡执行中(claimed)进行")
@@ -1159,7 +1247,7 @@ def _plan_record_timestamp(governance_root: Path, plan_record: Any) -> str:
 
 
 def latest_release_record(governance_root: Path, task_id: str, target_id: str) -> tuple[dict[str, Any], Path]:
-    """本卡本目标最新一份 production_changed 的发布部署记录。无 = RELEASE_NOT_APPLIED。
+    """本卡本目标最新一份 production_changed(服务一类另认 service_changed)的发布部署记录。无 = RELEASE_NOT_APPLIED。
 
     AIPOS-F328: 部署记录按 (commit, 秒) 命名, 不同提交同秒落盘则 deployed_at 相同(升级 = 同卡同目标连续两次发布); 只按 deployed_at
     取最新会退化为路径字典序(= commit8 随机), verify / rollback 可能作用到旧一份。平局以所属计划记录 timestamp 决胜(后写的计划 =
@@ -1175,7 +1263,7 @@ def latest_release_record(governance_root: Path, task_id: str, target_id: str) -
         except FrontmatterReadError:
             continue
         if not (meta.get("operation") == "release" and meta.get("release_task_id") == task_id and meta.get("release_target") == target_id
-                and meta.get("production_changed") is True):
+                and (meta.get("production_changed") is True or meta.get("service_changed") is True)):
             continue
         key = (str(meta.get("deployed_at") or ""), _plan_record_timestamp(governance_root, meta.get("plan_record")))
         if best is not None:
@@ -1214,6 +1302,10 @@ def verify_release(governance_root: str | Path, *, task_id: str, target_id: str,
     """件④ verify(只读; 审计同用): 主机侧核计划内全部新建对象与入口解析对象 sha256; --fetch 公网核摘要。不写任何记录。"""
     gov = Path(governance_root).expanduser().resolve()
     entry = active_target(gov, target_id)
+    if is_service(entry):  # AIPOS-F349
+        from tools.aipos_cli.service_release import verify_service
+
+        return verify_service(gov, entry, task_id=task_id, target_id=target_id)
     meta, record = latest_release_record(gov, task_id, target_id)
     plan, _plan_record = find_plan(gov, task_id, target_id, str(meta.get("plan_hash") or ""))
     ran = run_helper(gov, entry, "verify", {"plan": plan})
@@ -1227,7 +1319,7 @@ def verify_release(governance_root: str | Path, *, task_id: str, target_id: str,
             "plan_hash": meta.get("plan_hash")}
 
 
-def rollback_release(governance_root: str | Path, *, task_id: str, target_id: str, actor: str) -> dict[str, Any]:
+def rollback_release(governance_root: str | Path, *, task_id: str, target_id: str, actor: str, accept: list[str] | None = None) -> dict[str, Any]:
     """件④ rollback: 只删本次部署记录里本卡新建、当前 lstat 与链接目标仍精确匹配的入口链接(首页优先); 落回退记录。
 
     AIPOS-F328: 当最新部署记录对应的计划为 mode == 'upgrade' 时, 支持原子回退: 先校验 current 当前仍指向 new_target
@@ -1236,6 +1328,10 @@ def rollback_release(governance_root: str | Path, *, task_id: str, target_id: st
     """
     gov = Path(governance_root).expanduser().resolve()
     entry = active_target(gov, target_id)
+    if is_service(entry):  # AIPOS-F349: 按更新前保存的参数退回
+        from tools.aipos_cli.service_release import rollback_service
+
+        return rollback_service(gov, entry, task_id=task_id, target_id=target_id, actor=actor, accept=accept)
     fm, _queue = _card(gov, task_id)
     _require_authorized(gov, task_id, fm, entry, target_id)
     meta, record = latest_release_record(gov, task_id, target_id)
@@ -1311,6 +1407,11 @@ def render_kickoff_lines(governance_root: str | Path, *, task_id: str, fm: dict[
     gov_cmd = vr._gov_cmd(gov)
     lines = [str(texts["title"]), str(texts["rule"])]
     for tid, entry in sorted(targets.items()):
+        if is_service(entry):
+            from tools.aipos_cli.service_release import kickoff_lines
+
+            lines += kickoff_lines(gov, target_id=tid, entry=entry, task_id=subject_id, auditing=auditing)
+            continue
         try:
             way = transport(gov, entry)["label"]
         except ReleaseTargetError as exc:
@@ -1329,13 +1430,19 @@ def render_kickoff_lines(governance_root: str | Path, *, task_id: str, fm: dict[
     return lines
 
 
-def render_list_lines(targets: dict[str, dict[str, Any]], hosts: dict[str, dict[str, Any]]) -> list[str]:
+def render_list_lines(targets: dict[str, dict[str, Any]], hosts: dict[str, dict[str, Any]], *, governance_root: Path) -> list[str]:
+    from tools.aipos_cli.service_release import list_lines, service_versions
+
     out: list[str] = []
+    versions = service_versions(governance_root) if any(is_service(e) for e in targets.values()) else {}
     for tid, e in sorted(targets.items()):
         state = f"已撤销 {e['revoked_at']}({e.get('revoke_reason')})" if e.get("revoked_at") else "有效"
         alias = "本机" if vr.is_local_host(e["host"]) else f"ssh {(hosts.get(e['host']) or {}).get('ssh_alias') or '(未声明别名)'}"
         out.append(f"{tid}: {state} 主机 {e['host']}({alias}) 源仓 {e['repo']} 发布根 {e['release_root']} owner_ref={e['owner_ref']} "
                    f"by {e['declared_by']} @ {e['declared_at']}")
+        if is_service(e):
+            out += list_lines(tid, e, versions)
+            continue
         out.append(f"  白名单 {e['allowlist']}")
         for path in e["entry_order"]:
             link = next(l for l in e["entry_links"] if l["path"] == path)
@@ -1364,14 +1471,21 @@ def release_history(governance_root: str | Path, task_id: str) -> list[dict[str,
                                                                       f"{meta.get('commit')} → 计划哈希 {meta.get('plan_hash')}",
                                                            "exit_code": 0}))
         elif kind == types["rollback"]:
-            rows.append((str(meta.get("timestamp") or ""), {"command": f"lybra release rollback --target {meta.get('target_id')} → 已删入口 "
-                                                                      f"{len(meta.get('removed') or [])} 项", "exit_code": meta.get("exit_code")}))
+            what = (f"outcome={meta.get('outcome')} running={meta.get('running')}" if meta.get("release_kind") == "service"
+                    else f"已删入口 {len(meta.get('removed') or [])} 项")
+            rows.append((str(meta.get("timestamp") or ""), {"command": f"lybra release rollback --target {meta.get('target_id')} → {what}",
+                                                           "exit_code": meta.get("exit_code")}))
     for path in card_deployment_records(gov, task_id):
         try:
             meta, _body = require_frontmatter(path)
         except FrontmatterReadError:
             continue
         if meta.get("operation") != "release":
+            continue
+        if meta.get("release_kind") == "service":
+            rows.append((str(meta.get("deployed_at") or ""), {"command": f"lybra release apply --target {meta.get('release_target')} → "
+                                                                        f"outcome={meta.get('outcome')} running={meta.get('running')} "
+                                                                        f"{meta.get('release_dir')}({path.name})", "exit_code": meta.get("exit_code")}))
             continue
         rows.append((str(meta.get("deployed_at") or ""), {"command": f"lybra release apply --target {meta.get('release_target')} → 主机 "
                                                                     f"{meta.get('host')} 新建 {len(meta.get('created') or [])} 项 "

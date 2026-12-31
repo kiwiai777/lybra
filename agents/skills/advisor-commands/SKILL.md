@@ -89,6 +89,8 @@ role: advisor
 
 发布到生产: `lybra release plan` → `lybra release apply` → `lybra release verify`; 退回用 `lybra release rollback`。
 
+更新运行中的服务: 同四个命令, 参数默认一项不变; 先用 `lybra project release-target declare --service <JSON>` 声明一次, 写法见 `docs/service-release.md`。
+
 ## 工位与身份
 
 | 情况 | 命令 |
