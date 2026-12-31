@@ -9014,6 +9014,11 @@
             "scope": "AIPOS-F339: 本次归档记录(records scratch_archives/<主机>/, 一份)+ 他机归档时本次新留底的 helper 原文快照(validation_helper_root)",
             "message_template": "chore(governance): 临时目录归档 {host}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project scratch archive --confirm"
           },
+          "scratch_adopt": {
+            "cli": "lybra project scratch adopt --confirm <确认码>",
+            "scope": "AIPOS-F350: 本次接管登记(records release_adoptions/<主机>/, 一份)",
+            "message_template": "chore(governance): 发布目录接管登记 {host}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra project scratch adopt --confirm"
+          },
           "project_tidy_move": {
             "cli": "lybra project tidy move --confirm <摘要>",
             "scope": "AIPOS-F337: 本次移动的旧路径与新位置(同一提交, 保住改名历史)+ 归位记录(records file_tidies/<主机>/, 两份)",
@@ -9621,7 +9626,7 @@
       }
     },
     "lybra_project_scratch": {
-      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, 认不出的文件也留下(AIPOS-F346), git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F346: clean --inside --path <目录> 目录一律留着, 只清里面能单独清的部分: 可再生缓存, 以及与保留副本大小和 SHA-256 都一致的构建副本(位置由 set-duplicate-rule 声明, 须 --owner-ref, 结案自动回收不碰); 每一部分只按它自己的占用、引用、git 跟踪与变化判断, 删前重读、删后复核保留副本。只清部分的条目预演时把清单存进用户缓存目录(config.schema scratch.cache_dir)供确认时逐部分比。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。",
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|adopt|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, 认不出的文件也留下(AIPOS-F346), git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F346: clean --inside --path <目录> 目录一律留着, 只清里面能单独清的部分: 可再生缓存, 以及与保留副本大小和 SHA-256 都一致的构建副本(位置由 set-duplicate-rule 声明, 须 --owner-ref, 结案自动回收不碰); 每一部分只按它自己的占用、引用、git 跟踪与变化判断, 删前重读、删后复核保留副本。只清部分的条目预演时把清单存进用户缓存目录(config.schema scratch.cache_dir)供确认时逐部分比。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。 AIPOS-F350: 服务发布声明(release_targets kind=service)里的发布目录与临时验证目录一并进 list / clean, 每项带类别(正在运行 / 用于回退 / 历史 / 没执行过的预演 / 临时验证 / 证据 / 配置 / 数据 / 认不出)、依据与风险(实现 release_dirs); 回收一律须 --owner-ref; adopt [--rollback <目录>]… 接管存量目录: 只读目录, 确认后写一份登记(records release_adoptions)。结案自动清理、归档与归位不碰这些位置。",
       "phase": "two_phase",
       "surface": [
         "cli"
@@ -9655,8 +9660,8 @@
           "refused": "未执行: {error}",
           "refusals": {
             "declaration_invalid": "project.json 的 scratch 段或参数不合: {problem}",
-            "host_undeclared": "主机 {host} 没有在本项目声明过(已声明: {hosts}); 只清点已声明的主机。先用 `lybra project validation-root set-host` 声明",
-            "host_no_fingerprint": "主机 {host} 没有登记过指纹, 无法确认连到的是不是那台机器; 先为它声明一个带指纹的验证根",
+            "host_undeclared": "主机 {host} 没有在本项目声明过(已声明: {hosts})。先登记怎么连过去: `lybra project validation-root set-host --workspace-root <治理根> --host {host} --ssh-alias <本机 ~/.ssh/config 里的别名> --owner-ref <Owner 依据> --actor <实例> --confirm`",
+            "host_no_fingerprint": "主机 {host} 没有登记过指纹, 无法确认连到的是不是那台机器。它上面有服务在发布: 先用 `lybra project release-target declare --service` 声明那个服务, 指纹会在接管时登记; 只放临时验证: 为它声明一个带指纹的验证根",
             "path_outside_roots": "{path} 不在主机 {host} 已声明的临时目录根之内(已声明: {roots})",
             "not_registered": "{path} 在主机 {host} 上没有登记过",
             "purpose_required": "须写清用途或保留原因(一行)",
@@ -9668,7 +9673,8 @@
             "incomplete": "清点没有做完, 不能据此删除: {why}",
             "remote_failed": "主机 {host} 没有完成: {error}",
             "path_required": "主机 {host} 上还没有标准工作根, 产品分配不了位置: 先 `lybra project upgrade`, 或用 --path 指明目录",
-            "inside_needs_path": "只清目录内部须逐个写明目录(--path)"
+            "inside_needs_path": "只清目录内部须逐个写明目录(--path)",
+            "release_owner_ref": "{path} 是发布目录, 回收须附 Owner 依据(--owner-ref)"
           },
           "incomplete": {
             "line": "这份清单不完整, 不能用来删除: {why}",
@@ -9770,7 +9776,26 @@
             "git_has_worktrees": "里面的 git 仓在别处还有工作树",
             "git_dirty": "里面的 git 仓有未提交内容",
             "git_unpushed": "里面的 git 仓有未推送的提交",
-            "git_unreadable": "里面的 git 仓状态读不出"
+            "git_unreadable": "里面的 git 仓状态读不出",
+            "declared_place": "属于项目声明的位置 {path}, 不走清理",
+            "release_running": "服务 {service} 正在用它",
+            "release_rollback": "留作服务 {service} 的回退版本",
+            "release_unclear": "说不清服务 {service} 现在用哪一版, 它的各版本都先留下: {why}",
+            "release_launch_ref": "启动配置 {source} 写到了它",
+            "release_linked": "{source} 里有链接指向它",
+            "release_unseen": "看不到 {users} 的进程用着哪个目录里的 {name}, 同名包的目录都先留下",
+            "release_unknown": "认不出用途, 不当作可删; 确认后可用 `lybra project scratch register` 登记到期日, 或用 `keep` 长期保留",
+            "release_not_adopted": "还没有接管登记, 也没有发布记录; 先运行 `lybra project scratch adopt`",
+            "release_evidence": "里面有日志、报告或签名材料, 没有别的副本",
+            "release_state_used": "服务 {service} 启动或退回时要读里面保存的参数",
+            "release_state_record": "以往一次发布的参数与日志, 只有这一份",
+            "release_recent": "预演留下的小目录, 没有执行过, {due} 之后可清",
+            "release_never_ran": "预演留下的小目录, 没有执行过",
+            "release_history": "历史版本, 没有在用, 也不用于回退",
+            "release_unused_plan": "从来没有执行过, 没有被用到",
+            "release_duplicate": "只删里面与保留副本一模一样的包",
+            "release_no_copy": "在保留位置没有找到大小与 SHA-256 都一致的包",
+            "release_copy_unreachable": "保留位置没有查成, 不能算有副本: {why}"
           },
           "interrupted": "注意: 上一次清理 {run_id} 没有走完(计划 {planned} 项, 已删 {deleted} 项); 下面按现状重新列出剩下的",
           "plan_title": "预演(没有删除任何东西): 将从 {host} 删除 {count} 项, 释放约 {size}",
@@ -9939,14 +9964,83 @@
             "where_gone": "原件已回收",
             "where_present": "原件没有回收记录",
             "where_restore": "恢复: {command}"
+          },
+          "release": {
+            "title": "发布目录(服务 {services}): 共 {count} 项, 占用 {size}",
+            "class_line": "{name}: {count} 项, {size}; 其中可回收 {reclaim}",
+            "classes": {
+              "running": "正在运行",
+              "rollback": "用于回退",
+              "history": "历史版本",
+              "unused_plan": "没执行过的预演",
+              "temporary": "临时验证",
+              "evidence": "证据",
+              "config": "配置",
+              "data": "运行数据",
+              "unknown": "认不出"
+            },
+            "group": "【{name}】",
+            "item": "[{name}] {path}  {size}, {files} 个文件, 最近修改 {modified}",
+            "because": "依据: {basis}。{reason}",
+            "risk_line": "风险: {risk}",
+            "package_line": "删 {path}({size}){copy}",
+            "copy": "; 保留副本 {path}, SHA-256 {sha256}",
+            "protected_places": "不进回收清单的位置: {paths}",
+            "next_adopt": "还没有接管登记的目录都先留下。接管(只登记, 不动目录): {command}",
+            "next_clean": "看能回收什么(不会真的删): {command} --owner-ref <Owner 依据>",
+            "needs_owner": "另有 {count} 个发布目录可以回收, 约 {size}; 附上 Owner 依据才会列进来: {command} --owner-ref <Owner 依据>",
+            "no_record": "没有发布记录、接管登记或对应的卡",
+            "switching": "正在更新或退回",
+            "stopped_unknown": "服务没有在运行, 也没有记录说明上次跑的是哪一版",
+            "outside": "正在用的包 {path} 不在声明的发布目录里, 把它所在的目录写进声明的 directories.releases",
+            "place_forbidden": "{path} 是系统目录或用户主目录本身, 不能当作发布目录或临时目录; 换成它下面单独的一层",
+            "basis": {
+              "process": "服务 {service} 的进程 {pid} 正在用这里的包",
+              "unit": "服务 {service} 的 systemd 单元下次启动用这里的包",
+              "stopped": "服务 {service} 停着, 记录里最后跑的是它",
+              "record": "记录里服务 {service} 跑的是它",
+              "mismatch": "记录说服务 {service} 在跑它, 实际在跑的是 {path}; 两个都留",
+              "rollback_record": "发布记录里服务 {service} 可退回的一版",
+              "earlier": "发布记录里服务 {service} 更早跑过的一版",
+              "adopted": "{at} 接管时登记的版本",
+              "chosen": "这次点名用于回退",
+              "same_backup": "与服务 {service} 在跑目录里的旧包备份一模一样, 应是上一版",
+              "guessed": "没有记录, 按包的时间推断为服务 {service} 最近的旧版",
+              "declared": "声明的位置 {path}",
+              "unknown": "{why}",
+              "card": "目录名是卡 {task_id}",
+              "registered": "登记的用途: {why}",
+              "recorded": "卡 {task_id} 的发布记录",
+              "never_ran": "预演 {plan_id} 没有执行过",
+              "state": "服务 {service} 发布时保存的启动参数",
+              "state_old": "以往发布时保存的启动参数与日志"
+            },
+            "risk": {
+              "mismatch": "登记的在跑版本是 {path}, 与实际不符",
+              "rest_stays": "目录里另外 {count} 个文件原样留下",
+              "no_copy_checked": "没有核对别处有没有同样的包, 删后可能只能重新构建",
+              "mentioned": "治理文档 {source} 提到过它"
+            },
+            "note_unseen": "有 {count} 个其他用户的进程看不到打开了哪些文件({users}); 只能凭命令行判断, 拿不准的目录已留下。用运行服务的账号或 root 连接可以看全",
+            "note_unreadable": "有 {count} 处启动配置读不出, 没有查到里面: {paths}",
+            "note_unclear": "服务 {service} 现在用哪一版说不清: {why}",
+            "note_copies": "保留副本没有全部查成: {why}",
+            "adopt_title": "接管预演: {host} 上 {count} 个目录。只登记, 不搬动、不改名、不删除",
+            "adopt_confirm": "确认登记: {command}",
+            "adopt_done": "已接管 {host}: {counts}。记录 {record}",
+            "refusals": {
+              "no_service": "主机 {host} 上还没有声明服务。先 `lybra project release-target declare --id <名字> --host {host} --service <声明文件>`, 写法见 docs/service-release.md",
+              "not_rollback": "{path} 不能登记为回退版本: 它不在发布目录里、正在运行, 或里面没有服务包"
+            },
+            "config_unreadable": "声明的配置 {path} 读不出或太大, 不知道里面写到了哪一版"
           }
         },
         "en": {
           "refused": "Not done: {error}",
           "refusals": {
             "declaration_invalid": "the scratch section of project.json or an argument is invalid: {problem}",
-            "host_undeclared": "host {host} is not declared in this project (declared: {hosts}); only declared hosts are listed. Declare it with `lybra project validation-root set-host`",
-            "host_no_fingerprint": "host {host} has no recorded fingerprint, so the machine cannot be verified; declare a validation root with a fingerprint first",
+            "host_undeclared": "Host {host} is not declared in this project (declared: {hosts}). First record how to reach it: `lybra project validation-root set-host --workspace-root <governance root> --host {host} --ssh-alias <alias in this machine's ~/.ssh/config> --owner-ref <owner approval> --actor <instance> --confirm`",
+            "host_no_fingerprint": "Host {host} has no recorded fingerprint, so it cannot be confirmed as the right machine. If a service is released there, declare it with `lybra project release-target declare --service`; adopting the host then records its fingerprint. If it only holds temporary validation work, declare a validation root with a fingerprint",
             "path_outside_roots": "{path} is outside the temporary-directory roots declared on {host} (declared: {roots})",
             "not_registered": "{path} is not registered on {host}",
             "purpose_required": "state the purpose or the reason to keep it (one line)",
@@ -9958,7 +10052,8 @@
             "incomplete": "the check did not finish, so nothing may be deleted from it: {why}",
             "remote_failed": "host {host} did not finish: {error}",
             "path_required": "host {host} has no standard work root yet, so no location can be assigned: run `lybra project upgrade` first, or name the directory with --path",
-            "inside_needs_path": "clearing the inside of a directory needs each directory named with --path"
+            "inside_needs_path": "clearing the inside of a directory needs each directory named with --path",
+            "release_owner_ref": "{path} is a release directory; reclaiming it needs an owner approval reference (--owner-ref)"
           },
           "incomplete": {
             "line": "This list is incomplete and cannot be used to delete anything: {why}",
@@ -10060,7 +10155,26 @@
             "git_has_worktrees": "a git repository inside has worktrees elsewhere",
             "git_dirty": "a git repository inside has uncommitted changes",
             "git_unpushed": "a git repository inside has unpushed commits",
-            "git_unreadable": "the state of a git repository inside cannot be read"
+            "git_unreadable": "the state of a git repository inside cannot be read",
+            "declared_place": "belongs to the declared place {path} and is never cleaned",
+            "release_running": "service {service} is using it",
+            "release_rollback": "kept so that service {service} can go back to it",
+            "release_unclear": "it is unclear which version service {service} is using, so all its versions stay: {why}",
+            "release_launch_ref": "start-up configuration {source} mentions it",
+            "release_linked": "a link in {source} points to it",
+            "release_unseen": "cannot see which directory the {name} used by processes of {users} is in, so every directory with a package of that name stays",
+            "release_unknown": "its purpose is unknown, so it is not treated as removable; once confirmed, give it an expiry date with `lybra project scratch register` or keep it with `keep`",
+            "release_not_adopted": "not adopted yet and without a release record; run `lybra project scratch adopt` first",
+            "release_evidence": "it holds logs, reports or signing material that exists nowhere else",
+            "release_state_used": "service {service} reads the parameters saved here when it starts or goes back",
+            "release_state_record": "the only copy of the parameters and log of an earlier release",
+            "release_recent": "left by a preview that was never applied; removable after {due}",
+            "release_never_ran": "left by a preview that was never applied",
+            "release_history": "an earlier version, neither in use nor kept for going back",
+            "release_unused_plan": "never applied and not used by anything",
+            "release_duplicate": "only the packages identical to a retained copy are removed",
+            "release_no_copy": "no package of the same size and SHA-256 was found in the retained places",
+            "release_copy_unreachable": "the retained places could not be checked, so no copy counts: {why}"
           },
           "interrupted": "Note: the previous cleanup {run_id} did not finish (planned {planned}, deleted {deleted}); what remains is listed again below",
           "plan_title": "Preview (nothing deleted): {count} items would be removed from {host}, freeing about {size}",
@@ -10229,6 +10343,75 @@
             "where_gone": "original reclaimed",
             "where_present": "no record of the original being reclaimed",
             "where_restore": "Restore: {command}"
+          },
+          "release": {
+            "title": "Release directories (services {services}): {count} items, {size}",
+            "class_line": "{name}: {count} items, {size}; reclaimable {reclaim}",
+            "classes": {
+              "running": "running",
+              "rollback": "kept for going back",
+              "history": "earlier version",
+              "unused_plan": "preview never applied",
+              "temporary": "temporary validation",
+              "evidence": "evidence",
+              "config": "configuration",
+              "data": "runtime data",
+              "unknown": "unknown"
+            },
+            "group": "[{name}]",
+            "item": "[{name}] {path}  {size}, {files} files, last modified {modified}",
+            "because": "Basis: {basis}. {reason}",
+            "risk_line": "Risk: {risk}",
+            "package_line": "delete {path} ({size}){copy}",
+            "copy": "; retained copy {path}, SHA-256 {sha256}",
+            "protected_places": "Places that never enter the list: {paths}",
+            "next_adopt": "Directories not adopted yet all stay. Adopt them (records only, touches nothing): {command}",
+            "next_clean": "See what can be reclaimed (deletes nothing): {command} --owner-ref <owner approval>",
+            "needs_owner": "Another {count} release directories could be reclaimed, about {size}; they are listed only with an owner approval: {command} --owner-ref <owner approval>",
+            "no_record": "no release record, adoption record or matching card",
+            "switching": "an update or a return to the earlier version is in progress",
+            "stopped_unknown": "the service is not running and no record says which version ran last",
+            "outside": "the package in use, {path}, is outside the declared release directories; add its directory to directories.releases in the declaration",
+            "place_forbidden": "{path} is a system directory or a home directory itself and cannot be a release or temporary directory; use a separate directory below it",
+            "basis": {
+              "process": "process {pid} of service {service} is using the package here",
+              "unit": "the systemd unit of service {service} starts the package here next time",
+              "stopped": "service {service} is stopped and the records say it ran this last",
+              "record": "the records say service {service} runs it",
+              "mismatch": "the records say service {service} runs it, but {path} is what actually runs; both stay",
+              "rollback_record": "the version the release records say service {service} can go back to",
+              "earlier": "an earlier version of service {service} in the release records",
+              "adopted": "recorded when the host was adopted at {at}",
+              "chosen": "named this time as a version to go back to",
+              "same_backup": "identical to the old package kept in the running directory of service {service}, so most likely the previous version",
+              "guessed": "no record; judged by package time to be the most recent earlier version of service {service}",
+              "declared": "declared place {path}",
+              "unknown": "{why}",
+              "card": "the directory is named after card {task_id}",
+              "registered": "registered purpose: {why}",
+              "recorded": "release record of card {task_id}",
+              "never_ran": "preview {plan_id} was never applied",
+              "state": "start-up parameters saved when service {service} was released",
+              "state_old": "start-up parameters and log saved by an earlier release"
+            },
+            "risk": {
+              "mismatch": "the records name {path} as the running version, which does not match",
+              "rest_stays": "the other {count} files in the directory stay as they are",
+              "no_copy_checked": "no check was made for the same package elsewhere; after deletion it may have to be rebuilt",
+              "mentioned": "governance document {source} mentions it"
+            },
+            "note_unseen": "{count} processes of other users do not show which files they have open ({users}); only their command lines could be checked, and doubtful directories stay. Connect as the account running the service, or as root, to see everything",
+            "note_unreadable": "{count} start-up configuration places could not be read or searched: {paths}",
+            "note_unclear": "It is unclear which version service {service} is using: {why}",
+            "note_copies": "Not every retained copy could be checked: {why}",
+            "adopt_title": "Adoption preview: {count} directories on {host}. This only records them; nothing is moved, renamed or deleted",
+            "adopt_confirm": "Confirm: {command}",
+            "adopt_done": "Adopted {host}: {counts}. Record {record}",
+            "refusals": {
+              "no_service": "No service is declared on host {host} yet. First run `lybra project release-target declare --id <name> --host {host} --service <declaration file>`; see docs/service-release.md",
+              "not_rollback": "{path} cannot be recorded as a version to go back to: it is not in a release directory, is running, or holds no service package"
+            },
+            "config_unreadable": "declared configuration {path} cannot be read or is too large, so which versions it names is unknown"
           }
         }
       }
@@ -10713,7 +10896,12 @@
             "keys": "声明文件 {path} 缺少 {missing}；认不得 {unknown}。",
             "static_only": "声明服务时，`--repo`、`--allow`、`--release-root`、`--entry` 都不用给，写在 `--service` 的文件里。",
             "validation_overlap": "发布目录 {root} 与验证目录 {base} 重叠；验证目录按卡清理，会删到在跑的版本。换一个目录。",
-            "done": "声明只说明服务是什么，不会动它。更新用 `lybra release plan` → `apply` → `verify`，参数默认一项不变。"
+            "done": "声明只说明服务是什么，不会动它。更新用 `lybra release plan` → `apply` → `verify`，参数默认一项不变。",
+            "directories": "{at}.directories 须为按类别列出的绝对路径（{kinds}），只写用得上的几类。",
+            "keep_rollback": "{at}.keep_rollback 须为 1 到 50 之间的整数。",
+            "kept_packages": "{at}.kept_packages 须为 [{host: 主机标签, path: 绝对路径}]。",
+            "place_twice": "{at}：{path} 不能同时归两类。",
+            "place_inside": "{at}：发布目录 {path} 不能放在 {outer} 里面，那里的东西从不回收。"
           },
           "paths": {
             "root": "服务发布目录",
@@ -10859,7 +11047,8 @@
           "list": {
             "service": "服务（{environment}）：{how}",
             "no_record": "还没有发布记录",
-            "versions": "{at} {outcome} 当前运行：{running}；可退回：{rollback}"
+            "versions": "{at} {outcome} 当前运行：{running}；可退回：{rollback}",
+            "adopted": "{at} 接管时登记 当前运行：{running}；可退回：{rollback}"
           },
           "environments": {
             "test": "测试环境",
@@ -10912,7 +11101,12 @@
             "keys": "Declaration file {path} lacks {missing}; not recognised: {unknown}.",
             "static_only": "When declaring a service, leave out `--repo`, `--allow`, `--release-root` and `--entry`; they belong in the `--service` file.",
             "validation_overlap": "Release directory {root} overlaps validation directory {base}, which is cleaned per card and could delete a running version. Use another directory.",
-            "done": "The declaration only describes the service and does not touch it. Update it with `lybra release plan` → `apply` → `verify`; by default no parameter changes."
+            "done": "The declaration only describes the service and does not touch it. Update it with `lybra release plan` → `apply` → `verify`; by default no parameter changes.",
+            "directories": "{at}.directories must list absolute paths by kind ({kinds}); list only the kinds in use.",
+            "keep_rollback": "{at}.keep_rollback must be a whole number from 1 to 50.",
+            "kept_packages": "{at}.kept_packages must be [{host: host label, path: absolute path}].",
+            "place_twice": "{at}: {path} cannot belong to two kinds.",
+            "place_inside": "{at}: release directory {path} cannot be inside {outer}, which is never reclaimed."
           },
           "paths": {
             "root": "service release directory",
@@ -11058,7 +11252,8 @@
           "list": {
             "service": "Service ({environment}): {how}",
             "no_record": "No release recorded yet",
-            "versions": "{at} {outcome} Running: {running}; can go back to: {rollback}"
+            "versions": "{at} {outcome} Running: {running}; can go back to: {rollback}",
+            "adopted": "Recorded on adoption at {at}. Running: {running}; can go back to: {rollback}"
           },
           "environments": {
             "test": "test",

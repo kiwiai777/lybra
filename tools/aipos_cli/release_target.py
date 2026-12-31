@@ -181,7 +181,10 @@ def entry_problems(tid: Any, entry: Any, *, at: str) -> list[str]:
     keys = entry_keys(service=is_service(entry))
     if not isinstance(tid, str) or not _ID_RE.match(tid):
         return [f"{at}: 发布目标 id 须为 [a-z0-9][a-z0-9._-]*: {tid!r}"]
-    if not isinstance(entry, dict) or set(entry) != set(keys):
+    from tools.aipos_cli.service_release import PLACES
+
+    may_miss = set(PLACES) if is_service(entry) else set()  # AIPOS-F350: 以前的声明没有这几个键
+    if not isinstance(entry, dict) or not set(keys) - may_miss <= set(entry) <= set(keys):
         got = sorted(entry) if isinstance(entry, dict) else type(entry).__name__
         return [f"{at} 键须恰为 {list(keys)}, 实为 {got}"]
     problems: list[str] = []
@@ -371,7 +374,9 @@ def apply_release_target_change(governance_root: str | Path, action: str, *, dry
         shared = validation_overlap(gov, entry) if service else []
         if shared:
             raise _err("RT_ROOT_FORBIDDEN", *shared)
-        overlap = _protected_problems(gov, [entry["release_root"], *(l["path"] for l in links)]) if vr.is_local_host(host) else []
+        from tools.aipos_cli.release_dirs import places
+
+        overlap = _protected_problems(gov, [*([p for _kind, p in places(entry)] if service else [entry["release_root"]]), *(l["path"] for l in links)]) if vr.is_local_host(host) else []
         if overlap:
             raise _err("RT_ROOT_FORBIDDEN", *overlap)
         previous = targets.get(tid)
@@ -1431,6 +1436,7 @@ def render_kickoff_lines(governance_root: str | Path, *, task_id: str, fm: dict[
 
 
 def render_list_lines(targets: dict[str, dict[str, Any]], hosts: dict[str, dict[str, Any]], *, governance_root: Path) -> list[str]:
+    from tools.aipos_cli.release_dirs import latest_adoption
     from tools.aipos_cli.service_release import list_lines, service_versions
 
     out: list[str] = []
@@ -1441,7 +1447,7 @@ def render_list_lines(targets: dict[str, dict[str, Any]], hosts: dict[str, dict[
         out.append(f"{tid}: {state} 主机 {e['host']}({alias}) 源仓 {e['repo']} 发布根 {e['release_root']} owner_ref={e['owner_ref']} "
                    f"by {e['declared_by']} @ {e['declared_at']}")
         if is_service(e):
-            out += list_lines(tid, e, versions)
+            out += list_lines(tid, e, versions, latest_adoption(governance_root, e["host"]))
             continue
         out.append(f"  白名单 {e['allowlist']}")
         for path in e["entry_order"]:

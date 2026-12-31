@@ -46,9 +46,59 @@ lybra release rollback --task-id <卡> --target demo-admin
 
 ## 目标主机上留下什么
 
-- `<发布目录>/<服务>-<计划号>/`：这次的新包。上一版的目录原样留着，就是退回依据，不要删。
+- `<发布目录>/<服务>-<计划号>/`：这次的新包。上一版的目录原样留着，就是退回依据；更早的按下面的清单回收，不要手工删。
 - `<发布目录>/.lybra-service/<服务>/<计划号>/`：更新前后的参数原值，只有连接账号能读。systemd 服务启动时会读里面的环境文件，在用的不要删。
+
+## 发布目录：哪个在用，哪些能回收
+
+服务器上每个发布目录都会标成：正在运行、用于回退、历史版本、没执行过的预演、临时验证、证据、配置、数据、认不出。先看实际进程和启动配置，再看发布记录和卡状态；说不清的一律留下。
+
+声明文件里可以多写三项（都可省）：
+
+```json
+{
+  "directories": {
+    "releases": ["/srv/demo/public"],
+    "temporary": ["/srv/demo/try"],
+    "config": ["/srv/demo/config"],
+    "data": ["/srv/demo/uploads"],
+    "evidence": ["/srv/demo/audit"]
+  },
+  "keep_rollback": 2,
+  "kept_packages": [{"host": "builder", "path": "/srv/builds/packages"}]
+}
+```
+
+- `directories`：`releases` 和 `temporary` 会进清单；配置、数据、证据只保护，从不回收。以前攒下来的公共目录写进 `releases`。
+- `keep_rollback`：保留几个回退版本，缺省 1。
+- `kept_packages`：写了以后，历史版本的包要在那里找到大小和 SHA-256 都一致的一份才能回收。那台主机连不上、没算完或不一致，包就留下。
+
+第一次接管一台服务器：
+
+```
+lybra project validation-root set-host --host <主机标签> --ssh-alias <ssh 别名> --owner-ref <依据> --actor <实例> --confirm
+lybra project release-target declare --id <服务> --host <主机标签> --service <声明文件> --owner-ref <依据> --actor <实例> --confirm
+lybra project scratch adopt --host <主机标签>
+lybra project scratch adopt --host <主机标签> --confirm <预演给出的确认码>
+```
+
+接管只读目录、写一份登记，不搬动、不改名、不删除。回退版本认错了，加 `--rollback <目录>` 指明。
+
+之后随时查看和回收：
+
+```
+lybra project scratch list  --host <主机标签>
+lybra project scratch clean --host <主机标签> --owner-ref <Owner 依据>
+lybra project scratch clean --host <主机标签> --owner-ref <Owner 依据> --confirm <预演给出的确认码>
+```
+
+- 目录里除了服务包没有别的文件，就整个删；否则只删包，其余原样留下。加 `--inside --path <目录>` 则目录一定留着。
+- 执行前逐项重新核对，有变化的只跳过那一项。中途断了，重跑同一条命令接着做。
+- 看不到别的用户的进程打开了哪些文件时，清单会说明；用运行服务的账号连接看得最全。
+- 认不出的目录：确认用途后用 `lybra project scratch register` 登记到期日，或用 `keep` 长期保留。
 
 ## 目前不支持
 
 非 Linux 主机、容器里的进程、`Type=forking` 或动态用户的 systemd 服务、包路径不在主进程命令行里的服务。遇到时预演会直接说明，不会动服务。
+
+systemd 服务不比较资源上限，环境变量不论顺序：资源上限由单元文件决定，更新不会改它。

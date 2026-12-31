@@ -251,6 +251,10 @@
           "description": "AIPOS-F339: 临时目录归档记录(records/scratch_archives/<主机>/scratch_archive_*.md; `lybra project scratch archive --confirm` 核对通过后写出并落账; 唯一实现 scratch_archive._write_record)"
         },
         {
+          "value": "release_adoption",
+          "description": "AIPOS-F350: 发布目录接管登记(records/release_adoptions/<主机>/release_adoption_*.md; `lybra project scratch adopt --confirm` 写出并落账; 唯一实现 release_dirs.execute_adoption)"
+        },
+        {
           "value": "file_tidy",
           "description": "AIPOS-F337: 存量文件归位 / 退回的意图与结果记录(records/file_tidies/<主机>/file_tidy_*.md; `lybra project tidy move|undo --confirm` 写出并落账; 唯一实现 file_tidy._MoveRecord)"
         },

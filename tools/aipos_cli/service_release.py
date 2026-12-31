@@ -29,6 +29,8 @@ ENVIRONMENTS = ("test", rt.PRODUCTION_ZONE)
 #: 声明文件里可省的键与缺省值
 OPTIONAL = {"config_files": [], "visible": [], "keep_running": [], "checks": [], "start_recipe": None, "stop_seconds": 60, "ready_seconds": 180}
 REQUIRED = ("environment", "release_root", "run", "package")
+#: AIPOS-F350: 发布目录管理用的键; 不写就不进声明(以前的声明照样有效), 读取口 = release_dirs
+PLACES = ("directories", "keep_rollback", "kept_packages")
 _REFUSAL_CODES = {"params": "RELEASE_PARAMS_CHANGED", "state": "RELEASE_STATE_CHANGED", "basis": "RELEASE_ROLLBACK_UNRELIABLE",
                   "unsupported": "RELEASE_SERVICE_UNSUPPORTED", "request": "RELEASE_PLAN_REFUSED"}
 
@@ -100,6 +102,9 @@ def service_problems(entry: dict[str, Any], at: str) -> list[str]:
         problems.append(text("declare.config_files", at=at))
     if not _is_strings(entry["visible"]):
         problems.append(text("declare.visible", at=at))
+    from tools.aipos_cli.release_dirs import place_problems
+
+    problems += place_problems(entry, at)
     if entry["start_recipe"] is not None and not _is_strings(entry["start_recipe"], empty=False):
         problems.append(text("declare.start_recipe", at=at))
     for key in ("stop_seconds", "ready_seconds"):
@@ -125,7 +130,7 @@ def declared_service(governance_root: Path, path: str) -> dict[str, Any]:
         data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise rt._err("RT_DECLARATION_INVALID", text("declare.file", path=path, error=exc)) from exc
-    known = {*REQUIRED, *OPTIONAL, "repo"}
+    known = {*REQUIRED, *OPTIONAL, *PLACES, "repo"}
     unknown = sorted(set(data) - known) if isinstance(data, dict) else ["?"]
     missing = [k for k in REQUIRED if k not in data] if isinstance(data, dict) else []
     if unknown or missing:
@@ -133,14 +138,16 @@ def declared_service(governance_root: Path, path: str) -> dict[str, Any]:
     from tools.aipos_cli.workspace_config import project_repos
 
     return {"repo": data.get("repo") or project_repos(governance_root).get("default") or "", **{k: data[k] for k in REQUIRED},
-            **{k: data.get(k, default) for k, default in OPTIONAL.items()}}
+            **{k: data.get(k, default) for k, default in OPTIONAL.items()}, **{k: data[k] for k in PLACES if k in data}}
 
 
 def validation_overlap(governance_root: Path, entry: dict[str, Any]) -> list[str]:
-    """发布目录不能与验证目录重叠: 那边按卡清理, 会删掉在跑的版本。"""
+    """发布目录(含声明的其他几类目录)不能与验证目录重叠: 那边按卡清理, 会删掉在跑的版本。"""
+    from tools.aipos_cli.release_dirs import places
+
     bases = {e["base"] for e in vr.project_validation_roots(governance_root) if not e.get("revoked_at") and vr.same_host(e["host"], entry["host"])}
-    root = entry["release_root"]
-    return [text("declare.validation_overlap", root=root, base=b) for b in sorted(bases) if vr.helper.is_within(root, b) or vr.helper.is_within(b, root)]
+    return [text("declare.validation_overlap", root=root, base=b) for root in dict.fromkeys(p for _kind, p in places(entry)) for b in sorted(bases)
+            if vr.helper.is_within(root, b) or vr.helper.is_within(b, root)]
 
 
 def owned_path(entry: dict[str, Any], target_id: str, path: str) -> str | None:
@@ -160,7 +167,7 @@ def owned_path(entry: dict[str, Any], target_id: str, path: str) -> str | None:
 # 主机侧
 # ---------------------------------------------------------------------------
 
-def _host(governance_root: Path, entry: dict[str, Any], op: str, request: dict[str, Any], *, upload: Path | None = None) -> dict[str, Any]:
+def host_op(governance_root: Path, entry: dict[str, Any], op: str, request: dict[str, Any], *, upload: Path | None = None) -> dict[str, Any]:
     """在目标主机执行一个 op。返回 {result, command, helper_sha256}。"""
     sources = [Path(module.__file__).read_bytes() for module in (base_helper, helper)]
     sha = hashlib.sha256(b"".join(sources)).hexdigest()
@@ -277,7 +284,7 @@ def plan_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: s
         if bad:
             raise rt._err("RELEASE_PLAN_REFUSED", bad)
         given = {"source": "host", "path": host_package}
-    ran = _host(gov, entry, "svc_plan", {"state_dir": state_dir, "package": given, "changes": changes, "accept": list(accept or [])})
+    ran = host_op(gov, entry, "svc_plan", {"state_dir": state_dir, "package": given, "changes": changes, "accept": list(accept or [])})
     found = ran["result"]
     if not found.get("ok"):
         raise _refuse(found, ran["command"])
@@ -365,15 +372,15 @@ def apply_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: 
     package, started = plan["package"], iso_z()
     if package["source"] == "upload":
         stage = {"path": package["path"], "sha256": package["sha256"], "size": package["size"], "mode": plan["previous"]["mode"]}
-        ran = _host(gov, entry, "svc_stage", {**stage, "probe": True})
+        ran = host_op(gov, entry, "svc_stage", {**stage, "probe": True})
         if ran["result"].get("ok") and not ran["result"]["present"]:
             local = Path(package["from"])
             if not local.is_file() or _file_digest(local)[0] != package["sha256"]:
                 raise rt._err("RELEASE_PLAN_MISMATCH", text("package_changed", path=package["from"]))
-            ran = _host(gov, entry, "svc_stage", stage, upload=local)
+            ran = host_op(gov, entry, "svc_stage", stage, upload=local)
         if not ran["result"].get("ok"):
             raise _refuse(ran["result"], ran["command"])
-    ran = _host(gov, entry, "svc_apply", {"plan": plan, "plan_hash": plan_hash})
+    ran = host_op(gov, entry, "svc_apply", {"plan": plan, "plan_hash": plan_hash})
     result = ran["result"]
     if result.get("code") == "REFUSED":
         raise _refuse(result, ran["command"])
@@ -423,7 +430,7 @@ def rollback_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_i
     meta, record = rt.latest_release_record(gov, task_id, target_id)
     plan, _plan_record = _load(gov, entry, task_id, target_id, str(meta.get("plan_hash") or ""), applied=True)
     entry = {**entry, "run": plan["run"]}  # 按更新时的认法找那个进程
-    ran = _host(gov, entry, "svc_rollback", {"plan": plan, "plan_hash": meta["plan_hash"], "accept": list(accept or [])})
+    ran = host_op(gov, entry, "svc_rollback", {"plan": plan, "plan_hash": meta["plan_hash"], "accept": list(accept or [])})
     result = ran["result"]
     if result.get("code") == "REFUSED":
         raise _refuse(result, ran["command"])
@@ -446,7 +453,7 @@ def verify_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id:
     meta, record = rt.latest_release_record(gov, task_id, target_id)
     plan, _plan_record = _load(gov, entry, task_id, target_id, str(meta.get("plan_hash") or ""), applied=True)
     entry = {**entry, "run": plan["run"]}  # 按更新时的认法找那个进程
-    ran = _host(gov, entry, "svc_verify", {"plan": plan, "plan_hash": meta["plan_hash"]})
+    ran = host_op(gov, entry, "svc_verify", {"plan": plan, "plan_hash": meta["plan_hash"]})
     result = ran["result"]
     if not result.get("ok"):
         raise _refuse(result, ran["command"])
@@ -467,7 +474,7 @@ def verify_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id:
 
 def service_versions(governance_root: Path) -> dict[str, dict[str, Any]]:
     """每个服务目标按发布与回退记录推出的 {host, running, rollback, outcome, at, record}; running / rollback = {release_dir, package_path,
-    package_sha256} 或 None(没在跑 / 说不准 / 没有可退的)。只读记录, 不连主机。"""
+    package_sha256} 或 None(没在跑 / 说不准 / 没有可退的); earlier = 更早在跑过的各版, 新的在前(AIPOS-F350)。只读记录, 不连主机。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
 
     governance_root = Path(governance_root)
@@ -483,6 +490,7 @@ def service_versions(governance_root: Path) -> dict[str, dict[str, Any]]:
                 rows.append((str(meta.get("timestamp")), 1, meta, path))
     out: dict[str, dict[str, Any]] = {}
     before: dict[tuple[str, str], dict[str, Any]] = {}
+    ran: dict[str, list[dict[str, Any]]] = {}
     keys = ("release_dir", "package_path", "package_sha256")
     for at, _n, meta, path in sorted(rows, key=lambda row: (row[0], row[1], row[3].name)):
         service = str(meta.get("service"))
@@ -491,7 +499,10 @@ def service_versions(governance_root: Path) -> dict[str, dict[str, Any]]:
         if running is new and new != old:
             before[(service, new["package_path"])] = old
         rollback = old if running is not old else before.get((service, old["package_path"]))
-        out[service] = {"host": meta.get("host"), "running": running, "rollback": rollback, "outcome": meta.get("outcome"), "at": at, "record": path.name}
+        trail = [v for v in ran.get(service, []) if v not in (old, running)]
+        ran[service] = [*([running] if running else [new]), *([old] if old != running else []), *trail]
+        out[service] = {"host": meta.get("host"), "running": running, "rollback": rollback, "outcome": meta.get("outcome"), "at": at, "record": path.name,
+                        "earlier": [v for v in ran[service] if v not in (running, rollback)]}
     return out
 
 
@@ -539,14 +550,16 @@ def output_lines(governance_root: Path, command: str, out: dict[str, Any]) -> li
     return [text("outcomes.rolled_back"), "  " + text("running.previous") + f" {out['previous']['package_path']}", f"ROLLBACK_OK record={out['record']}"]
 
 
-def list_lines(target_id: str, entry: dict[str, Any], versions: dict[str, dict[str, Any]]) -> list[str]:
-    """`release-target list` 里一个服务的几行: 怎么认、现在跑哪版、能退回哪版。"""
+def list_lines(target_id: str, entry: dict[str, Any], versions: dict[str, dict[str, Any]], adopted: dict[str, Any] | None = None) -> list[str]:
+    """`release-target list` 里一个服务的几行: 怎么认、现在跑哪版、能退回哪版(还没用 lybra 发布过的 = 看接管登记 adopted)。"""
     run = entry["run"]
     how = run["unit"] if run["manager"] == "systemd" else " ".join([run.get("exe") or "", *run["args"]]).strip()
     lines = ["  " + text("list.service", environment=text(f"environments.{entry['environment']}"), how=how)]
     seen = versions.get(target_id)
     if not seen:
-        return lines + ["  " + text("list.no_record")]
+        known = ((adopted or {}).get("services") or {}).get(target_id)
+        return lines + ["  " + (text("list.adopted", at=adopted["created_at"], running=", ".join(known["running"]) or "-", rollback=", ".join(known["rollback"]) or "-")
+                                if known else text("list.no_record"))]
     paths = {k: (seen[k] or {}).get("release_dir") or "-" for k in ("running", "rollback")}
     return lines + ["  " + text("list.versions", outcome=text(f"outcomes.{seen['outcome']}"), at=seen["at"], **paths)]
 

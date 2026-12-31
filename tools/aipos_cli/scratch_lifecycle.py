@@ -289,7 +289,7 @@ def apply_scratch_change(governance_root: str | Path, action: str, *, dry_run: b
         if problem:
             raise ScratchRefused("declaration_invalid", problem=f"{clean}: {problem}")
     else:
-        target = resolve_scope(gov, host)
+        target = resolve_scope(gov, host, releases=True)
         clean = str(path or "").strip()
         if not clean and action == "register":  # AIPOS-F334: 顾问临时目录的位置由产品给
             work = next((r["root"] for r in target["roots"] if "work" in r["kinds"]), None)
@@ -400,8 +400,9 @@ def _root_of(scope: dict[str, Any], path: str) -> dict[str, Any] | None:
     return max(hits, key=lambda r: len(r["root"])) if hits else None
 
 
-def host_access(governance_root: Path, host: str | None, entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """怎么到一台已声明的主机(entries = 本项目全部验证根声明): {host, local, alias, fingerprint}。本机 = 直接执行; 他机须有 ssh 别名与已登记指纹。"""
+def host_access(governance_root: Path, host: str | None, entries: list[dict[str, Any]], *, live: bool = False) -> dict[str, Any]:
+    """怎么到一台已声明的主机(entries = 本项目全部验证根声明): {host, local, alias, fingerprint}。本机 = 直接执行; 他机须有 ssh 别名与已登记指纹。
+    live(AIPOS-F350, 发布目录与保留包所在主机)= 没有登记过指纹就用接管登记里的, 再没有就现场读一次(由确认码钉住)。"""
     if vr.is_local_host(host):
         return {"host": vr.local_host_label(), "local": True, "alias": None, "fingerprint": None}
     hosts = vr.project_validation_hosts(governance_root)
@@ -409,25 +410,34 @@ def host_access(governance_root: Path, host: str | None, entries: list[dict[str,
     if label is None:
         raise ScratchRefused("host_undeclared", host=host, hosts=", ".join(sorted(hosts)) or "-")
     known = [e for e in entries if e["host_fingerprint"] and vr.same_host(e["host"], label)]
-    if not known:
+    access = {"host": label, "local": False, "alias": hosts[label]["ssh_alias"],
+              "fingerprint": max(known, key=lambda e: e["declared_at"])["host_fingerprint"] if known else None}
+    if live and not known:
+        from tools.aipos_cli.release_dirs import known_fingerprint, live_fingerprint
+
+        access["fingerprint"] = known_fingerprint(governance_root, label) or live_fingerprint(access)
+    if not access["fingerprint"]:
         raise ScratchRefused("host_no_fingerprint", host=label)
-    return {"host": label, "local": False, "alias": hosts[label]["ssh_alias"],
-            "fingerprint": max(known, key=lambda e: e["declared_at"])["host_fingerprint"]}
+    return access
 
 
-def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[str, Any]:
+def resolve_scope(governance_root: str | Path, host: str | None = None, *, releases: bool = False) -> dict[str, Any]:
     """一台主机上的扫描范围(只认声明): 本机 = 卡工作文件的根(file_layout.draft_roots)+ 本机 validation_roots 的 base; 他机 = 该主机 validation_roots 的 base。
     标准工作根(kinds 含 work)下一张卡一个条目(草稿、日志、构建、run 一起), 顾问目录往下一层列。
-    他机须在 validation_roots.hosts 声明 ssh 别名且有已登记指纹。返回 {host, local, alias, fingerprint, roots, runs}。"""
+    他机须在 validation_roots.hosts 声明 ssh 别名且有已登记指纹。返回 {host, local, alias, fingerprint, roots, runs, guarded, services}。
+    releases(AIPOS-F350)= 连同服务发布声明的发布目录与临时验证目录(kinds 含 releases / temporary, 分类见 release_dirs); 自动清理、归位与归档不带,
+    那里碰到声明过的位置一律留下(guarded = 声明过的全部位置)。"""
+    from tools.aipos_cli import release_dirs
     from tools.aipos_cli.file_layout import declaration as layout, draft_roots, is_work_root
     from tools.aipos_cli.subagent_kickoff import KickoffRefused, card_scratch_dir
 
     gov = Path(governance_root).expanduser().resolve()
     declared = vr.project_validation_roots(gov)
     entries = [e for e in declared if vr.same_host(e["host"], host)]
-    access = host_access(gov, host, declared)
+    services = release_dirs.services(gov, host)
+    access = host_access(gov, host, declared, live=releases and bool(services))
     local = access["local"]
-    scope: dict[str, Any] = {"governance_root": gov, **access, "roots": [], "runs": {}}
+    scope: dict[str, Any] = {"governance_root": gov, **access, "roots": [], "runs": {}, "services": {}, "guarded": [p for e in services.values() for p in release_dirs.places(e)]}
     kinds: dict[str, set[str]] = {}
     if local:
         try:
@@ -445,6 +455,8 @@ def resolve_scope(governance_root: str | Path, host: str | None = None) -> dict[
         forbidden = [problem] if problem else vr.base_problems(gov, root, local=local)
         scope["roots"].append({"root": root, "kinds": sorted(kinds[root]), "forbidden": forbidden,
                                "descend": [str(layout()["advisor_dir"])] if "work" in kinds[root] else [], "skip": []})
+    if releases and services:
+        release_dirs.extend_scope(scope, services, kinds)
     for root in scope["roots"]:
         for other in scope["roots"]:
             if other is not root and helper.is_within(other["root"], root["root"]):
@@ -474,7 +486,8 @@ def _ancestors(rel: str) -> list[str]:
 # 执行口: 本机直接调 helper, 他机经 ssh 送同一份 helper
 # ---------------------------------------------------------------------------
 
-_READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage, "hash": helper.scratch_hash}
+_READ_OPS = {"scan": helper.scratch_scan, "inspect": helper.scratch_inspect, "usage": helper.scratch_usage, "hash": helper.scratch_hash,
+             "refs": helper.scratch_refs, "find": helper.scratch_find}
 
 
 def remote_helper(scope: dict[str, Any], op: str) -> tuple[list[str], bytes]:
@@ -841,8 +854,10 @@ def _once(shared: dict[str, Any] | None, key: str, make: Any) -> Any:
 
 def assess(governance_root: str | Path, host: str | None = None, *, now: datetime | None = None, seconds: float | None = None,
            only_keys: set[str] | None = None, scope: dict[str, Any] | None = None, shared: dict[str, Any] | None = None, expired: bool = False,
-           inside: bool = False, owner_ref: str | None = None) -> dict[str, Any]:
+           inside: bool = False, owner_ref: str | None = None, fresh: bool = False, chosen_rollback: list[str] | None = None) -> dict[str, Any]:
     """列一台主机上全部(或 only_keys 点名的)临时目录并逐项判定(只读, 唯一判据)。
+    scope 带发布目录时(AIPOS-F350)那些目录总是全部看过(哪几版用于回退要一起比), 点名只影响列出哪些; fresh = 重复包的哈希都现算(执行前);
+    chosen_rollback = 接管时点名用于回退的目录。
     返回 {host, scope, complete, problems: [清单不完整的原因], notes, items: [条目 + verdict / reasons / keep_files / reclaim / owner / clear], retention_days}。
     clear = 只清这几块可再生缓存(空 = 判为可清 / 待确认时删整个条目); content = 各类内容的 [文件数, 占用]。
     inside(AIPOS-F346)= 点到的目录都不整个删, 只看里面能单独清的部分: clear 之外再算 copies(与保留副本一致的构建副本; 没有 Owner 依据 owner_ref 就只列不清)与 passed(没清的部分与原因)。
@@ -852,7 +867,12 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
 
     gov = Path(governance_root).expanduser().resolve()
     now = now or utc_now()
-    scope = scope or resolve_scope(gov, host)
+    scope = scope or resolve_scope(gov, host, releases=True)
+    managed = bool(scope.get("services"))
+    if managed:
+        from tools.aipos_cli import release_dirs
+
+        scope.update(release_facts=release_dirs.owners(gov, scope), chosen_rollback=chosen_rollback)
     settings = project_scratch(gov)
     scope["content"] = content_spec(settings)
     limits = declaration()["defaults"]
@@ -860,7 +880,7 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
     deadline = time.monotonic() + budget
     out: dict[str, Any] = {"host": scope["host"], "scope": scope, "complete": True, "problems": [], "notes": [], "items": [],
                            "retention_days": settings["retention_days"]}
-    spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip")} for r in scope["roots"]], "seconds": budget,
+    spec = {"roots": [{k: r[k] for k in ("root", "descend", "skip", "packages") if k in r} for r in scope["roots"]], "seconds": budget,
             "only_keys": sorted(only_keys) if only_keys is not None else None, "content": scope["content"]}
     scan = _run_op(scope, "scan", spec) if spec["roots"] else {"roots": [], "complete": True, "processes_visible": True, "home": "",
                                                                "platform": "", "case_insensitive": False}
@@ -872,6 +892,13 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
         out["problems"].append(text("incomplete.cards", paths=", ".join(cards["unreadable"][:5])))
     ci = bool(scan["case_insensitive"])
     out["items"] = _judge_scan(scope, scan, cards, settings, now=now)
+    if managed and scan["complete"]:
+        try:
+            release_dirs.classify(gov, scope, scan, out, now=now, retention_days=settings["retention_days"], seconds=float(limits["reference_seconds"]))
+        except (OSError, subprocess.SubprocessError) as exc:
+            out["problems"].append(text("incomplete.references", error=str(exc)))
+        if only_keys:
+            out["items"] = [r for r in out["items"] if r["key"] in only_keys or (r.get("class") in ("running", "rollback"))]
     live = [r for r in out["items"] if r["verdict"] in (CLEARABLE, PENDING) or _parts_open(r, inside)]
     if live and not out["problems"]:
         try:
@@ -882,7 +909,12 @@ def assess(governance_root: str | Path, host: str | None = None, *, now: datetim
         except (OSError, subprocess.SubprocessError) as exc:
             out["problems"].append(text("incomplete.references", error=str(exc)))
     for row in live if not expired else []:
-        _judge_content(row, checked=not out["problems"], inside=inside)
+        if row.get("class") not in ("history", "unused_plan"):  # 历史版本: 看的是包, 不是内容分类
+            _judge_content(row, checked=not out["problems"], inside=inside)
+    if managed and not out["problems"]:
+        release_dirs.finish(gov, scope, out, inside=inside, fresh=fresh, seconds=float(limits["hash_seconds"]))
+    if only_keys:
+        out["items"] = [r for r in out["items"] if r["key"] in only_keys]
     out["complete"] = not out["problems"]
     out["items"].sort(key=lambda r: (-r["reclaim"] if r["verdict"] in (CLEARABLE, PENDING) else 0, -r["size"], r["path"]))
     return out
@@ -941,6 +973,8 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
             if not run.get("finished_at"):
                 owned.append((KEEP, "run_open", {"run_id": run["run_id"], "task_id": entry["task_id"]}, {"task_id": entry["task_id"], "state": None}))
             owned.append(_card_verdict(cards, entry["task_id"], retention_days=retention_days, now=now))
+    elif row["path"] in (scope.get("release_facts") or {}).get("owners", {}):  # AIPOS-F350: 发布与预演记录写明是哪张卡的
+        owned.append(_card_verdict(cards, scope["release_facts"]["owners"][row["path"]], retention_days=retention_days, now=now))
     elif row["type"] == "dir" and "/" not in name and _names_card(cards, name, meta["kinds"]):
         owned.append(_card_verdict(cards, name, retention_days=retention_days, now=now))
         row["auto"] = bool(marker and marker["bound"])
@@ -987,15 +1021,19 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
         add(KEEP, "in_use_unknown")
     if meta["forbidden"]:
         add(KEEP, "root_forbidden", why="; ".join(meta["forbidden"]))
+    near = next((path for _kind, path in scope["guarded"] if helper.is_within(path, row["path"]) or helper.is_within(row["path"], path)), None) if "packages" not in meta else None
+    if near:
+        row["shut"] = True
+        add(KEEP, "declared_place", path=near)  # 发布目录与声明的配置、数据、证据位置: 不走平常的清理
     if row["error"]:
         add(UNREADABLE, "unreadable", error=row["error"])
     _settle(row)
 
 
 def _names_card(cards: dict[str, Any], name: str, kinds: list[str]) -> bool:
-    """目录名就是卡号: 标准工作根 = 原样卡号, 旧草稿根 = 小写卡号。"""
+    """目录名就是卡号: 标准工作根与发布目录 = 原样卡号, 旧草稿根 = 小写卡号。"""
     known = {c["task_id"] for c in cards["by_id"].get(name.lower()) or []}
-    return bool(known) and (("work" in kinds and name in known) or ("draft" in kinds and name == name.lower()))
+    return bool(known) and (({"work", "releases", "temporary"} & set(kinds) and name in known) or ("draft" in kinds and name == name.lower()))
 
 
 def _settle(row: dict[str, Any]) -> None:
@@ -1067,6 +1105,10 @@ def _judge_references(gov: Path, scope: dict[str, Any], scan: dict[str, Any], ou
                 _pass(row, part, *problem)
             else:
                 row[bucket].append({**part, "keep": []} if bucket == "clear" else part)
+        if row.get("class") in ("history", "unused_plan"):  # 治理文档提到旧版本是常事: 只作风险写明, 在途卡要用的上面已护住
+            row["mentions"] = next(iter(found.values()), None)
+            _settle(row)
+            continue
         if None in found or "" in found or (found and row["type"] != "dir"):
             row["reasons"].append((KEEP, "referenced", {"source": found.get(None) or found.get("") or next(iter(found.values()))}))
         _settle(row)
@@ -1213,8 +1255,8 @@ def _judge_copies(gov: Path, scope: dict[str, Any], out: dict[str, Any], live: l
             cache["keep"] = sorted({*cache["keep"], *(k for k in spare if k.startswith(cache["rel"] + "/"))})
 
 
-def _hashes(gov: Path, scope: dict[str, Any], want: dict[tuple[str, str], dict[str, list[int]]], deadline: float) -> tuple[dict[tuple[str, str, str], str | None], int]:
-    """这些文件的 SHA-256: ({(根, 条目, 路径): 值 | None(期间变了或读不出)}, 还剩几个没算)。算过且文件丝毫没变的直接用上次的——只用于预演; 删除前总是重读。"""
+def _hashes(gov: Path, scope: dict[str, Any], want: dict[tuple[str, str], dict[str, list[int]]], deadline: float, *, fresh: bool = False) -> tuple[dict[tuple[str, str, str], str | None], int]:
+    """这些文件的 SHA-256: ({(根, 条目, 路径): 值 | None(期间变了或读不出)}, 还剩几个没算)。算过且文件丝毫没变的直接用上次的——只用于预演; 删除前总是重读(fresh = 现在就全部重读)。"""
     path = reference_index.cache_dir(gov) / "hashes-content.json"
     key = ["hashes", scope["host"], scope["fingerprint"]]
     if key[2]:
@@ -1224,7 +1266,7 @@ def _hashes(gov: Path, scope: dict[str, Any], want: dict[tuple[str, str], dict[s
     todo: dict[tuple[str, str], list[list[Any]]] = {}
     for (root, rel), files in want.items():
         for name, ident in files.items():
-            digest = memo.get(":".join(map(str, ident)))
+            digest = None if fresh else memo.get(":".join(map(str, ident)))
             if digest:
                 known[(root, rel, name)] = digest
             else:
@@ -1332,8 +1374,8 @@ def content_line(row: dict[str, Any]) -> str | None:
 
 
 def item_view(row: dict[str, Any]) -> dict[str, Any]:
-    """JSON 视图。"""
-    return {**{k: row[k] for k in ("path", "root", "type", "size", "files", "verdict", "reclaim", "keep_files", "owner")},
+    """JSON 视图。发布目录另带 class 类别 / basis 依据 / risk 风险 / packages 要删的包。"""
+    return {**({k: row[k] for k in ("class", "basis", "risk")} | {"packages": row["proof"], "whole": row["rows"] is None and row["verdict"] == CLEARABLE} if row.get("class") else {}), **{k: row[k] for k in ("path", "root", "type", "size", "files", "verdict", "reclaim", "keep_files", "owner")},
             "content": {k: {"files": n, "size": size} for k, (n, size) in row["content"].items()},
             "clear": [{**{k: c[k] for k in ("rel", "rule", "kind", "files", "size", "kept")}, "keep": c["keep"]} for c in row["clear"]],
             "duplicates": [{"path": f"{row['path']}/{c['rel']}", "kept_copy": f"{row['path']}/{c['other']}", "size": c["length"], "sha256": c["sha256"]} for c in row["copies"]],
@@ -1366,8 +1408,10 @@ def render_list(report: dict[str, Any], *, workspace: str) -> list[str]:
     lines += [f"  {note}" for note in report["notes"]]
     for root in report["scope"]["roots"]:
         lines.append("  " + text("root_line" if root.get("scan", {}).get("present") else "root_absent", root=root["root"]))
+    from tools.aipos_cli.release_dirs import render as render_releases
+
     for verdict in VERDICTS:
-        rows = [r for r in report["items"] if r["verdict"] == verdict]
+        rows = [r for r in report["items"] if r["verdict"] == verdict and not r.get("class")]
         if not rows:
             continue
         lines += ["", text(f"group.{verdict}")]
@@ -1381,7 +1425,7 @@ def render_list(report: dict[str, Any], *, workspace: str) -> list[str]:
             spare = 0 if row["clear"] or verdict == CLEARABLE or not _parts_open(row, True) else sum(c["size"] for c in row["caches"]) + sum(p["blocks"] for p in row["picks"] if p["role"] == "copy")
             if spare:
                 lines.append("      " + text("inside_hint", size=size_text(spare), command=f"{_command(report, workspace, 'clean')} --inside --path {shlex.quote(row['path'])}"))
-    return lines
+    return lines + render_releases(report, workspace=workspace)
 
 
 def _command(report: dict[str, Any], workspace: str, action: str) -> str:
@@ -1403,6 +1447,10 @@ def _item_digest(report: dict[str, Any], row: dict[str, Any], lines: list[str] |
     """一个条目在确认码里的摘要。整个删的 = 整个条目的内容指纹; 只清几部分的 = 只含那几部分, 别处的变化不影响它。"""
     root = next(r for r in report["scope"]["roots"] if r["root"] == row["root"])
     lines = _part_lines(row) if lines is None else lines
+    if row.get("class") and not lines:
+        from tools.aipos_cli.release_dirs import digest_body
+
+        return hashlib.sha256(digest_body(row, root).encode("utf-8")).digest()[:_HASH_BYTES]
     body = json.dumps(["parts", root["scan"], row["ident"], lines, report["scope"]["content"]] if lines
                       else [row["verdict"], row["type"], row["fp"], root["scan"], sorted(row["keep_files"]), [], None], sort_keys=True)
     return hashlib.sha256(body.encode("utf-8")).digest()[:_HASH_BYTES]
@@ -1441,7 +1489,7 @@ def plan(governance_root: str | Path, host: str | None = None, *, paths: list[st
     named = [str(p).strip().rstrip("/") for p in paths or []]
     if inside and not named:
         raise ScratchRefused("inside_needs_path")
-    scope = resolve_scope(governance_root, host)
+    scope = resolve_scope(governance_root, host, releases=True)
     report = assess(governance_root, host, now=now, scope=scope, only_keys=_named_keys(scope, named) if named else None, inside=inside, owner_ref=owner_ref)
     chosen = _choose(report, named, owner_ref, inside) if report["complete"] else []
     limit = int(declaration()["defaults"]["max_confirm_items"])
@@ -1468,8 +1516,8 @@ def _named_keys(scope: dict[str, Any], named: list[str]) -> set[str]:
 
 
 def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None, inside: bool = False) -> list[dict[str, Any]]:
-    if not named:
-        return [r for r in report["items"] if r["verdict"] == CLEARABLE]
+    if not named:  # 发布目录没有 Owner 依据就不进清单(AIPOS-F350)
+        return [r for r in report["items"] if r["verdict"] == CLEARABLE and (not r.get("class") or _owner_basis(owner_ref))]
     by_path = {r["path"]: r for r in report["items"]}
     chosen = []
     for path in dict.fromkeys(named):
@@ -1480,6 +1528,8 @@ def _choose(report: dict[str, Any], named: list[str], owner_ref: str | None, ins
             continue  # 里面没有可清的: 预演照列原因
         if row["verdict"] in (KEEP, UNREADABLE):
             raise ScratchRefused("path_protected", path=path, reason=reason_text(row))
+        if row.get("class") and not _owner_basis(owner_ref):
+            raise ScratchRefused("release_owner_ref", path=path)
         if row["verdict"] == PENDING and not _owner_basis(owner_ref):
             raise ScratchRefused("owner_ref_required", path=path)
         chosen.append(row)
@@ -1502,11 +1552,11 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
     skipped: list[dict[str, Any]] = []
     pinned: dict[str, Any] | None = None
     if prepared is None:
-        scope = resolve_scope(gov, host)
+        scope = resolve_scope(gov, host, releases=True)
         expected = _decode_token(scope, digest, named, owner_ref, inside)
         if not scope["local"]:
             pinned = vr.pin_helper_snapshot(gov, dry_run=False)  # 本次送入目标主机的那份原文留底(内容寻址, 与 run 固定同一快照库)
-        report = assess(gov, host, now=now, only_keys=set(expected), scope=scope, inside=inside, owner_ref=owner_ref)
+        report = assess(gov, host, now=now, only_keys=set(expected), scope=scope, inside=inside, owner_ref=owner_ref, fresh=True)
         if not report["complete"]:
             raise ScratchRefused("incomplete", why="; ".join(report["problems"]))
         rows = {r["key"]: r for r in report["items"]}
@@ -1527,6 +1577,9 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
                 items.append(row)
     else:
         report, items = prepared["report"], prepared["items"]
+    bare = next((r["path"] for r in items if r.get("class")), None)
+    if bare and not _owner_basis(owner_ref):
+        raise ScratchRefused("release_owner_ref", path=bare)
     record = _RunRecord(gov, report["host"], actor=actor, digest=digest, owner_ref=_owner_basis(owner_ref), trigger=trigger, key=record_key,
                         planned=items, skipped=skipped, **(extra or {}))
     if pinned and pinned["written"]:
@@ -1560,7 +1613,7 @@ def execute(governance_root: str | Path, host: str | None = None, *, digest: str
 
 def _wants(row: dict[str, Any]) -> list[dict[str, Any]]:
     """交给执行口的一步或几步。整个删 / 按归档清单删 = 一步; 只清几部分 = 同一范围的缓存一步, 每个构建副本各一步(每步做完即落记录), 缓存在前。"""
-    if "rows" in row:
+    if row.get("rows") is not None:
         return [{"fp": row["fp"], "keep": row["keep_files"], "rows": row["rows"]}]
     if not row.get("clear") and not row.get("copies"):
         return [{"fp": row["fp"], "keep": row["keep_files"], **({"whole": row["expired"]["whole"]} if row.get("expired") else {})}]
@@ -1664,7 +1717,7 @@ def _cleared(row: dict[str, Any], told: dict[str, dict[str, Any]] | None = None)
     if row.get("expired"):
         return {k: v for key in ("removed", "kept") for k, v in (
             (key, [[_shown(rel), *facts] for rel, *facts in sorted(row["expired"][key], key=lambda e: -e[3])[:_ROWS_KEPT]]), (f"{key}_total", len(row["expired"][key])))}
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = {} if not row.get("class") else {"class": row["class"], "basis": row["basis"], "risk": row["risk"], "packages": row["proof"]}
 
     def result(rel: str) -> list[str]:
         return [] if told is None else [told[rel]["result"], told[rel]["reason"]] if rel in told else ["not_started", ""]
@@ -1693,8 +1746,8 @@ def _parts_result(row: dict[str, Any], outcome: dict[str, Any], told: dict[str, 
 
 
 def _copy_lines(item: dict[str, Any]) -> str:
-    """重复的构建副本在记录正文里逐个列出: 删了哪个、保留的是哪个、大小与哈希。"""
-    return "".join(f"\n  - {text('duplicate_line', path=d['path'], keep=d['kept_copy'], size=size_text(d['size']), sha256=d['sha256'])}{' · ' + d['result'] if d.get('result') else ''}{' · ' + d['reason'] if d.get('reason') else ''}"
+    """重复的构建副本与发布目录里的包在记录正文里逐个列出: 删了哪个、保留的是哪个、大小与哈希。"""
+    return "".join(f"\n  - {p['path']} · {size_text(p['size'])} · SHA-256 {p['sha256'] or '-'} · {p['kept_copy'] or '-'}" for p in item.get("packages") or []) + "".join(f"\n  - {text('duplicate_line', path=d['path'], keep=d['kept_copy'], size=size_text(d['size']), sha256=d['sha256'])}{' · ' + d['result'] if d.get('result') else ''}{' · ' + d['reason'] if d.get('reason') else ''}"
                    for d in item.get("duplicates") or [])
 
 
@@ -1929,10 +1982,20 @@ def render_plan(outcome: dict[str, Any], *, workspace: str, paths: list[str] | N
     if not report["complete"]:
         return lines + [text("incomplete.line", why="; ".join(report["problems"]))]
     items = outcome["items"]
+    held = [r for r in report["items"] if r.get("class") and r["verdict"] == CLEARABLE] if not _owner_basis(owner_ref) else []
+    if held:
+        lines.append(text("release.needs_owner", count=len(held), size=size_text(sum(r["reclaim"] for r in held)), command=_command(report, workspace, "clean")))
+    lines += [f"  {note}" for note in report["notes"]] if report["scope"].get("services") else []
     if not items:
         return lines + [text("plan_empty", host=report["host"])] + ([line for row in report["items"] for line in (f"  {row['path']}: {reason_text(row)}", *_passed_lines(row))] if inside else [])
     lines.append(text("plan_title", host=report["host"], count=len(items), size=size_text(sum(r["reclaim"] for r in items))))
     for row in items:
+        if row.get("class") and not row["clear"]:
+            from tools.aipos_cli.release_dirs import item_lines
+
+            lines += ["  " + line if not line.startswith(" ") else line for line in item_lines(row)]
+            lines += _passed_lines(row)
+            continue
         lines.append("  " + text("item_line", path=row["path"], size=size_text(row["size"]), files=row["files"], modified=_day(row["mtime"]),
                                  owner=row["owner"].get("task_id") or row["owner"].get("registered_by") or "-"))
         lines.append("      " + reason_text(row))
@@ -1978,7 +2041,7 @@ def render_results(outcome: dict[str, Any]) -> list[str]:
 
 
 def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
-    """`lybra project scratch list|clean|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule`。target = 目标项目解析结果。
+    """`lybra project scratch list|clean|adopt|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule`。target = 目标项目解析结果。
     list / clean / 被拒 = 退出码; 写 project.json 的动作 = 交给两阶段输出包装的参数 {outcome, extra, details}(由 aipos_cli 薄壳落账与出声)。"""
     from tools.aipos_cli.verb_contract import declared_exit_codes
     from tools.schema_loader import SchemaLoadError
@@ -2002,6 +2065,10 @@ def run_scratch_cli(args: Any, target: dict[str, Any]) -> int | dict[str, Any]:
 
                 return reclaim_cli(args, root, codes)
             return _clean_cli(args, root, codes, as_json)
+        if args.scratch_command == "adopt":  # AIPOS-F350: 接管存量发布目录
+            from tools.aipos_cli.release_dirs import adopt_cli
+
+            return adopt_cli(args, root, codes)
         if args.scratch_command in ("archive", "restore"):
             from tools.aipos_cli.scratch_archive import archive_cli, restore_cli
 
