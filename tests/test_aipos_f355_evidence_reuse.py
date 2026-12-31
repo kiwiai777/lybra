@@ -340,6 +340,25 @@ def test_skipped_case_is_not_coverage(make):
     assert rig.view("PRJ-1", tree)["missing"]["tests/test_mixed.py"]["state"] == "skipped"
 
 
+@pytest.mark.parametrize("command, path, log, expected", [
+    ("mvn test", "src/test/java/demo/MeterTest.java", "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.05 s - in demo.MeterTest\n"
+     "[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.01 s - in demo.BillTest\n"
+     "[WARNING] Tests run: 5, Failures: 0, Errors: 0, Skipped: 1\n", "ran"),
+    ("mvn test", "src/test/java/demo/BillTest.java", "[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.01 s -- in demo.BillTest\n", "skipped"),
+    ("mvn test", "src/test/java/demo/OtherTest.java", "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.05 s - in demo.MeterTest\n", ""),
+    ("gradle test", "src/test/java/demo/MeterTest.java", "MeterTest > adds() PASSED\n", "ran"),
+    ("gradle test", "src/test/java/demo/MeterTest.java", "demo.MeterTest > adds() PASSED\ndemo.MeterTest > later() SKIPPED\n", "skipped"),
+    ("npx jest", "web/meter.test.js", "PASS web/meter.test.js\nTests:       2 passed, 2 total\n", "ran"),
+    ("npx jest", "web/meter.test.js", "PASS web/meter.test.js\nTests:       1 skipped, 1 passed, 2 total\n", "unclear"),
+    ("npx vitest run", "web/meter.test.ts", " ✓ web/meter.test.ts (2 tests | 1 skipped) 3ms\n      Tests  1 passed | 1 skipped (2)\n", "unclear"),
+    ("go test ./...", "pkg/meter/meter_test.go", "ok  \tdemo.test/svc/pkg/meter\t0.003s\n", "ran"),
+    ("go test -v ./...", "pkg/meter/meter_test.go", "--- PASS: TestA (0.00s)\n--- SKIP: TestB (0.00s)\nok  \tdemo.test/svc/pkg/meter\t0.003s\n", "unclear"),
+    ("python3 -m pytest -q tests", "tests/test_a.py", "..   [100%]\n2 passed in 0.01s\n", ""),
+])
+def test_what_each_runners_log_proves_about_one_test_file(command, path, log, expected):
+    assert er.test_state(er.read_cases(log), command, path) == expected
+
+
 def test_masked_log_stays_usable_and_keeps_the_original_hash(make):
     rig = make(files={"tests/test_talk.py": f"def test_talk():\n    print('Authorization: Bearer {FAKE_TOKEN}')\n"})
     tree = rig.card("PRJ-1", METER3)

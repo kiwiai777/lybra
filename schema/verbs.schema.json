@@ -13803,7 +13803,7 @@
           }
         },
         "case_formats": {
-          "description": "从运行日志认出实际跑到的用例。逐行按序匹配, 命中第一条即止。组: section = 之后的汇总行归它; file + mark = 该文件一条结果(verdict = 该文件的总结果); file + dots = pytest 进度; n + mark(items)、total / passed / failed / errors / skipped = 汇总数。marks 把日志里的字样对到通过 / 失败 / 跳过。",
+          "description": "从运行日志认出实际跑到的用例。逐行按序匹配, 命中第一条即止。组: section = 之后的汇总行归它; file + mark = 该文件一条结果(verdict = 该文件的总结果); file + dots = pytest 进度; n + mark(items; 没有 n = 1 条)、total / passed / failed / errors / skipped = 汇总数。marks 把日志里的字样对到通过 / 失败 / 跳过。",
           "marks": {
             "passed": [
               "PASS",
@@ -13904,6 +13904,14 @@
               "name": "vitest",
               "pattern": "^\\s*(?P<mark>[✓✗❯]) (?P<file>\\S+\\.(?:test|spec)\\.[cm]?[jt]sx?)\\b",
               "verdict": true
+            },
+            {
+              "name": "gradle",
+              "pattern": "^(?P<file>[A-Za-z_][\\w.$]*) > .+ (?P<mark>PASSED|FAILED|SKIPPED)$"
+            },
+            {
+              "name": "go -v",
+              "pattern": "^--- (?P<mark>PASS|FAIL|SKIP): \\S+ \\("
             },
             {
               "name": "go",

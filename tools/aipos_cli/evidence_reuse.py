@@ -292,8 +292,8 @@ def read_cases(log: str) -> dict[str, Any]:
                 if item is not None:
                     for part in item.finditer(got["items"]):
                         add(target, marks[part["mark"]], int(part["n"]))
-                elif "n" in got:
-                    add(target, marks[got["mark"]], int(got["n"]))
+                elif "mark" in got:
+                    add(target, marks[got["mark"]], int(got.get("n", 1)))
                 else:
                     bad, skipped = int(got.get("failed", 0)) + int(got.get("errors", 0)), int(got.get("skipped", 0))
                     add(target, "failed", bad)
@@ -327,13 +327,17 @@ def _names_test(case: str, path: str) -> bool:
 
 
 def test_state(cases: dict[str, Any], command: str, path: str) -> str:
-    """How a passing run treated one test file: ran | skipped (some or all cases skipped) | unclear (named by the command, but the log also
-    shows skips it does not attribute) | "" (not run)."""
-    hits = [counts for name, counts in (cases.get("files") or {}).items() if _names_test(name, path)]
+    """How a passing run treated one test file: ran | skipped (some or all cases skipped) | unclear (the log also shows skips it does not
+    attribute, and says no more about this file than that it passed or that the command named it) | "" (not run)."""
+    files = cases.get("files") or {}
+    hits = [counts for name, counts in files.items() if _names_test(name, path)]
+    loose = int((cases.get("totals") or {}).get("skipped", 0)) > sum(c["skipped"] for c in files.values())
     if hits:
         if any(c.get("ok") is False or (c["failed"] and c.get("ok") is not True) for c in hits):
             return ""
-        return "skipped" if any(c["skipped"] for c in hits) else "ran"
+        if any(c["skipped"] for c in hits):
+            return "skipped"
+        return "unclear" if loose and not any(c["passed"] for c in hits) else "ran"
     if re.search(r"(?<![\w./-])" + re.escape(path) + r"(?![\w./-])", _from_top(command)):
         totals = cases.get("totals") or {}
         return "ran" if totals.get("passed") and not totals.get("skipped") else "unclear"
