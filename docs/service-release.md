@@ -45,6 +45,13 @@ lybra release rollback --task-id <卡> --target demo-admin
 - 检查不过时自动退一次：预演加 `--auto-rollback`。
 - 断线后重跑同一条 `apply`：只报告实际结果，不会再切一次。
 
+## 在开发卡里直接部署到测试环境
+
+卡面写 `test_deploy: {"target": "demo-admin", "package": "app-*.jar"}`(`package` 可省), 目标须是 `environment` 为 `test` 的服务, 且与代码卡同仓。
+执行体用 `lybra run-long start --artifact <包>` 登记构建产物; 审计通过并合入后, `lybra loop` 在结案前执行上面同一套预演与切换。
+参数、配置或包有变就停在切换之前, 服务照常运行, 已合入的代码不受影响; 顾问核对后重新 `release plan`, 重跑 loop 会直接执行最新这份计划。
+授权仍须含目标主机。目标上已是这份代码(或包含它的更新代码)时不再部署。生产不走这里。
+
 ## 目标主机上留下什么
 
 - `<发布目录>/<服务>-<计划号>/`：这次的新包。上一版的目录原样留着，就是退回依据；更早的按下面的清单回收，不要手工删。

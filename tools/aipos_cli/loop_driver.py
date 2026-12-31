@@ -638,6 +638,8 @@ class LaunchPlan:
     session_id: str = ""
     resume_max: int = 0
     resume_prompt: str = ""
+    unset_env: list[str] = field(default_factory=list)  # AIPOS-F352: 起进程时去掉的环境变量(模板 subagent_launch.unset_env)
+    single_try: bool = False  # AIPOS-F352: 自动拉起的子 agent(本机, 没有工位): 只起一次, 不续接、不重试
     resumed_session: bool = False  # AIPOS-F180B / F231: 本计划 = 续接已有会话(修报告头), 开局已在会话里, 不再做开局体积估算
 
     def append_kickoff_note(self, note: str) -> None:
@@ -928,6 +930,10 @@ def plan_launch(governance_root: Path, card: str, *, policy: dict[str, Any] | No
             return plan
         if cap_hint:
             plan.manual_hint = f"{plan.manual_hint}; {cap_hint}"
+    if (subagent or by_declaration) and not plan.refusal and not cap_hint and not is_audit_card(card, fm):
+        if _plan_subagent_launch(governance_root, plan, {**fm, "task_id": card}, policy=policy, decl=decl,
+                                 blocked="--no-launch" if no_launch else f"{card} 本次运行已拉起过" if card in already_launched else ""):
+            return plan
     if subagent:  # 无工位可拉起: 不拉起, 等待提示 = 顾问派子 agent(信封是否授权拉起均同)
         plan.refusal = plan.refusal or f"实例 {plan.instance} 为子 agent 执行者(接入模式 {facts['enrollment_mode']}, 无工位), loop 不拉起"
     elif by_declaration:
@@ -1021,6 +1027,57 @@ def plan_launch(governance_root: Path, card: str, *, policy: dict[str, Any] | No
     plan.argv = [kickoff if a == "{kickoff}" else a for a in argv_template]
     plan.cwd = workstation
     return plan
+
+
+def _subagent_launch_text(decl: dict[str, Any], key: str, /, **values: Any) -> str:
+    from tools.aipos_cli.i18n import block_localize, check_block, voice
+
+    where = "verbs.schema.json lybra_loop.launch.subagent.texts"
+    return voice(block_localize(check_block(decl["subagent"]["texts"], where=where), key, values, where=where), where=where)
+
+
+def _plan_subagent_launch(governance_root: Path, plan: LaunchPlan, fm: dict[str, Any], *, policy: dict[str, Any] | None,
+                          decl: dict[str, Any], blocked: str) -> bool:
+    """AIPOS-F352: 项目声明了自动拉起子 agent(workspace_config.project_subagent_launch)且本卡适用 = 填好 plan 并返回 True。
+    没声明 = False, 一字不改(照旧由顾问派); 声明了而这次不能拉起 = False, 原因附在手工提示后。"""
+    import shutil
+
+    from tools.aipos_cli.autonomy_policy import envelope_authorizes_launch, launch_grant_fix_hint, subagent_launch_templates
+    from tools.aipos_cli.harness_launch import privilege_guard_state
+    from tools.aipos_cli.next_resolver import card_needs_worktree
+    from tools.aipos_cli.subagent_kickoff import KickoffRefused, render_kickoff_brief
+    from tools.aipos_cli.workspace_config import ExecutionDeclarationError, project_subagent_launch
+
+    try:
+        chosen = project_subagent_launch(governance_root)
+    except (ExecutionDeclarationError, OSError, ValueError):
+        return False  # 执行声明不合: 照旧手工, 拒因由既有读取处给出
+    if chosen is None or blocked:
+        return False
+
+    def no(reason: str) -> bool:
+        plan.manual_hint = f"{plan.manual_hint}; {reason}"
+        return False
+
+    template = subagent_launch_templates()[chosen["harness"]]
+    argv = [*template["argv"], *chosen["args"]]
+    if not card_needs_worktree(governance_root, fm):
+        return no(_subagent_launch_text(decl, "not_code"))
+    granted, why = envelope_authorizes_launch(policy, chosen["harness"])
+    if not granted:
+        return no(launch_grant_fix_hint(policy, chosen["harness"]) or why)
+    if not shutil.which(argv[0]):
+        return no(_subagent_launch_text(decl, "not_installed", program=argv[0]))
+    try:
+        brief = render_kickoff_brief(governance_root, plan.card, role="executor")
+        plan.privilege_guard = privilege_guard_state(decl, governance_root, "local")
+    except (KickoffRefused, ValueError, OSError) as exc:
+        return no(_subagent_launch_text(decl, "kickoff", detail=str(exc)[:300]))
+    plan.harness, plan.single_try, plan.kickoff = chosen["harness"], True, str(brief["text"])
+    plan.argv = [plan.kickoff if a == "{kickoff}" else a for a in argv]
+    plan.cwd, plan.unset_env = str(brief["values"]["worktree_path"]), list(template.get("unset_env") or [])
+    plan.model = {"model": None, "source": "", "role": "executor"}
+    return True
 
 
 def _plan_remote_launch(governance_root: Path, plan: LaunchPlan, decl: dict[str, Any], argv_template: list[str],
@@ -1510,9 +1567,9 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
 
     if found := _attached():
         return found == "ended"
-    if _charter_before_launch(index, step, plan, governance_root, result, contract=contract, say=say, recorder=recorder):
+    if not plan.single_try and _charter_before_launch(index, step, plan, governance_root, result, contract=contract, say=say, recorder=recorder):
         return True  # AIPOS-F164 件②: 章程不新鲜且未能 sync = 不拉起
-    if not plan.resumed_session:
+    if not plan.resumed_session and not plan.single_try:
         if _context_before_launch(index, step, plan, governance_root, result, contract=contract, say=say, recorder=recorder):
             return True  # AIPOS-F231 件⑤: 开局上下文超模型窗口安全上限(精简后仍超)= 不拉起
     wait_timeout = exit_code_for(contract, "wait_timeout")
@@ -1547,6 +1604,15 @@ def _launched_wait(index: int, step: LoopStep, plan: LaunchPlan, governance_root
                 return True
             if run["outcome"] not in ("early_exit", "timeout"):
                 return True  # 拉起失败 / 拉起事件写不进: _launch_once 已按出口填 result
+            if plan.single_try:  # AIPOS-F352: 自动拉起的子 agent 没交回 = 停给顾问, 不重试
+                tail = " | ".join(x for x in (*(run.get("stderr_tail") or []), run.get("last_words")) if x) or _subagent_launch_text(decl, "no_output")
+                step.ok = False
+                step.message = (_subagent_launch_text(decl, "exited", harness=plan.harness, code=run["returncode"], tail=tail)
+                                if run["outcome"] == "early_exit" else _subagent_launch_text(decl, "timeout", harness=plan.harness))
+                say(f"[{index}] exit {wait_timeout} — {step.message}")
+                result.outcome, result.exit_code, result.message = "wait_timeout", wait_timeout, step.message
+                result.reason = str(decl["subagent"]["end_reason"])
+                return True
             diag = {}
             if run["outcome"] == "early_exit":
                 # AIPOS-F231 件④: 早退先读会话记录的真实原因(401 / 429 / length / 其他), 写进运行记录与 loop status
@@ -2040,7 +2106,7 @@ def _launch_once(index: int, step: LoopStep, plan: LaunchPlan, governance_root: 
         if harness.exited():
             outcome = "early_exit"
             harness.pump(terminate_wait)  # 进程已退出: 读尽管道余量(EOF 即返回)再取 stderr 末尾
-            return {"outcome": outcome, "returncode": harness.proc.returncode, "watch_rc": rc, "stderr_tail": list(harness.stderr_tail)}
+            return {"outcome": outcome, "returncode": harness.proc.returncode, "watch_rc": rc, "stderr_tail": list(harness.stderr_tail), "last_words": harness.last_words()}
         outcome = "timeout"
         return {"outcome": outcome, "returncode": None, "watch_rc": rc, "stderr_tail": [], "extension_end": extension_end}
     except LoopInterrupted as exc:
@@ -3894,6 +3960,9 @@ class WaitReexec:
     launcher: Callable[[list[str], Path], None]
     extra_args: list[str] = field(default_factory=list)
 
+    def launch(self, args: list[str], target: Path) -> None:
+        self.launcher([*args, *self.extra_args], target)
+
 
 def _reexec_args(task_id: str, governance_root: Path, *, driver_actor: str, envelope_id: str, remaining: int, max_wait: float,
                  interval: float, no_launch: bool, connection_json: str | None, run_id: str) -> list[str]:
@@ -4009,7 +4078,13 @@ def run_loop_cli(args: Any) -> int:
     """CLI 入口(`lybra loop`)。参数缺省读 verbs.schema; 输出人读或 --json; 返回声明的退出码。"""
     from tools.aipos_cli.aipos_cli import _find_repo_root_for_args
 
-    if not getattr(args, "task_id", None):
+    milestone = getattr(args, "milestone", None)
+    if milestone and getattr(args, "task_id", None):
+        from tools.aipos_cli.milestone_loop import text
+
+        print(f"lybra loop: error: {text('both')}", file=sys.stderr)
+        return 2
+    if not milestone and not getattr(args, "task_id", None):
         # AIPOS-F131: --task-id 由 argparse 必填改为此处校验(父解析器挂了 status 子命令); 文案与退出码同 argparse 必填缺失
         print("lybra loop: error: the following arguments are required: --task-id(看进度: lybra loop status)", file=sys.stderr)
         return 2
@@ -4021,7 +4096,7 @@ def run_loop_cli(args: Any) -> int:
     json_mode = bool(getattr(args, "json", False))
     sink = io.StringIO() if json_mode else sys.stdout
     try:
-        return _run_loop_cli_body(args, governance_root, json_mode, sink)
+        return (_run_milestone_cli if milestone else _run_loop_cli_body)(args, governance_root, json_mode, sink)
     except LoopInterrupted as exc:
         # AIPOS-F95 件③: 拉起的进程组已终止; 按收到的信号退出(不新增退出码)
         import signal as _signal
@@ -4029,7 +4104,7 @@ def run_loop_cli(args: Any) -> int:
         err = TolerantOutput(sys.stderr)  # AIPOS-F107: ssh 断线后 stderr 也已断开, 写失败不改按信号退出
         if json_mode:
             err(sink.getvalue())
-        err(f"lybra loop {args.task_id}: 收到信号 {exc.signum}, 已终止拉起的 harness 进程组, 按该信号退出")
+        err(f"lybra loop {milestone or args.task_id}: 收到信号 {exc.signum}, 已终止拉起的 harness 进程组, 按该信号退出")
         _signal.signal(exc.signum, _signal.SIG_DFL)
         os.kill(os.getpid(), exc.signum)
         return 128 + exc.signum  # 仅当信号被外部屏蔽时到达
@@ -4046,6 +4121,18 @@ def _cli_wait_reexec(args: Any, json_mode: bool, sink: TextIO) -> WaitReexec:
         exec_into_snapshot(reexec_args, target)
 
     return WaitReexec(launcher=launcher, extra_args=extra)
+
+
+def _run_milestone_cli(args: Any, governance_root: Path, json_mode: bool, sink: TextIO) -> int:
+    """AIPOS-F352: `lybra loop --milestone <id>`(唯一实现 milestone_loop.run_milestone; 每张卡仍由单卡 loop 推进)。"""
+    from tools.aipos_cli.milestone_loop import run_milestone
+
+    result = run_milestone(governance_root, str(args.milestone), actor=args.actor, envelope=args.envelope, connection_json=args.connection_json,
+                           max_steps=args.max_steps, max_wait=args.max_wait, interval=args.interval, no_launch=bool(args.no_launch),
+                           out=TolerantOutput(sink), reexec=_cli_wait_reexec(args, json_mode, sink).launch)
+    if json_mode:
+        TolerantOutput(sys.stdout)(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+    return result.exit_code
 
 
 def _run_loop_cli_body(args: Any, governance_root: Path, json_mode: bool, sink: TextIO) -> int:

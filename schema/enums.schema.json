@@ -772,7 +772,7 @@
       ]
     },
     "harness": {
-      "description": "AIPOS-F78 件①: 执行引擎(harness)声明值域。card.schema fields.harness $enum; 缺省由 task_mode 派生(card.schema intent_face.harness.default_by_task_mode)。新 harness = 加一值 + 一个渲染模板, 零代码改动。AIPOS-F95 件②(a): 每值带 launch = lybra loop 在 Owner 信封授权(launch_harnesses)下拉起该 harness 的声明模板——argv 为参数数组(无 shell), 占位仅 {kickoff}(= 工位 `my-tasks --task-id <等待目标卡>` 的 next_card.kickoff 原文, 与工位 `/go <卡号>` 发送文本逐字节相同; AIPOS-F111: 按卡号取, 不要求该卡是工位选卡结果), cwd = 工位目录(enrollment_log land 事件), 模型缺省由工位自身配置定(模板不写模型; AIPOS-F169: project.json execution.pi_models 声明后由 loop 按 launch.model.argv 追加 --model); events = stdout 事件流格式(loop 按此汇总一行式进度, 未知格式只计数); launch=null = 只支持手工(工位敲 /go)。新 harness = 加一值 + 一模板, 零代码",
+      "description": "AIPOS-F78 件①: 执行引擎(harness)声明值域。card.schema fields.harness $enum; 缺省由 task_mode 派生(card.schema intent_face.harness.default_by_task_mode)。新 harness = 加一值 + 一个渲染模板, 零代码改动。AIPOS-F95 件②(a): 每值带 launch = lybra loop 在 Owner 信封授权(launch_harnesses)下拉起该 harness 的声明模板——argv 为参数数组(无 shell), 占位仅 {kickoff}(= 工位 `my-tasks --task-id <等待目标卡>` 的 next_card.kickoff 原文, 与工位 `/go <卡号>` 发送文本逐字节相同; AIPOS-F111: 按卡号取, 不要求该卡是工位选卡结果), cwd = 工位目录(enrollment_log land 事件), 模型缺省由工位自身配置定(模板不写模型; AIPOS-F169: project.json execution.pi_models 声明后由 loop 按 launch.model.argv 追加 --model); events = stdout 事件流格式(loop 按此汇总一行式进度, 未知格式只计数); launch=null = 只支持手工(工位敲 /go)。AIPOS-F352: subagent_launch = 本机自动拉起代码卡子 agent 的命令模板(占位 {kickoff} = 开工稿全文, cwd = 卡工作树), 只在 project.json execution.subagent_launch 选了它且授权 launch_harnesses 含它时用; unset_env = 起进程时去掉的环境变量(顾问会话里起同一工具会被它自己的嵌套检查拒绝)。新 harness = 加一值 + 一模板, 零代码",
       "values": [
         {
           "value": "pi",
@@ -800,12 +800,14 @@
         {
           "value": "codex",
           "description": "OpenAI Codex(Prompt.md + Plan.md 写入工作树根)",
-          "launch": null
+          "launch": null,
+          "subagent_launch": {"argv": ["codex", "exec", "--json", "{kickoff}"]}
         },
         {
           "value": "claude-code",
           "description": "Claude Code(CLAUDE.md 片段)",
           "launch": null,
+          "subagent_launch": {"argv": ["claude", "-p", "{kickoff}", "--output-format", "stream-json", "--verbose"], "unset_env": ["CLAUDECODE"]},
           "tool_timeout_seconds": 600
         }
       ],

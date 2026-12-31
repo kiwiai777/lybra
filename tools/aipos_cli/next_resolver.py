@@ -2685,6 +2685,8 @@ def _action_type_for_command(command: str) -> str:
         return "return"
     if "queue close" in command:
         return "close"
+    if " release deploy " in command:
+        return "deploy"  # AIPOS-F352
     from tools.aipos_cli.auto_conclusion import declaration as auto_conclusion_declaration
 
     if "mark-concluded" in command and auto_conclusion_declaration()["flag"] in command.split():
@@ -6737,6 +6739,15 @@ def _derive_next_step(
                     return _not_derivable_no_claim(task_id, node="finalize", state="claimed", verb="lybra_queue_close_dry_run",
                                                    triggered_by="advisor", notes="N5→N6: 已 finalize 但无 claim 记录, close actor 无据(AIPOS-F73E 件①)")
 
+                from tools.aipos_cli import card_deploy
+
+                if card_deploy.pending(workspace_root, task_id, {**fm, "task_id": task_id}):  # AIPOS-F352: 合入后先部署测试环境, 再结案
+                    return {
+                        "task_id": task_id, "derivable": True, "current_node": "finalize", "current_state": "claimed", "triggered_by": "advisor",
+                        "command": card_deploy.step_command(workspace_root, task_id, claimer), "verb": "lybra_release", "missing_records": [],
+                        "suggested_action": card_deploy.text("step"), "notes": "AIPOS-F352: test_deploy",
+                    }
+
                 driver_policy = _driver_envelope_ref(workspace_root, task_id, fm, conn_arg)  # AIPOS-F78B 件③
                 cmd = _build_close_command(
                     task_id=task_id,
@@ -8264,7 +8275,10 @@ def _run_product_command(command: str, action_type: str, governance_root: Path |
     # AIPOS-F143 件①: 失败真因 = stderr 关键行(无 stderr 取 stdout 末行非空行), 进 message 首行与 cause(运行记录 end_message 取首行)
     cause = ""
     if not success:
-        cause = key_lines[-1] if key_lines else next((ln.strip() for ln in reversed(stdout.splitlines()) if ln.strip()), "")
+        lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+        # AIPOS-F352: finalize 的原因在结果段 `Message:` 行(末行只是「按上面的原因处理」)
+        told = [ln.removeprefix("Message:").strip() for ln in lines if ln.startswith("Message:")] if action_type == "finalize" else []
+        cause = key_lines[-1] if key_lines else (told or lines or [""])[-1]
     if cause:
         message += f": {cause}"
     return {
@@ -8587,7 +8601,7 @@ def _execute_derived_action(
     # (子进程按 PATH 找 lybra 可能落到另一份部署); 输出取 --json 结果原文, 拒因原样透传(他人暂存 / 护栏 / push 未完成)
     from tools.aipos_cli.auto_conclusion import declaration as auto_conclusion_declaration
 
-    if action_type in {"governance_commit", auto_conclusion_declaration()["action_type"], *(a for a, _text in AUDIT_STEPS.values())}:
+    if action_type in {"governance_commit", "deploy", auto_conclusion_declaration()["action_type"], *(a for a, _text in AUDIT_STEPS.values())}:
         return _run_cli_in_process(command, action_type)
     # AIPOS-F252 件②: 交回阻塞的 block 转移 = 同一 CLI 入口本进程执行(lybra queue block; 写后经 queue_writers 落账), 非门动词
     if action_type == str(return_outcome_declaration()["blocked"]["action_type"]):

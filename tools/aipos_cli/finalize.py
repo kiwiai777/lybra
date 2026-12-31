@@ -775,6 +775,19 @@ def _repo_merge_lock(workspace_root: Path, task_id: str, branch_integration: dic
             handle.flush()
 
 
+def wait_repo_merge_lock(workspace_root: Path) -> None:
+    """AIPOS-F352: 阻塞到本仓此刻没有别的 finalize 在合入(同一把仓级合入锁, 取到即放)。锁文件还没有 = 没人在合入。"""
+    from tools.aipos_cli.workspace_config import exclusive_flock
+
+    decl = _repo_merge_lock_declaration(_load_branch_integration())
+    common = _git_out(workspace_root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    lock_path = Path(common.stdout.strip()) / str(decl["lock_file"]).strip()
+    if common.returncode != 0 or not lock_path.is_file():
+        return
+    with open(lock_path, "a+", encoding="utf-8") as handle, exclusive_flock(handle):
+        return
+
+
 def _latest_record_merge_commit(records: list[Path]) -> tuple[str | None, str]:
     """已有 finalization 记录(新到旧)里最新一条的 merge_commit(缺省 commit)。读不出 = (None, 原因)(调用方拒, fail-closed)。"""
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter

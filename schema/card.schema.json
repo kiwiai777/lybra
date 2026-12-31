@@ -383,6 +383,11 @@
       "required": false,
       "description": "AIPOS-F179 件②: 本卡执行/审计要独占的资源(如 iOS 模拟器)——独占资源声明只此一个卡面字段, 值 ∈ enums.schema exclusive_resource(首批 ios-simulator / android-emulator)。loop 拉起入口按「项目 + 资源」排队(verbs.schema lybra_loop.resource_lock): 同项目另一张声明了同一资源的卡的 loop 在用时, 本卡 loop 在执行/审计等待前排队等待(运行记录与 loop status 显示占用者), 占用者 loop 结束(或进程已死, F137 判活)后自动继续; 不并发。形校验唯一实现 loop_run_record.card_resources(出卡 draft_validator 同调, 不合 = 拒 CARD_RESOURCES_INVALID); 缺省 = 不声明, 行为不变。"
     },
+    "test_deploy": {
+      "type": "object",
+      "required": false,
+      "description": "AIPOS-F352: 审过并合入后, 在本卡内部署到测试环境: {target: 发布目标 id(`lybra project release-target`, 须为 environment=test 的服务), package: 构建产物文件名或通配(可省; 产物须经 `lybra run-long start --artifact` 登记)}。合入后、结案前由 `lybra loop` 执行; 参数或现状有变 = 停在切换前, 合入不受影响。生产不走这里。形与目标校验唯一实现 card_deploy.problems。"
+    },
     "requires_capabilities": {
       "type": "array",
       "items": {"type": "string", "$enum": "host_capability"},
@@ -1123,7 +1128,8 @@
       "criteria",
       "artifacts",
       "resources",
-      "requires_capabilities"
+      "requires_capabilities",
+      "test_deploy"
     ],
     "body_sections": ["目标", "背景事实", "边界", "验收", "来源要求"]
   },
@@ -1274,7 +1280,8 @@
       "resources",
       "validation_source_task",
       "validation_candidate",
-      "harness"
+      "harness",
+      "test_deploy"
     ],
     "claimed_card_subfields": {
       "description": "AIPOS-F223 件②: claimed 卡受限 amend 可改的「字段 → 子键」清单(该字段只许改所列子键, 其余子键须与卡面原值相同; 不进 claimed_card_fields 全集)。audit_runtime_evidence.host = 在途验证卡补声明运行证据执行主机(不改命令与 required, 不改验收); 判据唯一实现 artifact_ingest.runtime_evidence_amend_problems(`lybra queue amend` 同调, 形校验同出卡 parse_runtime_evidence_declaration)。",

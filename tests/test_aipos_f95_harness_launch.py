@@ -424,7 +424,8 @@ def test_item5_minted_envelope_boundary_matches_declaration(tmp_path, monkeypatc
         assert policy["launch_harnesses"] == grant
         assert envelope_authorizes_launch(policy, "pi")[0] is bool(grant)
     # 门 writer 校验: 无 launch 模板的 harness / 非列表 = 拒
-    for bad, why in ((["codex"], "has no launch template"), ("pi", "must be a list")):
+    # AIPOS-F352: codex 有了子 agent 拉起模板, 可以写进授权; 没有模板的仍拒
+    for bad, why in ((["no-such-tool"], "has no launch template"), ("pi", "must be a list")):
         payload = _envelope_mint_payload(policy_id="pol_f95_bad", agent_or_role="advisor", max_tasks=5, task_mode="code",
                                          expires_at="2999-01-01T00:00:00Z", decision_summary="f95", actor="owner")
         payload["autonomy_policy"]["launch_harnesses"] = bad

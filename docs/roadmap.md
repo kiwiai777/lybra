@@ -99,6 +99,26 @@ lybra roadmap status [项目] [--lane <lane>] [--json]        # 只读: 里程�
 推导只有一个实现(`tools/aipos_cli/roadmap_drift.py` `roadmap_status`), CLI、Owner 收件箱与看板(`board_adapter.get_roadmap_status`)共用;
 只读既有真相(路线图、卡面挂接、门记录、loop 运行记录、decision_log 指针), 不另记进度。
 
+## 一条命令推进整个里程碑(AIPOS-F352)
+
+```bash
+lybra loop --milestone M1        # 在项目的顾问目录里敲; 停下或被中断后重跑同一条
+```
+
+只推进挂在这个里程碑、已发布、依赖都已结案的卡; 一张停了, 不依赖它的继续做; 没有能继续的才停, 一次列清每张停在哪、谁来做、怎么做。
+重跑按实际状态续, 不重复认领、合入、部署、结案; 同一里程碑同时只有一个推进者。启动时一次核对现有授权能否覆盖全部未结案的卡, 不够就不开始,
+并给出要请 Owner 敲的扩大命令(产品不自动扩大授权)。退出码: 0 达标, 5 授权不足或中途失效, 7 已有推进者, 9 停下等人。
+
+达标按标准的 `verify` 算: `auto` 要挂接卡有独立审计 PASS(低风险自动结案的说明卡不算, 这类卡请挂 `artifact` 标准);
+`owner_check` 做完后停下等 Owner 抽查。里程碑缺卡或审计不通过时只给出现状和建议, 不替顾问写卡或改要求。
+
+项目可声明(都有缺省, 不声明 = 现行为; 先看预演, 加 `--confirm` 落):
+
+- 同时推进几张: `lybra project set-execution --milestone-parallel 2`(改动范围重叠的卡不会同时跑)
+- 代码卡由命令行工具自动开工(缺省关): `lybra project set-execution --subagent-launch claude-code --subagent-launch-arg=--permission-mode=acceptEdits
+  --owner-ref "<Owner 原话出处>"`, 另须授权的 `launch_harnesses` 含该工具; 起不来或额度用尽 = 停给顾问, 不反复重试
+- 审过后在同一张卡里部署到测试环境: 卡面写 `test_deploy`, 见 [service-release.md](service-release.md)
+
 ## 验收证据与 Owner 抽查(AIPOS-F175)
 
 **验证状态五态**: 每条标准按已有真相推导(同一 `roadmap_status`, 不另记状态), CLI 每行标出状态与依据:

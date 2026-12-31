@@ -265,7 +265,8 @@ def test_item1_routine_codes_are_existing_gate_codes_declared_once():
     for code in _routine()["codes"]:
         # AIPOS-F155 件①: 门侧既有码出处另含 finalize 结果 category(finalize.py 字面 / transitions repo_merge_lock.busy_category 声明)
         hits = subprocess.run(["git", "grep", "-l", "-e", f"{code}:", "-e", f'"{code}"', "--", "tools/aipos_cli/board_adapter.py",
-                               "tools/mcp_server/", "tools/aipos_cli/finalize.py", "schema/transitions.schema.json"],
+                               "tools/mcp_server/", "tools/aipos_cli/finalize.py", "schema/transitions.schema.json",
+                               "tools/aipos_cli/card_deploy.py"],  # AIPOS-F352: 卡面声明的测试环境部署
                               cwd=REPO_ROOT, capture_output=True, text=True).stdout.split()
         _show(f"[例行码出处] {code}: {hits}")
         assert hits, f"{code} 不是门侧既有错误码"

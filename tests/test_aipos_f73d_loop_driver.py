@@ -230,14 +230,16 @@ def test_f73d_item2_exit_codes_declared_in_verbs_schema_single_place():
     assert loop["cli_command"] == "lybra loop"
     codes = {k: v["code"] for k, v in loop["exit_codes"].items()}
     assert codes == {"completed": 0, "gate_rejected": 2, "wait_timeout": 3, "not_derivable": 4, "no_envelope": 5,
-                     "deploy_changed": 6, "already_running": 7, "stop_requested": 8}  # AIPOS-F152 件①: 部署已更新; AIPOS-F171B 件①: 同卡已有 loop 在跑; AIPOS-F231 件②: 停线收口(只追加)
+                     "deploy_changed": 6, "already_running": 7, "stop_requested": 8,
+                     "milestone_stopped": 9}  # AIPOS-F352: 里程碑停下; AIPOS-F152 件①: 部署已更新; AIPOS-F171B 件①: 同卡已有 loop 在跑; AIPOS-F231 件②: 停线收口(只追加)
     props = loop["parameters"]["properties"]
     assert props["max_steps"]["default"] == 20
     assert props["max_wait"]["default"] == 1800
     # AIPOS-F94: N6 落账步独立授权; AIPOS-F252 件②: block = 交回 outcome=blocked 的 block 转移
     assert set(loop["envelope"]["allowed_verbs"]) == {"claim", "return", "dispatch", "verdict", "finalize", "close", "governance_commit", "block",
                                                      "auto_check", "spot_check",  # AIPOS-F336: 低档改动的自动检查与合入后抽签
-                                                     "conclude"}  # AIPOS-F351: 低风险非代码卡自动结案
+                                                     "conclude",  # AIPOS-F351: 低风险非代码卡自动结案
+                                                     "deploy"}  # AIPOS-F352: 卡面声明的测试环境部署
     contract = load_loop_contract()
     assert {k: exit_code_for(contract, k) for k in codes} == codes
     # 代码里不写死退出码: loop_driver 只经 exit_code_for 取码
