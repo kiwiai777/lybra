@@ -164,7 +164,7 @@ def test_reclaim_history_then_release_and_go_back(server):
     """验收 ②: 按清单回收历史版本, 在跑的服务不受影响; 回收后照样更新, 并实际退回成功; 清单里的数与实际释放一致。"""
     svc = server.svc
     whole, *_rest = server.history(21, 22, 23)
-    mixed, = server.history(24, start__sh="java -jar app", notes__txt="keep me")
+    mixed, = server.history(24, start__sh="java -jar app", run__log="only copy")
     pid = svc.start()
     assert svc.declare()[0] == 0
     assert "接管" in server.rows()["WEB-21"]["reason"] and not server.code()  # 接管前一个都不能回收
@@ -177,7 +177,7 @@ def test_reclaim_history_then_release_and_go_back(server):
     freed = sum(p.stat().st_blocks * 512 for n in (21, 22, 23, 24) for p in server.public.glob(f"WEB-{n}/app-*"))
     out = server.clean(code)
     _show(f"[执行]\n{out}")
-    assert not whole.exists() and sorted(p.name for p in mixed.iterdir()) == ["notes.txt", "start.sh"]
+    assert not whole.exists() and sorted(p.name for p in mixed.iterdir()) == ["run.log", "start.sh"]
     done = server.result()
     assert done["freed_bytes"] == freed and done["status"] == "finished" and done["owner_ref"] == OWNER
     assert {p["path"] for i in done["items"] for p in i["packages"]} == {f"app-{n}.py" for n in (21, 22, 23, 24)}
