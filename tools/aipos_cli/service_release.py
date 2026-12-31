@@ -40,7 +40,7 @@ _BOOTSTRAP = ("import sys,hashlib,json\n"
               " sys.exit(3)\n"
               "g={'__name__':'lybra_release_helper'}\n"
               "for s in p: exec(compile(s,'lybra_release_helper','exec'),g)\n"
-              "sys.exit(g['serve_service'](b))\n")
+              f"sys.exit(g['{helper.serve_service.__name__}'](b))\n")
 
 
 def text(key: str, /, **values: Any) -> str:

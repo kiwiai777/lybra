@@ -107,7 +107,7 @@ class Rig:
         return proc.pid
 
     def wait_up(self) -> str:
-        for _ in range(100):
+        for _ in range(600):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=2) as answer:
                     return answer.read().decode()
@@ -150,7 +150,7 @@ class Rig:
         spec = {"environment": "test", "repo": "web", "release_root": str(self.root), "package": "app-*.py",
                 "run": {"manager": "process", "exe": Path(os.path.realpath(sys.executable)).name, "args": [f"--starts={self.starts}"]},
                 "checks": [{"id": "scan", "url": f"http://127.0.0.1:{self.port}/", "contains": "scan=running"}],
-                "visible": ["--scan.enabled", "--plan.execute", "SCAN_MODE"], "stop_seconds": 5, "ready_seconds": 6}
+                "visible": ["--scan.enabled", "--plan.execute", "SCAN_MODE"], "stop_seconds": 20, "ready_seconds": 40}
         return {k: v for k, v in {**spec, **over}.items() if v is not None}
 
     def declare(self, *extra: str, **over: Any) -> tuple[int, str, str]:

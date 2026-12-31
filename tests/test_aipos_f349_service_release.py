@@ -226,11 +226,11 @@ def test_rollback_still_works_after_the_declaration_was_corrected(svc):
     svc.bystander()
     assert svc.declare(keep_running=[{"id": "neighbour", "manager": "process", "args": [f"--bystander={svc.tmp}"]}])[0] == 0
     digest = svc.planned("--package", svc.package("2"))
-    assert svc.declare(stop_seconds=6)[0] == 0
+    assert svc.declare(stop_seconds=21)[0] == 0
     rc, out = svc.apply(digest)
     assert rc == 1 and "声明在预演之后改过" in out and svc.started() == ["1"]
     assert svc.apply(svc.planned("--package", svc.package("2")))[0] == 0
-    assert svc.declare(ready_seconds=7, keep_running=[])[0] == 0
+    assert svc.declare(ready_seconds=41, keep_running=[])[0] == 0
     assert svc.verify()[0] == 0 and svc.rollback()[0] == 0 and svc.started() == ["1", "2", "1"]
 
 

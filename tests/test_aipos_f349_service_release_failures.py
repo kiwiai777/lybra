@@ -23,7 +23,7 @@ UNIT = "demo-api.service"
                                                            ("sick", "check_failed", "new", "检查 scan 没过：返回状态 503")])
 def test_bad_new_version_is_reported_with_the_way_back(svc, mode, outcome, running, words):  # noqa: F811
     svc.start()
-    assert svc.declare()[0] == 0
+    assert svc.declare(ready_seconds=8)[0] == 0
     digest = svc.planned("--package", svc.package("2", mode))
     rc, out = svc.apply(digest)
     _show(f"[新版有问题·{mode}] exit {rc}\n{out}")
@@ -38,7 +38,7 @@ def test_bad_new_version_is_reported_with_the_way_back(svc, mode, outcome, runni
 def test_auto_rollback_goes_back_once(svc, mode):  # noqa: F811
     pid = svc.start()
     before = sr.raw(pid, "cmdline"), sr.raw(pid, "environ")
-    assert svc.declare()[0] == 0
+    assert svc.declare(ready_seconds=8)[0] == 0
     rc, out = svc.apply(svc.planned("--package", svc.package("2", mode), "--auto-rollback"))
     _show(f"[自动退回·{mode}] exit {rc}\n{out}")
     now = svc.pid()
@@ -184,7 +184,7 @@ def test_systemd_override_that_wins_is_caught_before_stopping(unit):
 
 def test_systemd_auto_rollback_and_dependents(unit):
     before = _params(unit.pid())
-    assert unit.declare(run=RUN)[0] == 0
+    assert unit.declare(run=RUN, ready_seconds=8)[0] == 0
     rc, out = unit.apply(unit.planned("--package", unit.package("2", "sick"), "--auto-rollback"))
     assert rc == 1 and "已退回更新前的版本和参数" in out and _params(unit.pid()) == before
     with (unit.units / UNIT).open("a") as handle:
