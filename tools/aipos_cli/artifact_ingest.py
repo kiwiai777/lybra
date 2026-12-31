@@ -574,6 +574,7 @@ def program_scan(workspace_root: Path, task_id: str, card_fm: dict[str, Any] | N
         return empty
     from tools.aipos_cli.governance_guardrails import load_guardrail_declarations
     from tools.aipos_cli.next_resolver import return_artifact_dir
+    from tools.aipos_cli.report_reading import output_paths
     from tools.aipos_cli.validation_root import is_local_host, project_validation_roots, run_directory
 
     code_decls = load_guardrail_declarations()
@@ -583,8 +584,7 @@ def program_scan(workspace_root: Path, task_id: str, card_fm: dict[str, Any] | N
     slot = return_artifact_dir(root, task_id)
     if slot.is_dir():
         paths += _walk_files(slot, skip)
-    outputs = (return_fm or {}).get("outputs")
-    for ref in outputs if isinstance(outputs, list) else []:
+    for ref in output_paths(root, slot, return_fm, governance=False):
         item = Path(str(ref)).expanduser()
         paths.append(item if item.is_absolute() else root / item)
     for entry in project_validation_roots(root):
@@ -960,7 +960,9 @@ def credential_scan(workspace_root: Path, slot: Path, *, card_fm: dict[str, Any]
                 paths.append(path)
     extra: list[str] = []
     if scan["outputs"]:
-        extra += _as_path_items((report_fm or {}).get("outputs") if isinstance((report_fm or {}).get("outputs"), list) else [])
+        from tools.aipos_cli.report_reading import output_paths
+
+        extra += output_paths(root, slot, report_fm, governance=_card_lane_is_governance_root(root, card_fm or {}))
     if scan["output_target"] and (card_fm or {}).get("output_target") and _card_lane_is_governance_root(root, card_fm):
         extra += _as_path_items((card_fm or {}).get("output_target"))
     for ref in extra:
@@ -1423,6 +1425,7 @@ def _validate_task_artifact(
         if division is not None and note_or_refuse(out, workspace_root, division["code"], [division["message"]]):
             return out
         # AIPOS-F252 件②: 交回结果 outcome(可选, 缺 = done)值须在 enums.schema return_outcome(判定唯一 next_resolver.report_return_outcome)
+        from tools.aipos_cli import report_reading
         from tools.aipos_cli.next_resolver import report_return_outcome, return_outcome_declaration
 
         outcome_value, _declared, outcome_problem = report_return_outcome(fm)
@@ -1430,8 +1433,12 @@ def _validate_task_artifact(
         if outcome_problem:
             odecl = return_outcome_declaration()
             out["category"] = str(odecl["reject_category"])
-            out["reasons"] = [str(odecl["reject_text"]).format(path=path, field=odecl["field"], value=outcome_value, values=list(odecl["values"]))]
+            reject = str(odecl["reject_text"]).format(path=path, field=odecl["field"], value=outcome_value, values=list(odecl["values"]))
+            out["reasons"] = [reject if outcome_problem.startswith(f"{odecl['field']}=") else f"{path}: {outcome_problem}"]
             return out
+        read = report_reading.read_outcome(fm, str(return_outcome_declaration()["field"]), outcome_value)
+        if read["notice"]:
+            out.setdefault("gate_warnings", []).append(report_reading.notice(read["notice"]))
         try:
             content = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -1495,6 +1502,7 @@ def _validate_task_artifact(
                     f"Return frontmatter outputs 后产品自动重试(loop 重推导)"]
                 return out
             out["outputs_manifest"] = manifest
+            out.setdefault("gate_warnings", []).extend(report_reading.notice(n) for n in manifest["notices"])
             out["ok"], out["category"], out["exit_code"] = True, "OK", INGEST_EXIT_RECORDED
             return out
         # AIPOS-F78C 件③: Return 自述 repo(可选, 声明 artifact_ingest.return.optional_frontmatter)须与卡 lane.repo 解析仓一致
@@ -3442,6 +3450,7 @@ def ingest_task_artifact(
     裁决入门时审计报告全文由门快照进 records(transitions artifact_ingest.verdict.report_snapshot)。
     返回 {ok, exit_code, category, reasons, command, path, output, message, agent_runtime}。execute 可注入(靶场)。
     """
+    from tools.aipos_cli import report_reading
     from tools.aipos_cli.controlled_execute import gate_landing_declaration
     from tools.aipos_cli.next_resolver import (
         _extract_return_summary,
@@ -3475,6 +3484,7 @@ def ingest_task_artifact(
     effective_auto_bind = bool(auto_bind) or cfg_auto_bind
     preview_overrides: dict[str, Any] | None = None
     auto_bound_fields: dict[str, Any] = {}
+    header_notices: list[str] = []
     if effective_auto_bind and kind != "finalization":
         probe = auto_bind_report_header(
             root,
@@ -3483,6 +3493,7 @@ def ingest_task_artifact(
             dry_run=True,
         )
         if probe.get("ok"):
+            header_notices = [report_reading.notice(n) for n in probe.get("notices") or []]
             can_write = not dry_run
             if can_write and probe.get("kind") == "return" and _extract_return_summary(root, task_id) is None:
                 # Untouched claim skeleton without summary: do not mutate disk before summary validation
@@ -3508,7 +3519,7 @@ def ingest_task_artifact(
               for key, lines in (("auto_fix", [] if dry_run else restore_report(root, task_id)), ("notice", loose_notice(root, task_id)))
               for line in lines]
     check = validate_task_artifact(task_id, root, frontmatter_overrides=preview_overrides)
-    check.setdefault("gate_warnings", []).extend(layout)
+    check.setdefault("gate_warnings", []).extend([*header_notices, *layout])
     if check["ok"] and check["kind"] in ("return", "verdict"):
         from tools.aipos_cli.card_requirements import gap_notice
 
@@ -3772,6 +3783,30 @@ def _replace_report_frontmatter_atomic(
         raise
 
 
+def _follows_card_branch(workspace_root: Path, task_id: str, card_fm: dict[str, Any], code_repo: Path, commit_sha: str) -> bool:
+    """AIPOS-F351: 交回写的提交与卡分支不同时能否以卡分支为准。两种不能: 卡分支没有提交(没有可绑的产物; 固定发布卡写错版本也在此列);
+    写的就是上次交回已绑定的提交(还是那份旧报告, 交回后分支又往前走, 须执行体重写)。"""
+    from tools.aipos_cli.next_resolver import _check_branch_has_commits, _read_task_records
+
+    bound = (_read_task_records(workspace_root, task_id).get("latest_return") or {}).get("artifact_subject")
+    stale = bool(commit_sha) and isinstance(bound, dict) and str(bound.get("commit_sha") or "") == commit_sha
+    return not stale and _check_branch_has_commits(code_repo, task_id, card_fm)
+
+
+def _card_branch_notices(code_repo: Path, report_fm: dict[str, Any], *, sha: str, branch: str) -> list[str]:
+    """AIPOS-F351: 报告写了另一个真实提交或分支 → 一条「以卡分支此刻为准」的说明; 只是缺 / 写残 / 同一提交的别的写法 = 空。"""
+    from tools.aipos_cli.next_resolver import _is_placeholder_value
+    from tools.aipos_cli.report_reading import text
+
+    named = [str(report_fm.get(k)).strip() for k in ("commit_sha", "branch") if not _is_placeholder_value(report_fm.get(k))]
+    for ref in named:
+        other = _git_out(code_repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if other and other != sha:
+            on_branch = _git_out(code_repo, "merge-base", other, sha) == other
+            return [text("commit" if on_branch else "commit_elsewhere", old=ref, new=sha, branch=branch)]
+    return []
+
+
 def auto_bind_report_header(
     workspace_root: Path | str,
     task_id: str,
@@ -3787,10 +3822,10 @@ def auto_bind_report_header(
     and fills/repairs missing, empty, placeholder, truncated, or same-commit tree miscopied
     mechanical fields while preserving the report body byte-for-byte verbatim.
 
-    Safety redline: If reported `commit_sha` (or reported branch on a branch card) resolves
-    to ANOTHER real commit in the repository (`tip_mismatch_diagnosis` -> `other_commit`),
-    strictly refuses fail-closed with zero writes so genuinely wrong-commit reviews/returns
-    are never masked.
+    A return on a card branch always binds the branch tip (AIPOS-F351): a different reported commit or
+    branch is replaced and named in `notices` (exceptions: `_follows_card_branch`). In every other case a
+    report naming ANOTHER real commit (`tip_mismatch_diagnosis` -> `other_commit`) is refused with zero
+    writes, so a review of the wrong commit is never masked.
     """
     from tools.aipos_cli.audit_derivation import audit_card_reviewed_id, is_audit_card
     from tools.aipos_cli.frontmatter import FrontmatterReadError, require_frontmatter
@@ -3983,6 +4018,7 @@ def auto_bind_report_header(
         )
 
     expected_fields: dict[str, str] = {}
+    header_notices: list[str] = []
     if governance:
         contract = "governance"
         if actual_kind == "verdict":
@@ -4055,7 +4091,9 @@ def auto_bind_report_header(
         # Safety redline: NEVER mask a report whose commit_sha points to another real commit in repo!
         raw_sha = report_fm.get("commit_sha")
         reported_sha = "" if _is_placeholder_value(raw_sha) else str(raw_sha or "").strip()
-        if reported_sha and reported_sha != expected_sha:
+        if actual_kind == "return" and contract == "branch" and _follows_card_branch(root, task_id, card_fm, code_repo, reported_sha):
+            header_notices = _card_branch_notices(code_repo, report_fm, sha=expected_sha, branch=expected_branch)
+        elif reported_sha and reported_sha != expected_sha:
             diagnose_tip = tip_mismatch_diagnosis
             diag = diagnose_tip(code_repo, expected_sha, reported_sha, branch=expected_branch)
             if "other_commit" in (diag.get("kinds") or []) or not diag.get("correctable", False):
@@ -4072,25 +4110,6 @@ def auto_bind_report_header(
                     report_path=report_path,
                     tip_diag=diag,
                 )
-
-        if actual_kind == "return" and contract == "branch":
-            raw_br = report_fm.get("branch")
-            reported_br = "" if _is_placeholder_value(raw_br) else str(raw_br or "").strip()
-            if reported_br and reported_br != expected_branch and reported_sha != expected_sha:
-                br_resolved = _git_out(code_repo, "rev-parse", "--verify", "--quiet", f"{reported_br}^{{commit}}")
-                if br_resolved and br_resolved != expected_sha:
-                    return reject(
-                        "INGEST_TIP_MISMATCH",
-                        str(texts["err_branch_other_commit"]).format(
-                            reported_branch=reported_br,
-                            resolved=br_resolved,
-                            expected_branch=expected_branch,
-                            expected=expected_sha,
-                        ),
-                        actual_kind=actual_kind,
-                        contract=contract,
-                        report_path=report_path,
-                    )
 
         if actual_kind == "return":
             expected_fields = {
@@ -4130,6 +4149,7 @@ def auto_bind_report_header(
         "auto_bound_fields": auto_bound_fields,
         "previous_fields": previous_fields,
         "expected_fields": expected_fields,
+        "notices": header_notices,
         "category": "OK",
         "reasons": [],
         "exit_code": exit_ok,

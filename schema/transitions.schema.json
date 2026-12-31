@@ -2053,11 +2053,14 @@
           ]
         },
         "advisor_actor": {
-          "description": "AIPOS-F282 件①(11-02 AIPOS-F279 实撞: 交回 outcome=blocked 转 blocked 后续跑出口要 reopen 的 actor = 本卡认领执行实例, 顾问以自身实例 reopen 被搬卡执行器拒 Current actor does not match assigned_to or agent_instance; 顾问用执行体身份敲门动词 = 冒用身份, 只能 Owner 亲手敲, 违反 F252 设计本意与 P6 卡住即有出路): 源队列目录 ∈ from_states 的卡 reopen 时, actor 除本卡认领执行实例(既有判定, 不变)外, 也接受本项目顾问类实例: 实例角色类 = actor_role_class(custom_roles.authorize_instance_class 唯一判定, 读 roles 注册表, 自定义角色按其内建类)且实例名项目段属本项目(naming_profile.instance_project_segment: roles.schema naming.template 的 project 段 ∈ project.json naming_profile 项目段及别名)。判定唯一实现 queue_mutation.reopen_advisor_refusal; 放行时搬卡执行器(mutate_queue_task)不按卡归属判 actor(validator current_actor 置空, 与 withdraw / supersede 同一做法), 卡面 reopened_by 与轮界记录 reopened_by 如实记顾问实例。其余源状态(completed)与其余队列变更(claim / block / complete / withdraw / adopt / supersede)的 actor 判定不变。拒因文案 = config.schema owner_texts.reopen_exit.actor_refused(双语)。推导核续跑出口(owner_texts.reopen_exit.resume)的 actor = 驱动方顾问实例: loop 运行记录 driver(本卡最新一份有 driver 的运行记录; loop 进程内 = 本次 --actor), 不合本判定 = 占位(owner_texts.reopen_exit.advisor_placeholder)。",
+          "description": "AIPOS-F282 件①(11-02 AIPOS-F279 实撞: 交回 outcome=blocked 转 blocked 后续跑出口要 reopen 的 actor = 本卡认领执行实例, 顾问以自身实例 reopen 被搬卡执行器拒 Current actor does not match assigned_to or agent_instance; 顾问用执行体身份敲门动词 = 冒用身份, 只能 Owner 亲手敲, 违反 F252 设计本意与 P6 卡住即有出路): 源队列目录 ∈ from_states 的卡 reopen 时, actor 除本卡认领执行实例(既有判定, 不变)外, 也接受本项目顾问类实例: 实例角色类 = actor_role_class(custom_roles.authorize_instance_class 唯一判定, 读 roles 注册表, 自定义角色按其内建类)且实例名项目段属本项目(naming_profile.instance_project_segment: roles.schema naming.template 的 project 段 ∈ project.json naming_profile 项目段及别名)。判定唯一实现 queue_mutation.reopen_advisor_refusal; 放行时搬卡执行器(mutate_queue_task)不按卡归属判 actor(validator current_actor 置空, 与 withdraw / supersede 同一做法), 卡面 reopened_by 与轮界记录 reopened_by 如实记顾问实例。AIPOS-F351: auto_concluded_from 所列源状态只对产品自动结案的卡(auto_conclusion.concluded_automatically)同样适用, 顾问可打回重开。其余源状态(completed)与其余队列变更(claim / block / complete / withdraw / adopt / supersede)的 actor 判定不变。拒因文案 = config.schema owner_texts.reopen_exit.actor_refused(双语)。推导核续跑出口(owner_texts.reopen_exit.resume)的 actor = 驱动方顾问实例: loop 运行记录 driver(本卡最新一份有 driver 的运行记录; loop 进程内 = 本次 --actor), 不合本判定 = 占位(owner_texts.reopen_exit.advisor_placeholder)。",
           "from_states": [
             "blocked"
           ],
-          "actor_role_class": "advisor"
+          "actor_role_class": "advisor",
+          "auto_concluded_from": [
+            "completed"
+          ]
         }
       },
       "withdraw": {
@@ -2524,7 +2527,8 @@
             "RETURN_RECORD_UNREADABLE",
             "SELF_CHECK_WAIVED",
             "FILE_MISPLACED",
-            "REQUIREMENTS_UNANSWERED"
+            "REQUIREMENTS_UNANSWERED",
+            "REPORT_HEADER_READ_AS"
           ]
         },
         "cannot_continue": {
@@ -2671,14 +2675,14 @@
         "outcome"
       ],
       "outcome": {
-        "description": "AIPOS-F252 件②: 交回结果声明(单一声明; 读取口 next_resolver.return_outcome_declaration, 值域读 enums.schema return_outcome)。执行体在交回报告 frontmatter 写 outcome: done | blocked(可选键; 缺 = default, 兼容规则 compat_rule)。产物入口校验值域(不在值域 = reject_category 拒, 零写入); 门交回记录(board_adapter._mcp_return_record_plan)按同一读口把报告声明的值写进记录 record_field(缺 = 不写, 存量记录同形)。推导核(next_resolver)与门侧结案(queue close)只读交回记录上的值(本轮最新交回, 轮界见 queue_mutations.transitions.reopen.round_boundary)——不读交回后可能被改写的报告。",
+        "description": "AIPOS-F252 件②: 交回结果声明(单一声明; 读取口 next_resolver.return_outcome_declaration, 值域读 enums.schema return_outcome)。执行体在交回报告 frontmatter 写 outcome: done | blocked(可选键; 缺 = default, 兼容规则 compat_rule)。意思明确的其他写法先换算成值域内的值(AIPOS-F351, 见 reading); 产物入口校验换算后的值(看不出 / 含义矛盾 = reject_category 拒, 零写入); 门交回记录(board_adapter._mcp_return_record_plan)按同一读口把报告声明的值写进记录 record_field(缺 = 不写, 存量记录同形)。推导核(next_resolver)与门侧结案(queue close)只读交回记录上的值(本轮最新交回, 轮界见 queue_mutations.transitions.reopen.round_boundary)——不读交回后可能被改写的报告。",
         "field": "outcome",
         "values_ref": "enums.schema return_outcome",
         "default": "done",
         "record_field": "return_outcome",
-        "compat_rule": "缺字段 = done(F252 前写的交回报告与交回记录全部原样有效, 推导 / 审计 / 结案行为不变); 值须 ∈ enums.schema return_outcome, 大小写敏感; 不在值域 = 入口拒(不猜、不回落 done)",
+        "compat_rule": "缺字段 = done(F252 前写的交回报告与交回记录全部原样有效, 推导 / 审计 / 结案行为不变); 值须 ∈ enums.schema return_outcome 的 value 或其 aliases(忽略大小写与首尾空白, 换算后只见 value); 看不出 = 入口拒(不猜、不回落 done)",
         "reject_category": "INGEST_RETURN_OUTCOME_INVALID",
-        "reject_text": "{path}: frontmatter {field}={value!r} 不在 {values}(enums.schema return_outcome; transitions.schema artifact_ingest.return.outcome)。出口: 卡面工作已完成写 done(或删掉该键), 按卡停线未完成写 blocked, 改后产品自动重试",
+        "reject_text": "{path}: frontmatter {field}={value!r} 看不出是 {values} 中的哪一个(写法对照: enums.schema return_outcome 的 aliases)。出口: 卡面工作已完成写 done(或删掉该键), 按卡停线未完成写 blocked, 改后产品自动重试",
         "blocked": {
           "description": "outcome=blocked 的交回(本轮最新交回记录 return_outcome=blocked)不走 N3 派审 / N5 合入 / N6 结案: 推导核派生既有 block 转移(queue_mutations.transitions.block: claimed → blocked; lybra queue block, 卡面 needs_owner=true + 第一档事由 owner_reason)= loop 账务步 action_type block(lybra_loop.envelope.allowed_verbs; 本进程经 CLI 入口执行, 写后经 queue_writers 落账); 卡进 blocked 后 Owner 收件箱既有「卡待 Owner(needs_owner)」事项列出(不另造收件箱类别), loop 以 end_reason 结束(lybra_loop_status 判 owner_needed; 收件箱该卡只列 needs_owner 事项一条, 不重复列 loop 事项: lybra_owner_inbox.tiers.loop_reasons.return_blocked.inbox_category)。已出的审计裁决(含 PASS)对 blocked 交回只表示核实阻塞属实(audit_semantics), 推导核不据此合入 / 结案; 门侧 queue close 兜底拒(close_refusal)。接续 = resume 命令原文(补齐前置后由顾问 reopen 开新一轮再 loop)。",
           "action_type": "block",
@@ -2694,12 +2698,83 @@
           "close_refusal": "RETURN_OUTCOME_BLOCKED: 卡 {task_id} 本轮最新交回 {return_id} 声明 outcome=blocked(卡面验收未达成), 不结案(AIPOS-F252); 出口: lybra next --task-id {task_id} --workspace-root {governance_root}(推导核派生 block 转移进 Owner 收件箱), 补齐前置后 reopen 开新一轮"
         }
       },
+      "reading": {
+        "description": "AIPOS-F351: 交回报告头的读法(单一实现 tools/aipos_cli/report_reading.py)。意思明确的写法直接换算, 报告原文不改, 换算了什么随入门提醒记一条(refusal_classes 的 notice_code)。outcome 的同义写法声明在 enums.schema return_outcome 的 aliases; status_fields 是报告里另写状态的键: 没写 outcome 而它明说受阻 = 按 blocked 收; outcome 写完成而它明说受阻 = 含义矛盾, 不收。outputs: path_keys / hash_keys / list_keys 是条目写成键值时认的键名; 自报 sha256 只作对照, 以产品计算为准。skip_kinds = 自动列出时不算产出的卡目录用途(config.schema file_layout.kinds)。",
+        "notice_code": "REPORT_HEADER_READ_AS",
+        "status_fields": [
+          "status",
+          "return_status"
+        ],
+        "path_keys": [
+          "path",
+          "file",
+          "filename",
+          "file_path",
+          "filepath",
+          "output",
+          "artifact",
+          "location",
+          "路径",
+          "文件"
+        ],
+        "hash_keys": [
+          "sha256",
+          "sha",
+          "hash",
+          "digest",
+          "checksum",
+          "sha256sum",
+          "哈希"
+        ],
+        "list_keys": [
+          "files",
+          "outputs",
+          "artifacts",
+          "items",
+          "文件清单"
+        ],
+        "skip_kinds": [
+          "logs",
+          "rounds"
+        ],
+        "skip_names": [
+          ".*",
+          "*.tmp",
+          "*.part",
+          "*.swp",
+          "*~"
+        ],
+        "texts": {
+          "zh": {
+            "outcome": "{field}: {raw} 按 {value} 收下",
+            "outcome_from_status": "没写 {field}, 按 {key}: {raw} 记为 {value}",
+            "outcome_conflict": "{field} 写的是 {raw}, 而 {key} 写的是 {other}: 看不出是完成还是受阻, 请只留一个意思(完成 done / 受阻 blocked)",
+            "outputs_form": "产出清单已换算成 {count} 个文件路径",
+            "outputs_listed": "没写产出清单, 产品按报告落点列出 {count} 个文件",
+            "outputs_hash": "自报 sha256 与文件不符, 以产品计算为准: {files}",
+            "outputs_item": "认不出这一项是哪个文件: {item}",
+            "commit": "报告写的是 {old}, 以卡分支 {branch} 此刻的 {new} 为准",
+            "commit_elsewhere": "报告写的是 {old}(不在卡分支上), 以卡分支 {branch} 此刻的 {new} 为准; 请确认该提交上的改动不需要带过来"
+          },
+          "en": {
+            "outcome": "{field}: {raw} was accepted as {value}",
+            "outcome_from_status": "{field} was not given; recorded as {value} from {key}: {raw}",
+            "outcome_conflict": "{field} says {raw} but {key} says {other}: it is unclear whether the work is done or blocked; keep one meaning (done / blocked)",
+            "outputs_form": "the outputs list was read as {count} file path(s)",
+            "outputs_listed": "no outputs list was given; the product listed {count} file(s) from the report directory",
+            "outputs_hash": "the reported sha256 does not match the file; the product's own value is used: {files}",
+            "outputs_item": "cannot tell which file this entry means: {item}",
+            "commit": "the report named {old}; the card branch {branch} is at {new}, which is used",
+            "commit_elsewhere": "the report named {old}, which is not on the card branch; {branch} is at {new}, which is used. Check that nothing on that commit still has to be brought over"
+          }
+        }
+      },
       "optional_frontmatter_rule": "AIPOS-F252 件②: outcome(可选) = 交回结果 done | blocked(缺 = done; 声明见 outcome)。AIPOS-F78C 件③: repo(可选) = 执行体自述产物所在仓(仓名或绝对路径, 与卡 lane.repo 同一解析 workspace_config.resolve_card_repo); 缺省 = 卡 lane.repo 解析仓。AIPOS-F93 件①(Owner 10-02 裁定: 模型字段由产品从会话记录填写, 自报只作对照): model(可选) = 自报模型, 只作对照(runtime_model_bundle model_mismatch), 不必填",
       "checks": [
         "frontmatter 缺任一必填字段 = 拒(INGEST_FRONTMATTER_MISSING)并列出缺项与出口",
         "AIPOS-F252 件②: 必填齐后核交回结果 outcome(可选, 缺 = done): 值不在 enums.schema return_outcome = 拒(INGEST_RETURN_OUTCOME_INVALID, 声明 outcome.reject_text)",
         "卡 lane.repo 解析仓(resolve_card_repo)必须是 git 仓根, 否则拒(LANE_REPO_UNDECLARED, 出口: project.json 声明 repos 清单 + 卡 lane.repo 写仓名); frontmatter.repo(可选)解析结果 ≠ 卡 lane.repo 解析仓 = 拒(INGEST_REPO_MISMATCH)(AIPOS-F78C 件③)",
-        "git rev-parse <branch> == commit_sha (分支 tip 精确等于自述 sha), 否则拒(INGEST_TIP_MISMATCH)",
+        "Return 自述 commit_sha / branch 与卡分支 tip 不同: 宽松档以卡分支 tip 为准自动改绑并提醒一次(AIPOS-F351; 卡分支没有提交照旧拒); strict 档 = 拒(INGEST_TIP_MISMATCH)。审计报告与固定候选卡不在此列, 写了另一提交照旧拒",
         "AIPOS-F196: 交付主体为固定候选的卡(enums.schema task_mode.candidate_subject; validation)不建卡分支: 不核分支 tip, 改核 commit_sha / tree_hash / branch 三键 = 产品给值(候选 / 候选 tree / 来源卡卡分支名; next_resolver.candidate_subject_values 唯一实值), 否则拒(INGEST_CANDIDATE_MISMATCH); 卡面候选声明不合 = INGEST_CANDIDATE_INVALID。唯一实现 artifact_ingest._candidate_subject_check(return / verdict 同用)",
         "git rev-parse <commit_sha>^{tree} == tree_hash, 否则拒(INGEST_TREE_MISMATCH)",
         "「一句话结论」非占位, 否则拒(INGEST_SUMMARY_MISSING)",
@@ -2745,23 +2820,26 @@
           "outputs"
         ],
         "field_hints": {
-          "outputs": "本卡产出文件清单(YAML 列表, 每项一个文件路径: 治理根相对路径如 {evidence_dir}<文件>, 或绝对路径; 只能是写权限边界对本卡放行之处 = 本卡报告落点 {report_dir} 及其子目录; 产品逐个计算 sha256 并核对, 交回后不得再改)"
+          "outputs": "本卡产出文件清单(可省, 产品会按报告落点列出; 写就每项一个路径, 如 {evidence_dir}<文件>, 只限 {report_dir} 内; 交回后不得再改)"
         },
         "checks": [
-          "outputs 须为非空串列表(单个串按一项), 否则拒(INGEST_OUTPUTS_INVALID)",
+          "outputs 的其他写法先按 artifact_ingest.return.reading 换算成路径列表; 缺 / 空 / 占位 = 产品按报告落点自动列出; 认不出的条目 = 拒(INGEST_OUTPUTS_INVALID)",
           "每项: 路径不得含 `..` 段; 须存在、为普通文件且自身不是符号链接(INGEST_OUTPUT_MISSING); 真实路径须在治理根内且与字面一致(无符号链接逃逸), 并经 write_boundary.check_access(角色 executor, level=mutate, task_id=本卡)放行(INGEST_OUTPUT_OUT_OF_BOUNDARY, 拒因原文带边界判定码)",
           "不核卡 lane.repo / 卡分支 tip(本卡无卡分支; 治理根不是产品仓)",
           "摘要 / 报告落点代码文件检查同建树卡(INGEST_SUMMARY_MISSING / INGEST_CODE_FILE_IN_SLOT)"
         ],
         "digest_rule": "files = 按治理根相对路径排序的 [{path, sha256, size}]; outputs_digest = sha256(逐行 `<sha256>  <path>\\n` 拼接的 UTF-8 字节); 交回记录 artifact_subject = {kind: governance_outputs, repository: 治理根目录名, outputs_digest, outputs: [`<sha256>  <path>`, …]}",
         "reject_codes": {
-          "INGEST_OUTPUTS_INVALID": "Return frontmatter outputs 缺 / 非串列表 / 含空项或 .. 段",
+          "INGEST_OUTPUTS_INVALID": "Return frontmatter outputs 有认不出的条目或含 .. 段",
           "INGEST_OUTPUT_MISSING": "清单中的文件不存在、不是普通文件或自身是符号链接",
           "INGEST_OUTPUT_OUT_OF_BOUNDARY": "清单中的文件真实路径不在治理根内(含符号链接逃逸)或写权限边界不放行本卡执行角色写该处",
           "INGEST_OUTPUTS_CHANGED": "复核 / 裁决 / finalize 时此刻产出清单指纹 ≠ 交回记录绑定的指纹(交回后产出被改); 审计报告入口(artifact ingest --kind verdict)另要求交回记录有绑定(无 = 须经产物入口重交回)"
         },
         "legacy_rule": "最新交回记录无产出清单绑定(F197 前的存量交回; F197 起门 queue_return 对只写治理根的卡以同一实现核清单, 不合即拒, 不再落无绑定交回)= 门侧裁决预演 / mark-concluded / finalize 沿 AIPOS-F70 legacy 裁决口径警告放行(警告原文给重交回出口, finalization 记录标 legacy); 审计报告入口(artifact ingest --kind verdict)不放行。唯一实现 next_resolver.governance_outputs_recheck(allow_legacy)",
-        "gate_check": "门 queue_return(一切交回提交路径汇入)对只写治理根的卡先以 governance_outputs_manifest 核 Return outputs 清单, 不合 = blocking_reasons `<拒因码>: …`, 交回不落; 合规 = 交回记录 artifact_subject 绑定清单(return_binding_subject)"
+        "gate_check": "门 queue_return(一切交回提交路径汇入)对只写治理根的卡先以 governance_outputs_manifest 核 Return outputs 清单, 不合 = blocking_reasons `<拒因码>: …`, 交回不落; 合规 = 交回记录 artifact_subject 绑定清单(return_binding_subject)",
+        "auto_listed_frontmatter": [
+          "outputs"
+        ]
       },
       "program_guard": {
         "description": "AIPOS-F230 件②(10-23/24 实撞: task_mode=config 的快车道卡在验证根 run 目录交付约 1400 行进程管理程序 demo-launcher.py(无代码仓 / 无测试 / 无独立审计), 返工 5 轮仍不过): 配置 / 文档卡交付可执行程序须改走代码卡。task_mode ∈ task_modes 的卡交回入门(artifact_ingest._validate_task_artifact, kind=return; 门交回入口与 loop 交回步同经此)扫本卡交回产物: ①交回报告 outputs 清单(只写治理根的卡)与报告落点; ②本卡在本机的验证根 run 目录(validation_root 声明 task_id = 本卡的 run, path_template 渲染; 跳过 skip_dirs 名的目录, 如送达候选源码 src / helper 封签 .lybra-vr / 工具缓存)。交回报告正文提到的其他路径不扫(多为他卡环境 / 工具, 误伤)。程序判据(唯一实现 artifact_ingest.program_scan): 普通文件、≤ max_bytes、前 sniff_bytes 字节无 NUL 且可按 utf-8 解码, 且(扩展名属 config.schema code_files_blacklist(governance_guardrails.is_code_file 同一判据)或首行以 shebang_prefix 开头), 且(行数 > max_lines, 或 executable_bit=true 时带可执行位)。命中 = 拒 category, 拒因逐个列文件 / 行数 / 可执行位与出口 texts.refusal; 发卡同判据预警(draft_validator: task_mode ∈ task_modes 且 output_target / artifacts path_glob 指向代码文件扩展名 = warning texts.draft_warning)。task_modes 外的卡(validation 驱动脚本、审计 run 脚本、code 卡)不受限; 缺本节 = 不查(行为不变)。",

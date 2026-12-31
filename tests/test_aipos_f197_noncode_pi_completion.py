@@ -206,8 +206,9 @@ def test_item1_item2_ingest_contract_and_refusals(vrig, capsys):
     _write(doc, "# guide\n")
     body = "# RETURN\n\n## 一句话结论\n文档完成。\n"
     cases = [
+        # AIPOS-F351: 没写 outputs = 产品按落点自动列出(落点里的符号链接照旧拒), 不再因缺键打回
         ("旧契约(分支三键, 无 outputs)", f"---\ncommit_sha: {'a' * 40}\ntree_hash: {'b' * 40}\nbranch: card/{GOVX}\n---\n{body}",
-         "INGEST_FRONTMATTER_MISSING"),
+         "INGEST_OUTPUT_MISSING"),
         ("清单含治理根他处(写权限边界外)", f"---\noutputs:\n- docs/outside.md\n---\n{body}", "INGEST_OUTPUT_OUT_OF_BOUNDARY"),
         ("清单文件不存在", f"---\noutputs:\n- task_cards/{GOVX}/artifacts/nope.md\n---\n{body}", "INGEST_OUTPUT_MISSING"),
         ("清单含 .. 段", f"---\noutputs:\n- task_cards/{GOVX}/../{GOVX}/artifacts/guide.md\n---\n{body}", "INGEST_OUTPUTS_INVALID"),

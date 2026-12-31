@@ -88,11 +88,25 @@ _FILLER = re.compile(r"[\s|:：\-—*`_.。]*")
 
 
 def unanswered(report_text: str, ids: list[str]) -> list[str]:
-    """报告正文没有说明的编号(保持 ids 顺序)。算说明 = 有一行以该编号起头(列表 / 表格 / 标题标记可在前, 可并列「R1、R2」),
+    """报告正文没有说明的编号(保持 ids 顺序; 判定见 _read_answers)。"""
+    answered, _results = _read_answers(report_text, ids)
+    return [i for i in ids if i.upper() not in answered]
+
+
+def answers(report_text: str, ids: list[str]) -> dict[str, str]:
+    """{编号: 报告里写的结果原文(到下一个编号或标题为止; 没说明 = 空串)}。"""
+    _answered, results = _read_answers(report_text, ids)
+    return {i: " ".join(results.get(i.upper(), [])) for i in ids}
+
+
+def _read_answers(report_text: str, ids: list[str]) -> tuple[set[str], dict[str, list[str]]]:
+    """(说明了的编号, 各编号的结果原文行)。算说明 = 有一行以该编号起头(列表 / 表格 / 标题标记可在前, 可并列「R1、R2」),
     且编号后有内容; 标题行后面跟着正文也算。「R1-R9」这种范围写法不算逐条说明。代码块内的行不算。"""
     pattern = re.compile(rf"(?:{coverage_declaration()['id_pattern']})")
     wanted, answered = {i.upper() for i in ids}, set()
     heading: list[str] = []
+    current: list[str] = []
+    results: dict[str, list[str]] = {}
     fenced = False
     for line in report_text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
@@ -110,12 +124,15 @@ def unanswered(report_text: str, ids: list[str]) -> list[str]:
             pos = joint.end()
         if found and _FILLER.sub("", line[pos:], count=1):
             answered.update(found)
+        current = found or ([] if is_heading else current)
+        for rid in current:
+            results.setdefault(rid, []).append((line[pos:] if found else line).strip())
         if is_heading or found:
             heading = found
         elif heading:
             answered.update(heading)
             heading = []
-    return [i for i in ids if i.upper() not in answered]
+    return answered, results
 
 
 def number_card(metadata: dict[str, Any]) -> list[str]:

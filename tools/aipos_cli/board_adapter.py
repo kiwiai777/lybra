@@ -6801,8 +6801,12 @@ def mark_concluded_task(
     outcome: str | None = None,
     focus_items: Any = None,
     acceptance_criteria: Any = None,
+    auto: bool = False,
 ) -> dict[str, Any]:
     """AIPOS-354 S3: 报告式审结 — 显式标记审结.
+
+    AIPOS-F351: auto = 产品自动结案(低风险非代码卡): 写入前按 auto_conclusion.assess 再判一次, 不成立 = 拒(仍由顾问复核);
+    成立 = 先落事件记录再结案, 结案说明写明未经顾问复核。
 
     AIPOS-F221 件②: outcome = review_rework.outcome(verbs.schema lybra_mark_concluded.review_rework)= 非代码快车道卡顾问复核不通过、
     打回原卡返工(不结案): 落顾问复核记录 + 经门 queue rework 同一写函数 queue_rework_task 追加返工轮(focus_items 必填,
@@ -6948,6 +6952,17 @@ def mark_concluded_task(
                 resolved_root=resolved_root, tid=tid, queue_state=str(queue_state or ""), fm=fm, actor_text=actor_text,
                 report_ref=report_ref, note=note, focus_items=focus_items, acceptance_criteria=acceptance_criteria,
                 outputs_check=outputs_check, dry_run=dry_run)
+        automatic: dict[str, Any] | None = None
+        if auto:
+            from tools.aipos_cli import auto_conclusion
+
+            automatic = auto_conclusion.assess(resolved_root, tid, fm, actor=actor_text)
+            if not automatic["ok"] or outcome_text != str(conclusion_decl["default_outcome"]):
+                return blocked_response(operation=operation, dry_run=dry_run, category="VALIDATION_ERROR",
+                                        message="AUTO_CONCLUSION_REFUSED: " + str(auto_conclusion.text(
+                                            "refused", reason=automatic["reason"] or f"outcome={outcome_text}")),
+                                        actor=_actor_payload(actor_text), data={"task_id": tid})
+            note = auto_conclusion.note(resolved_root, tid, automatic)
         closure_ref = report_ref or f"note:{note[:80]}"
         if dry_run:
             return make_response(
@@ -6985,6 +7000,7 @@ def mark_concluded_task(
         if continuation_id:
             fm["continuation_task_id"] = continuation_id  # AIPOS-F78 前置零⑨: 承接世系机器可读(F53 lineage 亦读 conclusion_note)
         rendered = render_task_markdown(fm, body)
+        record_path = auto_conclusion.write_record(resolved_root, tid, actor=actor_text, verdict=automatic) if automatic else None
         target_path = queue_root_for(resolved_root) / "completed" / card_file.name
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(rendered, encoding="utf-8")
@@ -7008,6 +7024,7 @@ def mark_concluded_task(
                 "target_path": str(target_path.relative_to(resolved_root)),
                 "moved": True,
                 "outcome": outcome_text,
+                **({"auto_conclusion_record": record_path} if record_path else {}),
                 "worktree_cleanup": worktree_cleanup,
             },
             warnings=outcome_warnings,

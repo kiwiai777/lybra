@@ -961,10 +961,12 @@
       "values": [
         {
           "value": "done",
+          "aliases": ["complete", "completed", "finished", "pass", "passed", "pass_with_notes", "success", "successful", "succeeded", "ok", "完成", "已完成", "全部完成", "通过", "成功"],
           "description": "卡面工作已完成, 交审计按卡面验收(缺字段即此值: F252 前全部交回原样有效)"
         },
         {
           "value": "blocked",
+          "aliases": ["block", "blocking", "stopped", "halted", "on_hold", "受阻", "阻塞", "被阻塞", "停线", "已停线"],
           "description": "执行体按卡停线(前置未齐 / 超出授权或声明 / 环境不可用), 卡面验收未达成; 产品不派审、不合入、不结案, 转 blocked 进 Owner 收件箱"
         }
       ]

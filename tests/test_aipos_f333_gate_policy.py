@@ -426,9 +426,11 @@ def test_case_c_missing_header_is_filled_by_the_product(tmp_path, monkeypatch):
     assert got["ok"], got
     other = _git(_repo, "rev-parse", "main")
     _write(ret, _fm({"commit_sha": other, "tree_hash": tree, "branch": "card/F333-HEAD"}, "## 一句话结论\n完成。\n"))
-    wrong = validate_task_artifact("F333-HEAD", gov)
-    assert not wrong["ok"] and wrong["category"] == "INGEST_TIP_MISMATCH", "指向另一真实提交不自动改"
     assert sha != other
+    assert validate_task_artifact("F333-HEAD", gov)["frontmatter"]["commit_sha"] == sha, "AIPOS-F351: 交回以卡分支实际为准"
+    strict_gate(gov)
+    wrong = validate_task_artifact("F333-HEAD", gov)
+    assert not wrong["ok"] and wrong["category"] == "INGEST_TIP_MISMATCH", "严格档不自动改"
 
 
 @pytest.mark.parametrize("lead", ["", "## 验证\n(待填写)\n"], ids=["no-summary", "with-placeholder"])

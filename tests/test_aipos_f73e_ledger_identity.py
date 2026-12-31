@@ -356,5 +356,7 @@ def test_f73e_fixture_registered_in_runall_and_no_swallowed_exceptions():
 
     derive_src = inspect.getsource(_derive_next_step)
     # AIPOS-F102 件①: 唯一例外 = N2→N3 派审 actor(驱动方实例, 不是认领实例动词), 只此一处; 认领实例动词仍禁读驱动方身份当 actor
-    assert derive_src.count("_driver_actor(") == 1, "推导核账务命令禁读驱动方身份当 actor(派审一处除外)"
+    # AIPOS-F351: 第二处例外 = 自动结案(结案人必须是顾问, 不得是执行者; auto_conclusion.assess 核实例类与非执行者)
+    assert derive_src.count("_driver_actor(") == 2, "推导核账务命令禁读驱动方身份当 actor(派审与自动结案两处除外)"
+    assert "auto_conclusion_step(workspace_root, task_id, fm, actor=_driver_actor(workspace_root, connection_json=conn_arg))" in derive_src
     assert "dispatch_actor = _driver_actor(workspace_root, connection_json=conn_arg)" in derive_src

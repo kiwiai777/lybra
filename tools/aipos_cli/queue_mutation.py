@@ -104,37 +104,44 @@ def reopen_advisor_declaration() -> dict[str, Any]:
     if not states or not set(states) <= set(REOPEN_SOURCE_STATES) or not role_class:
         raise SchemaLoadError("transitions.schema.json queue_mutations.transitions.reopen.advisor_actor(from_states 须为 reopen.from_states "
                               f"{list(REOPEN_SOURCE_STATES)} 的非空子集 / actor_role_class 非空)未声明齐(AIPOS-F282), 得到 {decl!r}")
-    return {"from_states": states, "actor_role_class": role_class}
+    return {"from_states": states, "actor_role_class": role_class,
+            "auto_concluded_from": tuple(str(s) for s in decl.get("auto_concluded_from") or ())}
 
 
-def reopen_advisor_refusal(repo_root: Path, actor: str, *, state: str, task_id: str) -> dict[str, Any]:
-    """AIPOS-F282 件①: 「actor 以本项目顾问类实例身份 reopen 该源状态的卡」的唯一判定(搬卡执行器与推导核续跑出口同读)。
-
-    适用 = 源状态 ∈ advisor_actor.from_states; 放行 = 实例角色类 == actor_role_class(custom_roles.authorize_instance_class 唯一判定,
-    读 roles 注册表)且实例名项目段属本项目(naming_profile.instance_project_segment)。返回 {"applies", "ok", "role_class", "segment",
-    "message"}: applies=False = 该源状态不适用(调用方按既有卡归属判定, 行为不变); ok=False 时 message = 双语拒因(owner_texts.reopen_exit
-    .actor_refused, i18n.Localized; 出声点按用户语言取)。项目段声明读不出 = 不放行(fail-closed, 拒因带原因)。"""
+def project_advisor(repo_root: Path | str, actor: str) -> dict[str, Any]:
+    """实例是不是本项目的顾问类实例 → {ok, role_class, segment, project}。项目段声明读不出 = 不是(project 带原因)。"""
     from tools.aipos_cli.custom_roles import authorize_instance_class
-    from tools.aipos_cli.i18n import owner_text
     from tools.aipos_cli.naming_profile import get_naming_profile, instance_project_segment
 
-    decl = reopen_advisor_declaration()
-    out: dict[str, Any] = {"applies": state in decl["from_states"], "ok": False, "role_class": None, "segment": None, "message": None}
-    if not out["applies"]:
-        return out
-    gate = authorize_instance_class(str(actor or ""), decl["actor_role_class"], repo_root)
-    out["role_class"] = gate.get("role_class")
+    gate = authorize_instance_class(str(actor or ""), reopen_advisor_declaration()["actor_role_class"], repo_root)
     try:
         project = str(get_naming_profile(repo_root)["project_segment"])
         segment, in_project = instance_project_segment(str(actor or ""), repo_root)
     except (ValueError, KeyError, OSError) as exc:
         project, segment, in_project = f"?({exc})", None, False
-    out["segment"] = segment
-    if gate["ok"] and in_project:
-        out["ok"] = True
+    return {"ok": bool(gate["ok"] and in_project), "role_class": gate.get("role_class"), "segment": segment, "project": project}
+
+
+def reopen_advisor_refusal(repo_root: Path, actor: str, *, state: str, task_id: str) -> dict[str, Any]:
+    """AIPOS-F282 件①: 「actor 以本项目顾问类实例身份 reopen 该源状态的卡」的唯一判定(搬卡执行器与推导核续跑出口同读)。
+
+    适用 = 源状态 ∈ advisor_actor.from_states(或 ∈ auto_concluded_from 且本卡是产品自动结案的, AIPOS-F351); 放行 = 实例角色类 == actor_role_class(custom_roles.authorize_instance_class 唯一判定,
+    读 roles 注册表)且实例名项目段属本项目(naming_profile.instance_project_segment)。返回 {"applies", "ok", "role_class", "segment",
+    "message"}: applies=False = 该源状态不适用(调用方按既有卡归属判定, 行为不变); ok=False 时 message = 双语拒因(owner_texts.reopen_exit
+    .actor_refused, i18n.Localized; 出声点按用户语言取)。项目段声明读不出 = 不放行(fail-closed, 拒因带原因)。"""
+    from tools.aipos_cli.auto_conclusion import concluded_automatically
+    from tools.aipos_cli.i18n import owner_text
+
+    decl = reopen_advisor_declaration()
+    applies = state in decl["from_states"] or (state in decl["auto_concluded_from"] and concluded_automatically(repo_root, task_id))
+    out: dict[str, Any] = {"applies": applies, "ok": False, "role_class": None, "segment": None, "message": None}
+    if not applies:
         return out
-    out["message"] = owner_text("reopen_exit", "actor_refused", state=state, task_id=task_id, actor=actor, project=project,
-                                role_class=gate.get("role_class") or "?", segment=segment or "?")
+    who = project_advisor(repo_root, actor)
+    out.update(ok=who["ok"], role_class=who["role_class"], segment=who["segment"])
+    if not who["ok"]:
+        out["message"] = owner_text("reopen_exit", "actor_refused", state=state, task_id=task_id, actor=actor, project=who["project"],
+                                    role_class=who["role_class"] or "?", segment=who["segment"] or "?")
     return out
 
 

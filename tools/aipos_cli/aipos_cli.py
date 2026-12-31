@@ -4793,6 +4793,10 @@ def build_parser() -> argparse.ArgumentParser:
                                        help="AIPOS-F221: only with --outcome rework (required): JSON array of rework points")
     mark_concluded_parser.add_argument("--acceptance-criteria", default=None,
                                        help="AIPOS-F221: only with --outcome rework (optional): JSON array of acceptance criteria")
+    from tools.aipos_cli.auto_conclusion import declaration as auto_conclusion_declaration
+
+    mark_concluded_parser.add_argument(str(auto_conclusion_declaration()["flag"]), dest="auto", action="store_true",
+                                       help="AIPOS-F351: conclude a low-risk non-code card without an advisor review; refused unless every check holds")
     mark_concluded_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
     mark_concluded_parser.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -9433,6 +9437,7 @@ def main(argv: list[str] | None = None) -> int:
                 outcome=args.outcome,
                 focus_items=args.focus_items,  # AIPOS-F221 件②: 仅 --outcome rework
                 acceptance_criteria=args.acceptance_criteria,
+                auto=args.auto,
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             error_msg = f"Error: {exc}"
