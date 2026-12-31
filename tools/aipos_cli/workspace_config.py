@@ -2067,20 +2067,21 @@ def update_project_json(
         if dry_run or rendered == original:
             return result
 
-        def _rewrite(text: str) -> None:
-            handle.seek(0)
-            handle.truncate()
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
+        def _rewrite(text: str) -> None:  # 直接写描述符: 写到一半失败时没有缓冲残留, 还原写得回去(AIPOS-F356)
+            fd, body = handle.fileno(), text.encode("utf-8")
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            while body:
+                body = body[os.write(fd, body):]
+            os.fsync(fd)
 
-        _rewrite(rendered)
-        if verify is not None:
-            try:
+        try:
+            _rewrite(rendered)
+            if verify is not None:
                 verify(Path(project_root))
-            except BaseException:
-                _rewrite(original)  # 复核不过: 还原原文(不留半成品), 原异常上抛
-                raise
+        except BaseException:
+            _rewrite(original)  # 写到一半失败(AIPOS-F356)或复核不过: 还原原文(不留半成品), 原异常上抛
+            raise
         result["written"] = True
         return result
 

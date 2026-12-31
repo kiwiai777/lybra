@@ -327,6 +327,56 @@ def project_validation_hosts(governance_root: str | Path, *, project: dict[str, 
     return out
 
 
+def project_takeovers(governance_root: str | Path, *, project: dict[str, Any] | None = None, host: str | None = None) -> list[dict[str, Any]]:
+    """AIPOS-F356: project.json validation_takeovers(已接管为发布目录的旧验证目录)唯一读取口; 给 host = 只要这台主机的。缺段 = []。
+    形不合 = ValidationRootError(VR_DECLARATION_INVALID)。唯一写入口 = release_target.apply_release_target_change(`release-target declare --take-over`)。只读。"""
+    from tools.aipos_cli.workspace_config import read_project_json
+
+    data = project if project is not None else read_project_json(governance_root)
+    if "validation_takeovers" not in data:
+        return []
+    raw = data["validation_takeovers"]
+    keys = _takeover_keys()
+    for index, item in enumerate(raw if isinstance(raw, list) else [None]):
+        at = f"project.json validation_takeovers[{index}]"
+        if not isinstance(item, dict) or set(item) != set(keys) or any(not isinstance(v, str) or not v.strip() or "\n" in v for v in item.values()):
+            raise _err("VR_DECLARATION_INVALID", f"{at}: {list(keys)}")
+        problem = helper.canonical_problem(item["path"]) or (None if is_host_label(item["host"]) else f"host={item['host']!r}")
+        if problem:
+            raise _err("VR_DECLARATION_INVALID", f"{at}: {problem}")
+        _parse_iso(item["taken_at"], f"{at}.taken_at")
+    return [dict(item) for item in raw if host is None or same_host(item["host"], host)]
+
+
+def _takeover_keys() -> tuple[str, ...]:
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    spec = load_schema("config", code_repo_schema_root())["configuration_sources"]["project_json"]["schema"].get("validation_takeovers") or {}
+    if not isinstance(spec.get("entry_schema"), dict) or not spec["entry_schema"]:
+        raise SchemaLoadError("config.schema.json project_json.validation_takeovers.entry_schema 未声明")
+    return tuple(spec["entry_schema"])
+
+
+def _release_place_problem(governance_root: Path, host: str, base: str, *, project: dict[str, Any]) -> list[str]:
+    """AIPOS-F356: 这个验证目录是不是已归发布目录管(接管过的旧验证目录, 或有效服务声明的各类位置, 互相包含也算)。是 = 说明与这台主机的标准目录。"""
+    from tools.aipos_cli import file_layout, release_dirs
+    from tools.aipos_cli.release_target import ReleaseTargetError
+    from tools.aipos_cli.service_release import text
+
+    try:
+        spots = [t["path"] for t in project_takeovers(governance_root, project=project, host=host)] + [
+            path for entry in release_dirs.services(governance_root, host, project=project).values() for _kind, path in release_dirs.places(entry)]
+    except ReleaseTargetError as exc:
+        raise _err("VR_DECLARATION_INVALID", *exc.problems) from exc
+    hit = next((p for p in spots if helper.is_within(base, p) or helper.is_within(p, base)), None)
+    if hit is None:
+        return []
+    standard = str(file_layout.work_root(file_layout.project_name(governance_root))) if is_local_host(host) else file_layout.host_work_root(governance_root, base)
+    if standard and any(helper.is_within(standard, p) or helper.is_within(p, standard) for p in spots):
+        standard = None
+    return [text("take_over.base_taken", base=base, path=hit), text("take_over.use_standard", base=standard) if standard else text("take_over.use_other")]
+
+
 def ssh_alias_for(governance_root: str | Path, entry: dict[str, Any]) -> str | None:
     """AIPOS-F196 件③: 本声明是否「执行实例在治理根所在机、经 ssh 操作目标主机」= 目标主机非本机 + 实例工位在本机(enrollment.workstation_location
     transport=local, 与 loop 拉起同一判定)+ 项目声明了该主机的 ssh 别名(project_validation_hosts)。是 = 别名; 否 = None(渲染照 F190-F194:
@@ -777,7 +827,7 @@ def _standard_base(gov: Path, given: str, *, task_id: str, host: str, local: boo
 def apply_validation_root_change(governance_root: str | Path, action: str, *, dry_run: bool, actor: str, **kw: Any) -> dict[str, Any]:
     """declare / revoke / run-start / run-finish 的唯一写入口(update_project_json: 预演 diff / 写前预检 / 写后复核)。
     返回 update_project_json 结果 + {action, entry(写后条目), run, notes}。不合 = ValidationRootError(零写入)。"""
-    from tools.aipos_cli.workspace_config import update_project_json
+    from tools.aipos_cli.workspace_config import read_project_json, update_project_json
 
     gov = Path(governance_root).expanduser().resolve()
     actions = write_actions()
@@ -847,6 +897,9 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
         result = {"entry": entry, "run": None}
 
         def mutate(data: dict[str, Any]) -> None:
+            taken = _release_place_problem(gov, host, base, project=data)  # 锁内按盘上现状核: 正好同时在接管也拦得住
+            if taken:
+                raise _err("VR_BASE_FORBIDDEN", *taken)
             section = data.get("validation_roots") or {"declarations": []}
             section["declarations"] = list(section.get("declarations") or []) + [entry]
             data["validation_roots"] = section
@@ -891,6 +944,9 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
         elif action == "run-start":
             if status != "active":
                 raise _err("VR_STATE_CONFLICT", f"声明 {decl_id} 状态 = {status}, 不能起 run(须为 active)")
+            taken = _release_place_problem(gov, entry["host"], entry["base"], project=read_project_json(gov))
+            if taken:  # 先于存 helper 快照: 被拒 = 什么都没写
+                raise _err("VR_BASE_FORBIDDEN", *taken)
             given = str(kw.get("host_fingerprint") or "").strip() or None
             if given is not None and given != entry["host_fingerprint"]:
                 raise _err("VR_HOST_FINGERPRINT_MISMATCH", f"给出的主机指纹 {given} ≠ 声明 {decl_id} 的 {entry['host_fingerprint']}")
@@ -976,6 +1032,9 @@ def apply_validation_root_change(governance_root: str | Path, action: str, *, dr
             section = data.get("validation_roots") or {"declarations": []}
             if before not in section["declarations"]:  # AIPOS-F332: 读出之后、拿到锁之前被别人改过 = 不覆盖别人的写入
                 raise _err("VR_STATE_CONFLICT", f"声明 {decl_id} 刚被另一处写入改动, 本次未写; 重跑本命令即按最新内容处理")
+            taken = _release_place_problem(gov, entry["host"], entry["base"], project=data) if action == "run-start" else []
+            if taken:
+                raise _err("VR_BASE_FORBIDDEN", *taken)
             section["declarations"] = [entry if isinstance(e, dict) and e.get("id") == decl_id else e for e in section["declarations"]]
             data["validation_roots"] = section
 

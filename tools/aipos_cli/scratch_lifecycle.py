@@ -437,7 +437,9 @@ def resolve_scope(governance_root: str | Path, host: str | None = None, *, relea
     services = release_dirs.services(gov, host)
     access = host_access(gov, host, declared, live=releases and bool(services))
     local = access["local"]
-    scope: dict[str, Any] = {"governance_root": gov, **access, "roots": [], "runs": {}, "services": {}, "guarded": [p for e in services.values() for p in release_dirs.places(e)]}
+    scope: dict[str, Any] = {"governance_root": gov, **access, "roots": [], "runs": {}, "services": {},
+                             # 接管过的旧验证目录(AIPOS-F356)不论发布目标还在不在都算声明过的位置
+                             "guarded": [*(p for e in services.values() for p in release_dirs.places(e)), *(("releases", t["path"]) for t in vr.project_takeovers(gov, host=access["host"]))]}
     kinds: dict[str, set[str]] = {}
     if local:
         try:
@@ -926,8 +928,10 @@ def _judge_scan(scope: dict[str, Any], scan: dict[str, Any], cards: dict[str, An
     declared = {r["root"]: r for r in scope["roots"]}
     rows = []
     for root in scan["roots"]:
+        declared[root["root"]]["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
+    scope["guarded_real"] = {path: declared[path]["scan"]["real"] for _kind, path in scope["guarded"] if "scan" in declared.get(path, {})}
+    for root in scan["roots"]:
         meta = declared[root["root"]]
-        meta["scan"] = {k: root[k] for k in ("real", "dev", "ino", "present")}
         for facts in root["items"]:
             row = {**facts, "root": root["root"], "path": _shown(f"{root['root']}/{facts['rel']}"), "key": helper.scratch_key(root["root"], facts["rel"]),
                    "reasons": [], "keep_files": [], "reclaim": facts["size"], "auto": False, "clear": [], "copies": [], "passed": [], "shut": False, "reserved": []}
@@ -1021,7 +1025,9 @@ def _judge_item(row: dict[str, Any], scope: dict[str, Any], meta: dict[str, Any]
         add(KEEP, "in_use_unknown")
     if meta["forbidden"]:
         add(KEEP, "root_forbidden", why="; ".join(meta["forbidden"]))
-    near = next((path for _kind, path in scope["guarded"] if helper.is_within(path, row["path"]) or helper.is_within(row["path"], path)), None) if "packages" not in meta else None
+    real = f"{meta['scan']['real']}/{name}" if "scan" in meta else row["path"]  # 同一批文件从另一个写法的根(符号链接)列出来也算
+    near = next((path for _kind, path in scope["guarded"] for here, there in ((row["path"], path), (real, scope.get("guarded_real", {}).get(path, path)))
+                 if helper.is_within(there, here) or helper.is_within(here, there)), None) if "packages" not in meta else None
     if near:
         row["shut"] = True
         add(KEEP, "declared_place", path=near)  # 发布目录与声明的配置、数据、证据位置: 不走平常的清理
