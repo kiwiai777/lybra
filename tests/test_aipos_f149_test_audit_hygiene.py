@@ -254,7 +254,7 @@ def test_item3_charter_renders_reuse_rule_with_declared_paths(tmp_path, monkeypa
         assert lines.count(f"`{pmr.audit_baseline_command(gov, code_repo)}`") == 1
         assert "regression baseline" not in rendered
     skill = AUDIT_SKILL.read_text(encoding="utf-8")
-    assert "核对产品登记" in skill and "regression baseline" not in skill, "技能不复述命令"
+    assert "查产品登记" in skill and "regression baseline" not in skill, "技能不复述命令"
 
 
 def test_item3_anchor_section_and_single_renderer(tmp_path, monkeypatch):

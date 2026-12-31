@@ -168,6 +168,6 @@ def test_runall_path_single_key_table_and_single_reader():
 
 def test_skill_references_charter_without_duplicating_details():
     text = AUDIT_SKILL.read_text(encoding="utf-8")
-    assert "开工材料给出的执行行" in text and "核对产品登记" in text and "自己重跑" not in text
+    assert "开工材料给出的执行行" in text and "查产品登记" in text and "自己重跑" not in text
     # 不复述细则(防两处漂移)
     assert 'grep -c' not in text and "串行重跑" not in text and "run-all" not in text
