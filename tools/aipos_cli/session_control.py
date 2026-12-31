@@ -2103,6 +2103,12 @@ def continue_session(
     delegated_verdict = _driver_delegation_verdict(
         root, actor_str, target_harness=target_harness, now=eval_now
     )
+    from tools.aipos_cli.handoff_takeover import change_refusal
+    from tools.aipos_cli.i18n import pick
+
+    held = change_refusal(root, parent_task_id, actor_str, need_takeover=False)  # AIPOS-F353: 别人接手中的卡不续接
+    if held is not None and (delegated_verdict is None or delegated_verdict.get("allowed")):
+        delegated_verdict = {"allowed": False, "detail_zh": pick(held, "zh"), "detail_en": pick(held, "en")}
     if delegated_verdict is not None and not delegated_verdict.get("allowed"):
         return blocked(
             "SESSION_CONTINUE_UNAUTHORIZED",

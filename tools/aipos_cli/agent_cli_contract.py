@@ -26,6 +26,7 @@ import hashlib
 import io
 import json
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -642,7 +643,22 @@ def run_overview_cli(args: Any) -> int:
 
     try:
         root, source, project = _resolve_request(args)
-        result = collect_headless_overview(root, view=view, project=project, show_all=show_all)
+
+        def collect() -> dict[str, Any]:
+            return collect_headless_overview(root, view=view, project=project, show_all=show_all)
+
+        if view == DEFAULT_VIEW and not as_json:  # AIPOS-F353: 首页先列各项目发给总顾问的交接; 汇总限时, 先给已有部分
+            from tools.aipos_cli.handoff_cli import budget_line, entry_deadline, entry_lines, entry_view, within
+
+            deadline = entry_deadline(bool(getattr(args, "full", False)) or bool(expected))
+            home = _home(root)[0]
+            print("\n".join([*entry_lines(entry_view(None, home_root=home), lang), ""]), flush=True)
+            finished, result = within(deadline, collect)
+            if not finished:
+                print(budget_line("budget_part_overview", f"lybra overview --home-root {shlex.quote(str(home))} --full", lang))
+                return 0
+        else:
+            result = collect()
         envelope = build_agent_envelope(OVERVIEW_VERB, result["data"], view=view, request={
             "view": view, "project": result["project"], "show_all": show_all, "home_root": str(result["home_root"])})
         verify_expected_state_version(envelope["state_version"], expected)

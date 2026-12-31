@@ -66,34 +66,32 @@ lybra loop note --task-id <卡ID> --ask "<要定什么>" --owner-reason <第一�
 2. **不改写深度规划与架构**: 不改章程 / 声明 / 路线图正文, 不重写他人在办卡的需求; 只做推进、续接、返工落账、授权升级、实例换绑。
 3. 遇 `DELEGATION_REVOKED`(受托已撤)= 立即停, 不换路径再试(见第四节)。
 
-### 跨顾问交接(AIPOS-F318)
+### 交接、答复和接手(AIPOS-F318 / F353)
 
-**何时用**: 顾问间遇阻或解阻时, 把升级 / 解阻 / 跨机证据 / 授权变更写成结构化交接记录, Owner 只需说「已解决 / 继续」即可自动读回执核验并续跑。
+**开工先看交接**: `lybra overview` 开头列出所有项目发给你的未处理交接; 你所在项目的 `lybra next`、`lybra brief` 开头也列。每条带问题、已试过什么、原话与出处、证据、正文附件路径、希望你做什么, 和可以照抄的命令。
 
 ```bash
-# 阻塞升级
-lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<摘要>" --dry-run
-lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind escalation --from-actor <总顾问实例> --to-role lybra-advisor --summary "<摘要>" --confirm
+# 答复: 自动回到发起项目, 并签收原件
+lybra --workspace-root <治理根> handoff reply --handoff-id <handoff_id> --from-actor <总顾问实例> --summary "<答复>" --confirm
 
-# 阻塞解决
-lybra --workspace-root <治理根> handoff write --task-id <卡ID> --kind blocker_resolved --from-actor <总顾问实例> --to-role project-advisor --summary "<摘要>" --confirm
+# 主动发给某个项目; 正文和附件自动收进对方项目的标准交接目录
+lybra --workspace-root <治理根> handoff write --to-project <项目> --task-id <卡ID> --from-actor <总顾问实例> --summary "<摘要>" --body-file <正文.md> --attach <附件> --confirm
 
-# 查未签收交接
-lybra --workspace-root <治理根> handoff list --task-id <卡ID> --pending-only --json
-lybra handoff list --home-root <home根> --pending-only --json  # 跨项目聚合
+# 需要亲自推进: 接手(要有覆盖该项目的有效 Owner 委托), 推进, 归还
+lybra --workspace-root <对方治理根> handoff takeover --task-id <卡ID> --actor <总顾问实例> --confirm
+lybra --workspace-root <对方治理根> loop --task-id <卡ID> --actor <总顾问实例>
+lybra --workspace-root <对方治理根> handoff giveback --task-id <卡ID> --actor <总顾问实例> --confirm
 
-# 签收
+# 只签收, 不答复
 lybra --workspace-root <治理根> handoff ack --handoff-id <handoff_id> --actor <总顾问实例> --confirm
-
-# next 自动透出未签收回执
-lybra --workspace-root <治理根> next --task-id <卡ID> --json  # 结果含 pending_handoffs
 ```
 
-- `handoff write --kind escalation`: 阻塞升级, 通知上级顾问或 Owner。
-- `handoff write --kind blocker_resolved`: 阻塞解决, 通知项目顾问继续。
-- `handoff list --pending-only`: 只列未签收的交接; `--home-root` 可跨项目聚合(总顾问 Dot 一次巡检所有项目升级单)。
-- `handoff ack`: 签收交接(幂等, 已签收再签返回 `already_acked=True`)。
-- `lybra next --json` 自动透出该卡未签收回执 `pending_handoffs`, 收到 Owner「已解决 / 继续」即先查 `handoff list --pending-only` + `next` 核验前置后直接续跑并 `handoff ack`。
+- 项目顾问用同一条 `handoff write` 向你求助, 只有 `--summary` 必填; 不给 `--task-id` 就是项目级问题。
+- Owner 的要求用 `--quote "<原话>" --quote-source <出处>` 原文带过去, 不改写。
+- 直接跑 `loop` 会自动写接手记录, 推进到结案自动归还; 停在半路则保留接手, 输出里有继续和归还的命令。
+- 没有有效委托时只能看和答复。接手期间原顾问不能改这张卡; 原顾问正在推进时你接不了手, 等它停或写交接请它停。
+- 接手只借用该项目已签的授权范围, 不扩大; 审计照旧由独立审计体做。
+- 从别的机器写: `tar -cf - <正文.md> <附件> | ssh <治理根所在机> 'lybra handoff write --bundle - --body-file <正文.md> …'`; 工位声明过主机时, 入口会给出完整命令。
 
 ## 受托开禁区(仅当 Owner 显式授予; 否则仍走 Tier3 挑战)
 

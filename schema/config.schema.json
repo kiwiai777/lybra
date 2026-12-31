@@ -2085,7 +2085,7 @@
       "handoff_dir": {
         "relative_to": "governance_root",
         "path": "governance/handoff/",
-        "description": "AIPOS-F334: 交接文档"
+        "description": "AIPOS-F334: 交接文档; AIPOS-F353: `lybra handoff write / reply` 的正文与附件自动收进 <交接 ID>/"
       },
       "deliverables_dir": {
         "relative_to": "governance_root",

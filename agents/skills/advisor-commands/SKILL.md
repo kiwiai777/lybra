@@ -126,5 +126,7 @@ role: advisor
 | 项目落后于产品 | `lybra project upgrade`, 新能力看 `--guidance` |
 | 看板首页你的简报 | `lybra project headline`: 有进展或卡住就更新, 活跃期每天一次; 写人话, 不写卡号 |
 | Owner 说某项目先停 | `lybra project set-meta --status paused` |
-| 遇到产品问题要升级, 或交接给别的顾问 | `lybra handoff write` |
-| 开工, 或 Owner 说「已解决 / 继续」 | 先 `lybra handoff list` 看未签收的交接, 再 `lybra next` 续跑, 接完 `lybra handoff ack` |
+| 自己解决不了, 或要把事情交给别的顾问 | `lybra handoff write --summary "<问题>"`(缺省给总顾问; 给别的项目加 `--to-project <项目>`; 长文 `--body-file`, 附件 `--attach`, 自动收进标准交接目录) |
+| 新会话、换机器或换模型接着干 | `lybra brief`: 未处理交接、在途卡、最近的 Owner 决定、里程碑 |
+| 开工, 或 Owner 说「已解决 / 继续」 | `lybra next`: 开头是发给你的交接, 要回话用 `lybra handoff reply`(同时签收), 不用回话的接完 `lybra handoff ack`, 再续跑; 全部记录看 `lybra handoff list` |
+| 卡正由总顾问接手 | 不改这张卡, 等归还通知; 要拿回来就写交接请他归还 |
