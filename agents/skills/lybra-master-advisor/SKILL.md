@@ -72,15 +72,15 @@ lybra loop note --task-id <卡ID> --ask "<要定什么>" --owner-reason <第一�
 
 ```bash
 # 答复: 自动回到发起项目, 并签收原件
-lybra --workspace-root <治理根> handoff reply --handoff-id <handoff_id> --from-actor <总顾问实例> --summary "<答复>" --confirm
+lybra --workspace-root <治理根> handoff reply --handoff-id <handoff_id> --from-actor <总顾问实例> --summary "<摘要>" --confirm
 
-# 主动发给某个项目; 正文和附件自动收进对方项目的标准交接目录
-lybra --workspace-root <治理根> handoff write --to-project <项目> --task-id <卡ID> --from-actor <总顾问实例> --summary "<摘要>" --body-file <正文.md> --attach <附件> --confirm
+# 主动发给某个项目; 长文加 --body-file, 附件加 --attach, 自动收进对方项目的标准交接目录
+lybra --workspace-root <治理根> handoff write --to-project <项目名> --task-id <卡ID> --from-actor <总顾问实例> --summary "<摘要>" --confirm
 
-# 需要亲自推进: 接手(要有覆盖该项目的有效 Owner 委托), 推进, 归还
-lybra --workspace-root <对方治理根> handoff takeover --task-id <卡ID> --actor <总顾问实例> --confirm
-lybra --workspace-root <对方治理根> loop --task-id <卡ID> --actor <总顾问实例>
-lybra --workspace-root <对方治理根> handoff giveback --task-id <卡ID> --actor <总顾问实例> --confirm
+# 需要亲自推进: 接手(要有覆盖该项目的有效 Owner 委托), 推进, 归还; <治理根> 用对方项目的
+lybra --workspace-root <治理根> handoff takeover --task-id <卡ID> --actor <总顾问实例> --confirm
+lybra --workspace-root <治理根> loop --task-id <卡ID> --actor <总顾问实例>
+lybra --workspace-root <治理根> handoff giveback --task-id <卡ID> --actor <总顾问实例> --confirm
 
 # 只签收, 不答复
 lybra --workspace-root <治理根> handoff ack --handoff-id <handoff_id> --actor <总顾问实例> --confirm

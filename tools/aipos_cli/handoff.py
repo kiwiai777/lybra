@@ -150,7 +150,7 @@ def _guard_text(value: str, *, field: str) -> None:
         kinds = ", ".join(sorted({h["kind"] for h in hits}))
         from tools.aipos_cli.i18n import concat
 
-        raise HandoffError("HANDOFF_CREDENTIAL_DETECTED", concat(f"{field} ({kinds}): ", text("error_credential")))
+        raise HandoffError("HANDOFF_CREDENTIAL_DETECTED", concat(f"{field} ({kinds}): ", text("refuse_plaintext")))
 
 
 # ---------------------------------------------------------------------------
