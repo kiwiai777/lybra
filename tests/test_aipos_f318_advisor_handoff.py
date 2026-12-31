@@ -434,19 +434,19 @@ class TestHandoffI18n:
 
     def test_en_texts_no_cjk(self):
         """en 文案零 CJK 字符。"""
-        from tools.aipos_cli.handoff import _HANDOFF_TEXTS
+        from tools.aipos_cli.handoff import _handoff_declaration  # AIPOS-F353: 文案移入 verbs.schema
 
         cjk_re = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
-        en_texts = _HANDOFF_TEXTS["en"]
+        en_texts = _handoff_declaration()["texts"]["en"]
         for key, value in en_texts.items():
             assert not cjk_re.search(value), f"en.{key} contains CJK: {value!r}"
 
     def test_zh_texts_have_cjk(self):
         """zh 文案含 CJK 字符(确保翻译到位)。"""
-        from tools.aipos_cli.handoff import _HANDOFF_TEXTS
+        from tools.aipos_cli.handoff import _handoff_declaration  # AIPOS-F353: 文案移入 verbs.schema
 
         cjk_re = re.compile(r"[一-鿿]")
-        zh_texts = _HANDOFF_TEXTS["zh"]
+        zh_texts = _handoff_declaration()["texts"]["zh"]
         has_cjk = any(cjk_re.search(v) for v in zh_texts.values())
         assert has_cjk, "zh texts should contain CJK characters"
 

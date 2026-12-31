@@ -833,11 +833,11 @@ def _queue_rework_preview(args: argparse.Namespace, repo_root: Any, role: str, f
     (门 queue_rework_task 同一函数; 校验 claimed / 轮次上限 + 构造, 不写盘)算出, 签发者角色类以门侧同一判定 custom_roles.authorize_instance_class
     预检(签发凭据已由调用方经 signer_role_for_actor 按 --actor 实例选定)。零写入、不调门动词、不打印凭据; 拒 = 非零退出(与确认阶段同一拒因)。"""
     from tools.aipos_cli.board_adapter import restricted_amend_actor_class
-    from tools.aipos_cli.custom_roles import authorize_instance_class
+    from tools.aipos_cli.handoff_takeover import card_role_gate
     from tools.aipos_cli.queue_mutation import build_rework_round
 
     labels = _two_phase_family_declaration("queue_writers")["outcome_labels"]
-    gate = authorize_instance_class(args.actor, restricted_amend_actor_class(), Path(repo_root))
+    gate = card_role_gate(repo_root, args.task_id, args.actor, restricted_amend_actor_class())
     planned = build_rework_round(repo_root=Path(repo_root), task_id=args.task_id, verdict_ref=args.verdict_ref,
                                  focus_items=[str(x) for x in focus_items], acceptance_criteria="\n".join(acceptance_criteria),
                                  actor=args.actor)
@@ -4159,45 +4159,10 @@ def build_parser() -> argparse.ArgumentParser:
     home_git_init_parser.add_argument("--project", help="Init at <home>/<project> instead of the home root (topology B); default is workspace-level (topology A)")
     home_git_init_parser.add_argument("--actor", default=default_actor, help="Commit identity actor; defaults to $USER or owner")
 
-    # AIPOS-F318: lybra handoff — 跨顾问结构化交接回执协议
-    handoff_parser = subparsers.add_parser("handoff", help="AIPOS-F318: 跨顾问结构化交接回执(write/list/ack)")
-    handoff_subparsers = handoff_parser.add_subparsers(dest="handoff_command")
+    # AIPOS-F318 / F353: lybra handoff — 顾问之间的交接(全部逻辑在 handoff_cli)
+    from tools.aipos_cli.handoff_cli import add_parsers as add_handoff_parsers
 
-    # handoff write
-    handoff_write_parser = handoff_subparsers.add_parser("write", help="Write a handoff record (append-only)")
-    handoff_write_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
-    handoff_write_parser.add_argument("--task-id", required=True, help="Task ID")
-    handoff_write_parser.add_argument("--kind", required=True, help="Handoff kind (escalation/blocker_resolved/cross_host_artifact/grant_updated)")
-    handoff_write_parser.add_argument("--from-actor", required=True, help="Sender actor")
-    handoff_write_parser.add_argument("--to-role", required=True, help="Target role (project-advisor/lybra-advisor/owner)")
-    handoff_write_parser.add_argument("--summary", required=True, help="One-line summary")
-    handoff_write_parser.add_argument("--evidence", help="Evidence JSON (optional)")
-    handoff_write_parser.add_argument("--next-action", help="Suggested next action (optional)")
-    handoff_write_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
-    handoff_write_parser.add_argument("--confirm", action="store_true", help="Persist the handoff record")
-    handoff_write_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_write_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
-
-    # handoff list
-    handoff_list_parser = handoff_subparsers.add_parser("list", help="List handoff records")
-    handoff_list_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
-    handoff_list_parser.add_argument("--task-id", help="Filter by task ID")
-    handoff_list_parser.add_argument("--to-role", help="Filter by target role")
-    handoff_list_parser.add_argument("--pending-only", action="store_true", help="Only show unacknowledged handoffs")
-    handoff_list_parser.add_argument("--home-root", help="Cross-project aggregation root")
-    handoff_list_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_list_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
-
-    # handoff ack
-    handoff_ack_parser = handoff_subparsers.add_parser("ack", help="Acknowledge a handoff record")
-    handoff_ack_parser.add_argument("--workspace-root", help="Governance root (default: auto-detect)")
-    handoff_ack_parser.add_argument("--handoff-id", required=True, help="Handoff ID to acknowledge")
-    handoff_ack_parser.add_argument("--actor", required=True, help="Acknowledging actor")
-    handoff_ack_parser.add_argument("--note", help="Optional note")
-    handoff_ack_parser.add_argument("--dry-run", action="store_true", default=True, help="Preview without writing (default)")
-    handoff_ack_parser.add_argument("--confirm", action="store_true", help="Persist the acknowledgment")
-    handoff_ack_parser.add_argument("--json", action="store_true", help="Output JSON")
-    handoff_ack_parser.add_argument("--lang", dest="global_lang", default=argparse.SUPPRESS, choices=["zh", "en"], help="Output language")
+    add_handoff_parsers(subparsers)
 
     # AIPOS-F71: lybra next — 唯一推导实现(合并 turn-advancer + next-step)
     next_parser = subparsers.add_parser("next", help="AIPOS-F71: 推导下一步(唯一实现)。无参=项目级扫描;--task-id=单卡")
@@ -4205,6 +4170,7 @@ def build_parser() -> argparse.ArgumentParser:
     next_parser.add_argument("--run", action="store_true", help="AIPOS-F73件②③: 机器扣扳机 — 推导后立即执行命令（单步即退，禁循环）")
     next_parser.add_argument("--connection-json", help="Path to connection.json (for --run gate access)")
     next_parser.add_argument("--json", action="store_true", help="Output JSON")
+    next_parser.add_argument("--full", action="store_true", help="Text output: show everything however long it takes (default: stop after a few seconds, print what is ready and say what is missing)")
     add_lane_argument(next_parser)  # AIPOS-F133 件②: --lane(声明 verbs.schema lane_view; 只用于项目扫描)
     add_owner_view_argument(next_parser)  # AIPOS-F156 件②: --actor 归属视角(只用于项目扫描)
 
@@ -4963,6 +4929,7 @@ def build_parser() -> argparse.ArgumentParser:
     brief_parser.add_argument("--repo-root", help="Product repo root (for schema resolution); defaults to auto-detection")
     brief_parser.add_argument("--since", help="Only show decisions since this date (YYYY-MM-DD)")
     brief_parser.add_argument("--json", action="store_true", help="Output JSON")
+    brief_parser.add_argument("--full", action="store_true", help="Text output: show everything however long it takes (default: stop after a few seconds, print what is ready and say what is missing)")
     add_lane_argument(brief_parser)  # AIPOS-F133 件②: 缺省按 lane 分组
     add_owner_view_argument(brief_parser)  # AIPOS-F156 件②
 
@@ -5055,6 +5022,7 @@ def build_parser() -> argparse.ArgumentParser:
     overview_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
                                  help="Text language zh | en (same as the global --lang)")
     overview_parser.add_argument("--json", action="store_true", help="Unified agent envelope (always, including refusals)")
+    overview_parser.add_argument("--full", action="store_true", help="Text output: show everything however long it takes (default: stop after a few seconds, print what is ready and say what is missing)")
 
     # AIPOS-F142 件②: [ENVELOPE_TRACE] 的 --verbose 只按声明挂载(verbs.schema envelope_trace.verbose_commands, 唯一挂载口)
     from tools.aipos_cli.autonomy_policy import attach_verbose_flags
@@ -7254,6 +7222,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "brief":
         # AIPOS-F67: lybra brief — 顾问真相派生(冷启动简报算出来,不写出来)
         from tools.aipos_cli.brief import run_brief
+        from tools.aipos_cli.i18n import resolve_language
 
         # AIPOS-F144: 治理根经唯一薄壳(全局/子命令级 --workspace-root 同义 > 环境变量 > 所在治理根 > 工位声明 > 拒);
         # 原缺省 = 当前目录(不在治理根内也照读)退役
@@ -7278,6 +7247,8 @@ def main(argv: list[str] | None = None) -> int:
             lane=getattr(args, "lane", None),
             include_frozen=bool(getattr(args, "include_frozen", False)),  # AIPOS-F141 件①
             actor=getattr(args, "view_actor", None),  # AIPOS-F156 件②: 归属视角
+            lang=resolve_language(args),
+            full=bool(getattr(args, "full", False)),  # AIPOS-F353: 缺省限时
         )
 
     if args.command == "governance":
@@ -8566,111 +8537,12 @@ def main(argv: list[str] | None = None) -> int:
         return run_loop_cli(args)
 
     if args.command == "handoff":
-        from tools.aipos_cli.handoff import write_handoff, list_handoffs, ack_handoff
+        from tools.aipos_cli.handoff_cli import run as run_handoff
         from tools.aipos_cli.i18n import resolve_language
 
         try:
-            ws_root = _find_repo_root_for_args(args)
-            json_mode = getattr(args, "json", False)
-            lang = resolve_language(args)
-            subcmd = getattr(args, "handoff_command", None)
-
-            if subcmd == "write":
-                evidence = None
-                if args.evidence:
-                    try:
-                        evidence = json.loads(args.evidence)
-                    except json.JSONDecodeError as exc:
-                        print(f"Error: --evidence JSON parse error: {exc}", file=sys.stderr)
-                        return 1
-                confirm = getattr(args, "confirm", False)
-                try:
-                    result = write_handoff(
-                        Path(ws_root),
-                        task_id=args.task_id,
-                        kind=args.kind,
-                        from_actor=args.from_actor,
-                        to_role=args.to_role,
-                        summary=args.summary,
-                        evidence=evidence,
-                        next_action=getattr(args, "next_action", None),
-                        confirm=confirm,
-                    )
-                except ValueError as exc:
-                    print(f"Error: {exc}", file=sys.stderr)
-                    return 1
-                if json_mode:
-                    print(json.dumps(result, indent=2, ensure_ascii=False))
-                else:
-                    from tools.aipos_cli.handoff import _text
-                    if result["dry_run"]:
-                        print(_text("write_dry_run", lang))
-                        if result.get("preview"):
-                            print(result["preview"])
-                    else:
-                        print(f"{_text('write_done', lang)}: {result['handoff_id']}")
-                        if result.get("path"):
-                            print(f"  {_text('write_path', lang)}: {result['path']}")
-                return 0
-
-            elif subcmd == "list":
-                home_root = getattr(args, "home_root", None)
-                items = list_handoffs(
-                    Path(ws_root),
-                    task_id=getattr(args, "task_id", None),
-                    to_role=getattr(args, "to_role", None),
-                    pending_only=getattr(args, "pending_only", False),
-                    home_root=Path(home_root) if home_root else None,
-                )
-                if json_mode:
-                    print(json.dumps({"handoffs": items, "count": len(items)}, indent=2, ensure_ascii=False))
-                else:
-                    from tools.aipos_cli.handoff import _text
-                    if not items:
-                        print(_text("list_empty", lang))
-                    else:
-                        print(f"{_text('list_title', lang)} ({_text('list_count', lang).format(count=len(items))}):")
-                        for item in items:
-                            acked_mark = " [acked]" if item.get("acked") else ""
-                            print(f"  - {item.get('handoff_id', '?')}: {item.get('kind', '?')} "
-                                  f"({item.get('from_actor', '?')} -> {item.get('to_role', '?')}){acked_mark}")
-                            print(f"    {item.get('summary', '')}")
-                return 0
-
-            elif subcmd == "ack":
-                confirm = getattr(args, "confirm", False)
-                try:
-                    result = ack_handoff(
-                        Path(ws_root),
-                        handoff_id=args.handoff_id,
-                        actor=args.actor,
-                        note=getattr(args, "note", None),
-                        confirm=confirm,
-                    )
-                except ValueError as exc:
-                    print(f"Error: {exc}", file=sys.stderr)
-                    return 1
-                if json_mode:
-                    print(json.dumps(result, indent=2, ensure_ascii=False))
-                else:
-                    from tools.aipos_cli.handoff import _text
-                    if result.get("already_acked"):
-                        print(_text("ack_already", lang))
-                    elif result["dry_run"]:
-                        print(_text("ack_dry_run", lang))
-                        if result.get("preview"):
-                            print(result["preview"])
-                    else:
-                        print(f"{_text('ack_done', lang)}: {result['handoff_id']}")
-                        if result.get("path"):
-                            print(f"  {_text('write_path', lang)}: {result['path']}")
-                return 0
-
-            else:
-                handoff_parser.print_help()
-                return 1
-
-        except Exception as exc:
+            return run_handoff(args, _find_repo_root_for_args(args), resolve_language(args))
+        except (OSError, ValueError) as exc:  # 治理根解析不出 / 语言设置非法 / 写盘失败
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
@@ -8762,9 +8634,21 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Error: {exc}", file=sys.stderr)
                     return int(lane_view_declaration()["invalid_lane_exit_code"])
                 # AIPOS-F141: 扫描经唯一可见卡入口(machine_zone.visible_cards; 冻结卡缺省不列、--lane 只列所选), 汇总行同一渲染
+                from tools.aipos_cli.handoff import command as lybra_command
+                from tools.aipos_cli.handoff_cli import budget_line, entry_deadline, entry_lines, entry_view
+                from tools.aipos_cli.i18n import resolve_language
+
+                # AIPOS-F353: 未处理交接最先显示(--json 走 stderr, 行列表不改形); 文本输出限时, 先给已有部分
+                lang = resolve_language(args)
+                deadline = entry_deadline(json_mode or bool(args.full))
+                viewer_name = getattr(args, "view_actor", None)
+                print("\n".join([*entry_lines(entry_view(Path(ws_root), viewer_name), lang), ""]), file=sys.stderr if json_mode else sys.stdout,
+                      flush=True)
                 view = scan_project_view(ws_root, lane=lane, include_frozen=bool(getattr(args, "include_frozen", False)),
-                                         viewer=_owner_viewer_for_args(Path(ws_root), args, lane))  # AIPOS-F156 件②
+                                         viewer=_owner_viewer_for_args(Path(ws_root), args, lane), deadline=deadline)  # AIPOS-F156 件②
                 print(format_scan_output(view["rows"], json_mode=json_mode, lane=lane, view=view))
+                if view.get("underived"):
+                    print(budget_line("budget_part_scan", lybra_command(Path(ws_root), "next", "--full"), lang, count=view["underived"]))
                 if not json_mode:  # AIPOS-F166 件③: 全项目合并后回归未完成(JSON 形 = 行列表, 不改形)
                     from tools.aipos_cli.post_merge_regression import unfinished_regressions
 

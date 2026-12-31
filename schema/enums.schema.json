@@ -288,11 +288,11 @@
         },
         {
           "value": "handoff",
-          "description": "AIPOS-F319: 任务交接记录(records/handoffs/<task_id>/handoff_*.md; `lybra handoff write` 写出; 声明 config.schema file_declarations.handoff)"
+          "description": "AIPOS-F319: 任务交接记录(records/closures/<task_id>/handoff_*.md; `lybra handoff write` 写出; 声明 config.schema file_declarations.handoff)"
         },
         {
           "value": "handoff_ack",
-          "description": "AIPOS-F319: 任务交接确认记录(records/handoffs/<task_id>/ack_*.md; `lybra handoff ack` 写出; 声明 config.schema file_declarations.handoff_ack)"
+          "description": "AIPOS-F319: 任务交接确认记录(records/closures/<task_id>/ack_*.md; `lybra handoff ack` 写出; 声明 config.schema file_declarations.handoff_ack)"
         }
       ]
     },

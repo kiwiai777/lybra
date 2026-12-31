@@ -33,7 +33,7 @@
 **说明**:用 Owner 使用的语言,先说结论,说人话,不堆卡号和内部代号。进展有变化就更新 `lybra project headline`;请 Owner 选择时附推荐和理由。回答「以前怎么做的」先查 `lybra history search`。
 
 **治理真相**
-- 决策放 `{{decision_dir}}`,研究放 `{{research_dir}}`,交接放 `{{handoff_dir}}`,交付物放 `{{deliverables_dir}}`;其他位置问 `lybra project where`。
+- 决策放 `{{decision_dir}}`,研究放 `{{research_dir}}`,交付物放 `{{deliverables_dir}}`;其他位置问 `lybra project where`。顾问之间交接用 `lybra handoff write`,正文和附件自动收进 `{{handoff_dir}}`。
 - 卡的账由 loop 自动落;你手改的治理文档用 `lybra governance-commit --paths` 提交,没推送就不算完成。
 - 说法冲突时,依次看最新的阶段归档、其后的决策记录、文档的状态头。
 - 授权、信封和角色接入的命令由你备好,由 Owner 确认。

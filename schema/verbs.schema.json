@@ -9502,6 +9502,11 @@
             ],
             "scope": "AIPOS-F184 件②(gap #165): 队列写命令写入成功后的写出文件(治理根相对): 卡文件迁移前后两个路径(源路径的删除 + 目标路径的新卡面) + 本次新增 / 更新的记录(--with-records 的会话记录; supersede = 本次落的 owner_decision_record 与 decision_log 自动指针; AIPOS-F207 correct = 决策记录与指针 + 争议标记事件记录 + 承接卡草稿 / 发布后的 pending 卡与发布记录)。block / reopen / withdraw = 不带 --dry-run 即写入(既有语义), supersede / correct = --confirm 写入; 预演零写入、不落账。提交身份 = 该命令 --actor。落账失败不回滚已写入的队列状态(写入已生效, 勿重复执行写命令): 出拒因 + 补账命令, 以 landing_failed_exit_code 退出。AIPOS-F213 件①(F208 P1-6): 唯一落账点 = 写后落账唯一薄壳 board_adapter.land_after_write(写出清单 board_adapter.queue_write_paths; → land_written_paths), CLI(经 aipos_cli._land_queue_entry)/ 门确认分支 / owner decide 共用; 补登 amend(CLI queue amend 与门 lybra_queue_amend_confirm: 卡面 + 修订记录)、return-repair(block → reopen → 带会话记录重认领三步写出一次落账; 某步被拒 = 已写的前几步照落)、门 lybra_queue_withdraw_confirm(mcp_tools: 门侧应答带 landing, 落账未完成 = 落账行进 warnings, 应答 ok 不变)。--decision-id 引用收件箱已有裁决的 supersede / correct 不再写决策记录(写出 = 卡迁移 / 争议标记 / 承接卡)。每个队列写出口调用点的落账方式逐个登记于 queue_write_sites(棘轮 R5 对表)。",
             "message_template": "chore(governance): 队列写落账 {subcommand} {task_id}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra queue {subcommand}"
+          },
+          "handoff": {
+            "cli": "lybra handoff write|reply|ack|takeover|giveback --confirm",
+            "scope": "AIPOS-F353: 本次写出的交接 / 签收 / 接手 / 归还记录 + 收进标准交接目录的正文与附件",
+            "message_template": "chore(governance): 顾问交接落账 {handoff_id}\n\nActor: {actor}\nType: governance_commit\nCommand: lybra handoff --confirm"
           }
         },
         "queue_write_sites": {
@@ -16943,6 +16948,88 @@
                 "--confirm"
               ],
               "access": "delegated"
+            },
+            {
+              "key": "handoff_reply",
+              "preview_argv": [
+                "handoff",
+                "reply",
+                "--workspace-root",
+                "<governance_root>",
+                "--handoff-id",
+                "<handoff_id>",
+                "--from-actor",
+                "<advisor_instance>",
+                "--summary",
+                "<summary>",
+                "--dry-run"
+              ],
+              "argv": [
+                "handoff",
+                "reply",
+                "--workspace-root",
+                "<governance_root>",
+                "--handoff-id",
+                "<handoff_id>",
+                "--from-actor",
+                "<advisor_instance>",
+                "--summary",
+                "<summary>",
+                "--confirm"
+              ],
+              "access": "delegated"
+            },
+            {
+              "key": "handoff_takeover",
+              "preview_argv": [
+                "handoff",
+                "takeover",
+                "--workspace-root",
+                "<governance_root>",
+                "--task-id",
+                "<task_id>",
+                "--actor",
+                "<advisor_instance>",
+                "--dry-run"
+              ],
+              "argv": [
+                "handoff",
+                "takeover",
+                "--workspace-root",
+                "<governance_root>",
+                "--task-id",
+                "<task_id>",
+                "--actor",
+                "<advisor_instance>",
+                "--confirm"
+              ],
+              "access": "delegated"
+            },
+            {
+              "key": "handoff_giveback",
+              "preview_argv": [
+                "handoff",
+                "giveback",
+                "--workspace-root",
+                "<governance_root>",
+                "--task-id",
+                "<task_id>",
+                "--actor",
+                "<advisor_instance>",
+                "--dry-run"
+              ],
+              "argv": [
+                "handoff",
+                "giveback",
+                "--workspace-root",
+                "<governance_root>",
+                "--task-id",
+                "<task_id>",
+                "--actor",
+                "<advisor_instance>",
+                "--confirm"
+              ],
+              "access": "delegated"
             }
           ]
         },
@@ -17069,17 +17156,20 @@
       }
     },
     "lybra_handoff": {
-      "description": "AIPOS-F318: 跨顾问结构化交接回执协议(`lybra handoff write/list/ack`)。顾问间遇阻或解阻时写 append-only 治理仓记录, `lybra next` 自动透出未签收回执, Owner 只需说「已解决 / 继续」即可自动读回执核验并续跑。写入路径: <governance_root>/5_tasks/records/handoffs/<task_id>/handoff_<task_id>_<YYYYMMDD_HHMMSS>_<8位hex>.md; 签收路径: <governance_root>/5_tasks/records/handoffs/<task_id>/ack_<handoff_id>_<YYYYMMDD_HHMMSS>.md。安全: 所有文本与 evidence JSON 过既有 credential_guard 凭据守卫; 校验 task_id/kind/to_role/from_actor/summary 非空且合法, 非法值 fail-closed 拒收零写入; 缺省 --dry-run 零写入预演, 显式 --confirm 才落盘; ack 对同一 handoff_id 幂等(已签收再签返回 ok=True, already_acked=True); 不存在的 handoff_id fail-closed 拒收 HANDOFF_NOT_FOUND。项目无关: 经 --workspace-root 或 --home-root 自动发现任意项目, 零项目名硬编码; 换机器: 纯本地治理仓 append-only 文件, 经 git 同步跨机共享; 配置演进: 纯增量能力, 既有 next/loop/overview 契约 100% 向后兼容。",
+      "description": "AIPOS-F318 / AIPOS-F353: 顾问之间的交接(`lybra handoff write/reply/list/ack/takeover/giveback`)。写给总顾问的交接留在发起项目, 总顾问开工即汇总看到; 写给别的项目的交接落在对方项目; 答复回到原项目并同时签收原件。长文与附件由 write / reply 收进该项目的标准交接目录(config.schema governance_structure.paths.handoff_dir, 与 `lybra project where --kind handoff` 同一位置)。`lybra next`、`lybra brief`、`lybra overview` 开头显示未处理交接。总顾问凭有效 Owner 委托可接手别的项目的卡(takeover), 用完归还(giveback); 接手不扩大委托或项目授权, 不改变审计独立性。记录只追加, 全部文字与文本附件过凭据守卫, 命中即拒、零写入。缺省预演, --confirm 才写。",
       "phase": "cli_only",
       "surface": "cli",
       "cli_command": "lybra handoff",
       "single_implementation": "tools/aipos_cli/handoff.py",
-      "contract_version": "1.0.0",
+      "contract_version": "2.0.0",
       "kinds": [
         "escalation",
         "blocker_resolved",
         "cross_host_artifact",
-        "grant_updated"
+        "grant_updated",
+        "reply",
+        "takeover",
+        "takeover_return"
       ],
       "to_roles": [
         "project-advisor",
@@ -17087,26 +17177,41 @@
         "owner"
       ],
       "storage": {
-        "handoff_path": "5_tasks/records/handoffs/<task_id>/handoff_<task_id>_<YYYYMMDD_HHMMSS>_<8hex>.md",
-        "ack_path": "5_tasks/records/handoffs/<task_id>/ack_<handoff_id>_<YYYYMMDD_HHMMSS>.md",
+        "record_kind": "handoffs",
+        "handoff_path": "5_tasks/records/closures/<task_id>/handoff_<task_id>_<YYYYMMDD_HHMMSS>_<8hex>.md",
+        "ack_path": "5_tasks/records/closures/<task_id>/ack_<handoff_id>_<YYYYMMDD_HHMMSS>.md",
+        "note": "实际落点由 transitions.schema record_locations.kinds.handoffs(node_ref N6)推导, 即与结案记录同目录; 本节早先写的 records/handoffs/ 从未落过文件。",
+        "project_level_dir": "PROJECT-LEVEL",
+        "project_level_note": "不挂卡的交接用这个目录名代替 <task_id>",
+        "material_dir_key": "handoff",
+        "material_note": "正文与附件: <标准交接目录>/<handoff_id>/; 正文固定名 material_body_name; 代码扩展名的附件改存 <名>.<扩展>.txt",
+        "material_body_name": "body.md",
         "append_only": true,
         "credential_guard": true
       },
       "subcommands": {
         "write": {
-          "description": "写一条交接记录(append-only)。缺省 --dry-run 零写入预演, --confirm 落盘。",
+          "description": "写一条交接。只有 --summary 必填: 缺省写给总顾问, 不给 --task-id 就是项目级问题。缺省预演, --confirm 写入。",
           "parameters": {
             "required": [
+              "--summary"
+            ],
+            "optional": [
               "--workspace-root",
               "--task-id",
               "--kind",
               "--from-actor",
               "--to-role",
-              "--summary"
-            ],
-            "optional": [
-              "--evidence",
+              "--to-project",
+              "--to-instance",
+              "--tried",
               "--next-action",
+              "--quote",
+              "--quote-source",
+              "--evidence",
+              "--body-file",
+              "--attach",
+              "--bundle",
               "--dry-run",
               "--confirm",
               "--json",
@@ -17133,12 +17238,70 @@
           "description": "签收交接记录(append-only 独立签收记录)。幂等: 已签收再签返回 ok=True, already_acked=True。不存在 = HANDOFF_NOT_FOUND。",
           "parameters": {
             "required": [
-              "--workspace-root",
               "--handoff-id",
               "--actor"
             ],
             "optional": [
+              "--workspace-root",
               "--note",
+              "--dry-run",
+              "--confirm",
+              "--json",
+              "--lang"
+            ]
+          }
+        },
+        "reply": {
+          "description": "答复一条交接: 答复写回原项目, 并同时签收原件。--handoff-id 可在任何已注册项目里找到。",
+          "parameters": {
+            "required": [
+              "--handoff-id",
+              "--summary"
+            ],
+            "optional": [
+              "--workspace-root",
+              "--from-actor",
+              "--next-action",
+              "--quote",
+              "--quote-source",
+              "--evidence",
+              "--body-file",
+              "--attach",
+              "--bundle",
+              "--dry-run",
+              "--confirm",
+              "--json",
+              "--lang"
+            ]
+          }
+        },
+        "takeover": {
+          "description": "总顾问凭有效 Owner 委托接手一张卡, 写接手记录。原顾问正在推进该卡时拒绝。受托 loop 起跑时自动做同一件事。",
+          "parameters": {
+            "required": [
+              "--task-id"
+            ],
+            "optional": [
+              "--workspace-root",
+              "--actor",
+              "--reason",
+              "--dry-run",
+              "--confirm",
+              "--json",
+              "--lang"
+            ]
+          }
+        },
+        "giveback": {
+          "description": "归还接手的卡, 写归还记录。受托 loop 把卡推进到结案时自动归还。",
+          "parameters": {
+            "required": [
+              "--task-id"
+            ],
+            "optional": [
+              "--workspace-root",
+              "--actor",
+              "--reason",
               "--dry-run",
               "--confirm",
               "--json",
@@ -17150,31 +17313,233 @@
       "error_codes": {
         "HANDOFF_INVALID": "参数非法(task_id/kind/to_role/from_actor/summary 为空或不在枚举内)",
         "HANDOFF_NOT_FOUND": "handoff_id 不存在",
-        "HANDOFF_CREDENTIAL_DETECTED": "文本含明文凭据, fail-closed 拒收零写入"
+        "HANDOFF_CREDENTIAL_DETECTED": "文本或文本附件疑含明文凭据, 拒收零写入",
+        "HANDOFF_MATERIAL_INVALID": "正文 / 附件不可用(不是普通文件、重名、数量或大小超限)",
+        "HANDOFF_PROJECT_UNKNOWN": "目标项目未注册",
+        "TAKEOVER_REFUSED": "接手 / 归还条件不满足(无有效委托、原顾问正在改、已被接手等)"
       },
       "texts": {
         "zh": {
           "write_title": "交接记录",
-          "write_dry_run": "预演(零写入; 加 --confirm 落盘)",
+          "write_dry_run": "预演，没有写入。加 --confirm 写入。",
           "write_done": "已写入",
+          "write_handoff_id": "交接 ID",
+          "write_path": "记录",
+          "write_material": "正文和附件: {path}",
+          "write_reader_project": "对方打开项目 {project} 的 `lybra next` 或 `lybra brief` 就能看到。",
+          "write_reader_master": "总顾问开工时（`lybra overview`，或其项目的 `lybra next` / `lybra brief`）就能看到；答复会回到项目 {project}。",
+          "write_reader_owner": "已交给 Owner；本项目入口会一直列着，直到签收。",
+          "write_landing_skipped": "治理根不是 git 仓库，没有提交；本机可读到。",
           "list_title": "交接记录列表",
           "list_empty": "无交接记录",
+          "list_count": "共 {count} 条",
           "ack_title": "签收",
           "ack_done": "已签收",
           "ack_already": "已签收(幂等)",
-          "ack_dry_run": "预演(零写入; 加 --confirm 落盘)"
+          "ack_dry_run": "预演(零写入; 加 --confirm 落盘)",
+          "error_not_found": "交接记录不存在",
+          "refuse_plaintext": "含明文凭据, 拒收零写入",
+          "entry_inbound": "【交接】发给你的未处理交接 {count} 条，先处理这些:",
+          "entry_inbound_none": "【交接】没有发给你的未处理交接。",
+          "entry_outbound": "【交接】你递出去、对方还没处理的 {count} 条:",
+          "entry_outbound_line": "  - {handoff_id} → {to}: {summary}",
+          "entry_item": "  - {summary}",
+          "entry_from": "    来自 {from_actor}（项目 {project}，{scope}，{created_at}）  编号 {handoff_id}",
+          "entry_scope_task": "卡 {task_id}",
+          "entry_scope_project": "项目级",
+          "entry_to_instance": "    指定给: {instance}",
+          "entry_tried": "    已试过: {text}",
+          "entry_quote": "    原话: 「{text}」 出处: {source}",
+          "entry_evidence": "    证据: {text}",
+          "entry_body": "    正文: {path}",
+          "entry_attachment": "    附件: {path}",
+          "entry_ask": "    希望你: {text}",
+          "entry_reply_cmd": "    答复: {command}",
+          "entry_ack_cmd": "    只签收: {command}",
+          "entry_takeover_cmd": "    接手这张卡: {command}",
+          "entry_more": "  还有 {count} 条: {command}",
+          "entry_unreadable": "  {project} 的交接读不出: {error}",
+          "entry_write_hint": "交接给总顾问: {command}（正文 --body-file，附件 --attach，自动收进 {handoff_dir}）",
+          "entry_remote_hint": "从别的机器写: {command}",
+          "entry_takeovers": "【接手】由总顾问推进中的卡:",
+          "entry_takeover_line": "  - {task_id}: {actor}，自 {created_at}，委托 {delegation_id}",
+          "brief_milestone_head": "【里程碑】",
+          "brief_milestone_line": "  {id} {title}: 验收项已达成 {met}/{total}，状态 {state}",
+          "brief_milestone_none": "  没有进行中的里程碑。",
+          "brief_cards_head": "【在途卡】{count} 张:",
+          "brief_card_line": "  - {task_id} {title}（{state}，执行 {instance}）",
+          "brief_cards_none": "【在途卡】没有。",
+          "brief_decisions_head": "【最近的 Owner 决定】",
+          "brief_decision_line": "  - {decided_at} {title}",
+          "brief_decisions_none": "  没有记录。",
+          "brief_section_failed": "  读不出: {error}",
+          "brief_continue": "接着做: {command}",
+          "budget_exceeded": "已用 {seconds} 秒，先给出上面这些；{missing} 还没算完。看完整结果: {command}",
+          "budget_part_scan": "其余 {count} 张卡的下一步",
+          "budget_part_brief": "简报的其余几节",
+          "budget_part_overview": "各项目汇总",
+          "scan_partial": "（只推导了 {done}/{total} 张，按待开始、优先级高的先算）",
+          "takeover_done": "已接手 {task_id}（委托 {delegation_id}，原顾问 {original}）。推进: {command}",
+          "takeover_preview": "预演: 可以接手 {task_id}（委托 {delegation_id}，原顾问 {original}）。加 --confirm 写入接手记录。",
+          "takeover_already": "{task_id} 已由你接手（{handoff_id}）。",
+          "takeover_summary": "{actor} 接手 {task_id}，委托 {delegation_id}",
+          "takeover_next": "接手期间请不要改这张卡；归还后会再通知。",
+          "giveback_done": "已归还 {task_id}，原顾问 {original} 可以继续。",
+          "giveback_preview": "预演: 归还 {task_id} 给 {original}。加 --confirm 写入归还记录。",
+          "giveback_none": "{task_id} 没有进行中的接手，无需归还。",
+          "giveback_summary": "{actor} 归还 {task_id}: {reason}",
+          "giveback_reason_completed": "已推进到结案",
+          "giveback_reason_manual": "手动归还",
+          "giveback_reason_conflict": "接手时原顾问的 loop 恰好起跑，撤销本次接手",
+          "unknown_advisor": "（未知）",
+          "refuse_not_delegate": "{actor} 不是可受托接手的总顾问角色。本项目自己的卡直接推进即可；别的项目的卡请写交接: {command}",
+          "refuse_no_delegation": "没有覆盖项目 {project} 的有效委托（{code}: {message}），所以只能看和答复，不能推进或改卡。需要接手请 Owner 签发: {command}",
+          "refuse_card_missing": "项目 {project} 的队列里没有卡 {task_id}。",
+          "refuse_card_closed": "{task_id} 已经结案，不能接手。",
+          "refuse_busy": "{driver} 正在推进 {task_id}（运行 {run_id}），现在不能接手。等它停下，或请对方先停: {command}",
+          "refuse_held": "{task_id} 正由 {holder} 接手（委托 {delegation_id}，自 {created_at}），{actor} 现在不能改这张卡。请等归还，或写交接请对方归还: {command}；Owner 撤销该委托后接手也随之失效。",
+          "refuse_need_takeover": "{actor} 还没有接手 {task_id}，不能改这张卡。先接手: {command}",
+          "refuse_not_holder": "{task_id} 由 {holder} 接手，只有接手方能归还。",
+          "error_material_missing": "找不到文件 {path}，或它不是普通文件。",
+          "error_material_name": "附件名 {name} 不可用或重复。",
+          "error_material_limit": "正文和附件超过上限（最多 {max_files} 个、共 {max_mb} MB）。大文件请放在原处，在 --evidence 写明位置。",
+          "error_bundle": "从标准输入读附件包失败: {error}",
+          "error_bundle_body": "附件包里没有正文文件 {name}。",
+          "error_project_unknown": "没有注册名为 {project} 的项目。已注册: {known}",
+          "error_actor_unknown": "认不出写交接的顾问实例，请加 --from-actor 或 --actor（可选: {candidates}）。",
+          "error_kind_command_only": "--kind {kind} 由对应命令写出，不能手工指定；可选: {kinds}。",
+          "error_quote_source": "每条 --quote 都要有一条对应的 --quote-source 写明出处。",
+          "takeover_kept": "{task_id} 仍由你接手。继续: 原命令重跑；交还原顾问: {command}",
+          "giveback_reason_idle": "这次没有推进任何步",
+          "brief_cards_unknown": "【在途卡】"
         },
         "en": {
           "write_title": "Handoff record",
-          "write_dry_run": "Dry run (zero writes; add --confirm to persist)",
+          "write_dry_run": "Dry run, nothing written. Add --confirm to write.",
           "write_done": "Written",
+          "write_handoff_id": "Handoff ID",
+          "write_path": "Record",
+          "write_material": "Body and attachments: {path}",
+          "write_reader_project": "The other side sees it at the top of `lybra next` or `lybra brief` in project {project}.",
+          "write_reader_master": "The master advisor sees it on start (`lybra overview`, or `lybra next` / `lybra brief` in its own project); the answer comes back to project {project}.",
+          "write_reader_owner": "Handed to the Owner; this project keeps listing it until it is acknowledged.",
+          "write_landing_skipped": "The governance root is not a git repository, so nothing was committed; it is readable on this machine.",
           "list_title": "Handoff records",
           "list_empty": "No handoff records",
+          "list_count": "{count} record(s)",
           "ack_title": "Acknowledgment",
           "ack_done": "Acknowledged",
           "ack_already": "Already acknowledged (idempotent)",
-          "ack_dry_run": "Dry run (zero writes; add --confirm to persist)"
+          "ack_dry_run": "Dry run (zero writes; add --confirm to persist)",
+          "error_not_found": "Handoff record not found",
+          "refuse_plaintext": "Contains plaintext credentials, rejected with zero writes",
+          "entry_inbound": "[Handoffs] {count} open for you, handle these first:",
+          "entry_inbound_none": "[Handoffs] Nothing open for you.",
+          "entry_outbound": "[Handoffs] {count} you sent that the other side has not handled:",
+          "entry_outbound_line": "  - {handoff_id} -> {to}: {summary}",
+          "entry_item": "  - {summary}",
+          "entry_from": "    From {from_actor} (project {project}, {scope}, {created_at})  ID {handoff_id}",
+          "entry_scope_task": "card {task_id}",
+          "entry_scope_project": "project level",
+          "entry_to_instance": "    Addressed to: {instance}",
+          "entry_tried": "    Already tried: {text}",
+          "entry_quote": "    Quote: \"{text}\" Source: {source}",
+          "entry_evidence": "    Evidence: {text}",
+          "entry_body": "    Body: {path}",
+          "entry_attachment": "    Attachment: {path}",
+          "entry_ask": "    Wanted from you: {text}",
+          "entry_reply_cmd": "    Answer: {command}",
+          "entry_ack_cmd": "    Acknowledge only: {command}",
+          "entry_takeover_cmd": "    Take over this card: {command}",
+          "entry_more": "  {count} more: {command}",
+          "entry_unreadable": "  Handoffs of {project} cannot be read: {error}",
+          "entry_write_hint": "Hand off to the master advisor: {command} (body --body-file, attachments --attach, stored in {handoff_dir})",
+          "entry_remote_hint": "From another machine: {command}",
+          "entry_takeovers": "[Takeovers] Cards the master advisor is driving:",
+          "entry_takeover_line": "  - {task_id}: {actor}, since {created_at}, delegation {delegation_id}",
+          "brief_milestone_head": "[Milestone]",
+          "brief_milestone_line": "  {id} {title}: {met}/{total} criteria met, status {state}",
+          "brief_milestone_none": "  No milestone in progress.",
+          "brief_cards_head": "[Cards in progress] {count}:",
+          "brief_card_line": "  - {task_id} {title} ({state}, run by {instance})",
+          "brief_cards_none": "[Cards in progress] None.",
+          "brief_decisions_head": "[Latest Owner decisions]",
+          "brief_decision_line": "  - {decided_at} {title}",
+          "brief_decisions_none": "  None recorded.",
+          "brief_section_failed": "  Cannot be read: {error}",
+          "brief_continue": "Continue with: {command}",
+          "budget_exceeded": "{seconds}s used, so the parts above come first; still computing: {missing}. Full result: {command}",
+          "budget_part_scan": "the next step of {count} more cards",
+          "budget_part_brief": "the remaining brief sections",
+          "budget_part_overview": "the per-project summary",
+          "scan_partial": "(derived {done}/{total} cards, waiting and high priority first)",
+          "takeover_done": "Took over {task_id} (delegation {delegation_id}, original advisor {original}). Drive it: {command}",
+          "takeover_preview": "Dry run: {task_id} can be taken over (delegation {delegation_id}, original advisor {original}). Add --confirm to write the record.",
+          "takeover_already": "You already hold {task_id} ({handoff_id}).",
+          "takeover_summary": "{actor} took over {task_id}, delegation {delegation_id}",
+          "takeover_next": "Please do not change this card during the takeover; you are told again when it is returned.",
+          "giveback_done": "Returned {task_id}; the original advisor {original} can continue.",
+          "giveback_preview": "Dry run: return {task_id} to {original}. Add --confirm to write the record.",
+          "giveback_none": "{task_id} has no active takeover, nothing to return.",
+          "giveback_summary": "{actor} returned {task_id}: {reason}",
+          "giveback_reason_completed": "driven to closure",
+          "giveback_reason_manual": "returned by hand",
+          "giveback_reason_conflict": "the original advisor's loop started at the same moment, takeover undone",
+          "unknown_advisor": "(unknown)",
+          "refuse_not_delegate": "{actor} is not a master advisor role that can take over cards. Drive your own project's cards directly; for another project write a handoff: {command}",
+          "refuse_no_delegation": "No valid delegation covers project {project} ({code}: {message}), so you can read and answer but not drive or change cards. To take over, ask the Owner to issue one: {command}",
+          "refuse_card_missing": "Project {project} has no card {task_id} in its queue.",
+          "refuse_card_closed": "{task_id} is already closed and cannot be taken over.",
+          "refuse_busy": "{driver} is driving {task_id} right now (run {run_id}), so it cannot be taken over. Wait for it to stop, or ask for a stop: {command}",
+          "refuse_held": "{task_id} is taken over by {holder} (delegation {delegation_id}, since {created_at}); {actor} cannot change this card now. Wait for its return, or ask for it: {command}. The takeover also ends when the Owner revokes that delegation.",
+          "refuse_need_takeover": "{actor} has not taken over {task_id} and cannot change it. Take it over first: {command}",
+          "refuse_not_holder": "{task_id} is held by {holder}; only the holder can return it.",
+          "error_material_missing": "File {path} does not exist or is not a regular file.",
+          "error_material_name": "Attachment name {name} is unusable or repeated.",
+          "error_material_limit": "Body and attachments exceed the limit ({max_files} files, {max_mb} MB in total). Leave large files where they are and give the location in --evidence.",
+          "error_bundle": "Reading the attachment bundle from standard input failed: {error}",
+          "error_bundle_body": "The attachment bundle has no body file {name}.",
+          "error_project_unknown": "No registered project named {project}. Registered: {known}",
+          "error_actor_unknown": "The advisor instance writing this handoff is unknown; add --from-actor or --actor (choices: {candidates}).",
+          "error_kind_command_only": "--kind {kind} is written by its own command and cannot be given by hand; choices: {kinds}.",
+          "error_quote_source": "Every --quote needs a matching --quote-source.",
+          "takeover_kept": "You still hold {task_id}. Continue by running the same command again; hand it back with: {command}",
+          "giveback_reason_idle": "no step was run this time",
+          "brief_cards_unknown": "[Cards in progress]"
         }
+      },
+      "kind_notes": {
+        "reply": "对一条交接的答复(reply 写出, 带 in_reply_to)",
+        "takeover": "总顾问接手一张卡(只由 takeover 或受托 loop 写出, 带委托 ID 与 Owner 意图)",
+        "takeover_return": "归还接手的卡(giveback 或受托 loop 结案时写出)"
+      },
+      "command_only_kinds": [
+        "reply",
+        "takeover",
+        "takeover_return"
+      ],
+      "default_kind_by_role": {
+        "project-advisor": "cross_host_artifact",
+        "lybra-advisor": "escalation",
+        "owner": "escalation"
+      },
+      "default_to_role": "lybra-advisor",
+      "limits": {
+        "max_files": 20,
+        "max_total_mb": 20,
+        "entry_items": 10,
+        "recent_decisions": 5,
+        "entry_cards": 12,
+        "entry_milestones": 5
+      },
+      "entry": {
+        "budget_seconds": 8,
+        "budget_note": "next / brief / overview 的文本输出超过这个秒数就先给已有部分并说明; --full 不限时。--json 是给程序读的完整结果, 不截断。"
+      },
+      "takeover": {
+        "op_ref": "verbs.lybra_owner_delegation.driver_delegation(op project_advance; 唯一判定 owner_delegation.resolve_driver_delegation)",
+        "seat_rule": "接手期间信封 / 项目授权按原项目顾问的身份核对(只借用已签的范围, 不新增范围); 原项目顾问 = 本卡最近一次 loop 的驱动顾问, 其次卡面派发顾问, 再次本项目唯一已接入顾问",
+        "lapse_rule": "委托撤销 / 到期后接手自动失效, 不挡原顾问"
       }
     }
   },

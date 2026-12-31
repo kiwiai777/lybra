@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
@@ -7391,7 +7392,8 @@ _SCAN_STATE_ORDER = {"legacy_baseline_invalid": -1, "pending": 0, "claimed": 1, 
 
 
 def scan_project_view(workspace_root: Path, *, lane: str | list[str] | None = None, include_frozen: bool = False,
-                      next_states_only: bool = False, viewer: dict[str, Any] | None = None) -> dict[str, Any]:
+                      next_states_only: bool = False, viewer: dict[str, Any] | None = None,
+                      deadline: float | None = None) -> dict[str, Any]:
     """项目级扫描:返回所有活跃任务的最小待办清单 + 可见卡汇总。
 
     AIPOS-F133: 卡遍历只走 task_loader.iter_queue_task_paths(原自 glob 队列目录); 每行带 lane、priority 与 next_card。
@@ -7404,19 +7406,20 @@ def scan_project_view(workspace_root: Path, *, lane: str | list[str] | None = No
     所得 next_card 与全扫相同, 不为不可能当选的 claimed/blocked 卡做推导。
     AIPOS-F156 件②: viewer(machine_zone.owner_viewer 结果)给出 = 经 visible_cards 同一归属判定: 非总顾问视角下归属其他实例的卡
     不进 rows(不推导、不当选「下一张」), 列在返回的 owner_other(「其他子项目(不取)」); 行带 owner / owner_source。
+    AIPOS-F353: deadline(time.monotonic 时刻)到了就停, 先推导可能当选「下一张」的卡; 没推导的张数在返回的 underived。
     """
     workspace_root = Path(workspace_root)
-    from tools.aipos_cli.task_loader import task_card_lookup_scope
+    from tools.aipos_cli.task_loader import read_request_scope, task_card_lookup_scope
 
     # AIPOS-F142 件①: 整趟扫描共用一个只读作用域——逐卡 derive_next_step 共用一趟队列索引(原每卡各建一趟 = O(卡数²)),
     # 冻结清单重放与信封已放行计数各只算一次(lookup_scope_memo); 判据与逐卡推导完全相同
-    with task_card_lookup_scope(workspace_root):
+    with read_request_scope(), task_card_lookup_scope(workspace_root):
         return _scan_project_view(workspace_root, lane=lane, include_frozen=include_frozen, next_states_only=next_states_only,
-                                  viewer=viewer)
+                                  viewer=viewer, deadline=deadline)
 
 
 def _scan_project_view(workspace_root: Path, *, lane: str | list[str] | None, include_frozen: bool,
-                       next_states_only: bool, viewer: dict[str, Any] | None = None) -> dict[str, Any]:
+                       next_states_only: bool, viewer: dict[str, Any] | None = None, deadline: float | None = None) -> dict[str, Any]:
     from tools.aipos_cli.frontmatter import FrontmatterReadError
     from tools.aipos_cli.machine_zone import visible_cards
     from tools.aipos_cli.task_loader import iter_queue_task_paths
@@ -7446,7 +7449,12 @@ def _scan_project_view(workspace_root: Path, *, lane: str | list[str] | None, in
         })
 
     rows: list[dict[str, Any]] = []
-    for card in view["rows"]:
+    todo = list(view["rows"])
+    if deadline is not None:
+        todo.sort(key=lambda c: (_SCAN_STATE_ORDER.get(c.get("current_state", ""), 9), -_priority_rank(c.get("priority"))))
+    for card in todo:
+        if deadline is not None and time.monotonic() > deadline:
+            break
         lane_part = {"lane": card.get("lane"), "lane_error": card.get("lane_error"), **({"frozen": True} if card.get("frozen") else {}),
                      **{k: card[k] for k in ("owner", "owner_source") if k in card}}  # AIPOS-F156 件②: 归属标注
         if card.get("_unreadable") is not None:
@@ -7481,7 +7489,7 @@ def _scan_project_view(workspace_root: Path, *, lane: str | list[str] | None, in
         nxt = candidates[0]  # 已按 可推导 > 优先级 > task_id 排序
         rows.remove(nxt)
         rows.insert(0, {**nxt, "next_card": True})
-    return {**view, "rows": results + rows}
+    return {**view, "rows": results + rows, "underived": len(todo) - len(rows)}
 
 
 def pick_next_card(results: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -7559,7 +7567,7 @@ def format_scan_output(results: list[dict[str, Any]], *, json_mode: bool = False
                                               render_visible_summary)
 
     summary = render_visible_summary(view) if view else []
-    if not results:
+    if not results and not (view or {}).get("underived"):
         return "\n".join(["No active tasks found in queue.", *summary])
 
     lines: list[str] = []
@@ -7567,6 +7575,11 @@ def format_scan_output(results: list[dict[str, Any]], *, json_mode: bool = False
 
     scope = f"lane {lane_filter_label(lane)}, " if lane else ""
     lines.append(f"=== lybra next — project scan ({scope}{len(results)} active tasks) ===")
+    if (view or {}).get("underived"):
+        from tools.aipos_cli.handoff import text
+        from tools.aipos_cli.i18n import voice
+
+        lines.append(voice(text("scan_partial", done=len(results), total=len(results) + view["underived"]), where="lybra next"))
     # AIPOS-F133 件③: 首位给出「下一张可推进卡」(结案后取下一张的唯一出口; 判据见 verbs.schema lane_view.next_card)
     nxt = pick_next_card(results)
     if nxt is not None:

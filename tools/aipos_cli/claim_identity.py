@@ -325,6 +325,7 @@ def _original_scope_problem(root: Path, *, claim: dict[str, Any], target: str, r
     from tools.aipos_cli.autonomy_policy import driver_envelope_identities, is_authorization_id, policies_dir, select_envelope
     from tools.aipos_cli.custom_roles import RoleRegistryReadError, UnknownRoleClass, resolve_instance_role_class
     from tools.aipos_cli.enrollment import card_dispatch_advisor
+    from tools.aipos_cli.handoff_takeover import seat_identities
     from tools.aipos_cli.naming_profile import parse_instance_name
 
     ref = str(claim.get("owner_policy_ref") or "").strip()
@@ -341,7 +342,8 @@ def _original_scope_problem(root: Path, *, claim: dict[str, Any], target: str, r
     driver_identities: list[tuple[str, str, str | None]] = []
     if driver:
         try:
-            driver_identities = driver_envelope_identities(driver, *resolve_instance_role_class(driver, root, required=True))
+            driver_identities = (driver_envelope_identities(driver, *resolve_instance_role_class(driver, root, required=True))
+                                 + seat_identities(root, actor=driver, task_id=task_id))  # AIPOS-F353: 受托的总顾问代认领的卡
         except (RoleRegistryReadError, UnknownRoleClass, ValueError, OSError) as exc:
             return f"原认领授权 {ref} 的驱动方 {driver!r} 身份不可判(fail-closed): {exc}", view
     if envelope_file:

@@ -228,10 +228,18 @@ def is_local_host(host: str | None) -> bool:
 
 def project_validation_roots(governance_root: str | Path, *, project: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """project.json validation_roots.declarations → 条目列表(形校验后原样; 缺段 = [])。形不合 = ValidationRootError(VR_DECLARATION_INVALID)。
-    project = 将写入的内容(update_project_json 写前预检); 缺省读盘(读不出 = 原异常上抛, 不吞成无声明)。只读。"""
+    project = 将写入的内容(update_project_json 写前预检); 缺省读盘(读不出 = 原异常上抛, 不吞成无声明)。只读。
+    AIPOS-F353: 只读作用域(task_loader.lookup_scope_memo)内同一治理根只核一次, 逐卡推导共用(声明多时每次核要几十毫秒)。"""
+    from tools.aipos_cli.task_loader import lookup_scope_memo
     from tools.aipos_cli.workspace_config import read_project_json
 
-    data = project if project is not None else read_project_json(governance_root)
+    if project is not None:
+        return _checked_validation_roots(governance_root, project)
+    return lookup_scope_memo(Path(governance_root), "validation_root.project_validation_roots",
+                             lambda: _checked_validation_roots(governance_root, read_project_json(governance_root)), copy_out=True)
+
+
+def _checked_validation_roots(governance_root: str | Path, data: dict[str, Any]) -> list[dict[str, Any]]:
     raw = data.get("validation_roots")
     if raw is None:
         return []

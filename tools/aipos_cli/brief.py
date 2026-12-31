@@ -6,7 +6,7 @@
 - 治理档/decision/stage 解析 → 既有声明解析 (governance_add 用的同一套)
 - 阶段快照检查 → finalize.py::check_stage_archive_gate
 
-输出必含五项:
+输出先列接手要用的四节(AIPOS-F353: 未处理交接、在途卡、最近的 Owner 决定、进行中的里程碑), 再列五项:
 1. 阶段坐标 (最新 stage 快照)
 2. 增量真相 (该快照后的 decision_log, 按 status/superseded_by 裁剪)
 3. 当前在跑什么 (queue 各态计数 + 在途卡三查)
@@ -391,6 +391,179 @@ def _count_cards_since_snapshot(
     return count
 
 
+def _collect_sections(workspace_root: Path, repo_root: Path | None, since_dt: datetime | None, *, lane: Any, include_frozen: bool,
+                      actor: str | None) -> dict[str, Any]:
+    """简报五节的数据(只读)。键 = run_brief 输出用的同名变量; 队列读不出 = {"error": 原因}。"""
+    from tools.aipos_cli.machine_zone import owner_viewer
+
+    # 1. 阶段坐标
+    unreadable: list[str] = []  # AIPOS-F100 件②: 读不出的文件不省略, 末节逐条列出
+    stage_info = _get_stage_snapshot_info(workspace_root, repo_root, unreadable)
+
+    # 2. 增量真相 (decision_log)
+    snapshot_date = None
+    if stage_info["snapshot_date"]:
+        snapshot_date = _parse_date(stage_info["snapshot_date"])
+
+    # 使用 since 参数或 snapshot_date (取较晚者)
+    filter_date = since_dt
+    if snapshot_date and (not filter_date or snapshot_date > filter_date):
+        filter_date = snapshot_date
+
+    decisions = _get_decision_log_entries(workspace_root, filter_date, repo_root, unreadable)
+
+    # 3. 队列摘要
+    queue_summary = _get_queue_summary(workspace_root, repo_root, unreadable, lane=lane, include_frozen=include_frozen,
+                                       viewer=owner_viewer(workspace_root, actor=actor, lane=lane))
+
+    # Fail-closed: 队列读不出 = 只带错误返回(run_brief 出声并非零退出)
+    if "error" in queue_summary:
+        return {"error": queue_summary["error"]}
+
+    # AIPOS-F162 件②: 已结案卡补充审计链路(唯一实现 audit_derivation.supplementary_audit_overview, needs-owner 同读)
+    from tools.aipos_cli.audit_derivation import supplementary_audit_overview
+
+    supplementary = supplementary_audit_overview(workspace_root, unreadable)
+    # AIPOS-F166 件②③: 有效信封用量预警(唯一判定 autonomy_policy.envelope_warnings)+ 合并后回归未完成(post_merge_regression.unfinished_regressions)
+    from tools.aipos_cli.autonomy_policy import authorization_warnings, envelope_warnings
+    from tools.aipos_cli.post_merge_regression import unfinished_regressions
+
+    envelope_warns = envelope_warnings(workspace_root)
+    # AIPOS-F232 件③: 项目授权告知(已用 / 到期; 唯一判定 autonomy_policy.authorization_notices, 行 = authorization_warnings, 收件箱 / loop status 同读)
+    authorization_warns = authorization_warnings(workspace_root)
+    regression_unfinished = unfinished_regressions(workspace_root)
+
+    # 4. 治理文档清单
+    governance_docs = _get_governance_docs(workspace_root, repo_root, unreadable)
+
+    # 5. 新鲜度
+    cards_since_snapshot = 0
+    if snapshot_date:
+        cards_since_snapshot = _count_cards_since_snapshot(workspace_root, snapshot_date, repo_root)
+    return {"unreadable": unreadable, "stage_info": stage_info, "decisions": decisions, "queue_summary": queue_summary,
+            "supplementary": supplementary, "envelope_warns": envelope_warns, "authorization_warns": authorization_warns,
+            "regression_unfinished": regression_unfinished, "governance_docs": governance_docs, "cards_since_snapshot": cards_since_snapshot}
+
+
+def _recent_decisions(workspace_root: Path, repo_root: Path | None, limit: int) -> list[dict[str, str]]:
+    """最近的 Owner 决定(decision_log, 新的在前): {decided_at, title, path}。已归档 / 已被取代 / 还没定的不列。日期 = decided_at > date > 文件名;
+    按月目录从新到旧读够即停。"""
+    out: list[dict[str, str]] = []
+    for month in sorted((p for p in resolve_governance_path("decision_log_dir", workspace_root, repo_root).glob("*") if p.is_dir()), reverse=True):
+        for path in month.glob("*.md"):
+            try:
+                fm, body = require_frontmatter(path, allow_missing_block=True)
+            except FrontmatterReadError as exc:
+                out.append({"decided_at": path.stem[:10], "title": str(exc), "path": str(path)})
+                continue
+            if fm.get("superseded_by") or str(fm.get("status") or "").lower().startswith(("archived", "superseded", "draft", "pending", "proposed")):
+                continue
+            heading = next((line.lstrip("# ").strip() for line in body.splitlines() if line.startswith("#")), path.stem)
+            out.append({"decided_at": str(fm.get("decided_at") or fm.get("date") or path.stem)[:10], "title": heading, "path": str(path)})
+        if len(out) >= limit:
+            break
+    return sorted(out, key=lambda d: (d["decided_at"], d["path"]), reverse=True)[:limit]
+
+
+def _cards_in_flight(workspace_root: Path, *, lane: Any, viewer: dict[str, Any] | None) -> list[dict[str, str]]:
+    """已认领或受阻的卡(审计卡不单列, 最近改动的在前): {task_id, title, state, instance}。可见判定同队列摘要(machine_zone.visible_cards)。"""
+    from tools.aipos_cli.audit_derivation import is_audit_card
+    from tools.aipos_cli.claim_identity import effective_claim_identity
+    from tools.aipos_cli.machine_zone import visible_cards
+    from tools.aipos_cli.task_loader import iter_queue_task_paths
+
+    entries = []
+    paths = [p for p in iter_queue_task_paths(workspace_root) if p.parent.name in ("claimed", "blocked")]
+    for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            fm: dict[str, Any] = require_frontmatter(path)[0]
+        except FrontmatterReadError:
+            fm = {}
+        if not is_audit_card(str(fm.get("task_id") or path.stem), fm):
+            entries.append(({"task_id": fm.get("task_id") or path.stem, "path": str(path), "queue_state": path.parent.name, "title": fm.get("title")}, fm))
+    faces = {row["path"]: fm for row, fm in entries}
+    return [{"task_id": str(r["task_id"]), "title": str(r.get("title") or ""), "state": str(r["queue_state"]),
+             "instance": str(effective_claim_identity(workspace_root, str(r["task_id"]), faces[r["path"]], allow_card_fallback=True).get("instance") or "-")}
+            for r in visible_cards(workspace_root, entries, lane=lane, viewer=viewer)["rows"]]
+
+
+def _active_milestones(workspace_root: Path) -> list[dict[str, Any]]:
+    """进行中的里程碑(路线图同一推导), 最近有活动的在前: {id, title, met, total, state}。"""
+    from tools.aipos_cli.roadmap_drift import roadmap_status
+
+    rows = [m for m in roadmap_status(workspace_root)["milestones"] if m.get("status") == "active"]
+    rows.sort(key=lambda m: str(m.get("last_activity") or ""), reverse=True)
+    return [{"id": m["id"], "title": m.get("title") or "", "met": m["progress"]["met"], "total": m["progress"]["total"], "state": m["status"]}
+            for m in rows]
+
+
+def entry_sections(workspace_root: Path, repo_root: Path | None, *, lane: Any, viewer: dict[str, Any] | None,
+                   actor: str | None) -> list[tuple[str, Any]]:
+    """接手会话先看的四节: [(节名, 取数函数)]; 便宜的在前。"""
+    from tools.aipos_cli.handoff import _handoff_declaration
+    from tools.aipos_cli.handoff_cli import entry_view
+
+    limit = int(_handoff_declaration()["limits"]["recent_decisions"])
+    return [("handoffs", lambda: entry_view(workspace_root, actor)),
+            ("cards", lambda: _cards_in_flight(workspace_root, lane=lane, viewer=viewer)),
+            ("decisions", lambda: _recent_decisions(workspace_root, repo_root, limit)),
+            ("milestones", lambda: _active_milestones(workspace_root))]
+
+
+def _entry_section_lines(name: str, data: Any, workspace_root: Path, lang: str) -> list[str]:
+    from tools.aipos_cli.handoff import _handoff_declaration, text
+    from tools.aipos_cli.handoff_cli import entry_lines
+    from tools.aipos_cli.i18n import pick
+
+    limits = _handoff_declaration()["limits"]
+
+    def say(key: str, **values: Any) -> str:
+        return pick(text(key, **values), lang)
+
+    if name == "handoffs":
+        return entry_lines(data, lang)
+    if name == "cards":
+        shown = data[:int(limits["entry_cards"])]
+        more = [say("entry_more", count=len(data) - len(shown), command=f"lybra next --workspace-root {workspace_root}")] if len(data) > len(shown) else []
+        return ([say("brief_cards_head", count=len(data))] + [say("brief_card_line", **c) for c in shown] + more) if data else [say("brief_cards_none")]
+    if name == "decisions":
+        return [say("brief_decisions_head")] + ([say("brief_decision_line", **d) for d in data] or [say("brief_decisions_none")])
+    return [say("brief_milestone_head")] + ([say("brief_milestone_line", **m) for m in data[:int(limits["entry_milestones"])]]
+                                            or [say("brief_milestone_none")])
+
+
+def _entry_json(sections: list[tuple[str, Any]]) -> dict[str, Any]:
+    """--json 的四节数据; 一节读不出 = {"error": 原因}, 不影响其余。"""
+    out: dict[str, Any] = {}
+    for name, compute in sections:
+        try:
+            out[name] = compute()
+        except (OSError, ValueError, KeyError) as exc:
+            out[name] = {"error": str(exc)}
+    return out
+
+
+def _print_entry(workspace_root: Path, sections: list[tuple[str, Any]], lang: str, deadline: float | None) -> bool:
+    """逐节算、逐节印; 一节读不出 = 该节一行原因, 不影响其余。返回是否在限时内算完。"""
+    from tools.aipos_cli.handoff import command, text
+    from tools.aipos_cli.handoff_cli import within
+    from tools.aipos_cli.i18n import pick
+
+    finished = True
+    for name, compute in sections:
+        try:
+            finished, data = within(deadline, compute)
+            lines = _entry_section_lines(name, data, workspace_root, lang) if finished else []
+        except (OSError, ValueError, KeyError) as exc:
+            head = {"cards": "brief_cards_unknown", "decisions": "brief_decisions_head", "milestones": "brief_milestone_head"}.get(name)
+            lines = ([pick(text(head), lang)] if head else []) + [pick(text("brief_section_failed", error=str(exc)), lang)]
+        print("\n".join([*lines, ""]) if lines else "", end="\n" if lines else "", flush=True)
+        if not finished:
+            break
+    print(pick(text("brief_continue", command=command(workspace_root, "next")), lang), flush=True)
+    return finished
+
+
 def run_brief(
     workspace_root: Path | None = None,
     repo_root: Path | None = None,
@@ -399,8 +572,10 @@ def run_brief(
     lane: str | list[str] | None = None,
     include_frozen: bool = False,
     actor: str | None = None,
+    lang: str | None = None,
+    full: bool = True,
 ) -> int:
-    """运行 lybra brief 命令。
+    """运行 lybra brief 命令。先印接手要用的四节(交接 / 在途卡 / 最近 Owner 决定 / 里程碑, AIPOS-F353), 再印冷启动五节。
     
     Args:
         workspace_root: 治理工作区根 (默认: 当前目录或环境变量)
@@ -409,6 +584,8 @@ def run_brief(
         since: 只显示此日期之后的 decision (YYYY-MM-DD)
         lane: AIPOS-F133 件②: 只看该 lane(machine_zone.resolve_lane_filter 校验); 缺省 = 全部并按 lane 分组
         include_frozen: AIPOS-F141 件①: 存量冻结卡也计入(缺省不计, 汇总行给冻结张数)
+        lang: 前四节的语言(缺省按 i18n.resolve_language)
+        full: 不限时; False = 文本输出到 verbs.schema lybra_handoff.entry.budget_seconds 就先给已有部分并说明
         actor: AIPOS-F156 件②: 归属视角实例(machine_zone.owner_viewer; 缺省按 --lane 的信封归属实例, 都无 = 不按归属分)
     
     Returns:
@@ -433,8 +610,14 @@ def run_brief(
             return 1
     
     # AIPOS-F133 件②: --lane 校验(不在声明 = 拒, 点名可选值; 退出码读 verbs.schema lane_view.invalid_lane_exit_code)
+    from tools.aipos_cli.handoff import command
+    from tools.aipos_cli.handoff_cli import budget_line, entry_deadline, within
+    from tools.aipos_cli.i18n import resolve_language
     from tools.aipos_cli.machine_zone import (LaneFilterInvalid, lane_filter_label, lane_view_declaration, owner_viewer,
                                               render_visible_summary, resolve_lane_filter)
+    from tools.aipos_cli.task_loader import read_request_scope
+
+    lang = lang or resolve_language()
 
     try:
         lane = resolve_lane_filter(workspace_root, lane)
@@ -443,58 +626,33 @@ def run_brief(
         return int(lane_view_declaration()["invalid_lane_exit_code"])
 
     try:
-        # 1. 阶段坐标
-        unreadable: list[str] = []  # AIPOS-F100 件②: 读不出的文件不省略, 末节逐条列出
-        stage_info = _get_stage_snapshot_info(workspace_root, repo_root, unreadable)
-        
-        # 2. 增量真相 (decision_log)
-        snapshot_date = None
-        if stage_info["snapshot_date"]:
-            snapshot_date = _parse_date(stage_info["snapshot_date"])
-        
-        # 使用 since 参数或 snapshot_date (取较晚者)
-        filter_date = since_dt
-        if snapshot_date and (not filter_date or snapshot_date > filter_date):
-            filter_date = snapshot_date
-        
-        decisions = _get_decision_log_entries(workspace_root, filter_date, repo_root, unreadable)
-        
-        # 3. 队列摘要
-        queue_summary = _get_queue_summary(workspace_root, repo_root, unreadable, lane=lane, include_frozen=include_frozen,
-                                           viewer=owner_viewer(workspace_root, actor=actor, lane=lane))
-        
-        # Fail-closed: 检查 queue_summary 是否有错误
-        if "error" in queue_summary:
-            print(f"Error: {queue_summary['error']}", file=sys.stderr)
+        sections = entry_sections(workspace_root, repo_root, lane=lane, viewer=owner_viewer(workspace_root, actor=actor, lane=lane), actor=actor)
+        deadline = entry_deadline(full or output_format == "json")
+        with read_request_scope():
+            finished = output_format == "json" or _print_entry(workspace_root, sections, lang, deadline)
+            entry = _entry_json(sections) if output_format == "json" else {}
+            data = None
+            if finished:
+                finished, data = within(deadline, lambda: _collect_sections(workspace_root, repo_root, since_dt, lane=lane,
+                                                                            include_frozen=include_frozen, actor=actor))
+        if not finished:
+            print(budget_line("budget_part_brief", command(workspace_root, "brief", "--full"), lang))
+            return 0
+        if "error" in data:
+            print(f"Error: {data['error']}", file=sys.stderr)
             print(f"\nQueue path resolution failed. Please verify:", file=sys.stderr)
             print(f"  - Workspace root: {workspace_root}", file=sys.stderr)
             print(f"  - Expected queue structure: <workspace>/5_tasks/queue/", file=sys.stderr)
             return 1
-        
-        # AIPOS-F162 件②: 已结案卡补充审计链路(唯一实现 audit_derivation.supplementary_audit_overview, needs-owner 同读)
-        from tools.aipos_cli.audit_derivation import supplementary_audit_overview
+        unreadable, stage_info, decisions, queue_summary = (data[k] for k in ("unreadable", "stage_info", "decisions", "queue_summary"))
+        supplementary, envelope_warns, authorization_warns = (data[k] for k in ("supplementary", "envelope_warns", "authorization_warns"))
+        regression_unfinished, governance_docs = data["regression_unfinished"], data["governance_docs"]
+        cards_since_snapshot = data["cards_since_snapshot"]
 
-        supplementary = supplementary_audit_overview(workspace_root, unreadable)
-        # AIPOS-F166 件②③: 有效信封用量预警(唯一判定 autonomy_policy.envelope_warnings)+ 合并后回归未完成(post_merge_regression.unfinished_regressions)
-        from tools.aipos_cli.autonomy_policy import authorization_warnings, envelope_warnings
-        from tools.aipos_cli.post_merge_regression import unfinished_regressions
-
-        envelope_warns = envelope_warnings(workspace_root)
-        # AIPOS-F232 件③: 项目授权告知(已用 / 到期; 唯一判定 autonomy_policy.authorization_notices, 行 = authorization_warnings, 收件箱 / loop status 同读)
-        authorization_warns = authorization_warnings(workspace_root)
-        regression_unfinished = unfinished_regressions(workspace_root)
-
-        # 4. 治理文档清单
-        governance_docs = _get_governance_docs(workspace_root, repo_root, unreadable)
-        
-        # 5. 新鲜度
-        cards_since_snapshot = 0
-        if snapshot_date:
-            cards_since_snapshot = _count_cards_since_snapshot(workspace_root, snapshot_date, repo_root)
-        
         # 输出
         if output_format == "json":
             result = {
+                "entry": entry,  # AIPOS-F353: 交接 / 在途卡 / 最近 Owner 决定 / 进行中的里程碑
                 "stage": {
                     "latest_snapshot": str(stage_info["latest_snapshot"]) if stage_info["latest_snapshot"] else None,
                     "snapshot_date": str(stage_info["snapshot_date"]) if stage_info["snapshot_date"] else None,

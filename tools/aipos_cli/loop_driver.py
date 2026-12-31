@@ -381,12 +381,14 @@ def find_envelope(
     (门侧 _match_driver_envelope 同口径; AIPOS-F134 件①: 集合只由 autonomy_policy.driver_envelope_identities 构造, 门与 loop 同一函数)。AIPOS-F90 件①: 判定对象(审计卡 = 被审卡)经 envelope_subject, 与门同一规则。
     """
     from tools.aipos_cli.autonomy_policy import driver_envelope_identities, select_envelope
+    from tools.aipos_cli.handoff_takeover import seat_identities
 
     task = _envelope_task(task_id, task_fm)
     return select_envelope(
         governance_root,
-        # AIPOS-F134 件①: 驱动方身份集合唯一构造(门侧 _match_driver_envelope / _match_claim_envelope 同用)
-        identities=driver_envelope_identities(driver_actor, driver_role, DRIVER_ROLE),
+        # AIPOS-F134 件①: 驱动方身份集合唯一构造(门侧 _match_driver_envelope / _match_claim_envelope 同用); 受托的总顾问另借原项目顾问的身份(AIPOS-F353)
+        identities=driver_envelope_identities(driver_actor, driver_role, DRIVER_ROLE)
+        + seat_identities(governance_root, actor=driver_actor, task_id=task_id),
         task=task,
         policy_id=policy_id,
         now=now,
@@ -418,8 +420,10 @@ def authorization_ending(governance_root: Path, *, task_id: str, task_fm: dict[s
         driver_envelope_identities,
         project_authorization_declaration,
     )
+    from tools.aipos_cli.handoff_takeover import seat_identities
 
-    identities = driver_envelope_identities(driver_actor, driver_role, DRIVER_ROLE)
+    identities = driver_envelope_identities(driver_actor, driver_role, DRIVER_ROLE) + seat_identities(
+        governance_root, actor=driver_actor, task_id=task_id)
     task = _envelope_task(task_id, task_fm)
     if authorization_id:
         found, failures = judge_authorizations(governance_root, [authorization_id], triples=identities, task=task, now=now or utc_now())
@@ -2218,10 +2222,13 @@ def run_loop(
         return LoopResult(task_id, "not_derivable", exit_code_for(contract, "not_derivable"), msg,
                           missing_records=[DRIVER_ACTOR_MISSING])
 
+    from tools.aipos_cli.handoff_takeover import begin_drive, change_refusal, delegate_connection_json, end_drive, explain_token_refusal
+
+    connection_json = connection_json or delegate_connection_json(governance_root, driver_actor)
     # AIPOS-F134 件①: 驱动方实例须有自己的凭据(按实例挑, 禁回落连接文件里首个驱动方 token——同一治理根多顾问实例时会冒名)
     from tools.aipos_cli.next_resolver import driver_token_refusal
 
-    token_refusal = driver_token_refusal(governance_root, driver_actor, connection_json)
+    token_refusal = explain_token_refusal(governance_root, driver_actor, driver_token_refusal(governance_root, driver_actor, connection_json))
     if token_refusal:
         msg = f"驱动方 {driver_actor} 凭据不可用, 拒跑: {token_refusal}"
         say(f"lybra loop {task_id}: exit 4 — {msg}")
@@ -2249,6 +2256,11 @@ def run_loop(
         else None
     )
 
+    held = change_refusal(governance_root, task_id, driver_actor, need_takeover=False)  # AIPOS-F353: 别人接手中的卡不推进(零写入)
+    if held is not None:
+        say(f"lybra loop {task_id}: exit 4 — {held}")
+        return LoopResult(task_id, "not_derivable", exit_code_for(contract, "not_derivable"), str(held), missing_records=[str(held)])
+
     # AIPOS-F131 件①③: 运行记录 + 日志(落点 project.json paths.loop_runs_root)。建不起来 = 拒跑 exit 4(运行须可查, 不裸跑)
     try:
         recorder = LoopRunRecorder(governance_root, task_id, driver=driver_actor, contract=contract, warn=say)
@@ -2263,6 +2275,13 @@ def run_loop(
     refused = _single_instance_refusal(task_id, governance_root, recorder, contract=contract, say=say)
     if refused is not None:  # AIPOS-F171B 件①: 同卡已有存活 loop = 拒(未推进任何步)
         return refused
+    held, taken_now = begin_drive(governance_root, task_id, driver_actor, lambda line: say(f"lybra loop {task_id}: {line}"))
+    if held is not None:
+        code = exit_code_for(contract, "not_derivable")
+        say(f"lybra loop {task_id}: exit {code} — {held}")
+        recorder.end(outcome="not_derivable", exit_code=code, reason="not_derivable", message=str(held))
+        return LoopResult(task_id, "not_derivable", code, str(held), missing_records=[str(held)], reason="not_derivable",
+                          run_record=str(recorder.path), run_log=str(recorder.log_path))
     try:
         paused = card_paused_stop(governance_root, task_id)  # AIPOS-F231 件①: Owner 暂停的卡 = 拒起(先于信封校验, 未推进任何步)
     except (FrontmatterReadError, OSError, ValueError) as exc:
@@ -2314,6 +2333,8 @@ def run_loop(
     recorder.end(outcome=result.outcome, exit_code=result.exit_code, reason=result.reason or result.outcome, message=result.message,
                  steps=result.steps)
     result.run_record, result.run_log = str(recorder.path), str(recorder.log_path)
+    end_drive(governance_root, task_id, driver_actor, completed=result.exit_code == exit_code_for(contract, "completed"),
+              idle=taken_now and not result.steps, say=lambda line: say(f"lybra loop {task_id}: {line}"))
     if result.exit_code == exit_code_for(contract, "completed"):
         # AIPOS-F147 件①: 出口 0 = 已结案且已落账, 但本次运行记录的终态写在落账之后——补一次落账(N6 同一提交口, 范围已落账 = no-op);
         # 失败不改 loop 结果(推进已完成), 结果行如实输出; 该记录(已结束)在本卡落账判据内, lint / 下次 loop 会再点名

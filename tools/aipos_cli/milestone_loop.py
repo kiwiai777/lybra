@@ -194,6 +194,7 @@ def check_coverage(gov: Path, cards: dict[str, dict[str, Any]], *, actor: str, r
         load_policy, render_authorization_command,
     )
     from tools.aipos_cli.card_deploy import target_host
+    from tools.aipos_cli.handoff_takeover import seat_identities
     from tools.aipos_cli.loop_driver import DRIVER_ROLE, _envelope_task, find_envelope, mint_hint, utc_now
 
     now = now or utc_now()
@@ -236,7 +237,8 @@ def check_coverage(gov: Path, cards: dict[str, dict[str, Any]], *, actor: str, r
             if not envelope_quota_state(gov, pid, tid)["card_released"]:
                 fresh.setdefault(pid, []).append(tid)
             continue
-        refusal = authorization_refusal(gov, identities=identities, task=_envelope_task(tid, fm), now=now)
+        refusal = authorization_refusal(gov, identities=identities + seat_identities(gov, actor=actor, task_id=tid),
+                                        task=_envelope_task(tid, fm), now=now)
         if refusal is None or not refusal.get("auth"):
             out.gap([tid], "; ".join(reasons)[:300] or str((refusal or {}).get("reason") or "?"))
             legacy.append(tid)
@@ -785,6 +787,7 @@ def run_milestone(gov: Path, milestone: str, *, actor: str | None = None, envelo
     """推进一个里程碑到达标或没有能继续的卡。退出码 = verbs.schema lybra_loop.exit_codes。"""
     from tools.aipos_cli.autonomy_policy import envelope_successor
     from tools.aipos_cli.deploy_runtime import DeployGuard
+    from tools.aipos_cli.handoff_takeover import delegate_connection_json, explain_token_refusal
     from tools.aipos_cli.harness_launch import LoopInterrupted, signals_raise_interrupt
     from tools.aipos_cli.loop_driver import load_loop_contract, parameter_default
     from tools.aipos_cli.next_resolver import (
@@ -819,7 +822,8 @@ def run_milestone(gov: Path, milestone: str, *, actor: str | None = None, envelo
         command = _command(str(status_declaration()["next_steps"]["activate"]).format(milestone=milestone, governance_root=str(gov)))
         return end("not_derivable", text("not_active", milestone=milestone, status=status, command=command), commands=[command])
     actor = actor or _driver_actor(gov, connection_json=connection_json)
-    refusal = DRIVER_ACTOR_MISSING if not actor else driver_token_refusal(gov, actor, connection_json)
+    connection_json = connection_json or (delegate_connection_json(gov, actor) if actor else None)
+    refusal = DRIVER_ACTOR_MISSING if not actor else explain_token_refusal(gov, actor, driver_token_refusal(gov, actor, connection_json))
     if refusal:
         return end("not_derivable", text("no_actor", detail=refusal))
     with driver_scope(actor=actor, policy_id=envelope):

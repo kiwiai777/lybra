@@ -7054,7 +7054,7 @@ def _mark_concluded_same_round(*, task_id: str, actor_text: str, report_ref: str
     AIPOS-F238 件①: 「有门交回」放宽为「有门交回或交回拒收记录」——无门交回(或门最新交回早于最新拒收记录)而有交回拒收记录 = 所审对象是该拒收记录
     (唯一判定 next_resolver.same_round_rejection_subject; 复核记录 reviewed_rejection_ref / 复核时刻产物指纹 / 报告 sha256); 两者都没有才拒
     SAME_ROUND_NO_RETURN。同一所审对象(门交回或拒收记录)的复核未消费 = SAME_ROUND_ALREADY_PENDING。入门判据不放宽(被拒报告不入门)。"""
-    from tools.aipos_cli.custom_roles import authorize_instance_class
+    from tools.aipos_cli.handoff_takeover import card_role_gate
     from tools.aipos_cli.next_resolver import (_read_task_records, card_delivery_subject, governance_outputs_return_binding,
                                                review_rework_declaration, same_round_declaration, same_round_rejection_subject,
                                                same_round_rejection_values, same_round_state)
@@ -7078,7 +7078,7 @@ def _mark_concluded_same_round(*, task_id: str, actor_text: str, report_ref: str
         return _refuse("SAME_ROUND_NOT_CLAIMED", state=queue_state or "不在队列")
     fm, _body, _w = parse_markdown_frontmatter(card_file.read_text(encoding="utf-8"))
     fm = fm if isinstance(fm, dict) else {}
-    role_gate = authorize_instance_class(actor_text, restricted_amend_actor_class(), resolved_root)
+    role_gate = card_role_gate(resolved_root, task_id, actor_text, restricted_amend_actor_class())
     if not role_gate["ok"]:
         return _refuse("SAME_ROUND_ROLE", required_class=role_gate["required_class"], actor=actor_text, reason=role_gate["reason"])
     records = _read_task_records(resolved_root, task_id)
@@ -7184,7 +7184,7 @@ def _mark_concluded_review_rework(*, resolved_root: Path, tid: str, queue_state:
     复核者角色类与轮次上限(custom_roles.authorize_instance_class + queue_mutation.build_rework_round, 与 queue rework 预演同判)。
     写: 复核记录(record_writer.write_records_atomic, 事件记录) → 返工轮(门 queue rework 同一写函数 queue_rework_task, verdict_ref = review_id)。
     dry_run = 零写入(复核记录与返工节预演)。返工轮写失败 = 拒并给补登记命令(复核记录已落, 不回滚: 记录只追加)。"""
-    from tools.aipos_cli.custom_roles import authorize_instance_class
+    from tools.aipos_cli.handoff_takeover import card_role_gate
     from tools.aipos_cli.next_resolver import (_read_task_records, advisor_review_anchor, fast_lane_review, fast_lane_rework_state,
                                                governance_outputs_return_binding, review_rework_declaration, rework_round_for_verdict)
     from tools.aipos_cli.queue_mutation import build_rework_round
@@ -7235,7 +7235,7 @@ def _mark_concluded_review_rework(*, resolved_root: Path, tid: str, queue_state:
             and str(latest_review[1].get("outcome") or "") == str(decl["outcome"])  # AIPOS-F230: 同轮补正记录不当复核打回复用
             and rework_round_for_verdict(fm, latest_review[1]) is None):
         reused = review_id = str(latest_review[1]["verdict_id"])
-    role_gate = authorize_instance_class(actor_text, restricted_amend_actor_class(), resolved_root)
+    role_gate = card_role_gate(resolved_root, tid, actor_text, restricted_amend_actor_class())
     planned = build_rework_round(repo_root=resolved_root, task_id=tid, verdict_ref=review_id, focus_items=items,
                                  acceptance_criteria="\n".join(criteria), actor=actor_text)
     reasons = [str(r) for r in (planned.get("blocking_reasons") or [])]
@@ -9121,7 +9121,14 @@ def amend_task(
         # Load and validate task
         task = _select_task(resolved_root, task_id=selected_task_id, path=selected_path)
         task_path_obj = resolved_root / str(task["path"])
-        
+
+        from tools.aipos_cli.handoff_takeover import change_refusal
+
+        held = change_refusal(resolved_root, str(task.get("task_id") or ""), actor_text)  # AIPOS-F353: 接手期间只有接手方能改这张卡
+        if held is not None:
+            return blocked_response(operation=operation, dry_run=dry_run, category="VALIDATION_ERROR", message=str(held),
+                                    actor=_actor_payload(actor_text), data={"task_id": task.get("task_id")})
+
         # AIPOS-F75: 受限模式判据
         is_restricted_mode = restricted_fields is not None
         current_state = task.get("queue_state")
@@ -9531,9 +9538,9 @@ def queue_rework_task(
         # AIPOS-F132 件②: 角色类经唯一解析(与裁决提交同一函数), 要求类读 card.schema restricted_amend.actor_role_class
         # (queue_rework = 受限 amend 子集的唯一声明); 不再按实例名前缀 {advisor, advise} 判。
         resolved_root = _resolve_repo_root(repo_root)
-        from tools.aipos_cli.custom_roles import authorize_instance_class
+        from tools.aipos_cli.handoff_takeover import card_role_gate
 
-        role_gate = authorize_instance_class(instance_text, restricted_amend_actor_class(), resolved_root)
+        role_gate = card_role_gate(resolved_root, task_id, instance_text, restricted_amend_actor_class())
         if not role_gate["ok"]:
             return {
                 "verdict": Verdict.BLOCK,

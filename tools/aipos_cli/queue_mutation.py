@@ -219,7 +219,7 @@ def supersede_cross_check(decl: dict[str, Any] | None = None) -> None:
 def supersede_problems(repo_root: Path, task_id: str, actor: str, supersede: dict[str, Any] | None) -> list[str]:
     """AIPOS-F184 件③: 撤换前置(唯一判定): 执行者角色类(custom_roles.authorize_instance_class)/ 新卡已在队列且在 successor_states /
     新卡 ≠ 原卡 / Owner 原话非空单行。返回拒因列表(空 = 通过); 文案读 verbs.lybra_queue_supersede.texts。"""
-    from tools.aipos_cli.custom_roles import authorize_instance_class
+    from tools.aipos_cli.handoff_takeover import card_role_gate
     from tools.aipos_cli.task_loader import find_task_card
 
     decl = supersede_declaration()
@@ -227,7 +227,7 @@ def supersede_problems(repo_root: Path, task_id: str, actor: str, supersede: dic
     texts = supersede_texts()
     spec = dict(supersede or {})
     problems: list[str] = []
-    role_gate = authorize_instance_class(str(actor or ""), str(decl["actor_role_class"]), repo_root)
+    role_gate = card_role_gate(repo_root, task_id, str(actor or ""), str(decl["actor_role_class"]))
     if not role_gate["ok"]:
         problems.append(texts["role_refused"].format(required_class=decl["actor_role_class"], reason=role_gate["reason"]))
     words = str(spec.get("owner_words") or "")
@@ -1100,6 +1100,12 @@ def mutate_queue_task(
         result["with_records"] = True
         result["records_enabled"] = True
         result["safety_notice"] = MUTATION_RECORDS_SAFETY_NOTICE
+
+    from tools.aipos_cli.handoff_takeover import change_refusal
+
+    held = change_refusal(repo_root, str(source_task.get("task_id") or ""), actor)  # AIPOS-F353: 接手期间只有接手方能改这张卡
+    if held is not None:
+        result["blocking_reasons"].append(str(held))
 
     # AIPOS-F170 件①: 声明须带 Owner 裁决引用的源目录(blocked)撤回 = 核引用(既有 withdraw 口放宽前置, 不另写解除口)
     if action == "withdraw" and source_task.get("queue_state") in withdraw_owner_ruling_states():
