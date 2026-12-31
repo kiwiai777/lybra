@@ -636,7 +636,7 @@ def counts_text(record: dict[str, Any], lang: str | None = None) -> str:
 
 def changed_paths(repo: Path, base: str, tip: str) -> list[str]:
     """Paths the change touches, both names of a rename included."""
-    return sorted(set(_git(repo, "diff", "--no-renames", "--name-only", f"{base}...{tip}").splitlines()))
+    return sorted(set(_git(repo, "diff", "--no-renames", "--name-only", _git(repo, "merge-base", base, tip), tip).splitlines()))
 
 
 def _test_rule(contract: dict[str, Any]) -> Any:

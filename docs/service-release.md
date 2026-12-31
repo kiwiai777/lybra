@@ -41,6 +41,7 @@ lybra release rollback --task-id <卡> --target demo-admin
 
 - 改参数：`--set arg:--schedule.enabled=false`、`--set env:MODE=x`、`--unset env:MODE`，并写 `--reason`。值是密码时用 `--set-from env:NAME=<文件>`。
 - 新包已在主机的发布目录里：用 `--host-package <路径>`，不再上传。
+- 构建时用 `lybra run-long start … --artifact <产物路径>` 登记过制品的，新包必须就是审计核对过的那一份：SHA-256 对不上、或登记晚于审计裁决，预演就停下。没有登记过的照旧，只多一句说明。
 - 检查不过时自动退一次：预演加 `--auto-rollback`。
 - 断线后重跑同一条 `apply`：只报告实际结果，不会再切一次。
 
