@@ -10804,7 +10804,9 @@
             "host_error": "主机上出错：{error}（{where}）。",
             "program_missing": "启动用的程序不在了或不能执行：{path}。",
             "program_replaced": "启动用的程序在服务启动之后被换过（如系统升级）：{path}，更新和退回都会用现在的这份。",
-            "lost_after_update": "run.args 或 run.exe 里带了旧包名或会变的参数，更新后就认不出这个服务；换成更新前后都不变的文字再声明。"
+            "lost_after_update": "run.args 或 run.exe 里带了旧包名或会变的参数，更新后就认不出这个服务；换成更新前后都不变的文字再声明。",
+            "recipe_differs": "以上是项目自己的启动配方与运行中参数的差别：把配方改成与运行中一致再预演；确实要改，用 `--set` 或 `--unset` 写明并加 `--reason`。",
+            "plan_again": "服务或配置在预演之后变过；确认这些变化没问题后，重新预演即可。"
           },
           "check_why": {
             "status": "返回状态 {got}",
@@ -11001,7 +11003,9 @@
             "host_error": "An error occurred on the host: {error} ({where}).",
             "program_missing": "The program used to start the service is gone or not executable: {path}.",
             "program_replaced": "The program used to start the service was replaced after it started (for example by a system upgrade): {path}. Both updating and going back will use the current one.",
-            "lost_after_update": "run.args or run.exe contains the old package name or a parameter that changes, so the service could not be recognised after the update. Declare text that stays the same."
+            "lost_after_update": "run.args or run.exe contains the old package name or a parameter that changes, so the service could not be recognised after the update. Declare text that stays the same.",
+            "recipe_differs": "These are the differences between the project's own start recipe and the running parameters. Make the recipe match and plan again, or if the change is intended, state it with `--set` or `--unset` plus `--reason`.",
+            "plan_again": "The service or its configuration changed after the plan. If those changes are fine, just plan again."
           },
           "check_why": {
             "status": "status {got}",

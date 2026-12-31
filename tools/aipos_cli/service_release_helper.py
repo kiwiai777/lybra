@@ -333,7 +333,7 @@ def _group_diff(kind: str, want: list[tuple[str, str]], got: list[tuple[str, str
         item = _p("param_" + change, kind=kind, name=name if _PLAIN_NAME.match(name) or name.endswith("…") else "")
         for key, values in (("before", before), ("after", after)):
             shown = _shown(kind, values, name, visible)
-            if shown is not None:
+            if shown is not None and values:
                 item[key] = shown
         out.append(item)
     if not out and ordered and want != got:
@@ -824,7 +824,7 @@ def _recipe_problems(service: dict[str, Any], after: dict[str, Any], old: dict[s
     if env is not None:
         want, got = ([pair for pair in pairs if pair[0] not in SHELL_ENV | RUNTIME_ENV] for pairs in (_pairs(after, "env"), list(env.items())))
         out += _group_diff("env", want, got, service["visible"], False)
-    return out
+    return out + ([_p("recipe_differs")] if out else [])
 
 
 def _svc_plan(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
@@ -1092,12 +1092,12 @@ def _svc_apply(req: dict[str, Any], _stream: Any) -> dict[str, Any]:
         raise Refused("state", _p("not_running"))
     problems = _diff(before, now, ctx.visible)
     if problems:
-        raise Refused("params", *problems)
+        raise Refused("params", *problems, _p("plan_again"))
     if (proc["pid"], proc["start"]) != (plan["process"]["pid"], plan["process"]["start"]):
         raise Refused("state", _p("restarted_since_plan", pid=plan["process"]["pid"], now=proc["pid"]))
     problems = _config_drift(plan, ctx.state_dir)
     if problems:
-        raise Refused("params", *problems)
+        raise Refused("params", *problems, _p("plan_again"))
     problems = _package_problem(plan["previous"]["package_path"], plan["previous"]["package_sha256"], "old_package")
     if problems:
         raise Refused("basis", *problems)

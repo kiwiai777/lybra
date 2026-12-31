@@ -39,7 +39,8 @@ def test_script_default_turning_a_switch_off_is_refused_before_stopping(svc, cas
     rc, out = svc.plan("--package", svc.package("2"))
     _show(f"[事故重现·{case}] exit {rc}\n{out}")
     assert rc == 1 and "RELEASE_PARAMS_CHANGED" in out and "--plan.execute" in out
-    assert ("true → false" in out) if case == "off" else ("少了" in out)
+    assert ("true → false" in out) if case == "off" else ("少了（true → -）" in out)
+    assert "把配方改成与运行中一致" in out
     assert svc.pid() == pid and svc.started() == ["1"]
     assert not list(svc.gov.glob("5_tasks/records/events/**/release_plan_*"))
 
@@ -154,7 +155,7 @@ def test_drift_between_plan_and_apply_is_refused(svc, case):
     pid, starts = svc.pid(), svc.started()
     rc, out = svc.apply(digest)
     _show(f"[预演后变化·{case}] exit {rc}\n{out}")
-    assert rc == 1 and "服务照常运行" in out and needle in out
+    assert rc == 1 and "服务照常运行" in out and needle in out and "重新预演" in out
     assert ("RELEASE_STATE_CHANGED" if case == "restarted" else "RELEASE_PARAMS_CHANGED") in out and svc.pid() == pid and svc.started() == starts
 
 
