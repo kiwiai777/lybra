@@ -131,8 +131,13 @@ def render_record_markdown(frontmatter: dict[str, Any]) -> str:
         body += (f"- **release**: 卡 {frontmatter.get('release_task_id')} → 目标 {frontmatter.get('release_target')} 主机 {frontmatter.get('host')}"
                  f" production_changed={frontmatter.get('production_changed')} 退出码 {frontmatter.get('exit_code')}\n")
         body += f"- **source_tree**: {frontmatter.get('source_tree')} · **plan_hash**: {frontmatter.get('plan_hash')}\n"
-        body += f"- **created**: {len(frontmatter.get('created') or [])} 项(清单见 frontmatter created)\n"
-        body += f"- **baseline_unexpected**: {frontmatter.get('baseline_unexpected') or '无(写前写后父目录只多出本次新建)'}\n"
+        if frontmatter.get("release_kind") == "service":  # AIPOS-F349: 更新运行中的服务
+            body += "".join(f"- **{key}**: {frontmatter.get(key)}\n" for key in (
+                "outcome", "running", "release_dir", "package_path", "package_sha256", "previous_release_dir", "previous_package_path"))
+            body += "".join(f"- {line}\n" for line in frontmatter.get("problems") or [])
+        else:
+            body += f"- **created**: {len(frontmatter.get('created') or [])} 项(清单见 frontmatter created)\n"
+            body += f"- **baseline_unexpected**: {frontmatter.get('baseline_unexpected') or '无(写前写后父目录只多出本次新建)'}\n"
     # AIPOS-F87 件①: frontmatter 经单源 record_writer.render_markdown(safe_dump + 写后回读校验), 原逐行 f"{k}: {v}" 拼接退役
     # (值含 `**`/冒号/`#` 时曾可写出不可解析的记录)。字段序 = build_deployment_record 的插入序。
     from tools.aipos_cli.record_writer import render_markdown

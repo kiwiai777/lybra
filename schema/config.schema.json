@@ -1206,7 +1206,7 @@
           "type": "object",
           "required": false,
           "default": null,
-          "description": "AIPOS-F251: 受控生产发布目标声明(任何项目 / 任何主机 / 任何静态或文件类发布)。键 = 发布目标 id, 值 = entry_schema。缺段 = 无声明(行为不变: write_boundary 面 release_target 无根, 远端生产路径照旧 SURFACE_UNDECLARED)。声明本身不放行任何写入: 写入只经 `lybra release apply`(计划哈希一致 + 本卡项目授权放开禁区 production 且主机维度含目标主机 + 源提交被门生 PASS 裁决覆盖)。写入复用 project.json 唯一写路径 update_project_json(锁 + 写前预检 + 写后复核)与两阶段 / 自动落账包装(verbs.schema two_phase_protocol.project_json_writers); 新增 / 修改须 Owner 确认 = owner_ref 判定与验证根同一实现 validation_root.authorized_owner_ref(项目有常设授权 = 目标主机须在生效授权允许主机内, owner_ref 自动引用该授权修订; 无授权 = 须 --owner-ref), 提交史 = 追溯。唯一读取口 release_target.project_release_targets; 唯一写入口 release_target.apply_release_target_change(`lybra project release-target declare|revoke`)。",
+          "description": "AIPOS-F251: 受控生产发布目标声明(任何项目 / 任何主机 / 任何静态或文件类发布)。键 = 发布目标 id, 值 = entry_schema。缺段 = 无声明(行为不变: write_boundary 面 release_target 无根, 远端生产路径照旧 SURFACE_UNDECLARED)。声明本身不放行任何写入: 写入只经 `lybra release apply`(计划哈希一致 + 本卡项目授权放开禁区 production 且主机维度含目标主机 + 源提交被门生 PASS 裁决覆盖)。写入复用 project.json 唯一写路径 update_project_json(锁 + 写前预检 + 写后复核)与两阶段 / 自动落账包装(verbs.schema two_phase_protocol.project_json_writers); 新增 / 修改须 Owner 确认 = owner_ref 判定与验证根同一实现 validation_root.authorized_owner_ref(项目有常设授权 = 目标主机须在生效授权允许主机内, owner_ref 自动引用该授权修订; 无授权 = 须 --owner-ref), 提交史 = 追溯。唯一读取口 release_target.project_release_targets; 唯一写入口 release_target.apply_release_target_change(`lybra project release-target declare|revoke`)。 AIPOS-F349: 条目带 kind=service = 更新运行中的服务(键 = service_entry_schema; 声明文件 `release-target declare --service <JSON>`, 实现 service_release); 不带 kind = 静态文件发布, 行为不变。",
           "schema": {
             "entry_schema": {
               "host": "目标主机标签(本机标签 = 本机直接执行; 他机须已在 validation_roots.hosts 声明 ssh 别名, 复用 F196)",
@@ -1225,6 +1225,28 @@
             "entry_link_schema": {
               "path": "入口链接在目标主机上的绝对路径",
               "target": "current 下的相对对象(current/<白名单内对象>)"
+            },
+            "service_entry_schema": {
+              "kind": "固定为 service",
+              "host": "目标主机标签(与静态发布同一规则)",
+              "environment": "test / production; test 按本卡已有授权执行, production 沿用生产发布的授权与独立审计要求",
+              "repo": "包所对应提交的源仓名(project.json repos; 声明文件里不写 = 默认仓)",
+              "release_root": "发布目录(目标主机绝对路径, 须已存在且连接账号可写): 每次更新在其下新建 <目标 id>-<计划号>/ 放新包; 上一版目录原样留着就是退回依据; 状态目录 .lybra-service/(0700)放保存的参数, 正在使用的不可删",
+              "run": "怎么认出服务: {manager: systemd, unit, scope?: system|user} 或 {manager: process, args: [命令行里能认出它的文字], exe?: 程序名}",
+              "package": "包文件名或通配(不带目录), 如 app-*.jar; 在命令行里恰好对应一个文件",
+              "config_files": "重启时会读、但命令行里看不出来的配置文件(绝对路径); 命令行与环境变量指到的配置文件自动计入",
+              "visible": "可以明文显示值的参数名 / 环境变量名(如 --feature.enabled); 其余只说名字",
+              "keep_running": "更新时必须保持不动的其他服务: [{id, 同 run 的键}]",
+              "checks": "更新前后的只读业务检查: [{id, url, status?, contains?} 或 {id, command: [...], contains?}], 可加 timeout_seconds",
+              "start_recipe": "可选: 打印项目自己启动配方的只读命令(参数列表), 输出 JSON {argv: [...], env?: {...}}; 与运行中的参数不一致即拒",
+              "stop_seconds": "等旧进程退出的秒数(缺省 60; 到时不强杀)",
+              "ready_seconds": "等新版本通过检查的秒数(缺省 180)",
+              "owner_ref": "Owner 确认引用(单行, 禁凭据; 项目授权内自动引用授权修订)",
+              "declared_by": "声明者(--actor)",
+              "declared_at": "声明时刻 ISO Z",
+              "revoked_at": "撤销时刻(null = 有效)",
+              "revoked_by": "撤销者",
+              "revoke_reason": "撤销原因"
             }
           },
           "reject_codes": {

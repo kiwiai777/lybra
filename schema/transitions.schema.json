@@ -2712,7 +2712,7 @@
           "① task_mode 不写产品仓源码(enums.schema task_mode.values[].writes_product_repo=false; 非固定候选 / 审计模式)且卡面 lane.paths 未声明写路径(声明改源码的卡恒不适用)",
           "② 卡建卡分支(card_needs_worktree 唯一判据)且分支当前相对基线零提交(有提交的卡走正常合入, 恒不适用)",
           "③ Return 三键: commit_sha / tree_hash 为 40 位小写十六进制, branch = 声明分支名; 候选在卡声明的仓存在且 tree == tree_hash, 分支 tip == commit_sha(固定候选 = 分支本身, 不另造空提交)",
-          "④ 门侧发布记录绑定同一候选: release_plan 事件(本卡、commit / tree 同候选、plan_hash; roles.schema write_boundary.release_target.event_types.plan)+ 部署记录(operation=release、release_task_id=本卡、commit / source_tree 同候选、plan_hash 同计划、production_changed=true、exit_code=0); 部署之后本卡有回退事件(event_types.rollback)= 发布已撤回 → 不适用; release verify 不落记录, 不作门侧证据",
+          "④ 门侧发布记录绑定同一候选: release_plan 事件(本卡、commit / tree 同候选、plan_hash; roles.schema write_boundary.release_target.event_types.plan)+ 部署记录(operation=release、release_task_id=本卡、commit / source_tree 同候选、plan_hash 同计划、production_changed=true(AIPOS-F349: 服务一类另认 service_changed=true)、exit_code=0); 部署之后本卡有回退事件(event_types.rollback)= 发布已撤回 → 不适用; release verify 不落记录, 不作门侧证据",
           "⑤ 门生认领记录在(effective_claim_identity 非空且 basis 为 claim_record / correction, 不回落卡面)"
         ],
         "exemptions": "outcome=blocked 的停线交回(F252)本就未达成验收, 不核零提交",

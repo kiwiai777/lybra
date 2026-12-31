@@ -684,7 +684,7 @@
       }
     },
     "release_target": {
-      "description": "AIPOS-F251: 受控生产发布面 release_target 的判定与渲染声明(唯一读取口 release_target.declaration)。声明存储 = project.json release_targets(config.schema project_json.release_targets); 判定入口 = write_boundary.check_access(主机维度, validation_root 之后判)经 release_target.judge_access; 写入只经 `lybra release apply`(verbs.schema verbs.lybra_release)。只新建: 允许的精确路径 = 发布根本身 / <发布根>/<releases_dir> / <发布根>/<releases_dir>/<40 位 commit> 及其内 / <发布根>/<current_link> / 声明的逐条入口链接; 落在发布根内的其他路径、入口链接与发布根的父目录内其他条目 = RELEASE_PATH_NOT_DECLARED; 已存在(本机 lstat, 含悬空链接; 远端由 `lybra release plan` 主机侧只读探测)= RELEASE_TARGET_EXISTS; 已撤销声明 = RELEASE_TARGET_REVOKED; 请求 mutate = LEVEL_EXCEEDED(面只给 append)。",
+      "description": "AIPOS-F251: 受控生产发布面 release_target 的判定与渲染声明(唯一读取口 release_target.declaration)。声明存储 = project.json release_targets(config.schema project_json.release_targets); 判定入口 = write_boundary.check_access(主机维度, validation_root 之后判)经 release_target.judge_access; 写入只经 `lybra release apply`(verbs.schema verbs.lybra_release)。只新建: 允许的精确路径 = 发布根本身 / <发布根>/<releases_dir> / <发布根>/<releases_dir>/<40 位 commit> 及其内 / <发布根>/<current_link> / 声明的逐条入口链接; 落在发布根内的其他路径、入口链接与发布根的父目录内其他条目 = RELEASE_PATH_NOT_DECLARED; 已存在(本机 lstat, 含悬空链接; 远端由 `lybra release plan` 主机侧只读探测)= RELEASE_TARGET_EXISTS; 已撤销声明 = RELEASE_TARGET_REVOKED; 请求 mutate = LEVEL_EXCEEDED(面只给 append)。AIPOS-F349: 声明为服务(kind=service)的目标, 允许的路径 = 发布目录本身 / 其下 <目标 id>-<计划号>/ 及其内 / 状态目录 .lybra-service/。",
       "surface": "release_target",
       "releases_dir": "releases",
       "current_link": "current",
@@ -722,6 +722,7 @@
       "forbidden_roots_note": "发布根与入口链接不得恰为这些目录本身(可在其下); 另不得在治理根 / 产品仓内或为其祖先(validation_root._protected_roots 同一推导)。",
       "helper_module": "tools/aipos_cli/release_helper.py",
       "helper_timeout_seconds": 600,
+      "upload_timeout_seconds": 3600,
       "event_types": {
         "plan": "release_plan",
         "rollback": "release_rollback"

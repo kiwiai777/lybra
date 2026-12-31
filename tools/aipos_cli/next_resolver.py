@@ -937,7 +937,7 @@ def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_
       ③ Return 三键: commit_sha / tree_hash 为 40 位小写十六进制, branch = 声明分支名; 候选在卡声明的仓存在且其 tree == tree_hash,
          分支 tip == commit_sha(固定候选 = 分支本身, 不另造空提交);
       ④ 门侧发布记录绑定同一候选: release_plan 事件(本卡、commit / tree 同候选、plan_hash) + 部署记录(operation=release、
-         release_task_id=本卡、commit / source_tree 同候选、plan_hash 同计划、production_changed=true、exit_code=0);
+         release_task_id=本卡、commit / source_tree 同候选、plan_hash 同计划、production_changed=true(服务一类另认 service_changed=true)、exit_code=0);
          部署之后本卡有 release_rollback 事件 = 发布已撤回 → False(release verify 不落记录, 不作门侧证据);
       ⑤ 门生认领记录在(effective_claim_identity 非空且 basis 为 claim_record / correction; 不回落卡面)。
     返回 {eligible, evidence, reasons}: evidence = 判据取值与记录路径(预演 / 实际入口附在结果; finalization 记录 deployment_record_ref)。
@@ -1085,7 +1085,7 @@ def fixed_release_zero_commit_eligible(governance_root: Path | str | None, task_
     deploy, deploy_path = max(deploys, key=lambda item: str(item[0].get("deployed_at") or ""))
     deployed_at = str(deploy.get("deployed_at") or "").strip()
     ev.update(deployment_record=str(deploy_path.relative_to(root)), deployed_at=deployed_at)
-    if deploy.get("production_changed") is not True:
+    if deploy.get("production_changed") is not True and deploy.get("service_changed") is not True:  # AIPOS-F349: 测试服的服务更新也算发布过
         reasons.append("DEPLOY_NOT_PRODUCTION: 部署记录 production_changed 不为 true(发布未改动生产, 卡面验收未达成)")
     if str(deploy.get("exit_code") if deploy.get("exit_code") is not None else "").strip() not in ("0",):
         reasons.append(f"DEPLOY_FAILED: 部署记录 exit_code={deploy.get('exit_code')!r} 非 0")

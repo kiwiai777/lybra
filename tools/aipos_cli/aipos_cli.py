@@ -2005,16 +2005,27 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
             print(render_json({"project": target["project"], "release_targets": targets, "helper_sha256": rt.helper_sha256()}))
         else:
             print(f"项目 {target['project']} 发布目标声明(project.json release_targets):")
-            for line in rt.render_list_lines(targets, hosts):
+            for line in rt.render_list_lines(targets, hosts, governance_root=root):
                 print(f"  {line}")
         return codes["ok"]
     action = args.rt_command
+    if action == "declare":
+        given = [flag for flag in ("repo", "allow", "release_root", "entry") if getattr(args, flag)]
+        if args.service and given:
+            from tools.aipos_cli.service_release import text
+
+            print(f"Error: {text('declare.static_only')}", file=sys.stderr)
+            return codes["usage"]
+        if not args.service and len(given) < 4:
+            missing = ", ".join("--" + flag.replace("_", "-") for flag in ("repo", "allow", "release_root", "entry") if flag not in given)
+            print(f"Error: the following arguments are required: {missing} (or --service)", file=sys.stderr)
+            return codes["usage"]
     try:
         outcome = rt.apply_release_target_change(
             root, action, dry_run=not args.confirm, actor=args.actor, target_id=args.target_id, host=getattr(args, "host", None),
             repo=getattr(args, "repo", None), allowlist=getattr(args, "allow", None), release_root=getattr(args, "release_root", None),
             entries=getattr(args, "entry", None), entry_order=getattr(args, "entry_order", None), owner_ref=getattr(args, "owner_ref", None),
-            reason=getattr(args, "reason", None))
+            reason=getattr(args, "reason", None), service_file=getattr(args, "service", None))
     except rt.ReleaseTargetError as exc:
         print(f"Error: {exc.code}(project.json 未改动)", file=sys.stderr)
         for problem in exc.problems:
@@ -2027,7 +2038,7 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
     payload = {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")}
     details = [f"发布目标 {outcome['target_id']}: 主机 {entry['host']} 源仓 {entry['repo']} 发布根 {entry['release_root']} "
                f"owner_ref={entry['owner_ref']}" + (f" 撤销 {entry['revoked_at']}({entry['revoke_reason']})" if entry.get("revoked_at") else ""),
-               f"白名单 {entry['allowlist']}; 入口顺序 {entry['entry_order']}", *outcome["notes"]]
+               *([] if rt.is_service(entry) else [f"白名单 {entry['allowlist']}; 入口顺序 {entry['entry_order']}"]), *outcome["notes"]]
     extra = {"action": action, "target_id": outcome["target_id"], "release_target": entry, "notes": outcome["notes"]}
     json_out = bool(getattr(args, "json", False))
     if action == "declare":
@@ -2170,13 +2181,15 @@ def _release_cli(args: argparse.Namespace) -> int:
     try:
         if command == "plan":
             out = rt.plan_release(root, task_id=args.task_id, target_id=args.target, commit=args.commit, tree=args.tree,
-                                  paths=args.path or None, actor=args.actor, upgrade=bool(getattr(args, "upgrade", False)))
+                                  paths=args.path or None, actor=args.actor, upgrade=bool(getattr(args, "upgrade", False)),
+                                  service_options={k: getattr(args, k, None) for k in ("package", "host_package", "sets", "set_from", "unsets", "accept",
+                                                                                       "reason", "auto_rollback")})
         elif command == "apply":
             out = rt.apply_release(root, task_id=args.task_id, target_id=args.target, plan_hash=args.plan_hash, actor=args.actor)
         elif command == "verify":
             out = rt.verify_release(root, task_id=args.task_id, target_id=args.target, fetch=args.fetch or None)
         else:
-            out = rt.rollback_release(root, task_id=args.task_id, target_id=args.target, actor=args.actor)
+            out = rt.rollback_release(root, task_id=args.task_id, target_id=args.target, actor=args.actor, accept=args.accept or None)
     except rt.ReleaseTargetError as exc:
         if json_out:
             print(render_json({"ok": False, "code": exc.code, "problems": exc.problems, "command": exc.command, **exc.extra}))
@@ -2189,6 +2202,11 @@ def _release_cli(args: argparse.Namespace) -> int:
         return codes["refused"]
     if json_out:
         print(render_json({k: v for k, v in out.items() if k != "plan"} | ({"plan": out["plan"]} if command == "plan" else {})))
+        return codes["ok"] if command != "verify" or out["ok"] else codes["mismatch"]
+    if out.get("kind") == "service":  # AIPOS-F349: 更新运行中的服务
+        from tools.aipos_cli.service_release import output_lines
+
+        print("\n".join(output_lines(root, command, out)))
         return codes["ok"] if command != "verify" or out["ok"] else codes["mismatch"]
     if command == "plan":
         auth = out["authorization"]
@@ -3669,10 +3687,13 @@ def build_parser() -> argparse.ArgumentParser:
     _vr_common(rt_declare)
     rt_declare.add_argument("--id", dest="target_id", required=True, help="Release target id ([a-z0-9][a-z0-9._-]*)")
     rt_declare.add_argument("--host", required=True, help="Target host label (this host, or one declared via `validation-root set-host`)")
-    rt_declare.add_argument("--repo", required=True, help="Source repo name in project.json repos")
-    rt_declare.add_argument("--allow", action="append", required=True, help="Allowlist item relative to the repo root (directories end with /); repeatable")
-    rt_declare.add_argument("--release-root", required=True, help="Absolute release root on the host (releases/<commit>/ and current live under it)")
-    rt_declare.add_argument("--entry", action="append", required=True, help="Entry link <absolute path>=current/<object>; repeatable")
+    rt_declare.add_argument("--service", default=None, metavar="FILE", help="AIPOS-F349: declare a running service instead of static files: JSON file with "
+                            "environment, release_root, run, package and optional checks / config_files / keep_running / visible / start_recipe "
+                            "(docs/service-release.md); the static-file options below are then not used")
+    rt_declare.add_argument("--repo", help="Source repo name in project.json repos")
+    rt_declare.add_argument("--allow", action="append", help="Allowlist item relative to the repo root (directories end with /); repeatable")
+    rt_declare.add_argument("--release-root", help="Absolute release root on the host (releases/<commit>/ and current live under it)")
+    rt_declare.add_argument("--entry", action="append", help="Entry link <absolute path>=current/<object>; repeatable")
     rt_declare.add_argument("--entry-order", action="append", default=None, help="Entry creation order (entry paths; default = declared order, index last)")
     rt_declare.add_argument("--owner-ref", default=None, help="Owner confirmation reference (single line, no credentials); optional when the project "
                                                              "has a standing authorization whose hosts include --host")
@@ -4849,6 +4870,18 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--tree", default=None, help="Expected tree of --commit (checked when given)")
             sub.add_argument("--path", action="append", default=None, help="Subset of allowlist items to publish (default: all); outside = refused")
             sub.add_argument("--upgrade", action="store_true", default=False, help="AIPOS-F328: controlled version upgrade on an existing release target (preserve old version as rollback anchor, atomic switch of current symlink, prevent drift and duplicate apply)")
+            sub.add_argument("--package", default=None, help="Service target: new package file on this machine (sent to the host by apply); omit it to change parameters only")
+            sub.add_argument("--host-package", default=None, help="Service target: new package already on the host, under the release root (used in place)")
+            sub.add_argument("--set", dest="sets", action="append", default=None, metavar="arg:|env:NAME=VALUE",
+                             help="Service target: change or add one start parameter, e.g. arg:--feature.enabled=true or env:MODE=x; repeatable, needs --reason. "
+                                  "Everything not named here stays exactly as it is running")
+            sub.add_argument("--set-from", action="append", default=None, metavar="env:NAME=FILE", help="Like --set, value read from a local file (for secrets)")
+            sub.add_argument("--unset", dest="unsets", action="append", default=None, metavar="arg:|env:NAME", help="Service target: remove one start parameter")
+            sub.add_argument("--reason", default=None, help="Why the parameters change (single line, no secrets)")
+            sub.add_argument("--auto-rollback", action="store_true", default=False, help="Service target: go back once by itself when the new version fails its checks")
+        if name in ("plan", "rollback"):
+            sub.add_argument("--accept", action="append", default=None, metavar="NAME", help="Service target: accept a file that changed after the service started, "
+                             "named as the message names it; repeatable")
         if name == "apply":
             sub.add_argument("--plan-hash", required=True, help="Plan hash printed by `release plan` (a tampered plan record is refused)")
         if name == "verify":
