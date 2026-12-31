@@ -170,7 +170,7 @@ class TestBlockedReturnSummaryJudgement:
         ({"summary": BLOCKED_SUMMARY}, None),  # outcome 缺省 = done
         ({"outcome": "done", "summary": BLOCKED_SUMMARY}, None),
         ({"outcome": "partial", "summary": BLOCKED_SUMMARY}, None),  # 非法值: 产物入口另拒(INGEST_RETURN_OUTCOME_INVALID), 这里不猜
-        ({"outcome": "Blocked", "summary": BLOCKED_SUMMARY}, None),  # 大小写敏感
+        ({"outcome": "Blocked", "summary": BLOCKED_SUMMARY}, BLOCKED_SUMMARY),  # AIPOS-F351: 大小写不再敏感
         ({"outcome": "blocked", "summary": ""}, None),
         ({"outcome": "blocked", "summary": "   "}, None),
         ({"outcome": "blocked"}, None),

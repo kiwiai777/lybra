@@ -73,7 +73,8 @@ def test_declaration_and_single_judgment(f90_rig):
     r = f90_rig
     decl = reopen_advisor_declaration()
     _show(f"[件① 声明 transitions.queue_mutations.transitions.reopen.advisor_actor] {decl}; reopen.from_states={REOPEN_SOURCE_STATES}")
-    assert decl == {"from_states": ("blocked",), "actor_role_class": "advisor"} and set(decl["from_states"]) <= set(REOPEN_SOURCE_STATES)
+    assert decl == {"from_states": ("blocked",), "actor_role_class": "advisor",
+                    "auto_concluded_from": ("completed",)} and set(decl["from_states"]) <= set(REOPEN_SOURCE_STATES)
     cases = {
         f78.DRIVER: True,                  # 本项目内建顾问
         "advisor.other.test": False,       # 他项目顾问(项目段不属本项目)
@@ -93,7 +94,8 @@ def test_declaration_and_single_judgment(f90_rig):
 
     from tools.aipos_cli import queue_mutation
 
-    src = inspect.getsource(queue_mutation.reopen_advisor_refusal)
+    src = inspect.getsource(queue_mutation.project_advisor)  # AIPOS-F351: 同一判定抽成 project_advisor, 自动结案同读
+    assert "project_advisor(" in inspect.getsource(queue_mutation.reopen_advisor_refusal)
     assert "authorize_instance_class(" in src and "instance_project_segment(" in src
     assert "lybra" not in src and "advisor." not in src
 

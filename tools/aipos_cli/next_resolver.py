@@ -245,15 +245,13 @@ branch_no_commits_declaration = fixed_release_declaration
 
 def report_return_outcome(report_frontmatter: dict[str, Any] | None) -> tuple[str, bool, str | None]:
     """AIPOS-F252 件②: 交回报告 frontmatter 声明的结果(唯一判定; 产物入口校验与门交回记录同读)。
-    返回 (值, 是否显式声明, 不合原因 | None): 缺 / 空 = (缺省, False, None); 不在值域 = (原值, True, 原因)。"""
+    返回 (值, 是否显式声明, 不合原因 | None): 缺 / 空 = (缺省, False, None); 看不出或含义矛盾 = (原值, True, 原因)。
+    同义写法由 report_reading.read_outcome 换算(AIPOS-F351)。"""
+    from tools.aipos_cli.report_reading import read_outcome
+
     decl = return_outcome_declaration()
-    raw = (report_frontmatter or {}).get(str(decl["field"]))
-    if raw is None or (isinstance(raw, str) and not raw.strip()):
-        return str(decl["default"]), False, None
-    value = str(raw).strip() if isinstance(raw, str) else raw
-    if value not in decl["values"]:
-        return str(value), True, f"{decl['field']}={value!r} 不在 {list(decl['values'])}"
-    return str(value), True, None
+    read = read_outcome(report_frontmatter, str(decl["field"]), str(decl["default"]))
+    return read["value"], read["declared"], read["problem"]
 
 
 def return_record_outcome(return_record: dict[str, Any] | None) -> str:
@@ -1211,10 +1209,13 @@ def _fixed_release_closure_eligible(governance_root: Path | str | None, task_id:
 
 
 def governance_outputs_manifest(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None,
-                                return_frontmatter: dict[str, Any] | None = None) -> dict[str, Any]:
+                                return_frontmatter: dict[str, Any] | None = None, *,
+                                bound: dict[str, Any] | None = None) -> dict[str, Any]:
     """AIPOS-F197 件②: 只写治理根卡的产出清单与指纹(唯一实现; 产物入口核对、门交回绑定、顾问复核结案 / 裁决 / finalize 复核同读)。
 
-    清单来源 = 本卡 Return frontmatter outputs(return_frontmatter 缺 = 读声明落点的 Return)。逐项核对(transitions.schema
+    清单来源 = 本卡 Return frontmatter outputs(return_frontmatter 缺 = 读声明落点的 Return), 写法换算与没写时按落点列出 =
+    report_reading.read_outputs(AIPOS-F351; 换算说明在 notices)。bound = 交回绑定: 清单由产品列出时复核按绑定那几个文件算
+    (交回后落点里新增的日志 / 复核记录不算产出改动)。逐项核对(transitions.schema
     artifact_ingest.return.governance_root.checks): 无 `..` 段、存在、普通文件、自身非符号链接、真实路径在治理根内且 = 字面、
     write_boundary.check_access(executor, mutate, 本卡)放行。返回 {kind, repository, outputs_digest, files[{path, sha256, size}], outputs};
     不合 = GovernanceOutputsError(code 读声明 reject_codes)。只读。"""
@@ -1228,13 +1229,19 @@ def governance_outputs_manifest(workspace_root: Path, task_id: str, card_frontma
             raise GovernanceOutputsError("INGEST_OUTPUTS_INVALID", f"卡 {task_id} 的 Return 不在声明落点 {return_artifact_dir(gov, task_id)}")
         return_frontmatter = _read_frontmatter(found, allow_missing_block=True)
     key = str(decl["required_frontmatter"][0])
-    raw = return_frontmatter.get(key) if isinstance(return_frontmatter, dict) else None
-    items = [raw] if isinstance(raw, str) else raw
-    if (not isinstance(items, list) or not items
-            or any(not isinstance(i, str) or not i.strip() or _is_placeholder_value(i) for i in items)):
-        raise GovernanceOutputsError("INGEST_OUTPUTS_INVALID", f"Return frontmatter {key} 须为非空串列表(产出文件路径), 现为 {raw!r}")
+    from tools.aipos_cli.report_reading import read_outputs
+    from tools.aipos_cli.report_reading import text as reading_text
     from tools.aipos_cli.write_boundary import WriteBoundaryError, check_access
 
+    reading = read_outputs(gov, return_artifact_dir(gov, task_id), return_frontmatter.get(key) if isinstance(return_frontmatter, dict) else None)
+    items = reading["paths"]
+    if reading["listed"] and bound and bound.get("outputs"):
+        items = [str(line).split("  ", 1)[1] for line in bound["outputs"]]
+    if not items:
+        raise GovernanceOutputsError("INGEST_OUTPUT_MISSING", f"报告落点 {return_artifact_dir(gov, task_id)} 没有产出文件")
+    notices = list(reading["notices"])
+    mismatched: list[str] = []
+    report = find_return_artifact(gov, task_id)
     files: dict[str, dict[str, Any]] = {}
     for item in items:
         text = item.strip()
@@ -1261,10 +1268,15 @@ def governance_outputs_manifest(workspace_root: Path, task_id: str, card_frontma
                                          f"{key} 项 {rel} 写权限边界不放行本卡执行角色写该处: [{verdict.get('code')}] {verdict.get('reason')}")
         data = real.read_bytes()
         files[rel] = {"path": rel, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+        if reading["hashes"].get(item, files[rel]["sha256"]) != files[rel]["sha256"] and (report is None or real != report.resolve()):
+            mismatched.append(rel)  # 报告写不出自己的哈希, 只比对其余文件
+    if mismatched:
+        notices.append(reading_text("outputs_hash", files=", ".join(mismatched)))
     ordered = [files[k] for k in sorted(files)]
     lines = [f"{f['sha256']}  {f['path']}" for f in ordered]
     digest = hashlib.sha256("".join(line + "\n" for line in lines).encode("utf-8")).hexdigest()
-    return {"kind": governance_outputs_kind(), "repository": gov.name, "outputs_digest": digest, "files": ordered, "outputs": lines}
+    return {"kind": governance_outputs_kind(), "repository": gov.name, "outputs_digest": digest, "files": ordered, "outputs": lines,
+            "notices": notices}
 
 
 def governance_outputs_return_binding(workspace_root: Path, task_id: str) -> dict[str, Any] | None:
@@ -1285,7 +1297,7 @@ def governance_outputs_recheck(workspace_root: Path, task_id: str, card_frontmat
     (沿 AIPOS-F70 legacy 裁决口径: 调用方出警告放行), 否则 ok False(产物入口 / 审计报告入口要求绑定)。"""
     bound = governance_outputs_return_binding(workspace_root, task_id)
     try:
-        current = governance_outputs_manifest(workspace_root, task_id, card_frontmatter)
+        current = governance_outputs_manifest(workspace_root, task_id, card_frontmatter, bound=bound)
         current_problem = None
     except GovernanceOutputsError as exc:
         current, current_problem = None, exc
@@ -2673,6 +2685,10 @@ def _action_type_for_command(command: str) -> str:
         return "return"
     if "queue close" in command:
         return "close"
+    from tools.aipos_cli.auto_conclusion import declaration as auto_conclusion_declaration
+
+    if "mark-concluded" in command and auto_conclusion_declaration()["flag"] in command.split():
+        return str(auto_conclusion_declaration()["action_type"])  # AIPOS-F351
     if "queue block" in command:
         return str(return_outcome_declaration()["blocked"]["action_type"])  # AIPOS-F252 件②: 交回阻塞的 block 转移
     if "audit-verdict" in command or "audit verdict" in command:
@@ -2912,7 +2928,8 @@ def return_summary_status(workspace_root: Path, task_id: str) -> dict[str, Any]:
         # blocked_return_summary); 推导核就绪判定 / 摘要提取 / session_control 就绪视图 / artifact ingest 都经此一处, 不另写回退
         out["summary"] = blocked_return_summary(report_fm)
     if report_fm is not None:
-        out["submitted"] = not missing_return_frontmatter(report_fm, governance=card_report_is_governance(workspace_root, task_id))
+        governance = card_report_is_governance(workspace_root, task_id)  # 骨架还没填 ≠ 已交: 按必填键原样看, 不算产品可代列的
+        out["submitted"] = not any(_is_placeholder_value(report_fm.get(k)) for k in required_return_frontmatter(governance=governance))
     if out["summary"] is None:
         if source is not None:
             out["missing"] = return_summary_missing_text(path, source)
@@ -3429,7 +3446,7 @@ def non_branch_re_return(workspace_root: Path, task_id: str, card_frontmatter: d
     outputs_changed = False
     if str(bound.get("outputs_digest") or "") and card_governance_outputs(workspace_root, {**(card_frontmatter or {}), "task_id": task_id}):
         try:
-            current = governance_outputs_manifest(workspace_root, task_id, card_frontmatter or {})["outputs_digest"]
+            current = governance_outputs_manifest(workspace_root, task_id, card_frontmatter or {}, bound=bound)["outputs_digest"]
         except GovernanceOutputsError:
             current = ""  # 此刻清单不合: 不以清单判(重交回时产物入口同一实现给拒因原文)
         outputs_changed = bool(current) and current != str(bound["outputs_digest"])
@@ -3880,8 +3897,10 @@ def required_return_frontmatter(*, governance: bool = False) -> list[str]:
 
 
 def missing_return_frontmatter(frontmatter: dict[str, Any], *, governance: bool = False) -> list[str]:
-    """缺失的 Return 必填 frontmatter 键列表(空值/占位视为缺)。AIPOS-F197: governance = 本卡只写治理根(card_governance_outputs)。"""
-    return [k for k in required_return_frontmatter(governance=governance) if _is_placeholder_value(frontmatter.get(k))]
+    """缺失的 Return 必填 frontmatter 键列表(空值/占位视为缺)。AIPOS-F197: governance = 本卡只写治理根(card_governance_outputs);
+    AIPOS-F351: 产品能按落点列出的键(auto_listed_frontmatter)不算缺。"""
+    listed = governance_outputs_declaration().get("auto_listed_frontmatter") or [] if governance else []
+    return [k for k in required_return_frontmatter(governance=governance) if k not in listed and _is_placeholder_value(frontmatter.get(k))]
 
 
 def card_report_is_governance(workspace_root: Path, task_id: str, card_frontmatter: dict[str, Any] | None = None) -> bool:
@@ -6954,6 +6973,14 @@ def _derive_next_step(
                             round=rework_state["rework"].get("round") or "?", review_id=rework_state["anchor"]["verdict_id"],
                             reviewed=rework_state["anchor"]["reviewed_return_record_ref"] or "?",
                             evidence=non_branch_evidence_text(non_branch_rework_declaration()["texts"], evidence))
+                    # AIPOS-F351: 低风险且逐条有结果的卡由产品结案; 其余照旧等顾问复核, 说明为什么没有自动结案
+                    from tools.aipos_cli.auto_conclusion import step as auto_conclusion_step
+
+                    auto = auto_conclusion_step(workspace_root, task_id, fm, actor=_driver_actor(workspace_root, connection_json=conn_arg))
+                    if auto.get("command"):
+                        return {"task_id": task_id, "derivable": True, "current_node": "return", "current_state": "claimed",
+                                "triggered_by": "advisor", "command": auto["command"], "verb": "lybra_mark_concluded", "missing_records": [],
+                                "suggested_action": auto["suggested_action"], "notes": auto["suggested_action"]}
                     # AIPOS-F197 件②: 只写治理根的卡 = 顾问复核交回绑定的产出清单后结案(mark-concluded 结案前核此刻指纹 = 交回绑定)
                     bound = governance_outputs_return_binding(workspace_root, task_id) or {}
                     try:
@@ -6980,7 +7007,7 @@ def _derive_next_step(
                         "missing_records": [],
                         "suggested_action": (f"顾问复核产出清单 {bound.get('outputs') or []} 后结案(先加 --dry-run 预演); "
                                              f"复核不通过打回原卡返工(AIPOS-F221): {rework_cmd} --dry-run"
-                                             + (f"; {back_note}" if back_note else "")),
+                                             + (f"; {back_note}" if back_note else "") + f"; {auto['waits']}"),
                         "notes": ("非代码卡快车道(只写治理根, AIPOS-F197):顾问复核后 mark-concluded 结案(不通过 = --outcome rework 打回返工)"
                                   + (f"; {back_note}" if back_note else "")),
                     }
@@ -8558,7 +8585,9 @@ def _execute_derived_action(
 
     # AIPOS-F94 件①: N6 落账步 = 同一条产品命令在本进程经 CLI 入口(aipos_cli.main)执行——非门动词, 落账代码与驱动它的 loop 同版本
     # (子进程按 PATH 找 lybra 可能落到另一份部署); 输出取 --json 结果原文, 拒因原样透传(他人暂存 / 护栏 / push 未完成)
-    if action_type == "governance_commit" or action_type in {a for a, _text in AUDIT_STEPS.values()}:  # AIPOS-F336
+    from tools.aipos_cli.auto_conclusion import declaration as auto_conclusion_declaration
+
+    if action_type in {"governance_commit", auto_conclusion_declaration()["action_type"], *(a for a, _text in AUDIT_STEPS.values())}:
         return _run_cli_in_process(command, action_type)
     # AIPOS-F252 件②: 交回阻塞的 block 转移 = 同一 CLI 入口本进程执行(lybra queue block; 写后经 queue_writers 落账), 非门动词
     if action_type == str(return_outcome_declaration()["blocked"]["action_type"]):

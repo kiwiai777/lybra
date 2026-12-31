@@ -55,7 +55,7 @@ role: advisor
 |---|---|
 | 审计 FAIL, 范围不变 | `lybra queue rework`, 再续跑 loop |
 | 停在非通过状态, 想看全部合法出路 | `lybra next --task-id <卡ID>` 的出口清单 |
-| 不送独立审计的文档 / 配置卡, 由你复核 | `lybra mark-concluded`: 通过 `--outcome pass`, 不成立 `--outcome block`, 打回 `--outcome rework` |
+| 没有自动结案的文档 / 配置卡 | `lybra mark-concluded`: 通过 `--outcome pass`, 不成立 `--outcome block`, 打回 `--outcome rework` |
 | 已交回、审计还没开始, 要补一点 | `lybra mark-concluded --outcome same_round` |
 | 已通过但不单独合入(由续卡承接) | `lybra mark-concluded --conclusion-note <说明>` |
 | 已结案卡的审计结论有争议 | `lybra audit dispatch --supplementary` |

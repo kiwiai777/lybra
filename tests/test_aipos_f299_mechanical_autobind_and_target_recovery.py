@@ -531,7 +531,9 @@ def test_a_ingest_auto_bind_and_project_json_flag_and_other_commit_redline(
     slot.mkdir(parents=True, exist_ok=True)
     return_file = slot / "RETURN.md"
 
-    # 1. SAFETY REDLINE: commit_sha pointing to ANOTHER real commit (`other_sha`) MUST NEVER be overwritten!
+    # 1. commit_sha pointing to ANOTHER real commit (`other_sha`): without auto-binding (strict profile) the return is refused;
+    #    with auto-binding the card branch tip is what was delivered, so it is bound and named in a notice (AIPOS-F351).
+    #    Audit reports naming another commit stay refused (below).
     for reported_other in (other_sha, other_sha[:9]):
         return_file.write_text(
             f"---\ncommit_sha: {reported_other}\ntree_hash: {tip_tree}\nbranch: card/{task_id}\n---\n\n"
@@ -540,21 +542,15 @@ def test_a_ingest_auto_bind_and_project_json_flag_and_other_commit_redline(
         )
         snap = return_file.read_bytes()
 
-        res_direct = auto_bind_report_header(gov, task_id, kind="return", dry_run=False)
-        assert res_direct["ok"] is False
-        assert res_direct["category"] == "INGEST_TIP_MISMATCH"
-        assert "other_commit" in (res_direct.get("tip_diagnosis") or {}).get("kinds", [])
-        assert return_file.read_bytes() == snap
+        refused = ingest_task_artifact(task_id, gov, dry_run=True, auto_bind=False)
+        assert refused["ok"] is False and refused["category"] == "INGEST_TIP_MISMATCH"
 
-        rc_cli, _out_cli, _err_cli = _run_cli(
-            ["artifact", "bind-header", "--workspace-root", str(gov), "--task-id", task_id, "--confirm"]
-        )
-        assert rc_cli == 4
-        assert return_file.read_bytes() == snap
+        res_direct = auto_bind_report_header(gov, task_id, kind="return", dry_run=True)
+        assert res_direct["ok"] is True and res_direct["auto_bound_fields"] == {"commit_sha": tip_sha}
+        assert len(res_direct["notices"]) == 1 and reported_other in res_direct["notices"][0] and tip_sha in res_direct["notices"][0]
 
         res_ingest = ingest_task_artifact(task_id, gov, dry_run=True, auto_bind=True)
-        assert res_ingest["ok"] is False
-        assert res_ingest["category"] == "INGEST_TIP_MISMATCH"
+        assert res_ingest["ok"] is True and any(tip_sha in w for w in res_ingest["gate_warnings"])
         assert return_file.read_bytes() == snap
 
     # 2. Missing frontmatter fields + `artifact ingest --auto-bind`:

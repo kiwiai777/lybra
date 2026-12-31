@@ -405,7 +405,8 @@ def do_docs(task_id: str, kickoff: str) -> None:
     doc.parent.mkdir(parents=True, exist_ok=True)
     doc.write_text(f"# {task_id} 文档产物(假 harness)\n\n依据开工提示: {note[:40]}…\n", encoding="utf-8")
     emit({"type": "tool_execution_start", "toolCallId": "t2", "toolName": "write", "args": {"path": str(doc)}})
-    report.write_text(f"---\noutputs:\n- {doc}\n---\n# RETURN — {task_id}\n\n## 一句话结论\n文档已写到报告落点 artifacts/(假 harness)。\n",
+    header = os.environ.get("FAKE_DOCS_HEADER", "outputs:\n- {doc}").replace("{doc}", str(doc)).replace("{report}", str(report))  # AIPOS-F351
+    report.write_text(f"---\n{header}\n---\n# RETURN — {task_id}\n\n## 一句话结论\n文档已写到报告落点 artifacts/(假 harness)。\n",
                       encoding="utf-8")
     pi_session(report, "fake-exec-model")
     emit({"type": "tool_execution_end", "toolCallId": "t2", "toolName": "write", "isError": False, "result": {"content": []}})

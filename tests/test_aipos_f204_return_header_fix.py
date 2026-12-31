@@ -223,7 +223,8 @@ def test_item3_stuck_artifact_invalid_status_advisor_fix_then_rerun_recovers(vri
 # 件①: 治理根卡误写三键对称提示; code 卡缺键提示逐字不变; code 卡 commit_sha 形式错可纠正(补 tip)
 # ===========================================================================
 
-def test_item1_governance_card_branch_keys_symmetric_hint(rig):
+def test_item1_governance_card_with_branch_keys_is_accepted(rig):
+    """AIPOS-F351: 治理根卡误写分支三键、没写 outputs = 产品按落点列出产出后收下(三键不用, 不再打回)。"""
     gov = rig.gov
     card = "PROBE-F204-G1"
     _gov_card(gov, card, "claimed")
@@ -233,14 +234,9 @@ def test_item1_governance_card_branch_keys_symmetric_hint(rig):
                         f"# RETURN — {card}\n\n## 一句话结论\n文档写好了。\n"))
     d = nr.derive_next_step(card, gov)
     check = validate_task_artifact(card, gov)
-    _show(f"[件① 治理根卡误写三键: 推导核拒因] {d['suggested_action']}\n[件① 同卡 ingest 拒因] {check['reasons'][0]}")
-    note = ("本卡只写治理根(不建卡工作树 / 卡分支): 交回用 outputs 产出清单契约, 不用 commit_sha / tree_hash / branch"
-            "(那是写产品仓卡的分支三键契约), 删去这些键")
-    assert d["action"]["type"] == "artifact_invalid" and d["suggested_action"].endswith(f"。{note}")
-    assert "补法: outputs = 本卡产出文件清单(YAML 列表" in d["suggested_action"] and note in check["reasons"][0]
-    problem = check["header_problem"]
-    assert problem["contract"] == "governance" and problem["kinds"] == ["missing", "contract_misuse"] and problem["correctable"]
-    assert problem["misused"] == ["commit_sha", "tree_hash", "branch"]
+    assert d["derivable"] and check["ok"], check
+    assert [f["path"] for f in check["outputs_manifest"]["files"]] == [f"task_cards/{card}/RETURN.md"]
+    assert len(check["gate_warnings"]) == 1 and "REPORT_HEADER_READ_AS" in check["gate_warnings"][0]
 
 
 def test_item1_code_card_missing_hint_unchanged_and_form_error_correctable(tmp_path, monkeypatch):

@@ -270,7 +270,7 @@ def test_item3_refusal_clause_single_declaration_rendered_everywhere(rig):
     rc, brief, err = _cli("kickoff", "--task-id", CARD, "--workspace-root", gov)
     assert rc == 0 and f"frontmatter 必填({clause}):" in brief, err
     verbs = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]
-    for key in ("template", "template_no_worktree", "template_governance_root"):
+    for key in ("template", "template_no_worktree"):  # AIPOS-F351: 只写治理根的卡没有必填键(outputs 可省), 模板不再带拒收条款
         assert "{refusal_clause}" in verbs["lybra_my_tasks"]["kickoff"][key], key
 
 
