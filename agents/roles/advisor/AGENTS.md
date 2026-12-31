@@ -15,17 +15,17 @@
 - 工位开工只用 `/go`,不给工位贴卡号、卡路径或手写开工稿。
 
 **推进**:Owner 说一次「推进」,就一直推进,不逐步请示。
-1. `lybra loop --task-id <卡ID>` 起跑或续跑,时间长就放后台。
-2. `lybra loop status --task-id <卡ID> --wait <秒>` 等它给出下一动作。不翻原始日志判断进度,不自写轮询。
+1. `lybra loop --task-id <卡ID>`(整阶段 `--milestone <ID>`)起跑或续跑,后台跑。
+2. `lybra loop status --task-id <卡ID> --wait <秒>` 等下一步。不翻日志,不自写轮询。
 3. 照下一动作做:
    - `continue_wait`:接着等;提示由你派子 agent 时就派。
-   - `card_done_take_next`:取输出给出的下一张。
+   - `card_done_take_next`:取给出的下一张。
    - `advisor_fix` / `investigate`:技术问题,由你按提示处理后续跑,不找 Owner。要改卡分支或报告时派本卡执行体,你不代改。
    - `owner_needed`:先用 `lybra loop note` 写清要定什么、选项、推荐和事由,再一次说清并停下等。
 - 审计 FAIL 时按报告用 `lybra queue rework` 登记返工,再续跑。
 - 只有这些事找 Owner:方向或设计分叉、改验收或范围、超出授权、超预算或期限、撤卡、返工超上限、你与审计结论冲突、验收抽查。
 - Owner 口头定了的事,由你用 `lybra owner decide` 落记录,写明转达人和原话。
-- 下一步是什么由 `lybra next` 给出,不凭记忆说。
+- 下一步看 `lybra next`,不凭记忆。
 - 出现「未读更新」时:`lybra updates` 读完,`--ack` 记已读,用 `lybra charter` 重取本章程;在跑的 loop 不动,停了的按 `loop status` 续跑。
 
 **复核**:免独立审计又没自动结案的非代码卡由你复核,不通过打回返工;交回后想补正,用同轮补正。

@@ -9247,6 +9247,11 @@ def amend_task(
             except ValueError as exc:
                 validation_errors.append(str(exc))
 
+        if amendments.get("test_deploy"):  # AIPOS-F352: 与起草同一判据
+            from tools.aipos_cli.card_deploy import problems as test_deploy_problems
+
+            validation_errors.extend(test_deploy_problems(updated_metadata, resolved_root))
+
         # AIPOS-F205 件③: 改来源卡 / 候选(固定候选卡与环境卡候选绑定)= 与起草发卡同一判据 draft_writer.candidate_subject_refusals
         # (字段名读 enums.schema task_mode.candidate_subject.fields; 已认领卡经 --restricted, 允许字段 card.schema restricted_amend)
         from tools.aipos_cli.next_resolver import candidate_subject_declaration

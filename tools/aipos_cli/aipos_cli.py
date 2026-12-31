@@ -2179,8 +2179,8 @@ def _release_cli(args: argparse.Namespace) -> int:
 
     codes = declared_exit_codes("lybra_release")
     command = getattr(args, "release_command", None)
-    if command not in ("plan", "apply", "verify", "rollback"):
-        print("Error: 缺子命令(plan / apply / verify / rollback)", file=sys.stderr)
+    if command not in ("plan", "apply", "verify", "rollback", "deploy"):
+        print("Error: 缺子命令(plan / apply / verify / rollback / deploy)", file=sys.stderr)
         return codes["usage"]
     try:
         root = Path(_find_repo_root_for_args(args))
@@ -2188,6 +2188,17 @@ def _release_cli(args: argparse.Namespace) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return codes["refused"]
     json_out = bool(getattr(args, "json", False))
+    if command == "deploy":  # AIPOS-F352: 卡面 test_deploy 声明的测试环境部署(loop 的一步, 也可单独重跑)
+        from tools.aipos_cli.card_deploy import deploy_card, stopped_message
+
+        try:
+            done = deploy_card(root, task_id=args.task_id, actor=args.actor)
+        except rt.ReleaseTargetError as exc:
+            done = {"ok": False, "code": exc.code, "message": stopped_message(root, args.task_id, exc)}
+        except (SchemaLoadError, OSError, ValueError) as exc:
+            done = {"ok": False, "code": type(exc).__name__, "message": f"{type(exc).__name__}: {exc}"}
+        print(render_json(done) if json_out else done["message"])
+        return codes["ok"] if done["ok"] else codes["refused"]
     try:
         if command == "plan":
             out = rt.plan_release(root, task_id=args.task_id, target_id=args.target, commit=args.commit, tree=args.tree,
@@ -3504,6 +3515,9 @@ def build_parser() -> argparse.ArgumentParser:
     project_setexec_parser.add_argument("--default-mode", default=None, help="Default execution mode (config.schema project_json.execution.default_mode enum; default subagent)")
     project_setexec_parser.add_argument("--capability-executor", action="append", dest="capability_executors", default=None, metavar="INSTANCE=CAP[,CAP]", help="AIPOS-F284: declare that a sub-agent-mode execution instance has host capabilities (enums.schema host_capability, e.g. gui_session,login_keychain), bound to its enrolled host (project.json execution.capability_executors); cards with requires_capabilities go to it instead of pi. Repeatable; INSTANCE= with nothing after = remove that instance; omitted = keep the current value")
     project_setexec_parser.add_argument("--subagent-max-wait", type=float, default=None, metavar="SECONDS", help="AIPOS-F185: how long `lybra loop` waits for a sub-agent executor/auditor return by default (project.json execution.subagent_max_wait; omitted = keep the current value, absent = verbs.schema lybra_loop.wait_limits default)")
+    project_setexec_parser.add_argument("--milestone-parallel", type=int, default=None, metavar="N", help="AIPOS-F352: how many cards `lybra loop --milestone` may drive at the same time (default 1; omitted = keep)")
+    project_setexec_parser.add_argument("--subagent-launch", default=None, metavar="HARNESS", help="AIPOS-F352: command line tool `lybra loop` starts for code cards instead of waiting for the advisor to start a sub-agent (enums.schema harness.subagent_launch; `none` = off, the default; requires --owner-ref and a grant that includes the tool)")
+    project_setexec_parser.add_argument("--subagent-launch-arg", action="append", dest="subagent_launch_args", default=None, metavar="ARG", help="AIPOS-F352: extra argument for that tool, e.g. --subagent-launch-arg=--permission-mode=acceptEdits; repeatable")
     project_setexec_parser.add_argument("--route", action="append", dest="routes", default=None, metavar="TASK_MODE=CLASS", help="AIPOS-F301: override execution routing for a non-audit task_mode (subagent or pi, e.g. docs=subagent or code=pi); repeatable; TASK_MODE= with nothing after removes that override; requires --owner-ref; audit is forbidden")
     project_setexec_parser.add_argument("--clear-routing", action="store_true", default=False, help="AIPOS-F301: clear all execution.routing overrides and restore the default recommendation (requires --owner-ref)")
     project_setexec_parser.add_argument("--owner-ref", default=None, metavar="TEXT", help="AIPOS-F301: Owner instruction summary or decision record (required with --route or --clear-routing; single line, no credentials)")
@@ -4205,6 +4219,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # AIPOS-F131 件②: `lybra loop status` 子命令(读运行记录 + 探活 + 判停滞); 推进本身仍须 --task-id(run_loop_cli 校验, 退出码同 argparse 必填 2)
     loop_parser.add_argument("--task-id", help="要推进的卡 ID(推进时必填)")
+    loop_parser.add_argument("--milestone", help="AIPOS-F352: drive every card of this roadmap milestone until it is reached or no card can continue "
+                             "(instead of --task-id); run the same command again to resume. Exit 9 = stopped, the output says why, who and what to do")
     loop_parser.add_argument("--envelope", help="policy_id(<policies_root>/<id>.md, project.json paths.policies_root 缺省 5_tasks/policies); 缺省扫描信封目录取首个匹配本卡与驱动方身份的有效信封")
     loop_parser.add_argument("--actor", help="驱动方身份(顾问实例); 缺省=治理根 .lybra/role 的 instance, 再缺省 advisor")
     loop_parser.add_argument("--connection-json", help="透传给 next --run 的 connection.json 路径(token 永不上屏)")
@@ -4921,6 +4937,12 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--plan-hash", required=True, help="Plan hash printed by `release plan` (a tampered plan record is refused)")
         if name == "verify":
             sub.add_argument("--fetch", action="append", default=None, help="Public check <URL>=<release-relative file> (sha256 vs source manifest); repeatable")
+
+    release_deploy = release_sub.add_parser("deploy", help="AIPOS-F352: update the test environment named in the card's test_deploy to the card's merged commit "
+                                                           "(plan and apply; safe to rerun). `lybra loop` runs this after the merge")
+    release_deploy.add_argument("--task-id", required=True, help="Merged card that declares test_deploy")
+    release_deploy.add_argument("--actor", default=_default_actor(), help="Actor recorded in the plan and deployment records")
+    release_deploy.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-R7A2 靶②: governance-commit (顾问收口一条命令)
     governance_commit_parser = subparsers.add_parser("governance-commit")  # AIPOS-F326 件①: hidden compatibility alias
@@ -6504,6 +6526,8 @@ def main(argv: list[str] | None = None) -> int:
                         pi_executor=args.pi_executor, pi_allowed_task_modes=list(args.pi_allowed_task_modes or []),
                         default_mode=args.default_mode, subagent_max_wait=args.subagent_max_wait,
                         capability_executors=args.capability_executors, routes=args.routes,
+                        milestone_parallel=args.milestone_parallel, subagent_launch=args.subagent_launch,
+                        subagent_launch_args=args.subagent_launch_args,
                         clear_routing=args.clear_routing, owner_ref=args.owner_ref, dry_run=not args.confirm)
                 except ExecutionDeclarationError as exc:
                     from tools.aipos_cli.i18n import pick, resolve_language
@@ -6542,6 +6566,7 @@ def main(argv: list[str] | None = None) -> int:
                        if args.subagent_max_wait is not None else [])
                     + ([f"execution.capability_executors = {json.dumps(outcome['capability_executors'], ensure_ascii=False)}"
                         "(AIPOS-F284 能力执行实例: 子 agent 模式登记, 绑定登记主机)"] if "capability_executors" in outcome else [])
+                    + [f"execution.{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in outcome["milestone"].items()]
                     + routing_details
                     + ["各实例已核: 本项目已接入(审计者 / pi 执行者有工位位置; 子 agent 执行者为子 agent 模式登记); 起草缺省与发卡核身份同读本段"]
                     + launch_note)

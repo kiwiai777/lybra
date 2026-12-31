@@ -471,4 +471,6 @@ def test_single_judgment_and_declaration_guards():
                     if isinstance(sub, ast.Call) and getattr(sub.func, "id", getattr(sub.func, "attr", "")) == "judge_project_authorization":
                         callers.setdefault(path.relative_to(REPO_ROOT).as_posix(), []).append(node.name)
     _show(f"[单一判定] judge_project_authorization 调用方: {callers}")
-    assert callers == {"tools/aipos_cli/autonomy_policy.py": ["match_claim_envelope", "judge_authorizations", "judge_authorizations"]}
+    # AIPOS-F352: 里程碑启动时在授权的内存副本上用同一判据算要补哪些维度(只出建议命令, 不放行)
+    assert callers == {"tools/aipos_cli/autonomy_policy.py": ["match_claim_envelope", "judge_authorizations", "judge_authorizations"],
+                       "tools/aipos_cli/milestone_loop.py": ["_patch_authorization"]}

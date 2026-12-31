@@ -1878,6 +1878,9 @@ def set_project_execution(
     default_mode: str | None = None,
     subagent_max_wait: float | None = None,
     capability_executors: list[str] | tuple[str, ...] | None = None,
+    milestone_parallel: int | None = None,
+    subagent_launch: str | None = None,
+    subagent_launch_args: list[str] | tuple[str, ...] | None = None,
     routes: list[str] | tuple[str, ...] | None = None,
     clear_routing: bool = False,
     owner_ref: str | None = None,
@@ -1913,8 +1916,19 @@ def set_project_execution(
                 "EXECUTION_ROUTING_OWNER_REF_REQUIRED",
                 [f"修改或清除 execution.routing 须提供 --owner-ref(非空单行串且不含凭据字样, {READABLE_REF_HINT})"],
             )
+    launch_decl = decl["schema"]["subagent_launch"]
+    launch_next: dict[str, Any] | None = None
+    if subagent_launch is not None:  # AIPOS-F352: 自动拉起子 agent 的开 / 关须有 Owner 依据
+        if not owner_ref_clean or "\n" in owner_ref_clean or credential_flagged(owner_ref_clean):
+            raise ExecutionDeclarationError("EXECUTION_SUBAGENT_LAUNCH_OWNER_REF_REQUIRED",
+                                            [f"修改 execution.subagent_launch 须提供 --owner-ref(非空单行串且不含凭据字样, {READABLE_REF_HINT})"])
+        if subagent_launch != launch_decl["off_value"]:
+            launch_next = {"harness": subagent_launch, "args": list(subagent_launch_args or []), "owner_ref": owner_ref_clean}
+    elif subagent_launch_args:
+        raise ExecutionDeclarationError("EXECUTION_DECLARATION_INVALID", ["--subagent-launch-arg 须与 --subagent-launch 同给"])
+    partial = routing_changing or subagent_launch is not None or milestone_parallel is not None
     existing_routing: dict[str, Any] | None = None
-    if routing_changing and project_json_path(project_root).is_file():
+    if partial and project_json_path(project_root).is_file():
         existing_data = read_project_json(project_root)
         existing_exec = project_execution(project_root, project=existing_data)
         existing_routing = project_execution_routing(project_root, project=existing_data)
@@ -1946,6 +1960,12 @@ def set_project_execution(
         elif isinstance(previous, dict) and previous.get("subagent_max_wait") is not None:
             section["subagent_max_wait"] = previous["subagent_max_wait"]
         # AIPOS-F284: 能力执行实例 —— 给了 = 按实例合并(<实例>= 删除); 未给 = 原值保留(同 subagent_max_wait)
+        # AIPOS-F352: 里程碑并行数 / 自动拉起子 agent —— 给了 = 写; 未给 = 原值保留
+        for key, given, value in (("milestone_parallel", milestone_parallel is not None, milestone_parallel),
+                                  ("subagent_launch", subagent_launch is not None, launch_next)):
+            kept = value if given else (previous.get(key) if isinstance(previous, dict) else None)
+            if kept is not None:
+                section[key] = kept
         if capability_merged is not None:
             if capability_merged:
                 section["capability_executors"] = capability_merged
@@ -1982,6 +2002,8 @@ def set_project_execution(
         routing_next = {"by_task_mode": merged_routes, "owner_ref": owner_ref_clean} if merged_routes else None
     outcome = update_project_json(project_root, _mutate, verify=project_execution, dry_run=dry_run)
     out = {**outcome, "project_json": str(project_json_path(project_root)), "execution": staged.get("view") or view}
+    out["milestone"] = {k: v for k, v, given in (("milestone_parallel", milestone_parallel, milestone_parallel is not None),
+                                                 ("subagent_launch", launch_next, subagent_launch is not None)) if given}
     if capability_merged is not None:
         out["capability_executors"] = capability_merged
     if routing_changing:

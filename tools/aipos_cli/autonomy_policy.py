@@ -209,6 +209,21 @@ def launchable_harnesses() -> dict[str, dict[str, Any]]:
     return out
 
 
+def subagent_launch_templates() -> dict[str, dict[str, Any]]:
+    """AIPOS-F352: 有子 agent 自动拉起命令模板的 harness(enums.schema harness.subagent_launch 唯一读取口)。"""
+    from tools.schema_loader import SchemaLoadError, code_repo_schema_root, load_schema
+
+    values = ((load_schema("enums", code_repo_schema_root()).get("enums") or {}).get("harness") or {}).get("values")
+    if not isinstance(values, list):
+        raise SchemaLoadError("enums.schema.json enums.harness.values 未声明")
+    return {str(v["value"]): dict(v["subagent_launch"]) for v in values if isinstance(v, dict) and isinstance(v.get("subagent_launch"), dict)}
+
+
+def grantable_harnesses() -> set[str]:
+    """授权 launch_harnesses 可写的值: 能被 loop 拉起的(工位模板, 或 AIPOS-F352 子 agent 模板)。"""
+    return set(launchable_harnesses()) | set(subagent_launch_templates())
+
+
 def render_envelope_boundary(launch_harnesses: list[str] | None) -> str:
     """AIPOS-F95 件②(c): 信封正文 Boundary 由声明渲染(allowed_verbs + launch_harnesses 实值), 唯一渲染。"""
     envelope = loop_envelope_declaration()
@@ -2311,7 +2326,7 @@ def _validate_authorization_block(root: Path, block: Any, blocking: list[str]) -
         blocking.append(f"project_authorization.hosts 须为非空主机标签列表([A-Za-z0-9._-]): {block.get('hosts')!r}")
         hosts = hosts or []
     launch = _str_list(block.get("launch_harnesses"))
-    launchable = launchable_harnesses()
+    launchable = grantable_harnesses()
     if launch is None or any(h not in launchable for h in launch):
         blocking.append(f"project_authorization.launch_harnesses 须 ⊆ 有 launch 模板的 harness {sorted(launchable)}: {block.get('launch_harnesses')!r}")
         launch = [h for h in (launch or []) if h in launchable]

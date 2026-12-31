@@ -279,7 +279,8 @@ def test_declarations_single_source():
     assert set(lrr.RUN_RECORD_KEYS) <= set(decl)
     assert {"running", "stalled", "launch_dead", "loop_dead", "ended", "unprobeable"} == set(decl["states"])
     # 结束原因: loop 全部出口名(exit_codes)都在声明里
-    assert set(contract["exit_codes"]) <= set(decl["end_reasons"])
+    # AIPOS-F352: milestone_stopped 是里程碑推进的退出码, 不落单卡运行记录
+    assert set(contract["exit_codes"]) - {"milestone_stopped"} <= set(decl["end_reasons"])
     verbs = json.loads((REPO_ROOT / "schema" / "verbs.schema.json").read_text(encoding="utf-8"))["verbs"]
     assert verbs["lybra_loop_status"]["cli_command"] == "lybra loop status"
     config = json.loads((REPO_ROOT / "schema" / "config.schema.json").read_text(encoding="utf-8"))

@@ -1394,6 +1394,28 @@
               "minimum": 1,
               "description": "AIPOS-F185 件①(gap #187): 子 agent 执行方式下 `lybra loop` 每次等执行体 / 审计体交回的缺省上限(秒), 覆盖 verbs.schema lybra_loop.wait_limits.by_execution_mode.subagent.default; 缺键 / null = 用该声明缺省。只在本卡执行方式判为子 agent 时生效(pi 拉起模式缺省不变); 显式 --max-wait 仍最优先。读取口 workspace_config.project_subagent_max_wait(形校验并入 project_execution); 写入口 `lybra project set-execution --subagent-max-wait <秒>`(未给 = 原值保留)。"
             },
+            "milestone_parallel": {
+              "type": "integer",
+              "required": false,
+              "default": null,
+              "nullable": true,
+              "minimum": 1,
+              "description": "AIPOS-F352: `lybra loop --milestone` 同时推进几张互不重叠的卡; 缺 = verbs.schema lybra_loop.milestone.parallel.default(一次一张)。写入口 `lybra project set-execution --milestone-parallel <N>`(未给 = 原值保留)。"
+            },
+            "subagent_launch": {
+              "type": "object",
+              "required": false,
+              "default": null,
+              "nullable": true,
+              "description": "AIPOS-F352: `lybra loop` 自动拉起代码卡子 agent 的声明; 缺 = 关闭, 由顾问派子 agent。形 {harness(有 enums.schema harness.subagent_launch 模板), args(追加的命令行参数, 可省), owner_ref(Owner 指示, 必填)}。另须授权 launch_harnesses 含该工具。每次等待只拉起一次, 退出而没交回即停给顾问。写入口 `lybra project set-execution --subagent-launch <工具> [--subagent-launch-arg=<参数>] --owner-ref <依据>`; `--subagent-launch none` 关闭。",
+              "off_value": "none",
+              "refused_arg_words": [
+                "dangerously",
+                "bypass",
+                "yolo",
+                "danger-full-access"
+              ]
+            },
             "capability_executors": {
               "type": "object",
               "required": false,
@@ -1475,7 +1497,8 @@
             "EXECUTION_ROUTING_AUDIT_FORBIDDEN": "AIPOS-F301: 审计卡(task_mode=audit)恒为独立 pi 审计工位(executor != auditor), 严禁通过 execution.routing 覆盖",
             "EXECUTION_ROUTING_OWNER_REF_REQUIRED": "AIPOS-F301: 修改或声明非空 execution.routing 须提供 --owner-ref(非空单行串且不含凭据字样), 可追溯到 Owner 授权指示",
             "EXECUTION_ROUTING_INVALID": "AIPOS-F301: execution.routing 形不合或语义非法(非对象 / 未知键 / by_task_mode 非对象 / 非法 task_mode 或非法路由类别 / 路由到 pi 而未声明 pi_executor / --route 格式非 <task_mode>=<subagent|pi|空>)",
-            "EXECUTION_PI_NOT_ALLOWED": "AIPOS-F256 退役(无产生方; 原 F143 按 pi_allowed_task_modes 拒派 pi): 分工拒因改由 enums.schema task_mode.executor.reject_codes(EXECUTOR_DIVISION_REFUSED / EXECUTOR_PI_UNDECLARED)给出; 本键保留供存量记录查阅"
+            "EXECUTION_PI_NOT_ALLOWED": "AIPOS-F256 退役(无产生方; 原 F143 按 pi_allowed_task_modes 拒派 pi): 分工拒因改由 enums.schema task_mode.executor.reject_codes(EXECUTOR_DIVISION_REFUSED / EXECUTOR_PI_UNDECLARED)给出; 本键保留供存量记录查阅",
+            "EXECUTION_SUBAGENT_LAUNCH_OWNER_REF_REQUIRED": "AIPOS-F352: 改 subagent_launch 须给 --owner-ref(非空单行且不含凭据字样)"
           },
           "texts": {
             "description": "AIPOS-F261 件②: 子 agent 执行者登记模式核验的话术(set-execution 拒因、roles list / project upgrade 待处理项同读; 判定唯一 enrollment.subagent_mode_mismatch, 出口命令唯一 enrollment.subagent_reenroll_command)。占位: {instance} {how} {command}。只追加。",

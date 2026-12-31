@@ -406,9 +406,9 @@ def _normalize_autonomy_policy(
         if not isinstance(launch_raw, list) or not all(isinstance(item, str) and item.strip() for item in launch_raw):
             _add(blocking_reasons, "autonomy_policy.launch_harnesses must be a list of harness names")
         else:
-            from tools.aipos_cli.autonomy_policy import launchable_harnesses
+            from tools.aipos_cli.autonomy_policy import grantable_harnesses
 
-            launchable = launchable_harnesses()
+            launchable = grantable_harnesses()
             launch_harnesses = list(dict.fromkeys(item.strip() for item in launch_raw))
             for name in launch_harnesses:
                 if name not in launchable:

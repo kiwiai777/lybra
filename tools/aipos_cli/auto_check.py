@@ -115,6 +115,8 @@ def assess(governance_root: Path, task_id: str, fm: dict[str, Any], return_id: s
         out["code"] = "external_finalize"
     elif deploy_mechanism_present(repo, gov)["applicable"]:
         out["code"] = "deploy_repo"
+    elif fm.get("test_deploy"):  # AIPOS-F352: 只部署经独立审计的代码
+        out["code"] = "test_deploy"
     elif requirement.get("deliverable_checks"):
         out["code"] = "deliverable_checks"
     elif not out["commands"]:

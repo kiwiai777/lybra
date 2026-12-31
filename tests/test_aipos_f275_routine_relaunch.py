@@ -101,7 +101,8 @@ def test_item1_fixer_declared_per_code_and_fail_closed():
     fixers = {code: lrr.routine_fixer(routine, code) for code in routine["codes"]}
     _show("[件①] 例行码 → 修法执行方: " + json.dumps(fixers, ensure_ascii=False))
     assert fixers == {"BRANCH_WRONG_BASE": "executor", "REPO_MERGE_IN_PROGRESS": "advisor", "MERGE_CONFLICT": "executor",
-                      "INGEST_CODE_FILE_IN_SLOT": "executor", "INGEST_REPORT_UNFILLED": "executor", "ARTIFACT_SLOT_CODE_FILES": "advisor"}
+                      "INGEST_CODE_FILE_IN_SLOT": "executor", "INGEST_REPORT_UNFILLED": "executor", "ARTIFACT_SLOT_CODE_FILES": "advisor",
+                      "TEST_DEPLOY_STOPPED": "advisor"}  # AIPOS-F352
     assert routine["fixer_default"] == "advisor" and set(routine["fixers"]) == {"executor", "advisor", "owner"}
     assert routine["codes"][CODE]["return_fields"] == ["commit_sha", "tree_hash"]
     # 缺 fixer = fixer_default(现行行为, 只追加)

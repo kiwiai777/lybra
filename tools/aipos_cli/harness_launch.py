@@ -740,6 +740,7 @@ class LaunchedHarness:
         self.on_activity: Callable[[str], None] | None = getattr(say, "activity", None)
         self.max_chars = int(decl["progress_max_chars"])
         self.stderr_tail: collections.deque[str] = collections.deque(maxlen=int(decl["stderr_tail_lines"]))
+        self.last_line = ""  # AIPOS-F352: 最后一行标准输出(命令行工具把额度用尽等原因写在这里)
         self.counts: collections.Counter[str] = collections.Counter()
         self.remote: dict[str, Any] = dict(getattr(plan, "remote", None) or {})
         self.remote_pgid: int | None = None
@@ -756,10 +757,12 @@ class LaunchedHarness:
             if func is None:
                 raise PrivilegeGuardError("应施加 no_new_privs 而本机无 prctl, 不拉起(fail-closed)")
             preexec = _no_new_privs_preexec(func)
+        drop = set(getattr(plan, "unset_env", None) or [])
         try:
             self.proc = subprocess.Popen(plan.argv, cwd=None if self.remote else plan.cwd,
                                          stdin=subprocess.PIPE if self.remote else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, start_new_session=True, close_fds=True, preexec_fn=preexec)
+                                         stderr=subprocess.PIPE, start_new_session=True, close_fds=True, preexec_fn=preexec,
+                                         env={k: v for k, v in os.environ.items() if k not in drop} if drop else None)
         except subprocess.SubprocessError as exc:  # preexec 失败(子进程未 exec 即退出)
             raise PrivilegeGuardError(f"no_new_privs 施加失败, 不拉起: {exc}") from exc
         self.pid = self.pgid = self.proc.pid  # start_new_session → setsid: 进程组号 = pid(remote = 本地 ssh 进程组)
@@ -815,6 +818,8 @@ class LaunchedHarness:
             if text.startswith(marker) and text[len(marker):].isdigit():
                 self.remote_pgid = int(text[len(marker):])  # 远端组号行(首行)不计入事件
                 return
+        if text.strip():
+            self.last_line = text
         summary, kind, category = summarize_event_activity(text, self.plan.events)
         self.counts[kind] += 1
         if summary:
@@ -926,6 +931,19 @@ class LaunchedHarness:
         for key in list(self._sel.get_map().values()):
             self._close_stream(key)
         self._sel.close()
+
+    def last_words(self) -> str:
+        """最后一行标准输出里给人看的那句(JSON 事件取 result / message / error; 去凭据、截长)。"""
+        words: Any = self.last_line
+        try:
+            event = json.loads(words) if words else None
+        except ValueError:
+            event = None
+        if isinstance(event, dict):
+            error = event.get("error")
+            words = next((x for x in (event.get("result"), event.get("message"), error.get("message") if isinstance(error, dict) else error)
+                          if isinstance(x, str) and x.strip()), "")
+        return redact_progress(_first_line(str(words)))[: self.max_chars]
 
     def counts_line(self) -> str:
         unknown = {k.split(":", 1)[1]: v for k, v in self.counts.items() if k.startswith("unknown:")}

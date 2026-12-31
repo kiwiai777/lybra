@@ -3456,10 +3456,23 @@
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
+          },
+          "milestone": {
+            "type": "string",
+            "description": "AIPOS-F352: 按里程碑推进(与 task_id 二选一; 见 milestone)"
           }
         },
-        "required": [
-          "task_id"
+        "anyOf": [
+          {
+            "required": [
+              "task_id"
+            ]
+          },
+          {
+            "required": [
+              "milestone"
+            ]
+          }
         ],
         "additionalProperties": false
       },
@@ -3495,6 +3508,10 @@
         "stop_requested": {
           "code": 8,
           "meaning": "AIPOS-F231 件②: 协作式停线(lybra loop stop)收口——已保存现场、清理本卡进程 / 隧道 / 模拟器; 核无残留 = 结束原因 stopped_by_owner / stop_requested 并释放独占资源, 有残留或超时 = stop_incomplete(资源不显示释放, 列未清理项与安全处置路径); 三个停线结束原因同此码(码名取 stop_requested, 与结束原因同名); 见 stop"
+        },
+        "milestone_stopped": {
+          "code": 9,
+          "meaning": "AIPOS-F352: 里程碑没有能继续的卡(有卡停下 / 标准没卡覆盖 / 待 Owner 验收), 停因、谁来做与恢复命令见输出"
         }
       },
       "single_instance": {
@@ -3563,10 +3580,11 @@
           "block",
           "auto_check",
           "spot_check",
-          "conclude"
+          "conclude",
+          "deploy"
         ],
         "subject_rule": "AIPOS-F90 件①: 信封 task_selector(task_mode/project/task_ids)的判定对象——审计卡(task_mode=audit 且声明 reviewed_task_id)= 被审卡, 其余 = 本卡; 驱动方(loop_driver.find_envelope)与门(_match_claim_envelope)同读唯一实现 autonomy_policy.envelope_subject。AIPOS-F192: 审计卡认领归属被审卡(根业务卡), 不另扣额度(见 quota)。",
-        "allowed_verbs_note": "AIPOS-F252 件②: block = 交回声明 outcome=blocked 时推导核派生的既有 block 转移(transitions artifact_ingest.return.outcome.blocked; lybra queue block 本进程经 CLI 入口执行, 非门动词, 写后经 queue_writers 落账), 覆盖驱动方与本卡的有效信封 / 项目授权即授权。loop 只执行 action_type 在此集合内的派生命令; 集合外(含 manual)=exit 5/4。集合唯一声明在此。AIPOS-F78B 件③: 门侧驱动方一阶段放行(queue return/audit-verdict/queue close 的 autonomy_mode=PreAuthorized)也读此集合判 verb 是否在信封授权内(claim 经 _match_claim_envelope, 其余经 _match_driver_envelope, 同一 matcher autonomy_policy.match_claim_envelope)。 AIPOS-F94: governance_commit = N6 落账步(transitions nodes.N6.landing), 独立列入本集合(非门动词, 门侧 _match_driver_envelope 不会收到它); 覆盖驱动方与本卡的有效信封即授权落账。 AIPOS-F123: 收编(lybra_queue_adopt_dry_run, verb_family=claim)按 claim 判授权——门侧经 _match_driver_envelope(verb=声明的 verb_family), 不另列动词。 AIPOS-F336: auto_check(低档改动重跑卡面检查命令)与 spot_check(合入后抽查)同为本进程经 CLI 入口执行的产品步, 非门动词。 AIPOS-F351: conclude = 低风险非代码卡自动结案(lybra_mark_concluded.auto; 判定不成立的卡推导核不派生本步), 同为本进程经 CLI 入口执行的产品步, 非门动词。",
+        "allowed_verbs_note": "AIPOS-F252 件②: block = 交回声明 outcome=blocked 时推导核派生的既有 block 转移(transitions artifact_ingest.return.outcome.blocked; lybra queue block 本进程经 CLI 入口执行, 非门动词, 写后经 queue_writers 落账), 覆盖驱动方与本卡的有效信封 / 项目授权即授权。loop 只执行 action_type 在此集合内的派生命令; 集合外(含 manual)=exit 5/4。集合唯一声明在此。AIPOS-F78B 件③: 门侧驱动方一阶段放行(queue return/audit-verdict/queue close 的 autonomy_mode=PreAuthorized)也读此集合判 verb 是否在信封授权内(claim 经 _match_claim_envelope, 其余经 _match_driver_envelope, 同一 matcher autonomy_policy.match_claim_envelope)。 AIPOS-F94: governance_commit = N6 落账步(transitions nodes.N6.landing), 独立列入本集合(非门动词, 门侧 _match_driver_envelope 不会收到它); 覆盖驱动方与本卡的有效信封即授权落账。 AIPOS-F123: 收编(lybra_queue_adopt_dry_run, verb_family=claim)按 claim 判授权——门侧经 _match_driver_envelope(verb=声明的 verb_family), 不另列动词。 AIPOS-F336: auto_check(低档改动重跑卡面检查命令)与 spot_check(合入后抽查)同为本进程经 CLI 入口执行的产品步, 非门动词。 AIPOS-F351: conclude = 低风险非代码卡自动结案(lybra_mark_concluded.auto; 判定不成立的卡推导核不派生本步), 同为本进程经 CLI 入口执行的产品步, 非门动词。 AIPOS-F352: deploy = 卡面 test_deploy 声明的合入后测试环境部署(`lybra release deploy` 本进程经 CLI 入口执行; 只收测试环境的服务目标)。",
         "one_stage_release": "驱动方 token(roles.schema driver.role_class 或其 role_class 自定义角色) + autonomy_mode=PreAuthorized + owner_policy_ref 命名的信封(agent_or_role 覆盖驱动方实例/角色类, task_selector 覆盖本卡, 有效/时间窗/额度) → 门在 dry_run 一跳内落记录(preauthorized_release=true), 不索 owner_confirm; 不匹配 = BLOCK + envelope_guards 出口, CLI 薄壳 exit 5(无信封)。",
         "launch_harnesses": "AIPOS-F95 件②(b): 信封字段 launch_harnesses(harness 值列表, 取值 ⊆ enums.schema harness 中 launch 非 null 者; 缺省 [] = 不授权拉起, 只手工 /go)。`lybra envelope mint --launch-harness <harness>`(可重复)经 --confirm 由 Owner 签, 门 owner_decision_record 同一路径落盘。loop 判授权 = autonomy_policy.envelope_authorizes_launch(同一信封族唯一实现, 禁第二实现)。",
         "boundary_template": "This artifact records a bounded, revocable Owner pre-authorization (PreAuthorized envelope). Within its time bound, count bound and task_selector it authorizes the covered driver (`lybra loop`, one-stage gate release) to run only these verbs: {allowed_verbs} (declared in verbs.schema lybra_loop.envelope.allowed_verbs). Harness launch authorized: {launch_harnesses} (the loop may start a declared enums.schema harness.launch template once per card at the enrolled local workstation; otherwise the workstation starts work by hand with /go). It does not authorize publish, credential access, or any verb outside this list. Reaching the time or count bound, or status revoked/expired, drops matching actions back to Supervised (per-task owner_confirm).",
@@ -4049,6 +4067,28 @@
           "kill_timeout_seconds": 20,
           "kill_note": "清理时每次经 ssh 发信号的超时; 远端发信号失败(ssh 不可达/超时)不吞: 记入收尾事件 termination=remote_kill_failed(...), 本地 ssh 组照清",
           "material_declaration": "project.json workstations.<实例>(config.schema configuration_sources.project_json.schema.workstations): gate_ssh_alias(远端视角门机 ssh 别名)+ material_access(远端经何种方式读写门机材料)。remote 工位未声明 = 拒拉起, 提示 `lybra project set-workstation`; 含凭据字样 = 拒(提示里永不出现凭据)"
+        },
+        "subagent": {
+          "description": "AIPOS-F352: 自动拉起代码卡子 agent(声明 config.schema execution.subagent_launch): 开工稿 = lybra kickoff 同一份, cwd = 卡工作树; 每次等待一次, 不续接、不退避重试。审计卡、不写产品仓的卡、要特定主机能力的卡不走这里。",
+          "end_reason": "subagent_launch_exited",
+          "texts": {
+            "zh": {
+              "exited": "自动拉起的 {harness} 已退出(退出码 {code})而没有交回, 不再重试; 可能是额度用尽、登录失效或中途停下。末尾输出: {tail}",
+              "timeout": "自动拉起的 {harness} 等到上限仍没有交回, 已结束它, 不再重试",
+              "no_output": "(没有错误输出)",
+              "not_code": "自动拉起只用于写产品仓的代码卡",
+              "not_installed": "本机找不到 {program}",
+              "kickoff": "开工稿出不来: {detail}"
+            },
+            "en": {
+              "exited": "The automatically started {harness} exited (code {code}) without a return and is not retried; the quota may be used up, the login expired, or it stopped halfway. Last output: {tail}",
+              "timeout": "The automatically started {harness} did not return within the limit; it was ended and is not retried",
+              "no_output": "(no error output)",
+              "not_code": "automatic launch is only for code cards that write the product repository",
+              "not_installed": "{program} is not installed on this machine",
+              "kickoff": "the kickoff brief cannot be made: {detail}"
+            }
+          }
         }
       },
       "run_record": {
@@ -4145,7 +4185,8 @@
           "gate_unsettled": "AIPOS-F338: 写动作没有得到门的明确答复, 续等与重试用尽或无法确认(exit_codes.wait_timeout); 不是门拒, 不落交回拒收记录, 不计返工(见 two_phase_protocol.gate_landing)",
           "session_continue_done": "AIPOS-F348: 接续的会话已退出, 报告已写好(run_kind = session_continue 的运行)",
           "session_continue_exited": "AIPOS-F348: 接续的会话已退出而报告没写好(接续的运行本身; 或等它的 loop 立即停下, exit_codes.wait_timeout)",
-          "session_continue_waiting": "AIPOS-F348: loop 等到上限而接续的会话仍在跑(没有动它), 再跑同一条 loop 命令接着等"
+          "session_continue_waiting": "AIPOS-F348: loop 等到上限而接续的会话仍在跑(没有动它), 再跑同一条 loop 命令接着等",
+          "subagent_launch_exited": "AIPOS-F352: 自动拉起的子 agent 退出或到时而没有交回, 不再重试(exit_codes.wait_timeout)"
         },
         "resource_lock": "AIPOS-F179 件②: 卡声明了独占资源的运行另落 resource_lock {resources, card, state(waiting | held), requested_at, held_at, holder(排队时的占用者: run_id / task_id / pid / host / state)}; 无资源声明的运行不出现本键(存量记录形不变)。lybra loop status 运行行显示「独占资源」行; 判定见 lybra_loop.resource_lock。 AIPOS-F231 件③: 运行结束时 held / waiting 改记 state = released(released_at = 结束时刻), lybra loop status 显示「已随运行结束释放」(存量记录 state 仍为 held 的已结束运行同样显示释放, 判定 judge_run); 停线未清干净 = residual(仍算占用)。",
         "stop": "AIPOS-F231 件②: 停线处理后运行记录另落 stop {requested_at, requested_by, reason, owner_words, relayed_by, timeout, saved(各拉起: card / harness / session_id / pid / pgid / remote_pgid / process_fingerprint / started_at / returncode(仍在跑 = unknown) / last_activity / stderr_tail / log_path; 当前步), cleaned(已清理: pid / 归属依据 / 处置), residual(未清理项: 种类 / 说明 / 安全处置), outcome(stopped | incomplete), finished_at, rechecked_at}; 无停线的运行不出现本键。",
@@ -4184,7 +4225,160 @@
         "禁 sleep 自旋: 等待一律经 agent watch",
         "token 永不上屏",
         "禁直调 board_adapter/queue_mutation 做门动作"
-      ]
+      ],
+      "milestone": {
+        "description": "AIPOS-F352: `lybra loop --milestone <里程碑id>` 一条命令推进一个里程碑(唯一实现 tools/aipos_cli/milestone_loop.py)。只做选卡、并行与汇总; 每张卡仍由 `lybra loop --task-id` 独立进程推进。启动时一次核对授权覆盖全部未结案的卡, 不够 = 一步不走并一次给齐扩大命令; 中途失效 = 不再开新卡。选卡: 属于本里程碑、已发布、依赖已满足, 已开工的先续, 其余按优先级; 车道重叠或判断不了的不并行。同一里程碑一个推进者(锁文件, 进程退出即释放); 状态不另存, 重跑按既有记录续做。",
+        "dir_prefix": "milestone_",
+        "lock_file": "driver_lock.log",
+        "log_file": "driver.log",
+        "parallel": {
+          "project_key": "milestone_parallel",
+          "default": 1
+        },
+        "restart": {
+          "description": "单卡进程因这些原因结束 = 自动接着跑同一张卡; max = 连续没有新记录时的次数上限(合入排队不计)。",
+          "end_reasons": {
+            "deploy_changed": "why_deploy",
+            "deploy_reexec": "why_deploy",
+            "max_steps_exhausted": "why_steps"
+          },
+          "end_codes": {
+            "REPO_MERGE_IN_PROGRESS": "why_merge"
+          },
+          "max": 3
+        },
+        "stop_children_seconds": 60,
+        "texts": {
+          "zh": {
+            "not_found": "路线图里没有里程碑 {milestone}(现有: {known}); 先用 `lybra roadmap add` 声明",
+            "no_roadmap": "本项目还没有路线图; 先声明里程碑与完成标准(`lybra roadmap --help`)",
+            "not_active": "里程碑 {milestone} 的状态是 {status}, 没有推进; 确认要做就先运行: {command}",
+            "dropped": "里程碑 {milestone} 已放弃, 不推进",
+            "both": "--task-id 与 --milestone 只能给一个",
+            "no_actor": "不知道以谁的身份推进: {detail}; 用 --actor <你的顾问实例> 指明",
+            "unreadable": "读不出推进所需的数据, 没有推进任何卡: {detail}",
+            "running": "里程碑 {milestone} 已有推进进程在跑({holder}), 本次没有推进; 看进度: {command}",
+            "start": "里程碑 {milestone}「{title}」: 标准 {met}/{total} 达标, 卡 {done}/{cards} 张已结案; 并行上限 {parallel}; 日志 {log}",
+            "auth_ok": "授权: 已核对 {count} 张未结案的卡, 全部在现有授权内",
+            "auth_short": "授权不够, 这些卡开不了:",
+            "auth_line": "  - {cards}: {reason}",
+            "auth_fix": "请 Owner 一次补齐(下列命令全部运行后再重跑):",
+            "auth_quota": "{policy} 还能放行 {remaining} 张, 本里程碑还要 {needed} 张",
+            "auth_test_deploy": "测试部署目标 {target} 的主机 {host} 不在授权内",
+            "auth_lost": "授权中途失效({reason}), 不再开新卡, 等在跑的卡做完这一步",
+            "auto_launch_ungranted": "提示: 项目声明了自动拉起 {harness}, 但现有授权不含它, 代码卡照旧由顾问派子 agent; 要自动拉起请 Owner 运行: {command}",
+            "gap_note": "提示: 标准 {criteria} 还没有卡覆盖, 做完现有的卡后会停在这里",
+            "invalid_note": "提示: {task_id} 的里程碑挂接不对, 没有计入: {problems}",
+            "card_start": "{task_id}「{title}」: 开始推进(第 {attempt} 次), 日志 {log}",
+            "card_resume": "{task_id}: 已有推进进程在跑({who}), 接着等它, 不另起",
+            "card_wait": "{task_id}: {what}",
+            "card_wait_hidden": "{task_id}: 有一步等人做, 说明里提到凭据没有在这里显示; 看 {log} 末尾",
+            "card_done": "{task_id}: 已结案({done}/{cards})",
+            "card_stop": "{task_id}: 停下 — {why}",
+            "card_again": "{task_id}: {why}, 自动接着跑",
+            "why_deploy": "产品刚更新",
+            "why_steps": "单次步数到上限",
+            "why_merge": "另一张卡正在合入",
+            "deploy_restart": "产品刚更新, 换用新版本从当前进度接着推进",
+            "deploy_restart_failed": "产品刚更新但换不了新版本: {detail}",
+            "orphan_long": "上次拉起的执行进程还在跑({who}), 已等 {seconds} 秒仍没结束; 核实后再重跑",
+            "done_head": "里程碑 {milestone} 达标: {met}/{total} 条标准满足, {done}/{cards} 张卡结案。",
+            "done_next": "请 Owner 确认后标为完成: {command}",
+            "already_done": "里程碑 {milestone} 已标为完成, 没有要推进的",
+            "stop_head": "里程碑 {milestone} 停下: 标准 {met}/{total} 达标, 卡 {done}/{cards} 张结案; 现在没有能继续的卡。",
+            "stop_card": "- {task_id}「{title}」: {why}",
+            "stop_who": "  谁来做: {who}",
+            "stop_do": "  怎么做: {todo}",
+            "stop_waiting": "- {task_id}「{title}」还没开始: {why}",
+            "stop_criterion": "- 标准 {criterion}「{statement}」: {why}",
+            "resume": "处理好后重跑同一条命令, 已完成的不重复: {command}",
+            "who_owner": "Owner",
+            "who_advisor": "顾问",
+            "dep_wait": "等 {deps}",
+            "dep_cycle": "依赖成环: {cycle}; 改卡面 depends_on 去掉一条",
+            "dep_missing": "依赖的卡 {deps} 不存在或已撤回; 补发该卡或改 depends_on",
+            "dep_outside": "依赖里程碑外的卡 {deps}, 它们还没做完; 先单独推进它们",
+            "dep_unmet": "依赖没有满足: {detail}",
+            "dep_todo": "按上面的依赖说明处理",
+            "gap_why": "没有卡覆盖",
+            "gap_todo": "起草并发布覆盖这条标准的卡(产品不代写)",
+            "owner_check_why": "等 Owner 验收",
+            "owner_check_todo": "看完产物后运行: {command}",
+            "criterion_todo": "按原因补证据或发承接卡",
+            "no_reason": "没有留下原因",
+            "no_criteria": "没有写完成标准, 无从判断达标",
+            "no_criteria_todo": "用 `lybra roadmap add` 给里程碑补完成标准",
+            "interrupted": "收到信号 {signum}, 已让正在跑的卡保存现场并退出; 重跑同一条命令接着做: {command}",
+            "audit_failed": "审计结论 {verdict}: {reason}",
+            "audit_failed_todo": "定好返工要点并登记(下列命令, 核对后加 --confirm), 再派执行方在同一张卡里改完重写交回(开工稿 `lybra kickoff --task-id {task_id}`): {command}",
+            "wait_files": "执行中, 等交回 {path}"
+          },
+          "en": {
+            "not_found": "The roadmap has no milestone {milestone} (known: {known}); declare it first with `lybra roadmap add`",
+            "no_roadmap": "This project has no roadmap yet; declare the milestone and its criteria first (`lybra roadmap --help`)",
+            "not_active": "Milestone {milestone} is {status}; nothing was driven. If it is to be done now, run first: {command}",
+            "dropped": "Milestone {milestone} was dropped; nothing to drive",
+            "both": "Give either --task-id or --milestone, not both",
+            "no_actor": "No identity to drive with: {detail}; name it with --actor <your advisor instance>",
+            "unreadable": "Data needed to drive the milestone cannot be read; no card was driven: {detail}",
+            "running": "Milestone {milestone} is already being driven ({holder}); this run did nothing. Progress: {command}",
+            "start": "Milestone {milestone} \"{title}\": {met}/{total} criteria met, {done}/{cards} cards closed; at most {parallel} at a time; log {log}",
+            "auth_ok": "Authorization: {count} open cards checked, all inside the existing grant",
+            "auth_short": "The authorization is not enough for these cards:",
+            "auth_line": "  - {cards}: {reason}",
+            "auth_fix": "For the Owner to extend once (run all of these, then run the same command again):",
+            "auth_quota": "{policy} can release {remaining} more cards, this milestone still needs {needed}",
+            "auth_test_deploy": "host {host} of the test deployment target {target} is outside the grant",
+            "auth_lost": "The authorization lapsed on the way ({reason}); no new card is started, running cards finish their current step",
+            "auto_launch_ungranted": "Note: the project declares automatic launch of {harness}, but the grant does not include it, so code cards still wait for the advisor to start a sub-agent; to allow it, the Owner runs: {command}",
+            "gap_note": "Note: criteria {criteria} have no card yet; the run will stop there once the existing cards are done",
+            "invalid_note": "Note: {task_id} is not linked to a milestone correctly and was not counted: {problems}",
+            "card_start": "{task_id} \"{title}\": driving (attempt {attempt}), log {log}",
+            "card_resume": "{task_id}: already being driven ({who}); waiting for it instead of starting another",
+            "card_wait": "{task_id}: {what}",
+            "card_wait_hidden": "{task_id}: a step is waiting for someone; its text mentions credentials and is not shown here, see the end of {log}",
+            "card_done": "{task_id}: closed ({done}/{cards})",
+            "card_stop": "{task_id}: stopped - {why}",
+            "card_again": "{task_id}: {why}; continuing automatically",
+            "why_deploy": "the product was just updated",
+            "why_steps": "the step limit of one run was reached",
+            "why_merge": "another card is being merged",
+            "deploy_restart": "The product was just updated; continuing from here with the new version",
+            "deploy_restart_failed": "The product was just updated but the new version cannot be used: {detail}",
+            "orphan_long": "the executor started earlier is still running ({who}) after {seconds} seconds; check it, then run again",
+            "done_head": "Milestone {milestone} reached: {met}/{total} criteria met, {done}/{cards} cards closed.",
+            "done_next": "Once the Owner confirms, mark it done: {command}",
+            "already_done": "Milestone {milestone} is already marked done; nothing to drive",
+            "stop_head": "Milestone {milestone} stopped: {met}/{total} criteria met, {done}/{cards} cards closed; no card can continue now.",
+            "stop_card": "- {task_id} \"{title}\": {why}",
+            "stop_who": "  Who: {who}",
+            "stop_do": "  What to do: {todo}",
+            "stop_waiting": "- {task_id} \"{title}\" has not started: {why}",
+            "stop_criterion": "- Criterion {criterion} \"{statement}\": {why}",
+            "resume": "When handled, run the same command again; finished work is not repeated: {command}",
+            "who_owner": "Owner",
+            "who_advisor": "Advisor",
+            "dep_wait": "waiting for {deps}",
+            "dep_cycle": "dependency cycle: {cycle}; remove one depends_on entry from a card",
+            "dep_missing": "it depends on {deps}, which does not exist or was withdrawn; publish that card or change depends_on",
+            "dep_outside": "it depends on {deps} outside this milestone, not finished yet; drive those cards first",
+            "dep_unmet": "dependency not met: {detail}",
+            "dep_todo": "handle the dependency as described",
+            "gap_why": "no card covers it",
+            "gap_todo": "draft and publish a card for this criterion (the product does not write cards)",
+            "owner_check_why": "waiting for the Owner to accept it",
+            "owner_check_todo": "after looking at the result, run: {command}",
+            "criterion_todo": "supply the missing evidence or publish a follow-up card",
+            "no_reason": "no reason was recorded",
+            "no_criteria": "it has no completion criteria, so completion cannot be judged",
+            "no_criteria_todo": "add completion criteria to the milestone with `lybra roadmap add`",
+            "interrupted": "Signal {signum} received; running cards were told to save their state and exit. Run the same command to continue: {command}",
+            "audit_failed": "the audit says {verdict}: {reason}",
+            "audit_failed_todo": "decide what must change and register the rework (command below, add --confirm after checking), then have the executor fix it in the same card and rewrite the return (brief: `lybra kickoff --task-id {task_id}`): {command}",
+            "wait_files": "in progress, waiting for {path}"
+          }
+        }
+      }
     },
     "lybra_regression_baseline": {
       "description": "AIPOS-F149 件③(gap #89) + AIPOS-F188 件①: `lybra [--workspace-root <治理根>] regression baseline [--sha <提交>] [--repo-root <产品仓>] [--wait <秒>] [--json]` —— main 侧基线按 sha 取已记录的合并后回归失败集合(只读: 不写文件、不起进程、不连门)。执行体与审计体同一命令、同一判定; 本卡 / 被审一侧跑哪些由已有证据和缺口决定(verbs lybra_evidence.reuse)。结论 states: recorded / partial / pending / self_run_required。F188 前只有两态, 合并后回归仍在跑与根本无记录同判 self_run_required(10-18 F187 合并后实测: 事件记录 status=running 仍给须自跑), 调用方无从选择「先做卡、交回前再查」; 现 pending 单列, 给开始时刻、时限与预计最迟完成时刻, 并可 --wait 有界等待(经唯一等待原语 agent_watch_fs.run_fs_watch, 禁 sleep 自旋), 到点仍未完成 = self_run_required。sha 缺省 = 产品仓基线分支当前 HEAD(resolve_audit_sha)。",
@@ -4617,7 +4811,8 @@
           "gate_unsettled": "advisor_fix",
           "session_continue_done": "advisor_fix",
           "session_continue_exited": "advisor_fix",
-          "session_continue_waiting": "advisor_fix"
+          "session_continue_waiting": "advisor_fix",
+          "subagent_launch_exited": "advisor_fix"
         },
         "by_execution_mode": {
           "description": "AIPOS-F156 件①(gap #139): 按本卡执行方式分流的覆盖表(唯一声明, 与 by_end_reason 同节; 判定唯一实现 loop_run_record.next_action)。执行方式 = 运行最后一次等待的卡即本卡(执行体等待; 等审计 / 外部 FINALIZE / 同仓先合入卡的等待不适用)时, 经 workspace_config.card_execution_mode(只读 F143 执行方式声明唯一读取口 workspace_config.project_execution)判出; AIPOS-F157 件③(gap #125): 等待目标实例为无工位的子 agent 执行者(enrollment.instance_enrollment governance_root_mode, 与 lybra_loop.launch.manual_hint.subagent 同一判定 loop_driver.wait_instance_is_subagent)= subagent(未声明 execution 亦然, 等交回超时不再出工位 /go 口径); 未声明 execution 且非子 agent 执行者 / 判不出 = 不覆盖(行为不变)。modes 键 ⊆ config.schema project_json.execution.default_mode 值域。by_end_reason = 该执行方式下覆盖 by_end_reason 的结束原因映射(判为 advisor_fix 的须在 routine_rejections.end_reasons 有修法, 连续计数与其他例行结束原因同一实现); kickoff_detail = 手工等待(reason=manual_kickoff)时顾问下一动作 detail 的前缀(占位 {hint} = 运行记录里的开工提示)。pi 执行工位 / 手工工位(card_execution_mode = pi 或未声明)= 原口径(owner_needed / 向 Owner 说开工提示)。",
@@ -4806,6 +5001,15 @@
               "fix": [
                 "不改卡、不碰产品仓与报告落点、不问 Owner: 本卡已审结, 只差 N6 落账; 落账拒因仅为产物槽内代码文件(N6 预演已确认: 将排除并记清单)",
                 "顾问用原命令重跑 loop(本修法末行命令): 推导核按已落记录只派 N6 落账步(已结案不重复合入 / 结案), 结果行写明「已排除 N 个代码文件, 清单已入库」; 预览: lybra governance-commit --task-id {task_id} --governance-root {governance_root}{actor_arg} --dry-run"
+              ]
+            },
+            "TEST_DEPLOY_STOPPED": {
+              "fixer": "advisor",
+              "why_routine": "AIPOS-F352: 卡面声明的测试环境部署在切换前停下(参数或现状有变 / 缺构建产物)或检查没过; 代码合入不受影响, 由顾问处理后重跑",
+              "fix": [
+                "看上面的原因; 参数或配置被人改过 = 先弄清谁改的, 需要保留就写进预演",
+                "重新预演用 `lybra --workspace-root {governance_root} release plan --task-id {task_id} --target <目标> --commit <合入提交> --package <包文件>`; 推进时直接执行最新一份计划",
+                "这次不部署 = 用 `lybra queue amend --restricted` 把卡面 test_deploy 改为空对象"
               ]
             }
           },
@@ -5031,6 +5235,13 @@
               "why_routine": "AIPOS-F348: 接续的会话仍在跑, loop 只是等到了上限, 没有终止它; 修法固定 = 接着等",
               "fix": [
                 "不改卡、不问 Owner: 先看会话还有没有动静(`lybra loop status --task-id {task_id} --workspace-root {governance_root}`; 卡在一条命令 = `lybra loop stop --task-id {task_id} --command-only --workspace-root {governance_root}` 只结束它), 然后跑 loop 接着等(本修法末行命令)"
+              ]
+            },
+            "subagent_launch_exited": {
+              "why_routine": "AIPOS-F352: 自动拉起的子 agent 没交回就退出, 产品不反复重试, 由顾问看一眼决定",
+              "fix": [
+                "看上面的退出原因: 额度用尽 / 登录失效 = 先恢复该命令行工具; 卡在工作里 = 看卡工作树里已有的改动",
+                "恢复后重跑(会再拉起一次), 或由顾问派子 agent 接着做: `lybra kickoff --task-id {task_id} --workspace-root {governance_root}` 取开工稿"
               ]
             }
           },
@@ -10968,7 +11179,7 @@
         "cli"
       ],
       "cli_command": "lybra release",
-      "single_implementation": "tools/aipos_cli/release_target.py(plan_release / apply_release / verify_release / rollback_release); 主机侧 tools/aipos_cli/release_helper.py; 服务一类 tools/aipos_cli/service_release.py(plan_service / apply_service / verify_service / rollback_service)",
+      "single_implementation": "tools/aipos_cli/release_target.py(plan_release / apply_release / verify_release / rollback_release); 主机侧 tools/aipos_cli/release_helper.py; 服务一类 tools/aipos_cli/service_release.py(plan_service / apply_service / verify_service / rollback_service); 同卡测试部署 tools/aipos_cli/card_deploy.py(deploy_card, AIPOS-F352)",
       "reject_codes": {
         "RELEASE_TARGET_INVALID": "发布目标不存在 / 已撤销 / 声明形不合",
         "RELEASE_CARD_INVALID": "卡不存在 / 未认领(apply 与 rollback 须在本卡执行中)",
@@ -11211,6 +11422,21 @@
             "rolling_back": "自动退回",
             "done": "完成"
           },
+          "card_deploy": {
+            "form": "{field} 写成 {target: <发布目标>, package: <产物文件名或通配, 可省>}, 实为 {value}",
+            "not_test": "发布目标 {target} 不是声明为测试环境的服务; 生产与静态站点用单独的发布卡",
+            "other_repo": "发布目标 {target} 的源仓 {repo} 不是本卡的产品仓",
+            "undeclared": "{task_id} 没有声明 {field}",
+            "not_merged": "{task_id} 还没有合入记录",
+            "no_package": "这份代码(tree {tree})没有登记过的构建产物",
+            "many_packages": "登记的构建产物不止一个({paths}), 在卡面 {field}.package 写明用哪个",
+            "done": "已部署到 {target}({host}), 提交 {commit}, 检查通过",
+            "already": "{target}({host})上已是提交 {commit} 或包含它的更新版本, 不重复部署",
+            "stopped": "代码已合入, 测试环境没有部署成: {reason}",
+            "fix": "处理好后重新预演(下列命令, 参数有意改动时加 --set 与 --reason), 再重跑推进命令, 会直接执行这份新计划: {command}\n不再部署 = 顾问用 `lybra queue amend --restricted` 把卡面 {field} 改为空对象",
+            "package_word": "包文件",
+            "step": "部署到测试环境(卡面 test_deploy)"
+          },
           "take_over": {
             "service_only": "`--take-over` 只用于声明服务，须同时给 `--service`。",
             "shared": "{root} 与验证目录 {base} 重叠；那里按卡清理，两边不能同时管同一批文件。",
@@ -11444,6 +11670,21 @@
             "starting": "starting and checking",
             "rolling_back": "going back",
             "done": "done"
+          },
+          "card_deploy": {
+            "form": "{field} must be {target: <release target>, package: <artifact file name or glob, optional>}, got {value}",
+            "not_test": "release target {target} is not a service declared as a test environment; production and static sites use their own release card",
+            "other_repo": "release target {target} is built from repository {repo}, which is not this card's product repository",
+            "undeclared": "{task_id} does not declare {field}",
+            "not_merged": "{task_id} has no merge record yet",
+            "no_package": "no registered build output exists for this code (tree {tree})",
+            "many_packages": "more than one registered build output ({paths}); name the one to use in the card's {field}.package",
+            "done": "deployed to {target} ({host}), commit {commit}, checks passed",
+            "already": "{target} ({host}) already runs commit {commit} or a newer one that contains it; not deployed again",
+            "stopped": "the code is merged, but the test environment was not updated: {reason}",
+            "fix": "Fix it, plan again (command below; add --set and --reason for an intended parameter change) and rerun the command that drives the work; it applies the new plan: {command}\nTo skip the deployment, the advisor sets {field} to an empty object with `lybra queue amend --restricted`",
+            "package_word": "package file",
+            "step": "deploy to the test environment (the card's test_deploy)"
           },
           "take_over": {
             "service_only": "`--take-over` is only for declaring a service; give `--service` as well.",
@@ -14606,7 +14847,8 @@
           },
           "branch_moved": "交回后卡分支又有新提交(交回 {returned}, 现在 {tip}), 须重新交回",
           "step_return_again": "按卡分支现在的提交重新交回, 再重新判档",
-          "criterion_needs_audit": "{statement}; 这条标准要求独立审计, 可派补充审计: {command}"
+          "criterion_needs_audit": "{statement}; 这条标准要求独立审计, 可派补充审计: {command}",
+          "why_test_deploy": "合入后要部署到测试环境"
         },
         "en": {
           "header_classify": "Risk tier classification {task_id}: effective={effective_tier} (floor={floor_tier}, declared={declared_tier})",
@@ -14682,7 +14924,8 @@
           },
           "branch_moved": "the card branch moved after the return (returned {returned}, now {tip}); it must be returned again",
           "step_return_again": "Return the branch as it is now; it is judged and checked again",
-          "criterion_needs_audit": "{statement}; this criterion needs an independent audit, dispatch a supplementary one: {command}"
+          "criterion_needs_audit": "{statement}; this criterion needs an independent audit, dispatch a supplementary one: {command}",
+          "why_test_deploy": "it is deployed to the test environment after the merge"
         }
       },
       "change_tier": {

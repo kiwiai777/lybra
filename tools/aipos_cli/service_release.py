@@ -361,7 +361,8 @@ def plan_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: s
                  unsets: list[str] | None = None, accept: list[str] | None = None, reason: str | None = None, auto_rollback: bool = False) -> dict[str, Any]:
     """预演: 读现状、算出换包后的参数、比对项目自己的启动配方, 写计划记录。服务不受影响。"""
     from tools.aipos_cli.deployment_authorization import commit_pass_coverage
-    from tools.aipos_cli.write_boundary import check_access
+    from tools.aipos_cli import card_deploy
+    from tools.aipos_cli.write_boundary import check_access, load_write_boundary_declaration
     from tools.schema_loader import code_repo_schema_root
 
     fm, _queue = rt._card(gov, task_id)
@@ -379,10 +380,11 @@ def plan_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: s
     plan_id = f"{rt._now().strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(3)}"
     root = entry["release_root"]
     state_dir, new_dir = f"{root}/{helper.STATE_DIRNAME}/{target_id}/{plan_id}", f"{root}/{target_id}-{plan_id}"
-    refused = []
+    refused, by_class = [], load_write_boundary_declaration()["executor_class_surfaces"]["code"]
     for path in (state_dir, new_dir):
         verdict = check_access(gov, role="executor", path=path, level="append", host=entry["host"], task_id=task_id)
-        if not verdict["allowed"]:
+        # AIPOS-F352: 卡面声明的测试部署由产品执行, 不受「该面只认 pi」限制
+        if not verdict["allowed"] and not (verdict["code"] == by_class and card_deploy.covers(gov, {**fm, "task_id": task_id}, target_id, commit)):
             refused.append(f"{path}: [{verdict['code']}] {verdict['reason']}")
     if refused:
         raise rt._err("RELEASE_PLAN_REFUSED", *refused)

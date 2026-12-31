@@ -21,8 +21,8 @@ role: advisor
 | 情况 | 命令 |
 |---|---|
 | 不知道下一步 / 接手项目 | `lybra next`, 单张卡加 `--task-id <卡ID>` |
-| 把卡推到结案(认领、派审、裁决、合入、收账全包) | `lybra loop --task-id <卡ID>` |
-| 看进度、等结果、问「我该做什么」 | `lybra loop status --task-id <卡ID> --wait <秒>` |
+| 把卡或里程碑推完 | `lybra loop --task-id <卡ID>`, `--milestone <ID>` |
+| 看进度、等结果、该做什么 | `lybra loop status --task-id <卡ID> --wait <秒>` |
 | loop 停在等子 agent 开工 | `lybra kickoff --task-id <卡ID>`, 输出原样交给子 agent |
 | Owner 说先停一下 / 继续 | `lybra queue pause` / `lybra queue resume` |
 | 要停掉在跑的 loop | `lybra loop stop` |

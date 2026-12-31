@@ -60,6 +60,37 @@ def _render_path(segments: tuple[str, ...]) -> str:
     return "/".join(segments) + "/" if segments else "(整仓)"
 
 
+def _shared_paths(own: list[tuple[str, ...]], theirs: list[tuple[str, ...]], exempt: list[tuple[str, ...]]) -> list[str]:
+    """两组车道前缀的相交路径(去重, 已豁免的不算)。"""
+    hits: list[str] = []
+    for mine in own:
+        for other in theirs:
+            shared = _intersect(mine, other)
+            if shared is None or any(_within(shared, e) for e in exempt):
+                continue
+            rendered = _render_path(shared)
+            if rendered not in hits:
+                hits.append(rendered)
+    return hits
+
+
+def cards_disjoint(governance_root: str | Path, first: dict[str, Any], second: dict[str, Any]) -> bool:
+    """AIPOS-F352: 两张卡能否同时做(判据同 lane_overlaps)。能证明不碰同一处才 True: 缺车道 / 仓解析不了 / 豁免声明不合 = False。"""
+    from tools.aipos_cli.workspace_config import CardRepoUnresolved, LaneOverlapDeclarationError, lane_overlap_exemptions, resolve_card_repo
+
+    root = Path(governance_root)
+    own, theirs = _lane_paths(first), _lane_paths(second)
+    if not own or not theirs:
+        return False
+    try:
+        if resolve_card_repo(root, first).resolve() != resolve_card_repo(root, second).resolve():
+            return True
+        exempt = [e for e in (_segments(p) for p in lane_overlap_exemptions(root)["exempt_path_prefixes"]) if e]
+    except (CardRepoUnresolved, LaneOverlapDeclarationError):
+        return False
+    return not _shared_paths([_segments(p) for p in own], [_segments(p) for p in theirs], exempt)
+
+
 def lane_overlaps(governance_root: str | Path, task_id: str, card_frontmatter: dict[str, Any] | None) -> dict[str, Any]:
     """本卡(task_id + 卡面 frontmatter, 发卡时 = 派生后的发布稿, loop 时 = 待认领卡面)与在途卡的车道重叠(唯一判定)。
     返回 {task_id, repo, overlaps: [{other, other_state, repo, paths, line}], notes: [原因行], exempt: {exempt_path_prefixes, source}}。
@@ -118,15 +149,7 @@ def lane_overlaps(governance_root: str | Path, task_id: str, card_frontmatter: d
             continue
         if other_repo != repo:
             continue
-        hits: list[str] = []
-        for mine in own:
-            for theirs in (_segments(p) for p in other_paths):
-                shared = _intersect(mine, theirs)
-                if shared is None or any(_within(shared, e) for e in exempt_segs):
-                    continue
-                rendered = _render_path(shared)
-                if rendered not in hits:
-                    hits.append(rendered)
+        hits = _shared_paths(own, [_segments(p) for p in other_paths], exempt_segs)
         if not hits:
             continue
         state = path.parent.name

@@ -2467,6 +2467,8 @@ def project_execution(project_root: str | Path, *, project: dict[str, Any] | Non
         problems.append(f"auditor={auditor} 与执行者同一实例(审计恒为独立 pi 工位)")
     problems.extend(_pi_models_problems(raw.get("pi_models")))  # AIPOS-F169: pi 模型声明同段同一校验(视图不含, 读取口 project_pi_models)
     problems.extend(_subagent_max_wait_problems(raw.get("subagent_max_wait")))  # AIPOS-F185 件①: 同段同一校验(视图不含, 读取口 project_subagent_max_wait)
+    problems.extend(_milestone_parallel_problems(raw.get("milestone_parallel")))  # AIPOS-F352(视图不含, 读取口 project_milestone_parallel)
+    problems.extend(_subagent_launch_problems(raw.get("subagent_launch")))  # AIPOS-F352(视图不含, 读取口 project_subagent_launch)
     # AIPOS-F284: 能力执行实例声明同段同一校验(视图不含, 读取口 project_capability_executors)
     problems.extend(_capability_executors_problems(raw.get("capability_executors"), clash={"auditor": auditor, "pi_executor": pi_exec}))
     # AIPOS-F301: 策略化执行路由覆盖同段同一校验(视图不含, 读取口 project_execution_routing)
@@ -2486,6 +2488,55 @@ def _subagent_max_wait_problems(value: Any) -> list[str]:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < minimum:
         return [f"subagent_max_wait={value!r} 须为 ≥{minimum} 的秒数(或省略 = 用 verbs.schema lybra_loop.wait_limits 缺省)"]
     return []
+
+
+def _milestone_parallel_problems(value: Any) -> list[str]:
+    """AIPOS-F352: execution.milestone_parallel 形判定(缺 / null = 合规; 否则正整数)。"""
+    if value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 1):
+        return []
+    return [f"milestone_parallel={value!r} 须为正整数(或省略 = 一次一张)"]
+
+
+def project_milestone_parallel(project_root: str | Path) -> int | None:
+    """AIPOS-F352: 按里程碑推进时同时做几张卡(project.json execution.milestone_parallel 唯一读取口); 未声明 = None。"""
+    data = read_project_json(project_root)
+    if project_execution(project_root, project=data) is None:
+        return None
+    return data["execution"].get("milestone_parallel")
+
+
+def _subagent_launch_problems(value: Any) -> list[str]:
+    """AIPOS-F352: execution.subagent_launch 形判定(缺 / null = 关闭)。"""
+    from tools.aipos_cli.autonomy_policy import subagent_launch_templates
+    from tools.aipos_cli.harness_launch import credential_flagged
+
+    if value is None:
+        return []
+    if not isinstance(value, dict) or set(value) - {"harness", "args", "owner_ref"}:
+        return ["subagent_launch 须为对象 {harness, args, owner_ref}"]
+    out: list[str] = []
+    known = subagent_launch_templates()
+    if value.get("harness") not in known:
+        out.append(f"subagent_launch.harness={value.get('harness')!r} 没有子 agent 命令模板(可用: {sorted(known)})")
+    args = value.get("args") or []
+    if not isinstance(args, list) or any(not isinstance(a, str) or not a.strip() or "\n" in a or credential_flagged(a) for a in args):
+        out.append("subagent_launch.args 须为非空单行字符串列表, 不含凭据")
+    else:
+        words = execution_declaration()["schema"]["subagent_launch"]["refused_arg_words"]
+        out += [f"subagent_launch.args 不许含 {a!r}(关掉工具自身的权限保护)" for a in args if any(w in a.lower() for w in words)]
+    ref = str(value.get("owner_ref") or "").strip()
+    if not ref or "\n" in ref or credential_flagged(ref):
+        out.append("subagent_launch.owner_ref 须为非空单行串, 不含凭据")
+    return out
+
+
+def project_subagent_launch(project_root: str | Path) -> dict[str, Any] | None:
+    """AIPOS-F352: 自动拉起子 agent 的声明(project.json execution.subagent_launch 唯一读取口)→ {harness, args, owner_ref}; 未声明 = None。"""
+    data = read_project_json(project_root)
+    if project_execution(project_root, project=data) is None or not data["execution"].get("subagent_launch"):
+        return None
+    raw = data["execution"]["subagent_launch"]
+    return {"harness": raw["harness"], "args": list(raw.get("args") or []), "owner_ref": raw["owner_ref"]}
 
 
 def _capability_executors_problems(value: Any, *, clash: dict[str, str | None] | None = None) -> list[str]:
