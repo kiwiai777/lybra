@@ -39,6 +39,11 @@ _PLAN_FILES = frozenset({"salt", "before.json", "after.json", "configs.json", "c
 _COPY_OPEN = frozenset({"referenced", "content_kept", "only_evidence_left", "release_evidence"})
 
 
+#: 只说明「先别清」、不说明「不是旧版」的理由: 这样的目录仍可认作回退版本(AIPOS-F356)
+_UNSETTLED = frozenset({"in_flight", "carried"})
+_STILL_ROLLBACK = _UNSETTLED | {"marked_keep", "registered_until", "run_open", "retention", "closure_time_unknown"}
+
+
 class AdoptRefused(sl.ScratchRefused):
     """接管被拒(零写入); code ∈ verbs.schema lybra_project_scratch.texts.*.release.refusals。"""
 
@@ -116,11 +121,11 @@ def place_problems(entry: dict[str, Any], at: str) -> list[str]:
     return out
 
 
-def services(gov: Path, host: str | None) -> dict[str, dict[str, Any]]:
-    """这台主机上有效的服务发布目标。"""
+def services(gov: Path, host: str | None, *, project: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """这台主机上有效的服务发布目标。project = 将写入的 project.json 内容(缺省读盘)。"""
     from tools.aipos_cli.release_target import is_service, project_release_targets, target_status
 
-    return {tid: e for tid, e in project_release_targets(gov).items() if is_service(e) and target_status(e) == "active" and vr.same_host(e["host"], host)}
+    return {tid: e for tid, e in project_release_targets(gov, project=project).items() if is_service(e) and target_status(e) == "active" and vr.same_host(e["host"], host)}
 
 
 def extend_scope(scope: dict[str, Any], found: dict[str, dict[str, Any]], kinds: dict[str, set[str]]) -> None:
@@ -223,16 +228,18 @@ def _holds(row: dict[str, Any], path: str | None) -> bool:
     return bool(path) and any(helper.is_within(path, form) for form in (row["path"], row["real"]))
 
 
-def _where(gov: Path, tid: str, entry: dict[str, Any]) -> dict[str, Any]:
-    """服务现在用着哪些包。看不清 = state unclear 与原因。"""
+def _where(gov: Path, tid: str, entry: dict[str, Any], scope: dict[str, Any]) -> dict[str, Any]:
+    """服务现在用着哪些包、启动参数指到发布目录里的哪些地方(连同留着退回用的那几份保存的参数, AIPOS-F356)。看不清 = state unclear 与原因。"""
     from tools.aipos_cli.service_release import host_op, problem_line
     from tools.aipos_cli.service_release_helper import STATE_DIRNAME
 
-    result = host_op(gov, entry, "svc_where", {"state_root": f"{entry['release_root']}/{STATE_DIRNAME}/{tid}"})["result"]
+    result = host_op(gov, entry, "svc_where", {
+        "state_root": f"{entry['release_root']}/{STATE_DIRNAME}/{tid}", "places": sorted({p for r in scope["roots"] if "packages" in r for p in (r["root"], r["scan"]["real"])}),
+        "saved": [m["state_dir"] for m in scope["release_facts"]["records"] if m.get("service") == tid][-int(entry.get("keep_rollback", 1)):]})["result"]
     if result.get("ok"):
         return result
     why = "; ".join(problem_line(p) for p in result.get("problems") or []) or str(result.get("reason") or result.get("code") or "-")
-    return {"state": "unclear", "why": why, "packages": [], "unit": [], "configs": [], "cwd": None, "switching": False}
+    return {"state": "unclear", "why": why, "packages": [], "unit": [], "configs": [], "cwd": None, "switching": False, "named": None, "unsaved": []}
 
 
 def _packages(row: dict[str, Any], pattern: str | None = None, *, exact: bool = False) -> list[dict[str, Any]]:
@@ -263,10 +270,11 @@ def classify(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[s
     rows = [r for r in out["items"] if r["root"] in managed]
     for row in rows:
         row.update({"class": "", "basis": "", "risk": [], "real": f"{managed[row['root']]['scan']['real']}/{row['rel']}", "rows": None, "proof": []})
-    where = {tid: _where(gov, tid, entry) for tid, entry in scope["services"].items()}
+    where = {tid: _where(gov, tid, entry, scope) for tid, entry in scope["services"].items()}
     unclear: dict[str, str] = {}
     for tid, entry in scope["services"].items():
         _versions(gov, scope, tid, where[tid], rows, unclear, deadline=time.monotonic() + seconds)
+    facts["uses"] = {tid: _uses(scope, tid, where[tid], unclear) for tid in scope["services"]}
     hits, unreadable = _launch_refs(scope, scan, rows, where, seconds)
     if unreadable:
         out["notes"].append(text("note_unreadable", count=len(unreadable), paths=", ".join(unreadable[:5])))
@@ -288,6 +296,9 @@ def classify(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[s
     for row in rows:
         _place(row, scope, facts, now=now, retention_days=retention_days, states=states, latest=latest, rows=rows)
         guard = lambda code, **values: row["reasons"].append((sl.KEEP, code, values))  # noqa: E731
+        used = next(((tid, path) for tid, paths in facts["uses"].items() for path in paths if _holds(row, path) or any(helper.is_within(form, path) for form in (row["path"], row["real"]))), None)
+        if used and row["class"] not in ("running", "rollback"):
+            guard("release_params", service=used[0], path=used[1])
         source = hits.get(posixpath.basename(row["rel"]))
         if source and row["class"] not in ("running", "rollback"):
             guard("release_launch_ref", source=source)
@@ -296,7 +307,7 @@ def classify(gov: Path, scope: dict[str, Any], scan: dict[str, Any], out: dict[s
             guard("release_linked", source=pointed)
         if row["class"] in ("history", "temporary", "evidence", "unused_plan"):
             for tid, why in unclear.items():
-                if _packages(row, scope["services"][tid]["package"]) or f"/{tid}/" in row["rel"]:
+                if tid in facts.get("params_unknown", {}) or _packages(row, scope["services"][tid]["package"]) or f"/{tid}/" in row["rel"]:
                     guard("release_unclear", service=tid, why=why)
             same = {posixpath.basename(p["rel"]) for p in row.get("packages") or []} & set(unseen["names"])
             if same:
@@ -357,11 +368,33 @@ def _versions(gov: Path, scope: dict[str, Any], tid: str, seen: dict[str, Any], 
         mark(usable, "rollback", basis)
         mine |= {r["key"] for r in usable}
     if len(mine) < keep:  # 记录和登记都不够: 按现有的包推断, 宁可多留
-        rest = [r for r in dirs if not r["class"] and _packages(r, entry["package"], exact=True) and not any(v == sl.KEEP for v, _c, _x in r["reasons"])]
+        rest = [r for r in dirs if not r["class"] and _packages(r, entry["package"], exact=True) and not any(v == sl.KEEP and c not in _STILL_ROLLBACK for v, c, _x in r["reasons"])]
         same = _same_as_backup(gov, scope, [r for r in dirs if r["class"] == "running"], rest, entry["package"], deadline)
         rest.sort(key=lambda r: (r["key"] in same, max(p["ident"][4] for p in _packages(r, entry["package"], exact=True))), reverse=True)
-        for row in rest[:keep - len(mine)]:
+        short = keep - len(mine)
+        for row in rest:
+            if short < 1:
+                break
+            opened = any(c in _UNSETTLED for _v, c, _x in row["reasons"]) and row["key"] not in same
             mark([row], "rollback", text("basis.same_backup" if row["key"] in same else "basis.guessed", service=tid))
+            if opened:  # 卡还没结束: 可能是没正式跑过的新包, 留下它但不占名额
+                row["risk"].append(text("risk.unsettled"))
+            short -= not opened
+
+
+def _uses(scope: dict[str, Any], tid: str, seen: dict[str, Any], unclear: dict[str, str]) -> list[str]:
+    """服务的启动参数与声明的配置文件指到的地方(AIPOS-F356): 服务停着时没有进程占用可看, 靠这个留住临时目录、配置所在的目录。
+    依据 = 现在的参数、单元、最近几次发布保存的参数、接管时记下的参数; 都没有 = 说不清, 那时没有包的目录也一起留下。"""
+    entry, facts = scope["services"][tid], scope["release_facts"]
+    adoption = facts["adoption"] or {}
+    noted = ((adoption.get("services") or {}).get(tid) or {}).get("uses") if str((facts["versions"].get(tid) or {}).get("at") or "") < str(adoption.get("created_at") or "") else None
+    facts.setdefault("named", {})[tid] = seen["named"] if seen["named"] is not None else noted
+    why = text("params_missing", path=seen["unsaved"][0]) if seen["unsaved"] else text("params_unknown") if seen["named"] is None and noted is None else None
+    if why:
+        facts.setdefault("params_unknown", {})[tid] = why
+        unclear.setdefault(tid, why)
+    roots = {r["root"] for r in scope["roots"]} | {r["scan"]["real"] for r in scope["roots"] if "scan" in r}
+    return sorted({*(seen["named"] or []), *(noted or []), *entry["config_files"]} - roots)
 
 
 def _same_as_backup(gov: Path, scope: dict[str, Any], live: list[dict[str, Any]], rest: list[dict[str, Any]], pattern: str, deadline: float) -> set[str]:
@@ -665,7 +698,9 @@ def plan_adoption(gov: Path, host: str | None, *, rollback: list[str] | None = N
         by = {kind: [r for r in rows if r["class"] == kind and not _is_state(r) and _packages(r, entry["package"])] for kind in ("running", "rollback")}
         spots = {r["path"]: r for r in by["rollback"]}
         order = [p for p in chosen if p in spots] + sorted((p for p in spots if p not in chosen), key=lambda p: max(k["ident"][4] for k in _packages(spots[p], entry["package"])), reverse=True)
-        found[tid] = {"running": [r["path"] for r in by["running"]], "rollback": order, "chosen": any(p in spots for p in chosen)}
+        unsure = any(code in _UNSETTLED for r in by["rollback"] for _v, code, _x in r["reasons"])  # 有拿不准的 = 登记的几个都留到下次发布
+        uses = scope["release_facts"]["named"][tid]
+        found[tid] = {"running": [r["path"] for r in by["running"]], "rollback": order, "chosen": unsure or any(p in spots for p in chosen), **({"uses": uses} if uses is not None else {})}
     items = sorted(({"path": r["path"], "class": r["class"], "basis": r["basis"], "size": r["size"]} for r in rows), key=lambda i: i["path"])
     prints = {scope["host"]: scope["fingerprint"] or helper.host_fingerprint(), **_kept_prints(gov, scope)}
     body = json.dumps([str(gov), prints, vr.helper_sha256(), found, [[i["path"], i["class"]] for i in items]], sort_keys=True)

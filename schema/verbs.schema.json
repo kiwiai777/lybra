@@ -9973,7 +9973,7 @@
       }
     },
     "lybra_project_scratch": {
-      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|adopt|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, 认不出的文件也留下(AIPOS-F346), git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F346: clean --inside --path <目录> 目录一律留着, 只清里面能单独清的部分: 可再生缓存, 以及与保留副本大小和 SHA-256 都一致的构建副本(位置由 set-duplicate-rule 声明, 须 --owner-ref, 结案自动回收不碰); 每一部分只按它自己的占用、引用、git 跟踪与变化判断, 删前重读、删后复核保留副本。只清部分的条目预演时把清单存进用户缓存目录(config.schema scratch.cache_dir)供确认时逐部分比。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。 AIPOS-F350: 服务发布声明(release_targets kind=service)里的发布目录与临时验证目录一并进 list / clean, 每项带类别(正在运行 / 用于回退 / 历史 / 没执行过的预演 / 临时验证 / 证据 / 配置 / 数据 / 认不出)、依据与风险(实现 release_dirs); 回收一律须 --owner-ref; adopt [--rollback <目录>]… 接管存量目录: 只读目录, 确认后写一份登记(records release_adoptions)。结案自动清理、归档与归位不碰这些位置。",
+      "description": "AIPOS-F331 件④–⑧: `lybra project scratch list|clean|adopt|archive|restore|register|keep|release|set-retention|set-archive-root|set-auto-reclaim|set-cache-rule|set-duplicate-rule` —— 临时目录的归属、清单与确认后删除。list [--host] [--json] 只读, 只扫已声明的根(file_layout 推导的卡工作根与 validation_roots 的 base), 逐项判为可清 / 待确认 / 保留 / 读不出。clean 缺省预演(零写入, 给出摘要); --confirm <摘要> 逐项重判, 有变即跳过该项; --path 逐项点名, 待确认项须 --owner-ref; 保留与读不出没有强删开关。register(用途 + 到期日; 不给 --path = 产品在工作根的顾问目录下分配并建好)/ keep(长期保留 + 原因)/ release / set-retention 写 project.json scratch 段(两阶段 + 写后落账)。删除执行与列举 = validation_root_helper 的 scratch-scan / scratch-inspect / scratch-delete, 他机按摘要经 ssh 送入同一份。AIPOS-F340: 判定看内容(声明 config.schema project_json.scratch.content; 只看名字、位置、类型): 有安装包、签名材料、日志报告、源码或认不出的东西 = 不整目录清, 只清其中明确可再生的缓存; 没有缓存 = 待确认。目录被引用或在保留期内, 没被点到的缓存仍可清。结案 / 撤回 / 撤换后自动回收该卡自己目录里的缓存 = scratch_lifecycle.auto_clean(worktree_cleanup.cleanup_after 调用; set-auto-reclaim --mode off 关闭); AIPOS-F342: 同一次里接着清本项目本机全部到期的卡草稿目录(产品标记与已结束的卡互证、过了保留期、没有占用与引用、没有手工登记), 留下安装包、签名材料、日志与报告, 认不出的文件也留下(AIPOS-F346), git 仓只有证明内容都在 project.json 声明的正式仓里才删(helper.expired_plan), 逐项落账; set-cache-rule 补充本项目的缓存认法。AIPOS-F346: clean --inside --path <目录> 目录一律留着, 只清里面能单独清的部分: 可再生缓存, 以及与保留副本大小和 SHA-256 都一致的构建副本(位置由 set-duplicate-rule 声明, 须 --owner-ref, 结案自动回收不碰); 每一部分只按它自己的占用、引用、git 跟踪与变化判断, 删前重读、删后复核保留副本。只清部分的条目预演时把清单存进用户缓存目录(config.schema scratch.cache_dir)供确认时逐部分比。AIPOS-F339: archive --path <目录或其中的子目录> 预演 → --confirm 打包、传到声明的归档位置、恢复一份逐项核对并落账, 原件不动; clean --archive-id 是第二次独立确认: 重读归档与原件都对得上、记录已推送、没人在用才按清单逐文件删; restore 只恢复到空目录; set-archive-root 声明归档位置(实现 scratch_archive)。缺省值 config.schema project_json.scratch。 AIPOS-F350: 服务发布声明(release_targets kind=service)里的发布目录与临时验证目录一并进 list / clean, 每项带类别(正在运行 / 用于回退 / 历史 / 没执行过的预演 / 临时验证 / 证据 / 配置 / 数据 / 认不出)、依据与风险(实现 release_dirs); 回收一律须 --owner-ref; adopt [--rollback <目录>]… 接管存量目录: 只读目录, 确认后写一份登记(records release_adoptions)。结案自动清理、归档与归位不碰这些位置。 AIPOS-F356: 接管过的旧验证目录(project.json validation_takeovers)平常的清理、结案自动清理、归位、归档后回收都不碰, 发布目标撤销后也一样; 服务停着时, 启动参数与配置指到的目录照样留下。",
       "phase": "two_phase",
       "surface": [
         "cli"
@@ -10142,7 +10142,8 @@
             "release_unused_plan": "从来没有执行过, 没有被用到",
             "release_duplicate": "只删里面与保留副本一模一样的包",
             "release_no_copy": "在保留位置没有找到大小与 SHA-256 都一致的包",
-            "release_copy_unreachable": "保留位置没有查成, 不能算有副本: {why}"
+            "release_copy_unreachable": "保留位置没有查成, 不能算有副本: {why}",
+            "release_params": "服务 {service} 的启动参数或配置指到了 {path}"
           },
           "interrupted": "注意: 上一次清理 {run_id} 没有走完(计划 {planned} 项, 已删 {deleted} 项); 下面按现状重新列出剩下的",
           "plan_title": "预演(没有删除任何东西): 将从 {host} 删除 {count} 项, 释放约 {size}",
@@ -10366,7 +10367,8 @@
               "mismatch": "登记的在跑版本是 {path}, 与实际不符",
               "rest_stays": "目录里另外 {count} 个文件原样留下",
               "no_copy_checked": "没有核对别处有没有同样的包, 删后可能只能重新构建",
-              "mentioned": "治理文档 {source} 提到过它"
+              "mentioned": "治理文档 {source} 提到过它",
+              "unsettled": "它的卡还没结束, 不一定正式运行过; 若不是上一版, 用 --rollback 指明"
             },
             "note_unseen": "有 {count} 个其他用户的进程看不到打开了哪些文件({users}); 只能凭命令行判断, 拿不准的目录已留下。用运行服务的账号或 root 连接可以看全",
             "note_unreadable": "有 {count} 处启动配置读不出, 没有查到里面: {paths}",
@@ -10379,7 +10381,9 @@
               "no_service": "主机 {host} 上还没有声明服务。先 `lybra project release-target declare --id <名字> --host {host} --service <声明文件>`, 写法见 docs/service-release.md",
               "not_rollback": "{path} 不能登记为回退版本: 它不在发布目录里、正在运行, 或里面没有服务包"
             },
-            "config_unreadable": "声明的配置 {path} 读不出或太大, 不知道里面写到了哪一版"
+            "config_unreadable": "声明的配置 {path} 读不出或太大, 不知道里面写到了哪一版",
+            "params_missing": "以往发布时保存的启动参数 {path} 读不出, 不知道它指到哪些目录",
+            "params_unknown": "服务停着, 也没有记下它的启动参数; 等它运行时重新 `lybra project scratch adopt` 一次"
           }
         },
         "en": {
@@ -10521,7 +10525,8 @@
             "release_unused_plan": "never applied and not used by anything",
             "release_duplicate": "only the packages identical to a retained copy are removed",
             "release_no_copy": "no package of the same size and SHA-256 was found in the retained places",
-            "release_copy_unreachable": "the retained places could not be checked, so no copy counts: {why}"
+            "release_copy_unreachable": "the retained places could not be checked, so no copy counts: {why}",
+            "release_params": "start-up parameters or configuration of service {service} point to {path}"
           },
           "interrupted": "Note: the previous cleanup {run_id} did not finish (planned {planned}, deleted {deleted}); what remains is listed again below",
           "plan_title": "Preview (nothing deleted): {count} items would be removed from {host}, freeing about {size}",
@@ -10745,7 +10750,8 @@
               "mismatch": "the records name {path} as the running version, which does not match",
               "rest_stays": "the other {count} files in the directory stay as they are",
               "no_copy_checked": "no check was made for the same package elsewhere; after deletion it may have to be rebuilt",
-              "mentioned": "governance document {source} mentions it"
+              "mentioned": "governance document {source} mentions it",
+              "unsettled": "its card is not finished, so it may never have run for real; if it is not the previous version, name that one with --rollback"
             },
             "note_unseen": "{count} processes of other users do not show which files they have open ({users}); only their command lines could be checked, and doubtful directories stay. Connect as the account running the service, or as root, to see everything",
             "note_unreadable": "{count} start-up configuration places could not be read or searched: {paths}",
@@ -10758,7 +10764,9 @@
               "no_service": "No service is declared on host {host} yet. First run `lybra project release-target declare --id <name> --host {host} --service <declaration file>`; see docs/service-release.md",
               "not_rollback": "{path} cannot be recorded as a version to go back to: it is not in a release directory, is running, or holds no service package"
             },
-            "config_unreadable": "declared configuration {path} cannot be read or is too large, so which versions it names is unknown"
+            "config_unreadable": "declared configuration {path} cannot be read or is too large, so which versions it names is unknown",
+            "params_missing": "the start-up parameters saved at {path} by an earlier release cannot be read, so which directories they point to is unknown",
+            "params_unknown": "the service is stopped and its start-up parameters were never recorded; run `lybra project scratch adopt` again while it is running"
           }
         }
       }
@@ -11136,7 +11144,7 @@
       }
     },
     "lybra_project_release_target": {
-      "description": "AIPOS-F251 件①: `lybra project release-target declare|revoke|list` —— 受控生产发布目标声明(project.json release_targets, 声明 config.schema project_json.release_targets)。declare --id <目标> --host <主机标签> --repo <源仓名> --allow <白名单项>… --release-root <发布根> --entry <入口绝对路径>=current/<对象>… [--entry-order <入口路径>…] [--owner-ref] [--actor] [--dry-run|--confirm]: 主机非本机须已 `validation-root set-host` 声明 ssh 别名(复用 F196); owner_ref 判定与验证根同一实现(validation_root.authorized_owner_ref: 项目授权内自动引用授权修订, 授权外拒; 无授权须 --owner-ref = Owner 确认引用); 同 id 再声明 = 修改(覆盖, 提交史可追溯, 须同样的 Owner 确认)。revoke --id --reason; list 只读。声明本身不放行任何写入。写动作两阶段与写后落账同一包装(two_phase_protocol.project_json_writers; post_write_landing.commands.project_writers)。 AIPOS-F349: declare --service <JSON 文件> = 声明一个运行中的服务(键见 config.schema release_targets.schema.service_entry_schema), 此时不用 --repo / --allow / --release-root / --entry。",
+      "description": "AIPOS-F251 件①: `lybra project release-target declare|revoke|list` —— 受控生产发布目标声明(project.json release_targets, 声明 config.schema project_json.release_targets)。declare --id <目标> --host <主机标签> --repo <源仓名> --allow <白名单项>… --release-root <发布根> --entry <入口绝对路径>=current/<对象>… [--entry-order <入口路径>…] [--owner-ref] [--actor] [--dry-run|--confirm]: 主机非本机须已 `validation-root set-host` 声明 ssh 别名(复用 F196); owner_ref 判定与验证根同一实现(validation_root.authorized_owner_ref: 项目授权内自动引用授权修订, 授权外拒; 无授权须 --owner-ref = Owner 确认引用); 同 id 再声明 = 修改(覆盖, 提交史可追溯, 须同样的 Owner 确认)。revoke --id --reason; list 只读。声明本身不放行任何写入。写动作两阶段与写后落账同一包装(two_phase_protocol.project_json_writers; post_write_landing.commands.project_writers)。 AIPOS-F349: declare --service <JSON 文件> = 声明一个运行中的服务(键见 config.schema release_targets.schema.service_entry_schema), 此时不用 --repo / --allow / --release-root / --entry。 AIPOS-F356: declare --service … --take-over <旧验证目录>(可多次)= 接管存量验证目录: 只认同一台主机上目录完全相同的登记; 预演列出受影响的登记、运行、卡状态; 登记没到期、卡没结束、运行没收口的拦住并点名; 确认一次写入服务声明与接管标记(project.json validation_takeovers), 旧登记与文件不动。没写而重叠 = 拒并给出完整接管命令; release_root 任何时候不能在旧验证目录里(实现 service_release.take_over)。",
       "phase": "two_phase",
       "surface": [
         "cli"
@@ -11242,7 +11250,7 @@
             "file": "读不出声明文件 {path}：{error}",
             "keys": "声明文件 {path} 缺少 {missing}；认不得 {unknown}。",
             "static_only": "声明服务时，`--repo`、`--allow`、`--release-root`、`--entry` 都不用给，写在 `--service` 的文件里。",
-            "validation_overlap": "发布目录 {root} 与验证目录 {base} 重叠；验证目录按卡清理，会删到在跑的版本。换一个目录。",
+            "validation_overlap": "发布目录 {root} 与验证目录 {base} 重叠。新版本的发布目录须放在旧验证目录之外：改 `release_root`，另选一个单独的目录。",
             "done": "声明只说明服务是什么，不会动它。更新用 `lybra release plan` → `apply` → `verify`，参数默认一项不变。",
             "directories": "{at}.directories 须为按类别列出的绝对路径（{kinds}），只写用得上的几类。",
             "keep_rollback": "{at}.keep_rollback 须为 1 到 50 之间的整数。",
@@ -11426,6 +11434,35 @@
             "fix": "处理好后重新预演(下列命令, 参数有意改动时加 --set 与 --reason), 再重跑推进命令, 会直接执行这份新计划: {command}\n不再部署 = 顾问用 `lybra queue amend --restricted` 把卡面 {field} 改为空对象",
             "package_word": "包文件",
             "step": "部署到测试环境(卡面 test_deploy)"
+          },
+          "take_over": {
+            "service_only": "`--take-over` 只用于声明服务，须同时给 `--service`。",
+            "shared": "{root} 与验证目录 {base} 重叠；那里按卡清理，两边不能同时管同一批文件。",
+            "command": "旧验证目录要改由发布目录管理，先预演接管（不用撤销旧登记，也不动文件）：{command}",
+            "not_registered": "{path} 不是主机 {host} 上登记过的验证目录，不能接管。那台主机登记过的有：{known}。",
+            "other_host": "{path} 登记在主机 {others} 上，不在 {host} 上，不能接管。",
+            "not_used": "声明文件的 `directories` 没有用到 {path}。把它写进 `directories.releases`，再接管。",
+            "work_root": "{path} 是本项目放工作文件的标准目录，不能接管。",
+            "blocked": "有 {count} 条登记的运行还在执行，现在不能接管，什么都没写。等它们结束，或确认已停再收口：",
+            "blocked_line": "{id}：卡 {task_id}（{state}）的运行 {run} 没收口，{expires} 到期。确认已停后收口：{command}",
+            "summary": "接管 {path}：未撤销的登记 {count} 条（{expired} 条已过期），运行 {runs} 次（{open} 次没收口）；另有 {revoked} 条已撤销。登记、运行记录和目录里的文件都不改。",
+            "line": "{id}：卡 {task_id}（{state}），{expires} {expiry}，{runs}",
+            "expired": "已过期",
+            "valid": "到期",
+            "runs_open": "没收口的运行 {runs}",
+            "runs_done": "运行都已收口",
+            "no_runs": "没有运行",
+            "unended": "这些卡还没结束，它们的目录保留到卡结束：{cards}",
+            "already": "{path} 以前已经接管过，不重复登记。",
+            "not_listed": "{path} 没有写进 `directories.releases` 或 `directories.temporary`：接管后原样保留，不会进回收清单。",
+            "after": "接管后只由发布目录规则管理：平常的清理、结案自动清理、归位都不碰它，新的验证登记和运行也不能再用它。以后撤销发布目标，它仍原样保留。",
+            "next": "确认写入后，接着登记各目录的用途（先预演）：{command}",
+            "revoked": "接管过的 {path} 仍原样保留，不会回到按卡清理。",
+            "listed": "已接管的旧验证目录 {host}:{path}（{taken_at}，{taken_by}，依据 {owner_ref}，发布目标 {target_id}）",
+            "base_taken": "{base} 已由发布目录管理（{path}），不能再用来做验证。",
+            "use_standard": "换用这台主机的标准目录：--base {base}",
+            "use_other": "用 --base 换一个单独的目录。",
+            "no_card": "查不到"
           }
         },
         "en": {
@@ -11462,7 +11499,7 @@
             "file": "Cannot read the declaration file {path}: {error}",
             "keys": "Declaration file {path} lacks {missing}; not recognised: {unknown}.",
             "static_only": "When declaring a service, leave out `--repo`, `--allow`, `--release-root` and `--entry`; they belong in the `--service` file.",
-            "validation_overlap": "Release directory {root} overlaps validation directory {base}, which is cleaned per card and could delete a running version. Use another directory.",
+            "validation_overlap": "Release directory {root} overlaps validation directory {base}. New versions must go outside old validation directories: point `release_root` at a separate directory.",
             "done": "The declaration only describes the service and does not touch it. Update it with `lybra release plan` → `apply` → `verify`; by default no parameter changes.",
             "directories": "{at}.directories must list absolute paths by kind ({kinds}); list only the kinds in use.",
             "keep_rollback": "{at}.keep_rollback must be a whole number from 1 to 50.",
@@ -11646,6 +11683,35 @@
             "fix": "Fix it, plan again (command below; add --set and --reason for an intended parameter change) and rerun the command that drives the work; it applies the new plan: {command}\nTo skip the deployment, the advisor sets {field} to an empty object with `lybra queue amend --restricted`",
             "package_word": "package file",
             "step": "deploy to the test environment (the card's test_deploy)"
+          },
+          "take_over": {
+            "service_only": "`--take-over` is only for declaring a service; give `--service` as well.",
+            "shared": "{root} overlaps validation directory {base}, which is cleaned per card; the two cannot manage the same files.",
+            "command": "To put the old validation directory under release management, preview a takeover first (no need to revoke registrations; no file is touched): {command}",
+            "not_registered": "{path} is not a registered validation directory on host {host} and cannot be taken over. Registered there: {known}.",
+            "other_host": "{path} is registered on host {others}, not on {host}, and cannot be taken over.",
+            "not_used": "`directories` in the declaration file does not use {path}. Add it to `directories.releases`, then take it over.",
+            "work_root": "{path} is this project's standard directory for working files and cannot be taken over.",
+            "blocked": "{count} registrations still have a run in progress, so nothing was taken over or written. Wait for them to end, or finish them once you know they have stopped:",
+            "blocked_line": "{id}: run {run} of card {task_id} ({state}) is not finished; expires {expires}. Once it has stopped, finish it: {command}",
+            "summary": "Taking over {path}: {count} registrations not revoked ({expired} expired), {runs} runs ({open} not finished); {revoked} more are revoked. Registrations, run records and the files in the directory all stay as they are.",
+            "line": "{id}: card {task_id} ({state}), {expiry} {expires}, {runs}",
+            "expired": "expired",
+            "valid": "expires",
+            "runs_open": "runs not finished: {runs}",
+            "runs_done": "all runs finished",
+            "no_runs": "no runs",
+            "unended": "These cards are not finished; their directories stay until they are: {cards}",
+            "already": "{path} was taken over before; it is not recorded again.",
+            "not_listed": "{path} is not in `directories.releases` or `directories.temporary`: after the takeover it stays as it is and never enters the reclaim list.",
+            "after": "After the takeover only the release directory rules manage it: ordinary cleaning, automatic cleaning when a card closes and tidying leave it alone, and new validation registrations and runs cannot use it. It also stays as it is if the release target is revoked later.",
+            "next": "After confirming, record what each directory is for (preview first): {command}",
+            "revoked": "{path}, taken over earlier, stays as it is and does not go back to per-card cleaning.",
+            "listed": "Old validation directory taken over: {host}:{path} ({taken_at}, {taken_by}, approval {owner_ref}, release target {target_id})",
+            "base_taken": "{base} is managed as a release directory ({path}) and can no longer be used for validation.",
+            "use_standard": "Use the standard directory of this host: --base {base}",
+            "use_other": "Use --base with a separate directory.",
+            "no_card": "not found"
           }
         }
       }

@@ -26,7 +26,8 @@ lybra project release-target declare --id demo-admin --host <主机标签> --ser
 - `run`：怎么认出这个服务。systemd 写 `{"manager": "systemd", "unit": "…"}`；直接启动的写命令行里更新前后都不变的几段文字。
 - `visible`：可以明文显示值的开关。其余参数只说名字，不显示值。
 - `start_recipe`（可选）：一条只读命令，打印项目自己启动脚本会用的参数：`{"argv": [...], "env": {...}}`。脚本默认值与运行中的不同，预演就会指出来。
-- `release_root` 须已存在，连接账号可写，不要放在验证目录里。
+- `release_root` 须已存在，连接账号可写，不能放在验证目录里。
+- 当前的包、历史目录都在旧的验证目录里：见下面「历史目录在旧验证目录里」。
 
 全部键见 `schema/config.schema.json` 的 `service_entry_schema`。
 
@@ -104,6 +105,48 @@ lybra project scratch clean --host <主机标签> --owner-ref <Owner 依据> --c
 - 执行前逐项重新核对，有变化的只跳过那一项。中途断了，重跑同一条命令接着做。
 - 看不到别的用户的进程打开了哪些文件时，清单会说明；用运行服务的账号连接看得最全。
 - 认不出的目录：确认用途后用 `lybra project scratch register` 登记到期日，或用 `keep` 长期保留。
+
+## 历史目录在旧验证目录里
+
+以前登记过验证的公共目录，写进 `directories` 会被 `RT_ROOT_FORBIDDEN` 拦下：那里按卡清理，不能同时归发布目录管。用 `--take-over` 把它接管过来。旧登记、运行记录和文件都不改，也**不要先撤销旧登记**，撤销以后、接管以前没有谁护着这批目录。
+
+开始前，把会写这个项目治理仓的机器都升级到支持 `--take-over` 的版本，再重启门服务。旧版本不认识接管标记：它不拦新的验证登记，发布目标撤销后还会照旧按卡清理。
+
+1. 点名留下当前包、回退包、配置和临时目录，直到第 6 步：
+
+   ```
+   lybra project scratch keep --host <主机标签> --path <目录> --reason 接管前保留 --actor <实例> --confirm
+   ```
+
+2. 声明文件里，`release_root` 用旧目录之外、已经建好的新目录；旧目录写进 `directories.releases`；旧目录里的配置、数据、证据位置写进 `config`、`data`、`evidence`。
+
+3. 预演接管，请 Owner 看过再加 `--confirm`：
+
+   ```
+   lybra project release-target declare --id <服务> --host <主机标签> --service <声明文件> --take-over <旧验证目录> --owner-ref <依据> --actor <实例>
+   ```
+
+   预演列出每条登记、运行和卡的状态。登记没到期、卡没结束、运行没收口的会拦住并点名：等它结束，或确认已停再照给出的命令收口。登记过期而卡没结束的不拦，目录留到卡结束。
+
+4. 服务运行着的时候登记各目录的用途。先核对正在运行和用于回退的版本，认错了加 `--rollback <目录>`：
+
+   ```
+   lybra project scratch adopt --host <主机标签>
+   lybra project scratch adopt --host <主机标签> --confirm <预演给出的确认码>
+   ```
+
+5. 收口已结束的卡留下的运行：`lybra project validation-root run-finish --batch`，先预演再确认。
+
+6. 解除第 1 步的保留：`lybra project scratch release --host <主机标签> --path <目录> --actor <实例> --confirm`。启动参数指到的目录、运行包和回退包仍留着。
+
+7. 只预演回收清单：`lybra project scratch clean --host <主机标签> --owner-ref <依据>`。Owner 看过清单另行确认，才加确认码执行。
+
+接管以后：
+
+- 平常的清理、结案自动清理、归位、归档后的回收都不碰这个目录，只有上面的发布目录清单能回收它。
+- 新的验证登记和运行不能再指向它，改用命令给出的标准目录。已有的运行仍可收口、取证据。
+- 撤销发布目标后，它原样保留，不回到按卡清理。目前没有取消接管的命令。
+- 服务停着时，按上次记下的启动参数护住它指到的目录；从没记下过，就一个都不回收，等服务运行后再登记一次用途。
 
 ## 目前不支持
 

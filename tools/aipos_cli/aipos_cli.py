@@ -1852,18 +1852,23 @@ def _validation_root_cli(args: argparse.Namespace, home: Path | None) -> int:
         try:
             entries = vr.project_validation_roots(root)
             hosts = vr.project_validation_hosts(root)  # AIPOS-F196 件③
+            taken = [t for t in vr.project_takeovers(root) if not args.host or vr.same_host(t["host"], args.host)]
         except (vr.ValidationRootError, SchemaLoadError, OSError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return codes["refused"]
         entries = [e for e in entries if (not args.task_id or e["task_id"] == args.task_id) and (not args.host or e["host"] == args.host)]
         if args.json:
-            print(render_json({"project": target["project"], "declarations": entries, "hosts": hosts, "helper_sha256": vr.helper_sha256()}))
+            print(render_json({"project": target["project"], "declarations": entries, "hosts": hosts, "taken_over": taken, "helper_sha256": vr.helper_sha256()}))
         else:
             print(f"项目 {target['project']} 验证根声明(project.json validation_roots):")
             for line in vr.render_list_lines(entries):
                 print(f"  {line}")
             for label, h in sorted(hosts.items()):
                 print(f"  目标主机 {label}: ssh 别名 {h['ssh_alias']}(owner_ref={h['owner_ref']}, by {h['declared_by']} @ {h['declared_at']})")
+            from tools.aipos_cli.service_release import text
+
+            for item in taken:
+                print("  " + text("take_over.listed", **item))
         return codes["ok"]
     if args.vr_command == "init-command":  # AIPOS-F191: 只读重取目标主机目录链初始化命令(唯一铸造口 validation_root.init_command)
         try:
@@ -2016,6 +2021,11 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
 
             print(f"Error: {text('declare.static_only')}", file=sys.stderr)
             return codes["usage"]
+        if args.take_over and not args.service:
+            from tools.aipos_cli.service_release import text
+
+            print(f"Error: {text('take_over.service_only')}", file=sys.stderr)
+            return codes["usage"]
         if not args.service and len(given) < 4:
             missing = ", ".join("--" + flag.replace("_", "-") for flag in ("repo", "allow", "release_root", "entry") if flag not in given)
             print(f"Error: the following arguments are required: {missing} (or --service)", file=sys.stderr)
@@ -2025,7 +2035,7 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
             root, action, dry_run=not args.confirm, actor=args.actor, target_id=args.target_id, host=getattr(args, "host", None),
             repo=getattr(args, "repo", None), allowlist=getattr(args, "allow", None), release_root=getattr(args, "release_root", None),
             entries=getattr(args, "entry", None), entry_order=getattr(args, "entry_order", None), owner_ref=getattr(args, "owner_ref", None),
-            reason=getattr(args, "reason", None), service_file=getattr(args, "service", None))
+            reason=getattr(args, "reason", None), service_file=getattr(args, "service", None), take_over=getattr(args, "take_over", None))
     except rt.ReleaseTargetError as exc:
         print(f"Error: {exc.code}(project.json 未改动)", file=sys.stderr)
         for problem in exc.problems:
@@ -2039,7 +2049,7 @@ def _release_target_cli(args: argparse.Namespace, home: Path | None) -> int:
     details = [f"发布目标 {outcome['target_id']}: 主机 {entry['host']} 源仓 {entry['repo']} 发布根 {entry['release_root']} "
                f"owner_ref={entry['owner_ref']}" + (f" 撤销 {entry['revoked_at']}({entry['revoke_reason']})" if entry.get("revoked_at") else ""),
                *([] if rt.is_service(entry) else [f"白名单 {entry['allowlist']}; 入口顺序 {entry['entry_order']}"]), *outcome["notes"]]
-    extra = {"action": action, "target_id": outcome["target_id"], "release_target": entry, "notes": outcome["notes"]}
+    extra = {"action": action, "target_id": outcome["target_id"], "release_target": entry, "notes": outcome["notes"], "take_over": outcome["take_over"]}
     json_out = bool(getattr(args, "json", False))
     if action == "declare":
         return _project_json_two_phase_emit("release-target declare", target, payload, actor=args.actor, json_out=json_out, extra=extra,
@@ -3710,6 +3720,8 @@ def build_parser() -> argparse.ArgumentParser:
     rt_declare.add_argument("--service", default=None, metavar="FILE", help="AIPOS-F349: declare a running service instead of static files: JSON file with "
                             "environment, release_root, run, package and optional checks / config_files / keep_running / visible / start_recipe "
                             "(docs/service-release.md); the static-file options below are then not used")
+    rt_declare.add_argument("--take-over", action="append", default=None, metavar="DIR", help="AIPOS-F356: with --service: take over this old validation "
+                            "directory (registered on --host) so that only the release directory rules manage it; registrations and files stay as they are; repeatable")
     rt_declare.add_argument("--repo", help="Source repo name in project.json repos")
     rt_declare.add_argument("--allow", action="append", help="Allowlist item relative to the repo root (directories end with /); repeatable")
     rt_declare.add_argument("--release-root", help="Absolute release root on the host (releases/<commit>/ and current live under it)")

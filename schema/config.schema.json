@@ -738,7 +738,7 @@
           },
           "reject_codes": {
             "VR_DECLARATION_INVALID": "参数或段形不合(非对象 / 缺键 / 未知键 / 值类型 / 时刻格式 / 凭据字样)",
-            "VR_BASE_FORBIDDEN": "base 落在禁区(系统路径 / 用户主目录本身 / 全局缓存或证书库 / 治理根 / 产品仓主检出与工作树根)或非规范路径",
+            "VR_BASE_FORBIDDEN": "base 落在禁区(系统路径 / 用户主目录本身 / 全局缓存或证书库 / 治理根 / 产品仓主检出与工作树根)或非规范路径; 或已归发布目录管理(AIPOS-F356)",
             "VR_INSTANCE_NOT_ENROLLED": "实例未接入本项目(enrollment.instance_enrollment 唯一判定)",
             "VR_ROLE_NOT_ALLOWED": "实例角色类在 roles.schema write_boundary.matrix 对 validation_root 无 mutate 行",
             "VR_TASK_NOT_OWNED": "卡不是该实例的本卡(执行实例 = assigned_to / claimed_by 为本实例的非审计卡; 审计实例 = 审计卡且归本实例审)",
@@ -761,6 +761,20 @@
             "auto_seconds": 20,
             "lock_seconds": 10,
             "batch_host_seconds": 120
+          }
+        },
+        "validation_takeovers": {
+          "type": "array",
+          "required": false,
+          "default": null,
+          "description": "AIPOS-F356: 已接管为发布目录的旧验证目录(只追加)。缺段 = 没有接管过(行为不变)。放在单独的顶层键而不放进 validation_roots 或 release_targets: 那两段键集校验很严, 旧版本读到新键会整段失效; 旧版本不认识顶层新键时照旧读其余各段, 只是不知道有接管(仍可在这些目录起新的验证登记, 发布目标撤销后会回到按卡清理), 所以写治理仓的机器都要先升级再接管。作用: 平常的清理、结案自动清理、到期清理、归位、归档后回收一律不碰, 发布目标撤销后仍有效; validation-root declare / run-start 不能再指向它。唯一读取口 validation_root.project_takeovers; 唯一写入口 release_target.apply_release_target_change(`lybra project release-target declare --take-over`, 与服务声明同一次写入)。",
+          "entry_schema": {
+            "host": "主机标签(= 服务声明的主机)",
+            "path": "旧验证目录(= 登记的 base, 完全相同)",
+            "target_id": "接管时声明的发布目标 id",
+            "owner_ref": "Owner 确认引用(与服务声明同一条)",
+            "taken_by": "接管者(--actor)",
+            "taken_at": "接管时刻 ISO Z"
           }
         },
         "scratch": {
@@ -1306,9 +1320,9 @@
             "RT_DECLARATION_INVALID": "参数或段形不合(id / 主机标签 / 源仓 / 白名单 / 发布根 / 入口 / 顺序 / 时刻)",
             "RT_HOST_UNDECLARED": "目标主机不是本机且未在 validation_roots.hosts 声明 ssh 别名(先 `lybra project validation-root set-host`)",
             "RT_HOST_NOT_AUTHORIZED": "项目有常设授权而目标主机不在生效授权允许主机内(--owner-ref 也不放行; 出口 = Owner 扩大授权 --host)",
-            "RT_ROOT_FORBIDDEN": "发布根或入口落在禁区(禁区目录本身 / 治理根 / 产品仓 / 其祖先)或入口在发布根内",
+            "RT_ROOT_FORBIDDEN": "发布根或入口落在禁区(禁区目录本身 / 治理根 / 产品仓 / 其祖先)、入口在发布根内, 或与验证目录重叠(存量目录可 --take-over 接管, AIPOS-F356)",
             "RT_NOT_FOUND": "发布目标 id 不存在",
-            "RT_STATE_CONFLICT": "状态不允许(已撤销再撤销)"
+            "RT_STATE_CONFLICT": "状态不允许(已撤销再撤销; 接管的旧验证目录里还有运行在执行, AIPOS-F356)"
           }
         },
         "launch_guard": {
