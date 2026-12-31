@@ -100,7 +100,18 @@ def test_r1_real_cases_2_to_7_config_cards(vrig, header):
     assert not any("sha256 与文件不符" in w for w in out["gate_warnings"])
 
 
-def test_r1_real_case_8_credential_still_refused(vrig):
+def test_r1_real_case_8_code_card_credential_still_refused(tmp_path, monkeypatch):
+    """代码卡报告落点的全量日志含五处键值式口令。"""
+    gov, _repo, sha, tree, ret = f78._ingest_setup(tmp_path, monkeypatch, "lybra", "F351-LOG")
+    value = "Fx" + "9q" * 9
+    _write(ret, f78._fm({"commit_sha": sha, "tree_hash": tree, "branch": "card/F351-LOG", "outcome": "completed"}, "## 一句话结论\n完成。\n"))
+    assert _code_ingest(gov, "F351-LOG", dry_run=True)["ok"]
+    _write(ret.parent / "artifacts" / "full.log", ("ok\n" + "pass" + f"word={value}\n") * 5)
+    out = _code_ingest(gov, "F351-LOG", dry_run=True)
+    assert out["category"] == "INGEST_CREDENTIAL_IN_ARTIFACT" and "5 处" in out["reasons"][0] and value not in str(out)
+
+
+def test_r3_governance_card_credential_refused_with_a_converted_header(vrig):
     slot = _claimed(vrig.gov)
     value = "Fx" + "9q" * 9
     _write(slot / "artifacts" / "full.log", "ok\n" + "pass" + f"word={value}\n")
