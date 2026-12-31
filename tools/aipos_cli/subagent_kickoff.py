@@ -212,6 +212,8 @@ def baseline_state(governance_root: Path, code_repo: Path, contract: dict[str, A
     from tools.aipos_cli import post_merge_regression as pmr
     from tools.schema_loader import SchemaLoadError
 
+    from tools.aipos_cli.charter_render import CHARTER_LANG
+
     texts = contract["texts"]
     labels = pmr.baseline_state_labels()  # AIPOS-F212 件④: 三态标签唯一声明(措辞模板只引 {label})
     from tools.aipos_cli.next_resolver import card_base_branch
@@ -220,7 +222,7 @@ def baseline_state(governance_root: Path, code_repo: Path, contract: dict[str, A
         sha, _source = pmr.resolve_audit_sha(governance_root, base, code_repo)
         if base != card_base_branch():
             command = pmr.audit_baseline_command(governance_root, code_repo, sha=sha)
-        result = pmr.audit_baseline(governance_root, sha)
+        result = pmr.audit_baseline(governance_root, sha, code_repo, lang=CHARTER_LANG)
     except (ValueError, OSError, SchemaLoadError) as exc:
         return {"baseline_command": command, "baseline_sha": "(不可解析)", "status": "unavailable",
                 "baseline_state": str(texts["baseline_state_unavailable"]).format(
@@ -234,8 +236,13 @@ def baseline_state(governance_root: Path, code_repo: Path, contract: dict[str, A
         line = str(texts["baseline_state_pending"]).format(
             task_id=pending.get("task_id"), started_at=pending.get("started_at") or "(未记)", deadline=pending.get("deadline") or "(不可推算)",
             timeout_seconds=pending.get("timeout_seconds") or "(未记)", base=base, label=labels[status])
+    elif status == pmr.AUDIT_BASELINE_PARTIAL:  # AIPOS-F355
+        line = str(texts["baseline_state_partial"]).format(label=labels[status], covered=len(result["covered"]), missing=len(result["missing"]))
     else:
-        line = str(texts["baseline_state_self_run_required"]).format(reason="; ".join(result.get("reasons") or []), base=base,
+        from tools.aipos_cli.evidence_reuse import text
+
+        next_step = text("baseline.next_no_entry" if result.get("no_entry") else "baseline.next_self_run", CHARTER_LANG)
+        line = str(texts["baseline_state_self_run_required"]).format(reason="; ".join(result.get("reasons") or []), next_step=next_step,
                                                                      label=labels[pmr.AUDIT_BASELINE_SELF_RUN])
     return {"baseline_command": command, "baseline_sha": sha, "baseline_state": line, "status": status}
 
@@ -246,7 +253,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
     """两种开工面(`lybra kickoff` 与工位 `/go`)共用的本卡实值: 验证命令 / 时限 / 基线命令 / 证据与日志位置 / 编号要求。
     没有卡工作树(不跑产品仓测试)的卡, 全量 / 基线 / 棘轮 / 残留进程各行为 None(省略)。"""
     from tools.aipos_cli.card_requirements import kickoff_rule
-    from tools.aipos_cli.charter_render import runall_context
+    from tools.aipos_cli.charter_render import CHARTER_LANG, runall_context
     from tools.aipos_cli.file_layout import locate, work_dir
     from tools.aipos_cli.governance_guardrails import slot_code_rule_text
     from tools.aipos_cli.run_long import charter_commands
@@ -257,7 +264,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
     long_cmds = charter_commands(gov, task_id=task_id, cwd=str(worktree if worktree is not None else gov))
     values: dict[str, Any] = {
         "base": base, "runall_command": None, "runall_timing": None, "baseline_command": None, "baseline_state": None, "ratchet": None,
-        "residual_pattern": None, "run_long_start": long_cmds["run_long_start"], "run_long_wait": long_cmds["run_long_wait"],
+        "residual_pattern": None, "evidence_lines": None, "once_line": None, "run_long_start": long_cmds["run_long_start"], "run_long_wait": long_cmds["run_long_wait"],
         "report_write_last_rule": report_write_last_rule(report_path.name),
         "requirement_rule": kickoff_rule(gov, task_id, fm, role=role, reviewed_card=reviewed_card, lang=lang),
         "evidence_dir": str(locate(gov, "evidence", task_id)), "card_logs_dir": str(locate(gov, "logs", task_id)),
@@ -266,7 +273,7 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
     }
     if worktree is None or code_repo is None:
         return values
-    runall = runall_context(gov, code_repo, log_dir=str(work_dir(gov, task_id, "work_logs")))
+    runall = runall_context(gov, code_repo)
     test_contract = runall["test_contract"]
     timing_state, timing = "absent", str(texts["runall_absent_timeout"])
     if runall["runall"] and harness:
@@ -278,13 +285,52 @@ def _station_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, h
                  if full["derived"] else runall["runall_timeout_seconds"])
         timing_state, timing = runall_timing(texts, harness, int(full["timeout_seconds"]), limit)
     baseline = baseline_state(gov, code_repo, contract, base)  # AIPOS-F188 件②
+    evidence, instead = _evidence_values(gov, task_id, fm, role=role, code_repo=Path(code_repo), worktree=worktree, base=base,
+                                         contract=test_contract, lang=CHARTER_LANG)  # 开工稿正文同章程, 只有中文
+    runall_command = runall["runall_command"] if runall["runall"] else str(texts["runall_absent"])
+    if instead:  # AIPOS-F355: 全量已有可引用的结果, 或本仓按业务分入口
+        runall_command, timing = instead
     values.update({
-        "runall_command": runall["runall_command"] if runall["runall"] else str(texts["runall_absent"]), "runall_timing": timing,
+        **evidence, "runall_command": runall_command, "runall_timing": timing,
         "baseline_command": baseline["baseline_command"], "baseline_state": baseline["baseline_state"], "_baseline_status": baseline["status"],
         "ratchet": test_contract.get("ratchet") or None, "residual_pattern": test_contract.get("residual_processes") or None,
         "_timing_state": timing_state, "_test_contract": test_contract,
     })
     return values
+
+
+def _evidence_values(gov: Path, task_id: str, fm: dict[str, Any], *, role: str, code_repo: Path, worktree: Path, base: str,
+                     contract: dict[str, Any], lang: str | None) -> tuple[dict[str, str], tuple[str, str] | None]:
+    """AIPOS-F355: 开工材料里关于已有证据的几句(判断与文字唯一在 evidence_reuse): 审计 = 可引用 / 不能引用 / 缺口清单, 执行 = 跑一次就够的规矩。
+    返回 (各句, 全量那一行的替换内容 | None = 照常给命令和时限): 已有可引用的结果, 或按业务分的入口。"""
+    from tools.aipos_cli import evidence_reuse as er
+    from tools.aipos_cli.audit_derivation import audit_card_reviewed_id
+    from tools.aipos_cli.auto_check import returned_change
+    from tools.aipos_cli.risk_tier import risk_tier_order
+    from tools.aipos_cli.workspace_config import test_entries
+    from tools.schema_loader import SchemaLoadError
+
+    command = er.query_command(gov, task_id)
+    scoped = er.scoped_entries_text(test_entries(contract), lang) if contract["scopes"] else None
+    if role != "auditor":
+        return {"once_line": er.text("once", lang, command=command)}, scoped
+    reviewed = audit_card_reviewed_id(task_id, fm)
+    try:
+        view = er.card_view(gov, code_repo, contract, tip=_git(worktree, "rev-parse", "HEAD"), base=base, task_ids=[reviewed, task_id], cwd=worktree)
+    except (ValueError, OSError, SchemaLoadError, subprocess.SubprocessError) as exc:  # 读不出 = 按没有证据处理并说明
+        return {"evidence_lines": er.text("unreadable", lang, detail=str(exc)[:200])}, scoped
+    judged = returned_change(gov, reviewed, _reviewed_frontmatter(gov, reviewed))
+    lines = er.view_lines(view, lang, how=True, high=judged is None or judged[0]["tier"] == risk_tier_order()[-1], command=command)
+    done = [e["evidence"]["evidence_id"] for e in view["entries"] if e["evidence"]]
+    if view["entries"] and len(done) == len(view["entries"]):
+        scoped = er.text("full_done", lang, evidence_ids=", ".join(done)), er.text("full_done_note", lang)
+    return {"evidence_lines": "\n".join(lines)}, scoped
+
+
+def _reviewed_frontmatter(gov: Path, reviewed: str) -> dict[str, Any]:
+    from tools.aipos_cli.run_long import _card_frontmatter
+
+    return _card_frontmatter(gov, reviewed)
 
 
 def station_lines(governance_root: str | Path, card: dict[str, Any]) -> list[str]:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import time
 from tools.aipos_cli.clock import iso_z
 from pathlib import Path
@@ -990,7 +991,8 @@ def _project_repos(governance_root: str | Path, *, project: dict[str, Any] | Non
 PMR_KEYS = ("mode", "execution", "timeout_seconds", "timeout_recent_runs", "timeout_factor", "serialize")
 TEST_CONTRACT_KEYS = ("runall_path", "require_tests", "test_file_globs", "post_merge_regression", "isolation",
                       "ratchet", "residual_processes",  # AIPOS-F187 件①: 开工稿验证 / 交回节引用的项目声明(人读文本 / pgrep 式样)
-                      "owner_ref")  # AIPOS-F237 件①: set-test-contract 改写依据(Owner 指示摘要)
+                      "owner_ref",  # AIPOS-F237 件①: set-test-contract 改写依据(Owner 指示摘要)
+                      "scopes", "env_keys")  # AIPOS-F355: 同仓多业务的测试范围 / 影响测试结果的环境变量名
 #: AIPOS-F187 件①: test_contract 的非空单行文本键(开工稿引用; 未声明 = None / 声明 default); AIPOS-F237: + owner_ref
 TEST_CONTRACT_TEXT_KEYS = ("ratchet", "residual_processes", "owner_ref")
 
@@ -1151,6 +1153,8 @@ def project_test_contract(governance_root: str | Path, repo_path: str | Path | N
         },
         "isolation": isolation_defaults(decl),
         **_test_contract_text_defaults(decl),
+        "scopes": {},
+        "env_keys": [],
         "source": f"{where}(未声明)",
     }
     if raw in (None, {}):
@@ -1190,6 +1194,16 @@ def project_test_contract(governance_root: str | Path, repo_path: str | Path | N
                     raise ValueError(f"TEST_CONTRACT_INVALID: {label}.{key}={text!r} 须为非空单行字符串")
                 result[key] = text.strip()
                 result[f"{key}_source"] = f"{label}.{key}"
+        if "scopes" in spec:
+            result["scopes"] = _test_scopes(spec["scopes"], f"{label}.scopes")
+        if "env_keys" in spec:
+            names = spec["env_keys"]
+            if not isinstance(names, list) or any(not isinstance(n, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) for n in names):
+                raise ValueError(f"TEST_CONTRACT_INVALID: {label}.env_keys={names!r} 须为环境变量名列表")
+            result["env_keys"] = list(names)
+        entries = [e["runall_path"] for e in test_entries(result)]
+        if len(set(entries)) != len(entries):  # 同一入口分不清是谁的结果
+            raise ValueError(f"TEST_CONTRACT_INVALID: {label} 每个业务(和全仓)的测试入口须各不相同, 实为 {entries}")
         result["source"] = label
 
     _apply(raw, where)
@@ -1207,6 +1221,34 @@ def project_test_contract(governance_root: str | Path, repo_path: str | Path | N
         if repo_path is not None and _same_path(Path(repo_path), repos["items"][name]):
             _apply(spec, f"{where}.repos[{name!r}]")
     return result
+
+
+def _test_scopes(raw: Any, label: str) -> dict[str, dict[str, Any]]:
+    """AIPOS-F355: test_contract.scopes 的形校验与归一: {业务名: {runall_path, paths}}(路径相对仓根; 同一目录写进几个业务 = 公共目录)。"""
+    if not isinstance(raw, dict):
+        raise ValueError(f"TEST_CONTRACT_INVALID: {label} 须为 {{业务名: {{runall_path, paths}}}}")
+    out: dict[str, dict[str, Any]] = {}
+    for name, spec in raw.items():
+        paths = spec.get("paths") if isinstance(spec, dict) else None
+        if not re.fullmatch(r"[^\s=:,;/]+", str(name)) or not isinstance(spec, dict) or set(spec) != {"runall_path", "paths"} or not isinstance(paths, list) or not paths:
+            raise ValueError(f"TEST_CONTRACT_INVALID: {label}[{name!r}] 须为 {{runall_path, paths: [目录, …]}}, 业务名不含空格和 = : , ; /")
+        clean = []
+        for item in [spec["runall_path"], *paths]:
+            parts = Path(str(item).strip()).parts if isinstance(item, str) else ()
+            if not parts or Path(item).is_absolute() or ".." in parts:
+                raise ValueError(f"TEST_CONTRACT_INVALID: {label}[{name!r}] 的 {item!r} 须为相对产品仓根的非空路径")
+            clean.append("/".join(parts))
+        out[str(name)] = {"runall_path": clean[0], "paths": list(dict.fromkeys(clean[1:]))}
+    return out
+
+
+def test_entries(contract: dict[str, Any]) -> list[dict[str, Any]]:
+    """AIPOS-F355: 声明的测试入口 [{scope(None = 全仓), runall_path, paths}](全仓在前; 没有声明 = 空)。"""
+    whole = [{"scope": None, "runall_path": contract["runall_path"], "paths": []}] if contract.get("runall_path") else []
+    return whole + [{"scope": name, **spec} for name, spec in (contract.get("scopes") or {}).items()]
+
+
+test_entries.__test__ = False  # 名字以 test 开头, 防 pytest 当用例收集
 
 
 def _test_contract_text_defaults(test_contract_decl: dict[str, Any]) -> dict[str, Any]:
@@ -1285,8 +1327,15 @@ def set_project_test_contract(
     *,
     owner_ref: str,
     dry_run: bool = True,
+    repo: str | None = None,
+    runall_path: str | None = None,
+    scopes: list[str] | None = None,
+    remove_scopes: list[str] | None = None,
+    env_keys: list[str] | None = None,
 ) -> dict[str, Any]:
-    """AIPOS-F237 件①: `lybra project set-test-contract` 的唯一实现——写 project.json test_contract.post_merge_regression 中给出的键
+    """AIPOS-F355: repo 给出 = 写 test_contract.repos[<仓>](测试入口、业务范围、时限键都按仓); 不给 = 写顶层(多仓项目声明入口 / 范围时须给)。
+    runall_path / scopes(<业务>=<入口>:<目录>,…)/ remove_scopes / env_keys: 只写给出的; 写前核对入口文件与目录在该仓基线分支上存在。
+    AIPOS-F237 件①: `lybra project set-test-contract` 的唯一实现——写 project.json test_contract.post_merge_regression 中给出的键
     (values: PMR_KEYS 子集, 值 None = 未给; 其余键与 test_contract 其他键原样保留)+ test_contract.owner_ref。
     拒: owner_ref 空 = TEST_CONTRACT_OWNER_REF_REQUIRED; 一个键都没给 = TEST_CONTRACT_NOTHING_TO_SET; 将写内容不合声明 =
     TEST_CONTRACT_INVALID(project_test_contract 写前预检同判; 现有声明本就不合 = 同码, 先修声明)。dry_run(缺省)= 只预演零写入。
@@ -1304,11 +1353,13 @@ def set_project_test_contract(
     unknown = sorted(set(given) - set(PMR_KEYS))
     if unknown:
         raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [f"未声明键 {unknown}(允许 {list(PMR_KEYS)})"])
-    if not given:
-        raise TestContractDeclarationError("TEST_CONTRACT_NOTHING_TO_SET", ["没有给出任何 post_merge_regression 键"])
+    layout = {k: v for k, v in (("runall_path", runall_path), ("scopes", scopes), ("remove_scopes", remove_scopes), ("env_keys", env_keys)) if v}
+    if not given and not layout:
+        raise TestContractDeclarationError("TEST_CONTRACT_NOTHING_TO_SET", ["没有给出任何 post_merge_regression 键、测试入口或业务范围"])
     before_project = read_project_json(project_root)
+    repo_name, repo_path = _test_contract_repo(project_root, before_project, repo, needed=bool(layout))
     try:
-        before = full_run_timeout(Path(project_root), project=before_project)
+        before = full_run_timeout(Path(project_root), repo_path, project=before_project)
     except ValueError as exc:  # 现有声明不合 = 拒(先修声明), 不在坏声明上叠写
         raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [f"现有声明不合: {exc}"]) from exc
     staged: dict[str, Any] = {}
@@ -1319,15 +1370,20 @@ def set_project_test_contract(
             section = {}
         if not isinstance(section, dict):
             raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [f"test_contract={section!r} 须为对象"])
+        whole = section = dict(section)
+        if repo_name is not None:
+            whole["repos"] = {**(whole.get("repos") or {})}
+            section = whole["repos"][repo_name] = dict(whole["repos"].get(repo_name) or {})
         pmr = section.get("post_merge_regression")
         if pmr is None:
             pmr = {}
         if not isinstance(pmr, dict):
             raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [f"test_contract.post_merge_regression={pmr!r} 须为对象"])
-        section = dict(section)
-        section["post_merge_regression"] = {**pmr, **given}
+        if given:
+            section["post_merge_regression"] = {**pmr, **given}
+        _apply_test_layout(section, layout, before["contract"]["scopes"])
         section["owner_ref"] = ref
-        data["test_contract"] = section
+        data["test_contract"] = whole
         staged["after"] = copy.deepcopy(data)
 
     def _verify(root: Path, *, project: dict[str, Any] | None = None) -> None:
@@ -1336,12 +1392,105 @@ def set_project_test_contract(
         except ValueError as exc:
             raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [str(exc)]) from exc
 
+    try:
+        planned = copy.deepcopy(before_project)
+        _mutate(planned)
+        contract = full_run_timeout(Path(project_root), repo_path, project=planned)["contract"]
+    except ValueError as exc:
+        raise exc if isinstance(exc, TestContractDeclarationError) else TestContractDeclarationError("TEST_CONTRACT_INVALID", [str(exc)]) from exc
+    layout_lines = _test_layout_lines(before["contract"], contract, repo_name, repo_path) if layout else []
     outcome = update_project_json(project_root, _mutate, verify=_verify, dry_run=dry_run)
-    after = full_run_timeout(Path(project_root), project=staged["after"])
+    after = full_run_timeout(Path(project_root), repo_path, project=staged["after"])
     return {**outcome, "project_json": str(project_json_path(project_root)),
             "post_merge_regression": {k: after["post_merge_regression"][k] for k in PMR_KEYS}, "owner_ref": ref,
-            "given": given, "before": {k: before[k] for k in ("timeout_seconds", "declared", "basis")},
+            "given": given, "repo": repo_name, "layout_lines": layout_lines, "runall_path": after["contract"]["runall_path"],
+            "scopes": after["contract"]["scopes"], "env_keys": after["contract"]["env_keys"], "before": {k: before[k] for k in ("timeout_seconds", "declared", "basis")},
             "after": {k: after[k] for k in ("timeout_seconds", "declared", "basis")}}
+
+
+def _test_contract_repo(project_root: str | Path, project: dict[str, Any], repo: str | None, *, needed: bool) -> tuple[str | None, Path | None]:
+    """AIPOS-F355: 声明写到哪个仓: (仓名 | None = 写顶层, 仓路径)。仓名未登记 / 多仓却没说哪个 = 拒, 说明怎么改。"""
+    from tools.aipos_cli.evidence_reuse import text
+
+    repos = project_repos(project_root, project=project)
+    items, known = repos["items"] if repos["declared"] else {}, ", ".join(sorted(repos["items"] if repos["declared"] else {})) or "-"
+    if repo:
+        if repo not in items:
+            raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [text("contract.repo_unknown", repo=repo, known=known)])
+        return repo, Path(items[repo])
+    if not needed:
+        return None, None
+    if len(items) > 1:
+        raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [text("contract.repo_required", known=known)])
+    if set(items) & set((project.get("test_contract") or {}).get("repos") or {}):  # 已按仓声明过 = 继续写在那里, 写顶层会被它盖住
+        return _test_contract_repo(project_root, project, next(iter(items)), needed=True)
+    path = next(iter(items.values()), None) or repos["code_repo"]
+    return None, Path(path) if path else None
+
+
+def _apply_test_layout(section: dict[str, Any], layout: dict[str, Any], current: dict[str, Any]) -> None:
+    """AIPOS-F355: 把测试入口 / 业务范围 / 环境变量名写进声明段(只动给出的; 同名业务整条替换)。"""
+    from tools.aipos_cli.evidence_reuse import text
+
+    if "runall_path" in layout:
+        section["runall_path"] = str(layout["runall_path"]).strip()
+    if "env_keys" in layout:
+        section["env_keys"] = list(dict.fromkeys(layout["env_keys"]))
+    if "scopes" not in layout and "remove_scopes" not in layout:
+        return
+    scopes = {name: dict(spec) for name, spec in current.items()}
+    for name in layout.get("remove_scopes") or []:
+        if scopes.pop(name, None) is None:
+            raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [text("contract.scope_unknown", scope=name, known=", ".join(current) or "-")])
+    for value in layout.get("scopes") or []:
+        found = re.fullmatch(r"\s*([^\s=:,;/]+)=([^:,]+):(.+)", value)
+        if not found:
+            raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [text("contract.scope_form", value=value)])
+        scopes[found[1]] = {"runall_path": found[2].strip(), "paths": [p.strip() for p in found[3].split(",") if p.strip()]}
+    section["scopes"] = scopes
+
+
+def _test_layout_lines(before: dict[str, Any], after: dict[str, Any], repo_name: str | None, repo_path: Path | None) -> list[str]:
+    """AIPOS-F355: 核对声明的入口文件与目录在该仓基线分支上存在(不存在 = 拒), 返回逐项「改前 → 改后」与公共目录 / 全仓说明。"""
+    import subprocess
+
+    from tools.aipos_cli.evidence_reuse import text
+    from tools.aipos_cli.next_resolver import card_base_branch
+
+    ref, repo = card_base_branch(), repo_name or (repo_path.name if repo_path else "-")
+
+    def kind(path: str) -> str:
+        done = subprocess.run(["git", "-C", str(repo_path), "cat-file", "-t", f"{ref}:{path}"], capture_output=True, text=True)
+        return done.stdout.strip()
+
+    probe = subprocess.run(["git", "-C", str(repo_path), "rev-parse", "--verify", ref], capture_output=True, text=True) if repo_path and repo_path.is_dir() else None
+    if probe is None or probe.returncode != 0:
+        raise TestContractDeclarationError("TEST_CONTRACT_INVALID", [text("contract.ref_unreadable", repo=repo, ref=ref, detail=(probe.stderr.strip() if probe else str(repo_path)))])
+    problems = []
+    for entry in test_entries(after):
+        if kind(entry["runall_path"]) != "blob":
+            problems.append(text("contract.runall_missing", repo=repo, ref=ref, runall=entry["runall_path"]))
+        problems += [text("contract.path_missing", repo=repo, ref=ref, path=path, scope=entry["scope"]) for path in entry["paths"] if not kind(path)]
+    if problems:
+        raise TestContractDeclarationError("TEST_CONTRACT_INVALID", problems)
+    prefix = f"test_contract.repos.{repo_name}" if repo_name else "test_contract"
+
+    def flat(contract: dict[str, Any]) -> dict[str, str]:
+        shown = {e["scope"]: f"{e['runall_path']}: {', '.join(e['paths'])}" if e["paths"] else e["runall_path"] for e in test_entries(contract)}
+        out = {"runall_path" if scope is None else f"scopes.{scope}": value for scope, value in shown.items()}
+        return {**out, **({"env_keys": ", ".join(contract["env_keys"])} if contract["env_keys"] else {})}
+
+    old, new = flat(before), flat(after)
+    absent = text("contract.absent")
+    lines = [text("contract.line", path=f"{prefix}.{key}", before=old.get(key, absent), after=new.get(key, absent)) for key in dict.fromkeys([*old, *new])]
+    users: dict[str, list[str]] = {}
+    for name, spec in after["scopes"].items():
+        for path in spec["paths"]:
+            users.setdefault(path, []).append(name)
+    lines += [text("contract.shared", path=path, scopes=", ".join(names)) for path, names in users.items() if len(names) > 1]
+    if after["scopes"]:
+        lines.append(text("contract.whole", runall=after["runall_path"] or text("contract.whole_all")))
+    return lines
 
 
 # git diff --name-status 状态字母: 改动后文件仍在卡分支上(A 新增 / M 修改 / R 重命名·取新路径 / C 复制·取新路径 / T 类型变更)
@@ -1384,7 +1533,7 @@ def is_test_file(path: str, contract: dict[str, Any]) -> bool:
     problem = _glob_list_problem(globs)
     if problem is not None:
         raise ValueError(f"TEST_FILES_UNRESOLVED: 测试约定缺 test_file_globs({problem}); 须经 workspace_config.project_test_contract 取约定")
-    if path == contract.get("runall_path"):
+    if path in {entry["runall_path"] for entry in test_entries(contract)}:
         return False
     name = path.rsplit("/", 1)[-1]
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in globs)

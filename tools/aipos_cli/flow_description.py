@@ -61,10 +61,10 @@ class GateChain:
 # S8: Bound to AIPOS-304 D2 concrete definitions
 # ---------------------------------------------------------------------------
 
-# Branch 2: Code without deploy → full independent audit (IMPLEMENTED)
+# Branch 2: Code without deploy → independent audit (IMPLEMENTED)
 _CODE_NO_DEPLOY_CHAIN = GateChain(
     branch_id="code_no_deploy",
-    branch_label="代码任务（无部署）→ 完整独立审计",
+    branch_label="代码任务（无部署）→ 独立审计",
     steps=(
         GateChainStep(
             verb_name="lybra_queue_claim_dry_run",

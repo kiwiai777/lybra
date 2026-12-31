@@ -155,20 +155,27 @@ def hold_audit_at_return(governance_root: Path, task_id: str, fm: dict[str, Any]
     return ""
 
 
-def audit_scope_line(governance_root: Path, task_id: str, fm: dict[str, Any]) -> str:
-    """The audit card's scope line, from the returned change ("" = nothing returned to judge)."""
+def returned_change(governance_root: Path, task_id: str, fm: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+    """(tier judgement, check record) of the change a card returned; None = nothing returned to judge, or judging failed (said on stderr)."""
     from tools.aipos_cli.next_resolver import _read_task_records
 
-    low, standard, _high = risk_tier_order()
     try:
         return_id = str((_read_task_records(governance_root, task_id).get("latest_return") or {}).get("return_id") or "")
         found = assess(governance_root, task_id, fm, return_id)
         record = _latest_for_return(governance_root, task_id, return_id)
     except Exception as exc:  # the audit card is still derived, with the card-face line only
         print(f"AIPOS-F336: audit scope not judged for {task_id}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+    return None if found["code"] == "no_subject" else (found, record)
+
+
+def audit_scope_line(governance_root: Path, task_id: str, fm: dict[str, Any]) -> str:
+    """The audit card's scope line, from the returned change ("" = nothing returned to judge)."""
+    judged = returned_change(governance_root, task_id, fm)
+    if judged is None:
         return ""
-    if found["code"] == "no_subject":
-        return ""
+    low, standard, _high = risk_tier_order()
+    found, record = judged
     if found["tier"] == low:
         why = record["reason"] if record else tier_text(f"why_{found['code']}", **found["values"]) if found["code"] else "-"
         return tier_text("tier_low", why=why) + "\n"
@@ -237,7 +244,8 @@ def _run(gov: Path, task_id: str, name: str, cwd: Path, command: str, seconds: f
 
     if seconds <= 0:
         raise CheckRefused("check_timeout", seconds=int(_declaration("auto_check")["max_seconds"]))
-    run_long.start_run(gov, task_id, name, str(cwd), [f"(\n{command}\n)"], max_seconds=seconds)  # subshell: the card may use `exit`
+    run_long.start_run(gov, task_id, name, str(cwd), [f"(\n{command}\n)"], max_seconds=seconds,  # subshell: the card may use `exit`
+                       rerun_reason="auto-check")  # AIPOS-F355: the only independent run such a card gets is never cited from earlier evidence
     while True:
         view = run_long.wait_run(gov, task_id, name)
         if view["outcome"] != "still_running":

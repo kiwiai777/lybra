@@ -154,11 +154,17 @@ def build_forensic_anchor_section(
     # AIPOS-F336: the tier of the returned change; the card-face estimate only when there is no returned commit to judge
     risk_tier_line = _change_tier_line(repo_root, source_task_id, source_metadata) or render_risk_tier_anchor_line(repo_root, source_metadata)
     gap_line = _missing_requirements_line(repo_root, source_task_id, source_metadata)
+    evidence_line = ""
+    if repo_root is not None and subject.get("kind") == "branch":  # AIPOS-F355: 审计卡只给重查命令, 清单在开工时现算(不写会过期的内容)
+        from tools.aipos_cli.evidence_reuse import query_command, text
+
+        evidence_line = text("card_line", command=query_command(Path(repo_root), audit_task_id or derive_audit_task_id(source_task_id, repo_root=None))) + "\n"
     return (
         "\n## 取证锚点\n\n"
         f"- **产品仓**: `{code_repo}`\n"
         f"{render_forensic_anchor(subject)}\n"
         f"{risk_tier_line}"
+        f"{evidence_line}"
         f"{fail_scope_line}"
         f"{reuse_line}"
         f"{carried_line}"

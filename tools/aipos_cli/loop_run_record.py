@@ -3287,7 +3287,7 @@ def wait_for_next_action(governance_root: Path, task_id: str, seconds: float, *,
     return report
 
 
-def wait_regression_baseline(governance_root: Path, commit: str, seconds: float) -> dict[str, Any]:
+def wait_regression_baseline(governance_root: Path, commit: str, seconds: float, repo_root: str | Path | None = None) -> dict[str, Any]:
     """AIPOS-F188 件①: `regression baseline --wait <秒>`(判定唯一实现 post_merge_regression.audit_baseline; 本函数只做等待, 放在本模块 =
     loop 有界等待所在处, 且不把等待原语的导入闭包带进 finalize 合并后预载集)——先判一次; pending 时经唯一等待原语 agent_watch_fs.run_fs_watch 有界等待
     (expect = 进行中记录所在目录的记录文件, 就绪谓词 = 该 sha 不再 pending; stop_when = 回归进程已不在; 禁 sleep 自旋), 醒来重判。
@@ -3308,7 +3308,7 @@ def wait_regression_baseline(governance_root: Path, commit: str, seconds: float)
     seconds = float(seconds)
     if not 0 < seconds <= float(wait["max_seconds"]):
         raise ValueError(f"--wait 须在 (0, {wait['max_seconds']}] 秒内(verbs.schema {BASELINE_VERB}.wait.max_seconds), 实为 {seconds:g}")
-    result = audit_baseline(governance_root, commit)
+    result = audit_baseline(governance_root, commit, repo_root)
     if result["status"] != AUDIT_BASELINE_PENDING:
         result["waited"] = {"requested_seconds": seconds, "waited_seconds": 0, "outcome": "not_pending"}
         return result
@@ -3318,7 +3318,7 @@ def wait_regression_baseline(governance_root: Path, commit: str, seconds: float)
     fingerprint = _process_fingerprint_of(record, EVENT_TYPE)
 
     def _concluded(_matched: list[str]) -> bool:
-        return audit_baseline(governance_root, commit)["status"] != AUDIT_BASELINE_PENDING
+        return audit_baseline(governance_root, commit, repo_root)["status"] != AUDIT_BASELINE_PENDING
 
     interval = min(float(wait["interval_seconds"]), max(0.05, seconds / 10))
     args = _watch_args(record.parent, ["*.md"], max_wait=seconds, interval=interval)
@@ -3327,7 +3327,7 @@ def wait_regression_baseline(governance_root: Path, commit: str, seconds: float)
         run_fs_watch(args, expect_ready=_concluded,
                      stop_when=lambda: not process_alive(entry.get("pid"), fingerprint) if fingerprint else False)
     waited = int(round(time.monotonic() - started))
-    result = audit_baseline(governance_root, commit)
+    result = audit_baseline(governance_root, commit, repo_root)
     if result["status"] == AUDIT_BASELINE_PENDING:
         still = result.pop("pending")
         result.pop("wait_command", None)

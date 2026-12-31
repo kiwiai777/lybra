@@ -298,3 +298,30 @@ def test_authorization_and_audit_by_environment(svc):
     digest = svc.planned("--package", svc.package("2"))
     rc, out = svc.apply(digest)
     assert rc == 1 and "RELEASE_ZONE_UNDECLARED" in out and svc.started() == ["1"]
+
+
+def test_package_must_be_the_artifact_the_audit_checked(svc, monkeypatch):
+    """AIPOS-F355: 产品登记过这次构建的制品 = 计划只收同一份, 而且要早于审计裁决; 没有登记过 = 照旧, 附一句说明。"""
+    from tools.aipos_cli import service_release
+    from tools.aipos_cli.evidence_ledger import archive_product_run
+
+    svc.start()
+    assert svc.declare()[0] == 0
+    package = svc.package("2")
+    rc, out = svc.plan("--package", package)
+    assert rc == 0 and "没有登记过制品" in out, out
+    log = svc.tmp / "build.log"
+    log.write_text("built\n", encoding="utf-8")
+    sha = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in (package, log)}
+    done = archive_product_run(svc.gov, task_id=sr.f251.CARD, repo=str(svc.r["web"]), commit_sha=svc.r["audited"], tree_hash=svc.r["tree"],
+                               env_fingerprint="env1:x", command_signature="bash build.sh", outcome="PASS", log_path=str(log), log_sha256=sha[log],
+                               artifacts=[{"path": str(package), "sha256": sha[package]}], scope_paths=[], run_dir=str(svc.tmp / "run"), extra={})
+    assert done["ok"], done
+    monkeypatch.setattr(service_release, "_verdict_at", lambda *a: "2999-01-01T00:00:00Z")
+    rc, out = svc.plan("--package", package)
+    assert rc == 0 and done["evidence_id"] in out, out
+    rc, out = svc.plan("--package", svc.package("3"))
+    assert rc != 0 and "RELEASE_PLAN_REFUSED" in out and sha[package] in out, out
+    monkeypatch.setattr(service_release, "_verdict_at", lambda *a: "2000-01-01T00:00:00Z")
+    rc, out = svc.plan("--package", package)
+    assert rc != 0 and "晚于审计裁决" in out, out

@@ -181,6 +181,19 @@
               "optional": true,
               "description": "测试清单文件(相对产品仓根, 禁绝对路径); 交回检查读卡分支上的该文件"
             },
+            "scopes": {
+              "type": "object",
+              "optional": true,
+              "description": "AIPOS-F355: 同一个仓里几个业务各自的测试范围。形: {\"<业务名>\": {\"runall_path\": \"<该业务测试入口, 相对仓根>\", \"paths\": [\"<目录或文件>\", …]}}。同一目录写进几个业务 = 公共目录, 改它就跑每个用到它的业务。卡按实际改动落到业务: 只跑受影响的; 改到没有列进任何业务的目录 = 按全仓(声明了 runall_path 就跑它, 否则跑全部业务)。各业务的结果与基线分开记录, 互不冒用, 局部不算全量。各入口文件须各不相同。未声明 = 行为不变。写入口 lybra project set-test-contract --scope; repos 覆盖整体替换。判定唯一实现 evidence_reuse.required_entries。"
+            },
+            "env_keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "optional": true,
+              "description": "AIPOS-F355: 本项目还有哪些环境变量会影响测试结果(只写名字)。它们的值变了, 之前的测试结果就不再引用。产品本来就看的见 verbs.schema lybra_evidence.reuse.environment.variables。写入口 lybra project set-test-contract --env-key。"
+            },
             "require_tests": {
               "type": "boolean",
               "optional": true,
@@ -312,7 +325,7 @@
             }
           },
           "reject_codes": {
-            "TEST_CONTRACT_INVALID": "test_contract 形不合声明(非对象 / runall_path 非相对路径 / require_tests 非布尔 / test_file_globs 非「非空字符串且不含 / 的非空列表」/ repos 键不在 repos.items / post_merge_regression 非对象、含未声明键、mode/execution 不在 values、timeout_seconds 非正整数、block 配 async / isolation 非对象、含未声明键、mode/network 不在 values / AIPOS-F187: ratchet / residual_processes 非「非空单行字符串」/ AIPOS-F237: owner_ref 非「非空单行字符串」)",
+            "TEST_CONTRACT_INVALID": "test_contract 形不合声明(非对象 / runall_path 非相对路径 / require_tests 非布尔 / test_file_globs 非「非空字符串且不含 / 的非空列表」/ repos 键不在 repos.items / post_merge_regression 非对象、含未声明键、mode/execution 不在 values、timeout_seconds 非正整数、block 配 async / isolation 非对象、含未声明键、mode/network 不在 values / AIPOS-F187: ratchet / residual_processes 非「非空单行字符串」/ AIPOS-F237: owner_ref 非「非空单行字符串」/ AIPOS-F355: scopes 非「业务名 → {runall_path, paths}」、路径非相对、几个入口相同 / env_keys 非变量名列表)",
             "RUNALL_DIRECTIVE_INVALID": "测试清单文件内声明行形坏(未声明的指令词 / 缺目标 / exclude 缺理由 / 目标重复 / discover 带参数)"
           },
           "runall_directives": {
@@ -1626,7 +1639,7 @@
         "audit_risk": {
           "type": "object",
           "required": false,
-          "description": "AIPOS-F336: this project's own high-risk patterns, added to verbs.schema lybra_risk_tier.change_tier. A change that touches them always gets a full independent audit; they can only raise a tier. Missing = product patterns only. Bad shape = the change is audited. Reader: risk_tier.project_audit_risk; writer: `lybra project set-audit-risk`.",
+          "description": "AIPOS-F336: this project's own high-risk patterns, added to verbs.schema lybra_risk_tier.change_tier. A change that touches them always gets an independent audit with a complete code review; they can only raise a tier. Missing = product patterns only. Bad shape = the change is audited. Reader: risk_tier.project_audit_risk; writer: `lybra project set-audit-risk`.",
           "schema": {
             "high_paths": {
               "type": "array",

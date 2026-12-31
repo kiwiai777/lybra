@@ -986,6 +986,19 @@ def record_evidence(
     )
 
 
+def archive_product_run(gov: Path, *, task_id: str, repo: str, commit_sha: str, tree_hash: str, env_fingerprint: str, command_signature: str,
+                        outcome: str, log_path: str, log_sha256: str, artifacts: list[dict[str, Any]], scope_paths: list[str], run_dir: str,
+                        extra: dict[str, Any]) -> dict[str, Any]:
+    """AIPOS-F355: archive a run the product itself started and watched (`source_kind = reuse.source_kind`). Only evidence_reuse calls this;
+    no command line leads here, so a hand-made record can never pass for one. One record per run directory (request_id)."""
+    return _archive_evidence_core(
+        gov, task_id=task_id, repo=repo, commit_sha=commit_sha, tree_hash=tree_hash, env_fingerprint=env_fingerprint,
+        command_signature=command_signature, outcome=outcome, log_path=log_path, log_sha256=log_sha256, artifacts=artifacts,
+        scope_paths=scope_paths, source_kind=str(evidence_declaration()["reuse"]["source_kind"]), actor="", executor_identity="",
+        auditor_identity="", provenance_ref=run_dir, request_id=run_dir, dry_run=False, lang=None, now=None, base_dirs=[Path(gov)],
+        require_explicit_tree_hash=True, require_explicit_hashes=True, require_audit_identities=False, extra_frontmatter=extra)
+
+
 def query_reusable_evidence(
     workspace_root: Path | str,
     *,
@@ -1537,6 +1550,17 @@ def run_evidence_query_cli(args: Any) -> int:
     if gov_root is None:
         return int(err_code or evidence_exit_code("not_found"))
 
+    if getattr(args, "card", None):  # AIPOS-F355: the same judgement and sentences as the auditor kickoff
+        from tools.aipos_cli.evidence_reuse import card_lines
+        from tools.aipos_cli.run_long import RunLongError
+
+        try:
+            found = card_lines(gov_root, str(args.card), lang)
+        except (RunLongError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            print(str(exc), file=sys.stderr)
+            return evidence_exit_code("rejected")
+        print(json.dumps(found["view"], indent=2, ensure_ascii=False) if getattr(args, "json", False) else "\n".join(found["lines"]))
+        return evidence_exit_code("ok")
     result = query_reusable_evidence(
         gov_root,
         repo=getattr(args, "repo", None),

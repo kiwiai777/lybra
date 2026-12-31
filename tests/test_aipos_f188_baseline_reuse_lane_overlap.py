@@ -88,7 +88,7 @@ def test_item1_three_states_raw_and_json(tmp_path):
     # 无记录
     res = _subcli(base)
     _show(f"---- 件① 无记录 原文 rc={res.returncode} ----\n{res.stdout}")
-    assert res.returncode == 0 and "结论: 须自跑 main 侧" in res.stdout and f"无 merge_commit = {head}" in res.stdout
+    assert res.returncode == 0 and "结论: 须自跑 main 侧" in res.stdout and "本仓没有声明全量测试入口" in res.stdout  # AIPOS-F355
     # 在跑(进程在)= pending
     proc = _sleeper(120)
     try:
@@ -182,7 +182,7 @@ def test_item1_declaration_and_single_judgement():
     from tools.schema_loader import load_schema
 
     decl = load_schema("verbs")["verbs"][BASELINE_VERB]
-    assert set(decl["states"]) == {"recorded", "pending", "self_run_required"} and decl["cli_command"] == "lybra regression baseline"
+    assert set(decl["states"]) == {"recorded", "partial", "pending", "self_run_required"} and decl["cli_command"] == "lybra regression baseline"
     assert {k: v["code"] for k, v in decl["exit_codes"].items()} == {"ok": 0, "failed": 1, "usage": 2}
     assert set(decl["json_fields"]) >= {"common", "recorded", "pending", "self_run_required", "wait"}
     src = (REPO_ROOT / "tools" / "aipos_cli" / "post_merge_regression.py").read_text(encoding="utf-8")
@@ -294,7 +294,7 @@ def test_item2_charters_and_texts_single_source(tmp_path, monkeypatch):
     for role in ("executor", "auditor"):
         assert f"`{pmr.audit_baseline_command(gov, code_repo)}`" in _verify_lines(gov, role=role)
         master = (REPO_ROOT / "agents" / "roles" / role / "AGENTS.md").read_text(encoding="utf-8")
-        assert "自己完整跑一次" in master and "regression baseline" not in master
+        assert "跑一次全量" not in master and "完整跑" not in master and "regression baseline" not in master
     texts = kickoff_contract()["texts"]
     assert {"baseline_state_recorded", "baseline_state_pending", "baseline_state_self_run_required", "baseline_state_unavailable"} <= set(texts)
     src = (REPO_ROOT / "tools" / "aipos_cli" / "subagent_kickoff.py").read_text(encoding="utf-8")

@@ -443,9 +443,12 @@ _POST_MERGE_ROOTS: tuple[str, ...] = (
 # (launch 入口懒导入整个 CLI)
 # AIPOS-F336: auto_check = 合并后本进程只问「这张卡是不是按自动检查合入」(record_writer / 已预载的 next_resolver), 不跑检查、不派审; risk_tier 只取其双语文案
 # (i18n / schema_loader 已预载), 不展开其判档命令入口(懒导入整个 CLI)
+# AIPOS-F355: evidence_reuse / evidence_ledger = 能引用哪些结果在合并前就算好(post_merge_regression.reuse_plan), 合并后本进程只比对树并取文案
+# (i18n / schema_loader 已预载, 声明已读入缓存), 不展开其懒导入
 _POST_MERGE_NO_DESCEND = frozenset({"tools.aipos_cli.next_resolver", "tools.aipos_cli.governance_commit",
                                    "tools.aipos_cli.two_phase_shell_factory", "tools.aipos_cli.loop_run_record",
-                                   "tools.aipos_cli.deploy_runtime", "tools.aipos_cli.auto_check", "tools.aipos_cli.risk_tier"})
+                                   "tools.aipos_cli.deploy_runtime", "tools.aipos_cli.auto_check", "tools.aipos_cli.risk_tier",
+                                   "tools.aipos_cli.evidence_reuse", "tools.aipos_cli.evidence_ledger"})
 
 
 def _is_product_module(name: str) -> bool:
@@ -1204,6 +1207,14 @@ def _git_branch_exists(repo_root: Path, branch_name: str) -> bool:
         return result.returncode == 0
     except subprocess.CalledProcessError:
         return False
+
+
+def _branch_to_merge(repo_root: Path, task_id: str, main_branch: str) -> str | None:
+    """AIPOS-F355: 本卡尚未合入的卡分支名; 没有分支 / 已合入 = None。"""
+    from tools.aipos_cli.next_resolver import card_branch_name
+
+    name = card_branch_name(task_id)
+    return name if _git_branch_exists(repo_root, name) and not _git_branch_merged_into_main(repo_root, name, main_branch) else None
 
 
 def _git_branch_merged_into_main(repo_root: Path, branch_name: str, main_branch: str) -> bool:
@@ -2459,6 +2470,9 @@ def _finalize_task_impl(
 
     try:
         regression_policy = pmr.resolve_policy(governance_root, workspace_root)
+        _card_branch = _branch_to_merge(workspace_root, task_id, base_branch)
+        if _card_branch:  # AIPOS-F355: 哪些结果可以直接引用, 合并前判好(合并后只比对树)
+            regression_policy["reuse"] = pmr.reuse_plan(governance_root, workspace_root, regression_policy["contract"], tip=_card_branch, base=base_branch)
     except (ValueError, SchemaLoadError, OSError) as exc:
         reason = (f"合并后回归策略读取失败(config.schema test_contract.post_merge_regression): {exc}; "
                   "出口: 修正治理根 project.json test_contract 后重跑 finalize")

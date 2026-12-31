@@ -1001,12 +1001,12 @@
         {
           "value": "L2_STANDARD",
           "rank": 2,
-          "description": "常规标准风险(常规代码/配置/验证): 走独立审计并允许按 evidence_ledger 增量复用有效 PASS 证据"
+          "description": "常规标准风险(常规代码/配置/验证): 走独立审计, 核项目验收与受影响的部分"
         },
         {
           "value": "L3_HIGH",
           "rank": 3,
-          "description": "高风险(安全/门禁/schema/部署/发布/生产/真机/商云/owner_verify/needs_owner/complex/requires_capabilities): 必须全量独立核验, 禁增量复用"
+          "description": "高风险(安全/门禁/schema/部署/发布/生产/真机/商云/owner_verify/needs_owner/complex/requires_capabilities): 独立审计, 完整审查代码并亲自运行至少一项与风险直接相关的检查"
         }
       ]
     },

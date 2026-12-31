@@ -37,22 +37,22 @@ def _schema_default_timeout() -> int:
 
 
 def test_master_long_test_rule_content():
-    """母本条文: 自己完整跑一次 / 单发运行要用工具等 / 超时限走 run-long; 不写死清单名与秒数。"""
+    """母本条文: 只补跑缺口和不放心的(AIPOS-F355) / 单发运行要用工具等 / 超时限走 run-long; 不写死清单名与秒数。"""
     text = AUDITOR_MASTER.read_text(encoding="utf-8")
-    for needle in ("自己完整跑一次", "只发文字不调工具就等于结束", "超过单次工具时限的命令用 `lybra run-long`"):
+    for needle in ("只补跑缺口和不放心的", "产品登记的结果可信就引用", "只发文字不调工具就等于结束", "超过单次工具时限的命令用 `lybra run-long`"):
         assert needle in text, needle
     assert "run-all" not in text and not re.search(r"\b1500\b", text)
 
 
 def test_render_lybra_shape_contains_command_and_declared_timeout(tmp_path, monkeypatch):
-    """lybra 形(声明清单 + post_merge_regression.timeout_seconds=1500): 含实际命令、先建日志目录、1500 秒, 超过单次工具时限 = run-long。"""
+    """lybra 形(声明清单 + post_merge_regression.timeout_seconds=1500): 含实际命令(不接 tee, 日志由 run-long 留, AIPOS-F355)、1500 秒, 超过单次工具时限 = run-long。"""
     gov = _make_gov(tmp_path, monkeypatch, project="lybra", test_contract={
         "runall_path": "tests/run-all.sh", "require_tests": True,
         "post_merge_regression": {"mode": "warn", "execution": "async", "timeout_seconds": 1500}})
     lines = _verify_lines(gov)
     line = _full_run_line(lines)
     print("\n----- F137 渲染样例: lybra 形·全量行 -----\n" + line)
-    assert re.search(r"`mkdir -p (\S+) && bash tests/run-all\.sh 2>&1 \| tee \1/runall-<tip\|main>\.log`", line)
+    assert "`bash tests/run-all.sh`" in line and "tee" not in line
     assert "1500 秒" in line and "超过单次工具时限" in line and "用 run-long 跑" in line
     assert "run-long start" in lines and "run-long wait" in lines
 
@@ -62,7 +62,7 @@ def test_render_timeout_follows_declaration_and_schema_default(tmp_path, monkeyp
     gov = _make_gov(tmp_path, monkeypatch, project="otherproj", test_contract={
         "runall_path": "ci/full-suite.sh", "post_merge_regression": {"timeout_seconds": 2400}})
     line = _full_run_line(_verify_lines(gov))
-    assert "bash ci/full-suite.sh 2>&1 | tee" in line and "2400 秒" in line
+    assert "`bash ci/full-suite.sh`" in line and "2400 秒" in line
     gov2 = _make_gov(tmp_path, monkeypatch, project="plainproj", test_contract={"runall_path": "ci/all.sh"})
     assert f"{_schema_default_timeout()} 秒" in _full_run_line(_verify_lines(gov2))
 

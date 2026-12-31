@@ -13,6 +13,7 @@ Liveness = process start-time fingerprint (loop_run_record.process_alive, AIPOS-
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
@@ -48,7 +49,7 @@ def declaration() -> dict[str, Any]:
     if not isinstance(decl, dict) or any(k not in decl for k in needed):
         raise SchemaLoadError(f"verbs.schema.json verbs.{VERB} 未声明齐 {list(needed)}")
     record = decl["record"]
-    if any(not record.get(k) for k in ("dir_kind", "record_type", "meta_file", "log_file", "exit_file", "result_file", "name_pattern")):
+    if any(not record.get(k) for k in ("dir_kind", "record_type", "meta_file", "log_file", "exit_file", "result_file", "cases_file", "name_pattern")):
         raise SchemaLoadError(f"verbs.schema.json verbs.{VERB}.record 未声明齐")
     return decl
 
@@ -89,7 +90,7 @@ def run_dir(governance_root: Path, task_id: str, name: str) -> Path:
 
 def _files(directory: Path) -> dict[str, Path]:
     record = declaration()["record"]
-    return {key: directory / str(record[f"{key}_file"]) for key in ("meta", "log", "exit", "result")}
+    return {key: directory / str(record[f"{key}_file"]) for key in ("meta", "log", "exit", "result", "cases")}
 
 
 def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
@@ -143,9 +144,12 @@ def _package_root() -> Path:
 # ---------------------------------------------------------------------------
 
 def start_run(governance_root: Path, task_id: str, name: str, cwd: str, command: list[str], *,
-              max_seconds: float | None = None) -> dict[str, Any]:
+              max_seconds: float | None = None, artifacts: list[str] | None = None, rerun_reason: str | None = None) -> dict[str, Any]:
     """Create the run directory (name already used = refused, never overwritten), write meta, spawn the
-    supervisor in a new session and return immediately."""
+    supervisor in a new session and return immediately.
+    AIPOS-F355: looks first — an identical usable result is cited instead of running again (the run directory then says so and is finished
+    at once); `rerun_reason` always runs and is recorded. `artifacts` = build output to keep and hash (relative paths or globs)."""
+    from tools.aipos_cli import evidence_reuse
     from tools.aipos_cli.loop_run_record import process_fingerprint
 
     decl = declaration()
@@ -160,6 +164,9 @@ def start_run(governance_root: Path, task_id: str, name: str, cwd: str, command:
     limit = float(decl["max_seconds_default"] if max_seconds is None else max_seconds)
     if limit <= 0:
         raise RunLongError(f"--max-seconds 须 > 0, 实为 {max_seconds!r}")
+    for pattern in artifacts or []:
+        if Path(pattern).is_absolute() or ".." in Path(pattern).parts or not pattern.strip():
+            raise RunLongError(evidence_reuse.text("artifact_form", pattern=pattern))
     directory = run_dir(governance_root, task_id, name)
     directory.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -189,7 +196,13 @@ def start_run(governance_root: Path, task_id: str, name: str, cwd: str, command:
         "exit_path": str(files["exit"]),
         "result_path": str(files["result"]),
         "supervisor": None,
+        "governance_root": str(Path(governance_root).resolve()),
+        "artifacts": list(artifacts or []),
+        "evidence": evidence_reuse.before_run(Path(governance_root), str(task_id), workdir.resolve(), command_text, rerun_reason=rerun_reason),
     }
+    hit = meta["evidence"].pop("hit", None)
+    if hit and all(any(fnmatch.fnmatch(str(a["path"]), f"*/{p}") for a in hit["artifacts"]) for p in artifacts or []):
+        return _cite(files, meta, hit)
     _write_json_atomic(files["meta"], meta)
     from tools.aipos_cli.post_merge_regression import _popen_group  # the one detached-session spawn for verification runs
 
@@ -203,6 +216,20 @@ def start_run(governance_root: Path, task_id: str, name: str, cwd: str, command:
     view = run_view(directory)
     view["wait_command"] = wait_command(governance_root, task_id, name)
     return view
+
+
+def _cite(files: dict[str, Path], meta: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
+    """AIPOS-F355: finish a run directory at once by pointing at the usable record; `reused` keeps it from passing for a run of its own."""
+    from tools.aipos_cli.evidence_reuse import text
+
+    meta["reused"] = {"evidence_id": hit["evidence_id"], "log_path": hit["log_path"], "run_dir": hit["provenance_ref"],
+                      "artifacts": hit.get("artifacts") or []}
+    _write_json_atomic(files["meta"], meta)
+    _write_text_atomic(files["log"], text("reused_log", evidence_id=hit["evidence_id"], log_path=hit["log_path"], log_sha=hit["log_sha256"]))
+    _write_json_atomic(files["result"], {"finished_at": meta["started_at"], "duration_seconds": 0, "exit_code": 0, "timed_out": False,
+                                         "signal": None, "log_sha256": _sha256(files["log"])})
+    _write_text_atomic(files["exit"], "0\n")
+    return run_view(files["meta"].parent)
 
 
 def charter_commands(governance_root: Path, *, task_id: str | None = None, cwd: str | None = None) -> dict[str, str]:
@@ -275,6 +302,10 @@ def supervise(directory: Path) -> int:
         "log_sha256": _sha256(files["log"]),
     }
     _write_json_atomic(files["result"], result)
+    from tools.aipos_cli.evidence_reuse import after_run
+
+    result["evidence"] = after_run(meta, result, files)  # AIPOS-F355: the product records its own run (may mask the log: log_sha256 follows)
+    _write_json_atomic(files["result"], result)
     _write_text_atomic(files["exit"], f"{int(rc)}\n")  # completion marker: written last
     return 0
 
@@ -317,6 +348,8 @@ def run_view(directory: Path, *, local_host: str | None = None) -> dict[str, Any
     meta = _read_json(files["meta"])
     view: dict[str, Any] = {k: meta.get(k) for k in ("name", "task_id", "command", "cwd", "host", "started_at", "max_seconds",
                                                     "run_dir", "log_path", "exit_path", "result_path")}
+    view["reused"] = meta.get("reused")
+    view["run_reason"] = (meta.get("evidence") or {}).get("why")
     sup = meta.get("supervisor") or {}
     view["supervisor_pid"] = sup.get("pid")
     try:
@@ -333,7 +366,7 @@ def run_view(directory: Path, *, local_host: str | None = None) -> dict[str, Any
             raise RunLongError(f"{files['exit']}: 退出码读不出({exc})") from exc
         view.update(state=STATE_FINISHED, exit_code=code, finished_at=result.get("finished_at"),
                     duration_seconds=result.get("duration_seconds"), timed_out=bool(result.get("timed_out")),
-                    log_sha256=result.get("log_sha256"))
+                    log_sha256=result.get("log_sha256"), evidence=result.get("evidence"))
         return view
     view["elapsed_seconds"] = int((_now() - started).total_seconds()) if started else None
     if str(meta.get("host") or "") != (local_host or socket.gethostname()):
@@ -420,6 +453,8 @@ def evidence_from_record(reference: str) -> tuple[dict[str, Any] | None, str]:
             return None, f"{files['meta']}: record_type={meta.get('record_type')!r} 不是 run-long 记录"
         if not files["exit"].is_file() or not files["result"].is_file():
             return None, f"run-long 运行 {directory.name} 未收尾(无退出码文件); 出口: `lybra run-long wait` 等到结束再引用"
+        if meta.get("reused"):  # AIPOS-F355: cited, not run — never independent runtime evidence
+            return None, f"run-long 运行 {directory.name} 没有真跑(引用了 {meta['reused'].get('evidence_id')}); 出口: 换名并加 --rerun-reason 自己跑一次"
         result = _read_json(files["result"])
         code = int(files["exit"].read_text(encoding="utf-8").strip())
         log = Path(str(meta.get("log_path") or ""))
@@ -438,6 +473,12 @@ def evidence_from_record(reference: str) -> tuple[dict[str, Any] | None, str]:
 # ---------------------------------------------------------------------------
 
 def render_view(view: dict[str, Any]) -> list[str]:
+    from tools.aipos_cli.evidence_reuse import counts_text, text
+
+    if view.get("reused"):
+        return [text("run_reused", task_id=view.get("task_id"), name=view.get("name"), evidence_id=view["reused"]["evidence_id"],
+                     log_path=view["reused"]["log_path"]),
+                *(f"  {a['path']} (sha256 {a['sha256']})" for a in view["reused"]["artifacts"])]
     head = f"run-long {view.get('task_id')}/{view.get('name')}: {view.get('state')}"
     if view.get("state") == STATE_FINISHED:
         head += (f", 退出码 {view.get('exit_code')}" + (" (超上限被终止)" if view.get("timed_out") else "")
@@ -456,6 +497,15 @@ def render_view(view: dict[str, Any]) -> list[str]:
         lines.append(f"  已脱离运行; 等结果(分段, 每段在工具时限内返回): {view['wait_command']}")
     if view.get("state") == STATE_FINISHED:
         lines.append(f"  运行证据可直接引用: {{\"run_long\": \"{view.get('run_dir')}\"}}")
+        found = view.get("evidence") or {}
+        if found.get("evidence_id"):
+            counts = ", " + counts_text(found) if found.get("cases") else ""
+            lines.append(text("run_registered", evidence_id=found["evidence_id"], outcome=found["outcome"],
+                              counts=counts + (f"; {found['note']}" if found.get("note") else "")))
+        elif found.get("skip"):
+            lines.append(text("run_unregistered", reason=text(f"not_registered.{found['skip']}", detail=found.get("detail"))))
+    if view.get("run_reason"):
+        lines.append(text("run_why", reason=view["run_reason"]))
     return lines
 
 
@@ -465,7 +515,8 @@ def cli(args: Any, governance_root: Path) -> int:
     try:
         if sub == "start":
             views = [start_run(governance_root, args.task_id, args.name, args.cwd, list(args.run_long_argv or []),
-                               max_seconds=args.max_seconds)]
+                               max_seconds=args.max_seconds, artifacts=list(getattr(args, "artifact", None) or []),
+                               rerun_reason=getattr(args, "rerun_reason", None))]
             outcome = "ok"
         elif sub == "wait":
             views = [wait_run(governance_root, args.task_id, args.name, args.timeout)]

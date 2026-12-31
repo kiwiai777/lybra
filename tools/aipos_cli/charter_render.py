@@ -306,17 +306,17 @@ def charter_render_context(
     return ctx
 
 
-def runall_context(gov: Path, code_repo: Any, *, log_dir: str) -> dict[str, Any]:
+def runall_context(gov: Path, code_repo: Any) -> dict[str, Any]:
     """全量测试清单的命令与时限(两种开工材料同一渲染, subagent_kickoff._station_values)。
 
     清单位置 = 项目声明 test_contract.runall_path(唯一读取口 workspace_config.project_test_contract; 形坏 = ValueError 原样抛); 未声明 = runall None。
-    时限 = 同一清单全量跑一次的既有声明 test_contract.post_merge_regression.timeout_seconds。log_dir = 本卡日志目录, 命令先建目录再写日志。"""
+    时限 = 同一清单全量跑一次的既有声明 test_contract.post_merge_regression.timeout_seconds。日志由 run-long 留(AIPOS-F355: 不接 tee, 退出码才可信, 结果才能登记)。"""
     from tools.aipos_cli.workspace_config import project_test_contract
 
     test_contract = project_test_contract(gov, code_repo)
-    runall, quoted = test_contract.get("runall_path"), shlex.quote(log_dir)
+    runall = test_contract.get("runall_path")
     return {
-        "runall_command": f"`mkdir -p {quoted} && bash {runall} 2>&1 | tee {quoted}/runall-<tip|main>.log`" if runall else None,
+        "runall_command": f"`bash {runall}`" if runall else None,
         "runall_timeout_seconds": f"{int(test_contract['post_merge_regression']['timeout_seconds'])} 秒",
         "runall": runall,
         "test_contract": test_contract,

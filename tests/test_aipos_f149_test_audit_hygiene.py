@@ -201,8 +201,8 @@ def test_item3_recorded_from_real_finalize_record(tmp_path):
     res = _cli(["--workspace-root", str(r["gov"]), "regression", "baseline", "--repo-root", str(r["repo"])])
     _show("[③] 有记录 sha(缺省 = 产品仓 main HEAD)原文:\n" + res.stdout)
     assert res.returncode == 0, res.stderr
-    assert f"sha {head}" in res.stdout and "结论: 已记录, 可复用" in res.stdout and "main 侧以本失败集合为基线, 不再自跑" in res.stdout
-    assert "被审分支一侧仍须自跑" in res.stdout
+    assert f"sha {head}" in res.stdout and "结论: 已记录, 可复用" in res.stdout and "直接引用这份基线, 不再自跑" in res.stdout
+    assert "被审一侧按已有证据和缺口决定跑哪些" in res.stdout and "自跑一次全量" not in res.stdout  # AIPOS-F355
     js = json.loads(_cli(["--workspace-root", str(r["gov"]), "regression", "baseline", "--repo-root", str(r["repo"]), "--json"]).stdout)
     assert js["status"] == pmr.AUDIT_BASELINE_RECORDED and js["failures"] == rec["merged_failures"]
     assert js["ref"].startswith(f"5_tasks/records/finalizations/{CARD_A}/") and js["commit"] == head
@@ -214,15 +214,15 @@ def test_item3_no_record_and_incomplete_records_require_self_run(tmp_path):
     gov, _repo, head = _range(tmp_path)
     res = _cli(["--workspace-root", str(gov), "regression", "baseline"])
     _show("[③] 无记录 sha 原文:\n" + res.stdout)
-    assert res.returncode == 0 and "结论: 须自跑 main 侧" in res.stdout and f"无 merge_commit = {head}" in res.stdout
-    assert "main 侧按审计章程建 main 基线副本自跑一次" in res.stdout
+    assert res.returncode == 0 and "结论: 须自跑 main 侧" in res.stdout and "本仓没有声明全量测试入口" in res.stdout
+    assert "不用为基线跑全量" in res.stdout  # AIPOS-F355: 没有全量入口的仓不再要求建 main 副本自跑全量
     _record(gov, "finalizations", "PRJ-1", "finalization_PRJ-1_1.md",
             {"merge_commit": head, "status": "async_started", "execution": "async", "merged_complete": False})
     _record(gov, "events", "PRJ-0", "post_merge_regression_PRJ-0_1.md",
             {"merge_commit": head, "status": "timeout", "error": "合并后一跑: 测试清单在 1500s 内未跑完", "merged_complete": False})
     js = json.loads(_cli(["--workspace-root", str(gov), "regression", "baseline", "--sha", head, "--json"]).stdout)
     _show("[③] 记录为超时/异步未落结果 原文(--json reasons):\n" + "\n".join(js["reasons"]))
-    assert js["status"] == pmr.AUDIT_BASELINE_SELF_RUN and len(js["reasons"]) == 2
+    assert js["status"] == pmr.AUDIT_BASELINE_SELF_RUN and len(js["reasons"]) == 3  # 首条 = 本仓没有全量入口(AIPOS-F355)
     assert any("status=timeout" in x for x in js["reasons"]) and any("status=async_started" in x for x in js["reasons"])
     _record(gov, "events", "PRJ-1", "post_merge_regression_PRJ-1_2.md",
             {"merge_commit": head, "status": "pass", "execution": "async", "merged_complete": True, "merged_failures": ["tests/x.py"]})
@@ -242,11 +242,11 @@ def test_item3_unresolvable_sha_fails_closed_with_exit(tmp_path):
 
 
 def test_item3_charter_renders_reuse_rule_with_declared_paths(tmp_path, monkeypatch):
-    """章程只留原则(被审提交自己跑 / 目标分支一侧先用已记录基线); 按声明渲染的查询命令(治理根实值)在开工材料, 只出现一次。"""
+    """章程只留原则(只补跑缺口, AIPOS-F355 / 目标分支一侧先用已记录基线); 按声明渲染的查询命令(治理根实值)在开工材料, 只出现一次。"""
     for project, contract in (("lybra", {"runall_path": "tests/run-all.sh"}), ("otherproj", {"runall_path": "ci/all.sh"})):
         gov = _make_gov(tmp_path, monkeypatch, project=project, test_contract=contract)
         rendered = render_charter(AUDITOR_MASTER.read_text(encoding="utf-8"), _auditor_ctx(tmp_path, gov, project))
-        assert "{{" not in rendered and "被审提交的全量由你自己完整跑一次" in rendered and "先用已记录的基线" in rendered
+        assert "{{" not in rendered and "只补跑缺口和不放心的" in rendered and "先用已记录的基线" in rendered
         lines = _verify_lines(gov)
         if project == "lybra":
             _show("[③] 开工材料验证行(lybra 形):\n" + lines)
@@ -254,7 +254,7 @@ def test_item3_charter_renders_reuse_rule_with_declared_paths(tmp_path, monkeypa
         assert lines.count(f"`{pmr.audit_baseline_command(gov, code_repo)}`") == 1
         assert "regression baseline" not in rendered
     skill = AUDIT_SKILL.read_text(encoding="utf-8")
-    assert "自己重跑" in skill and "regression baseline" not in skill, "技能不复述命令"
+    assert "查产品登记" in skill and "regression baseline" not in skill, "技能不复述命令"
 
 
 def test_item3_anchor_section_and_single_renderer(tmp_path, monkeypatch):
@@ -269,5 +269,6 @@ def test_item3_anchor_section_and_single_renderer(tmp_path, monkeypatch):
             if '"regression", "baseline"' in p.read_text(encoding="utf-8", errors="ignore")]
     assert hits == ["tools/aipos_cli/post_merge_regression.py"], hits
     src = (REPO_ROOT / "tools" / "aipos_cli" / "post_merge_regression.py").read_text(encoding="utf-8")
-    assert src.count("def lookup_recorded_baseline(") == 1 and "lookup_recorded_baseline(governance_root, commit)" in src
-    assert src.count("_recorded_regressions(governance_root)") == 1, "审计基线查询不另扫记录(复用 lookup_recorded_baseline)"
+    assert src.count("def lookup_recorded_baseline(") == 1 and "lookup_recorded_baseline(governance_root, commit, contract.get(" in src
+    # AIPOS-F355: 第二处 = _evidence_baseline 取各次合并留下的局部结果(同一扫描函数), 完整基线仍只由 lookup_recorded_baseline 判
+    assert src.count("_recorded_regressions(governance_root)") == 2, "审计基线查询不另写扫描(复用 _recorded_regressions)"
