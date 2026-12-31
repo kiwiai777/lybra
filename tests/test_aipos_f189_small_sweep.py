@@ -173,7 +173,7 @@ def test_item2_kickoff_runall_timing_by_card_harness(tmp_path: Path, monkeypatch
     line, data = _runall_line(gov, "HCX-81")
     _show(f"---- 件②·claude-code 卡(全量时限 300 秒, 在工具时限内)全量句原文 ----\n{line}")
     assert data["sources"]["runall_timing"] == "sync"
-    assert "300 秒, 在单次工具时限 600 秒内, 同步跑并把工具超时设足" in line
+    assert "300 秒, 在单次工具时限 600 秒内, 用 run-long 跑, 等的时候把工具超时设足" in line  # AIPOS-F355: 直接同步跑不会登记
 
     # 未声明工具时限的 harness(codex)= 不写秒数只教 run-long
     gov = _kickoff_rig(tmp_path, monkeypatch, card="HCX-82", harness="codex")

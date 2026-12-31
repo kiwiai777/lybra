@@ -242,6 +242,13 @@ def _file_digest(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
+def _verdict_at(gov: Path, coverage: dict[str, Any]) -> str | None:
+    from tools.aipos_cli.deployment_authorization import find_gate_pass_verdict_for_task
+
+    task = coverage.get("covering_task_id") if coverage.get("covered") else None
+    return find_gate_pass_verdict_for_task(task, gov).get("verdict_at") if task else None
+
+
 def plan_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: str, commit: str, tree: str | None, actor: str,
                  package: str | None = None, host_package: str | None = None, sets: list[str] | None = None, set_from: list[str] | None = None,
                  unsets: list[str] | None = None, accept: list[str] | None = None, reason: str | None = None, auto_rollback: bool = False) -> dict[str, Any]:
@@ -288,7 +295,16 @@ def plan_service(gov: Path, entry: dict[str, Any], *, task_id: str, target_id: s
     found = ran["result"]
     if not found.get("ok"):
         raise _refuse(found, ran["command"])
-    notes = [problem_line(n) for n in found["notes"]] + ([] if coverage.get("covered") else [text("not_audited_note", commit=commit[:12])])
+    package_note = []
+    if given:  # AIPOS-F355: 部署用的就是审计核对过的那份制品; 登记过却对不上 = 停
+        from tools.aipos_cli.evidence_reuse import package_check
+
+        ok, line = package_check(gov, repo, tree=tree_got, verdict_at=_verdict_at(gov, coverage),
+                                 path=str(package or host_package), sha256=str(found["package"]["sha256"]))
+        if not ok:
+            raise rt._err("RELEASE_PLAN_REFUSED", line)
+        package_note = [line]
+    notes = [problem_line(n) for n in found["notes"]] + package_note + ([] if coverage.get("covered") else [text("not_audited_note", commit=commit[:12])])
     previous = found["previous"]
     release_dir = new_dir if package else posixpath.join(root, host_package[len(root) + 1:].split("/")[0]) if host_package else previous["release_dir"]
     plan = {

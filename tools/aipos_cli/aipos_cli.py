@@ -3543,13 +3543,19 @@ def build_parser() -> argparse.ArgumentParser:
             continue
         project_settc_parser.add_argument(flag, dest=f"tc_{key}", type=tc_types[key], default=None,
                                           help=f"test_contract.post_merge_regression.{key} (shape declared in config.schema; omitted = keep)")
+    # AIPOS-F355: test entry and business scopes, per repository
+    project_settc_parser.add_argument("--repo", dest="tc_repo", default=None, metavar="NAME", help="Write the declaration of this repository (project.json repos.items name); required for --runall-path / --scope when the project has several")
+    project_settc_parser.add_argument("--runall-path", dest="tc_runall_path", default=None, metavar="FILE", help="Full test entry of the repository, relative to its root")
+    project_settc_parser.add_argument("--scope", dest="tc_scopes", action="append", default=None, metavar="NAME=FILE:DIR[,DIR...]", help="Test entry and directories of one business area (repeatable; a directory listed by several areas is shared: changing it runs them all)")
+    project_settc_parser.add_argument("--remove-scope", dest="tc_remove_scopes", action="append", default=None, metavar="NAME", help="Drop a business area (repeatable)")
+    project_settc_parser.add_argument("--env-key", dest="tc_env_keys", action="append", default=None, metavar="NAME", help="Environment variable that changes test results in this project (repeatable; replaces the list); a different value makes earlier evidence unusable")
     project_settc_parser.add_argument("--owner-ref", required=True, metavar="TEXT", help="Owner instruction summary or decision record this change follows (single line, recorded as test_contract.owner_ref)")
     project_settc_parser.add_argument("--home-root", help="Governance home root; defaults to resolver (env/config/default)")
     project_settc_parser.add_argument("--workspace-root", help="Target governance root when the project name is omitted (default: the one containing the current directory)")
     project_settc_parser.add_argument("--json", action="store_true", help="Output JSON")
     _project_json_two_phase_flags(project_settc_parser, "set-test-contract")  # 缺省预演 / --confirm 才写(同一包装, 写后落账)
     # AIPOS-F336: the project's own high-risk patterns (they only raise a change's tier)
-    project_setrisk_parser = project_subparsers.add_parser("set-audit-risk", help="AIPOS-F336: declare which paths or content are high risk in this project (project.json audit_risk); a change that touches them always gets a full independent audit. Replaces the previous patterns; --dry-run (default) shows the diff, --confirm writes")
+    project_setrisk_parser = project_subparsers.add_parser("set-audit-risk", help="AIPOS-F336: declare which paths or content are high risk in this project (project.json audit_risk); a change that touches them always gets an independent audit with a complete code review. Replaces the previous patterns; --dry-run (default) shows the diff, --confirm writes")
     project_setrisk_parser.add_argument("name", nargs="?", default=None, help="Established project name (default: the project.json#project of --workspace-root / the governance root containing the current directory)")
     project_setrisk_parser.add_argument("--high-path", action="append", dest="risk_high_paths", default=[], metavar="REGEX", help="Repository path pattern (repeatable)")
     project_setrisk_parser.add_argument("--high-content", action="append", dest="risk_high_content", default=[], metavar="REGEX", help="Pattern of added or removed lines (repeatable)")
@@ -4548,6 +4554,7 @@ def build_parser() -> argparse.ArgumentParser:
     evidence_query_parser.add_argument("--env-fingerprint", default=None, help="Filter by environment fingerprint")
     evidence_query_parser.add_argument("--changed-path", action="append", default=None, help="Repeatable changed path for scope-disjoint reuse")
     evidence_query_parser.add_argument("--task-id", default=None, help="Optional filter by task card ID")
+    evidence_query_parser.add_argument("--card", default=None, metavar="CARD", help="AIPOS-F355: for this card's current change: usable evidence, unusable evidence and why, affected existing tests not run")
     evidence_query_parser.add_argument("--lang", dest=_LANG_DEST, default=argparse.SUPPRESS, metavar="LANG",
                                        help="User language for bilingual output (same as global --lang: zh | en)")
     evidence_query_parser.add_argument("--json", action="store_true", help="JSON output")
@@ -4834,6 +4841,7 @@ def build_parser() -> argparse.ArgumentParser:
     regression_run_parser.add_argument("--actor", help="--confirm 时必给: 记录与补落账的执行身份(驱动方实例)")
     regression_run_parser.add_argument("--confirm", action="store_true", help="执行(缺省只预演, 不写任何文件)")
     regression_run_parser.add_argument("--background", action="store_true", help="与 --confirm 同用: 后台执行, 立即返回 pid / 日志 / 进行中记录")
+    regression_run_parser.add_argument("--rerun-reason", default=None, metavar="TEXT", help="AIPOS-F355: run again even though this commit already has a conclusion or an identical verified tree; recorded")
     regression_run_parser.add_argument("--json", action="store_true", help="Output JSON")
 
     # AIPOS-F179 件①: lybra run-long — 长验证命令脱离运行 + 分段等待(声明 verbs.schema lybra_run_long; 唯一实现 run_long)
@@ -4846,6 +4854,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_long_start.add_argument("--name", required=True, help="本次运行名(字母数字 . _ -)")
     run_long_start.add_argument("--cwd", required=True, help="命令执行目录(绝对路径; 审计 = 审计分配工作树, 执行 = 卡工作树)")
     run_long_start.add_argument("--max-seconds", type=float, default=None, help="命令运行上限秒数(缺省读 verbs.schema lybra_run_long.max_seconds_default)")
+    run_long_start.add_argument("--artifact", action="append", default=None, metavar="PATH", help="AIPOS-F355: build output to keep and hash (relative path or glob, repeatable)")
+    run_long_start.add_argument("--rerun-reason", default=None, metavar="TEXT", help="AIPOS-F355: run even though an identical usable result exists; one sentence, recorded")
     run_long_start.add_argument("--json", action="store_true", help="Output JSON")
     run_long_start.add_argument("run_long_argv", nargs=argparse.REMAINDER, help="`--` 之后的命令: 一个参数 = 命令串(经 bash -c); 多个 = argv")
     run_long_wait = run_long_sub.add_parser("wait", help="等一段(≤ --timeout 秒)直到命令结束; 仍在跑 = exit 3, 再调一次")
@@ -6590,7 +6600,9 @@ def main(argv: list[str] | None = None) -> int:
                 tc_decl = test_contract_writer_declaration()
                 try:
                     outcome = set_project_test_contract(target["project_root"], {k: getattr(args, f"tc_{k}", None) for k in PMR_KEYS},
-                                                        owner_ref=args.owner_ref, dry_run=not args.confirm)
+                                                        owner_ref=args.owner_ref, dry_run=not args.confirm, repo=args.tc_repo,
+                                                        runall_path=args.tc_runall_path, scopes=args.tc_scopes,
+                                                        remove_scopes=args.tc_remove_scopes, env_keys=args.tc_env_keys)
                 except TestContractDeclarationError as exc:
                     print(f"Error: {exc.code}(project.json 未改动)", file=sys.stderr)
                     for problem in exc.problems:
@@ -6600,8 +6612,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _project_json_two_phase_emit(
                     "set-test-contract", target, {k: outcome[k] for k in ("dry_run", "changed", "written", "diff", "project_json")},
                     actor=args.actor, json_out=getattr(args, "json", False),
-                    extra={k: outcome[k] for k in ("post_merge_regression", "owner_ref", "given", "before", "after")},
-                    details=[f"test_contract.post_merge_regression.{k} = {outcome['given'][k]!r}" for k in PMR_KEYS if k in outcome["given"]]
+                    extra={k: outcome[k] for k in ("post_merge_regression", "owner_ref", "given", "before", "after", "repo", "runall_path", "scopes", "env_keys")},
+                    details=outcome["layout_lines"] + [f"test_contract.post_merge_regression.{k} = {outcome['given'][k]!r}" for k in PMR_KEYS if k in outcome["given"]]
                     + [f"test_contract.owner_ref = {outcome['owner_ref']}"]
                     + [tc_decl["derivation_line"].format(when=labels[w], basis=outcome[w]["basis"]) for w in ("before", "after")])
             if args.project_command == "set-audit-risk":  # AIPOS-F336
@@ -6963,7 +6975,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 governance_root = Path(_find_repo_root_for_args(args))
                 outcome = pmr_mod.rerun(governance_root, args.sha, repo_root=args.repo_root, task_id=args.task_id, actor=args.actor,
-                                        confirm=bool(args.confirm), background=bool(args.background))
+                                        confirm=bool(args.confirm), background=bool(args.background), rerun_reason=args.rerun_reason)
             except (FileNotFoundError, SchemaLoadError) as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
@@ -6984,12 +6996,12 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 from tools.aipos_cli.loop_run_record import wait_regression_baseline
 
-                result = wait_regression_baseline(governance_root, commit, args.wait)
+                result = wait_regression_baseline(governance_root, commit, args.wait, args.repo_root)
             except (ValueError, OSError, SchemaLoadError) as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
         else:
-            result = pmr_mod.audit_baseline(governance_root, commit)
+            result = pmr_mod.audit_baseline(governance_root, commit, args.repo_root)
         result["sha_source"] = sha_source
         print(render_json(result) if args.json else pmr_mod.render_audit_baseline(result))
         return 0

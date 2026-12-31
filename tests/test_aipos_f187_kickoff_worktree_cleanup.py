@@ -166,9 +166,9 @@ def test_item1_2_3_lybra_shape_kickoff_hint_and_close_cleanup(rig, tmp_path):
         "车道: `tests/`, `tools/`",
         # AIPOS-F335: 可写位置只说一次正面清单; 红线(禁写他处 / 不提权 / 被拒即停 / 不拉起 agent)只在章程
         f"4. 可写: 工作树(车道以内)、`{gov / 'task_cards' / TASK}`、草稿与日志 `{scratch}`(自建)。其余只读。",
-        f"- 全量: `mkdir -p {scratch} && bash tests/run-all.sh 2>&1 | tee {scratch}/runall-<tip|main>.log`",
+        "- 全量: `bash tests/run-all.sh`; ", "用 run-long 起, 产品自动登记",  # AIPOS-F355
         f"--task-id {TASK} --name <运行名> --cwd {worktree} -- '<验证命令>'",
-        "- main 侧基线: `lybra --workspace-root", f"先合入 `card/{TASK}`, 再按新提交查基线并重跑全量",
+        "- main 侧基线: `lybra --workspace-root", f"先合入 `card/{TASK}`, 再按新提交查基线并重跑受影响的部分; 有全量入口就重跑全量",
         f"- 棘轮: {RATCHET}",
         f"- 交回前跑 `pgrep -af \"{RESIDUAL}\"`",
         f"- 报告: `{gov / 'task_cards' / TASK / 'RETURN.md'}`",

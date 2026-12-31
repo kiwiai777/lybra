@@ -247,7 +247,7 @@ def test_item4_baseline_labels_single_declaration():
     from tools.aipos_cli.post_merge_regression import baseline_state_labels
 
     labels = baseline_state_labels()
-    assert labels == {"recorded": "已记录, 可复用", "pending": "合并后回归在跑", "self_run_required": "须自跑"}
+    assert labels == {"recorded": "已记录, 可复用", "partial": "局部已有, 可复用", "pending": "合并后回归在跑", "self_run_required": "须自跑"}
     for rel in ("tools/aipos_cli/post_merge_regression.py", "tools/aipos_cli/subagent_kickoff.py", "tools/aipos_cli/audit_derivation.py",
                 "tools/aipos_cli/charter_render.py"):
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")

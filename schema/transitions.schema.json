@@ -1227,7 +1227,13 @@
             "new_failures": "新增失败(合并后 − 合并前)",
             "fixed_failures": "转绿(合并前 − 合并后)",
             "summary": "一行结果(行首「合并后回归:」, finalize/loop 输出同一行)",
-            "notes": "提示(记录读不出 / 时限 ≥ loop 步超时 / 上次异步结果)"
+            "notes": "提示(记录读不出 / 时限 ≥ loop 步超时 / 上次异步结果)",
+            "merged_tree": "AIPOS-F355: 合并提交的树",
+            "reused_evidence": "AIPOS-F355: 合并后内容与已验证的树完全一致, 直接引用的证据 id(没有重跑)",
+            "baseline_evidence": "AIPOS-F355: 审计通过且合入后内容一致的测试结果(证据 id), 后面的卡按覆盖范围接着用; 局部不当全量",
+            "scopes": "AIPOS-F355: 按业务分范围时每个范围的结果 [{scope, runall_path, status, merged_failures, baseline_failures, new_failures, …}]; 此时顶层 merged_complete=false",
+            "scoped_complete": "AIPOS-F355: 本次须跑的各业务范围都有完整结果",
+            "rerun_reason": "AIPOS-F355: 重跑理由"
           },
           "failure_set": "runall_discovery.failure_set(唯一解析; `✗` 行 + 失败文件段内 pytest FAILED/ERROR 节点)",
           "writer": "finalize._ensure_finalization_record(regression=…) → finalization_record.build_finalization_record(post_merge_regression=…); 事件记录 post_merge_regression.write_event_record",

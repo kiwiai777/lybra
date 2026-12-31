@@ -175,7 +175,7 @@ def full_runs_wait_floor(governance_root: Path, task_fm: dict[str, Any], decl: d
     labels = pmr.baseline_state_labels()
     try:
         sha, _source = pmr.resolve_audit_sha(governance_root, None, repo)
-        status = str(pmr.audit_baseline(governance_root, sha)["status"])
+        status = str(pmr.audit_baseline(governance_root, sha, repo)["status"])
         note = f"main {sha[:12]} {labels.get(status, status)}"
     except (ValueError, OSError) as exc:  # 查不出 = 按须自跑计(开工稿同口径: 查询失败不猜成已记录)
         status, note = "unavailable", f"main 侧基线查不出({exc})"

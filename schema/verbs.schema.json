@@ -101,7 +101,7 @@
         }
       },
       "test_contract": {
-        "description": "AIPOS-F237 件①(F234 加了回归时限推导键却没有写入口, 改 test_contract 只能手改治理根 project.json, 违 update_project_json 唯一写路径): `lybra project set-test-contract [项目] [--timeout-seconds N] [--timeout-recent-runs N] [--timeout-factor X] [--serialize|--no-serialize] [--mode warn|block|off] [--execution sync|async] --owner-ref <摘要> [--dry-run|--confirm]` 写 project.json test_contract.post_merge_regression(只写给出的键, 其余键与 test_contract 其他键原样保留)+ test_contract.owner_ref(本次改写依据)。唯一实现 workspace_config.set_project_test_contract: 经 update_project_json 唯一写路径(锁 + 预演 diff + 写后复核), 写前以唯一读取口 project_test_contract 校验将写内容(TEST_CONTRACT_INVALID 同判, 零写入); 预演与写入都输出单次全量时限推导的写前 / 写后值与依据(post_merge_regression.full_run_timeout 唯一推导: 近 N 次全量实测中位数 × 倍数, 声明值为下限; 合并后回归 / loop 等交回上限 / 开工稿时限句同读)。两阶段 = 本族同一包装, --confirm 写后经 post_write_landing.commands.project_writers 落账。只写顶层声明(test_contract.repos 按仓覆盖不经本命令)。本表 keys 登记 post_merge_regression 键 → CLI 旗标(须恰为 config.schema test_contract.post_merge_regression 键集; 形只在 config.schema 声明), negated_flags = 布尔键的反向旗标。",
+        "description": "AIPOS-F237 件①(F234 加了回归时限推导键却没有写入口, 改 test_contract 只能手改治理根 project.json, 违 update_project_json 唯一写路径): `lybra project set-test-contract [项目] [--timeout-seconds N] [--timeout-recent-runs N] [--timeout-factor X] [--serialize|--no-serialize] [--mode warn|block|off] [--execution sync|async] --owner-ref <摘要> [--dry-run|--confirm]` 写 project.json test_contract.post_merge_regression(只写给出的键, 其余键与 test_contract 其他键原样保留)+ test_contract.owner_ref(本次改写依据)。唯一实现 workspace_config.set_project_test_contract: 经 update_project_json 唯一写路径(锁 + 预演 diff + 写后复核), 写前以唯一读取口 project_test_contract 校验将写内容(TEST_CONTRACT_INVALID 同判, 零写入); 预演与写入都输出单次全量时限推导的写前 / 写后值与依据(post_merge_regression.full_run_timeout 唯一推导: 近 N 次全量实测中位数 × 倍数, 声明值为下限; 合并后回归 / loop 等交回上限 / 开工稿时限句同读)。两阶段 = 本族同一包装, --confirm 写后经 post_write_landing.commands.project_writers 落账。AIPOS-F355: 另可声明测试入口与业务范围 [--repo <仓>] [--runall-path <文件>] [--scope <业务>=<入口>:<目录>[,<目录>…]] [--remove-scope <业务>] [--env-key <变量名>]; 给 --repo 写 test_contract.repos[<仓>], 不给写顶层(多仓项目声明入口 / 范围时必须给)。写前核对入口文件和目录在该仓基线分支上存在, 预演逐项列改前改后、公共目录归哪些业务、没列到的目录怎么处理。配置生效后审计、合并后回归和基线查询都读新入口。本表 keys 登记 post_merge_regression 键 → CLI 旗标(须恰为 config.schema test_contract.post_merge_regression 键集; 形只在 config.schema 声明), negated_flags = 布尔键的反向旗标。",
         "keys": {
           "mode": "--mode",
           "execution": "--execution",
@@ -115,8 +115,8 @@
         },
         "reject_codes": {
           "TEST_CONTRACT_OWNER_REF_REQUIRED": "--owner-ref 须给 Owner 指示摘要或决定记录(非空单行); project.json 未改动",
-          "TEST_CONTRACT_NOTHING_TO_SET": "至少给一个 --timeout-seconds / --timeout-recent-runs / --timeout-factor / --serialize|--no-serialize / --mode / --execution",
-          "TEST_CONTRACT_INVALID": "将写内容不合 config.schema test_contract 声明(判定 = 唯一读取口 workspace_config.project_test_contract, 拒因原文同 config.schema test_contract.reject_codes.TEST_CONTRACT_INVALID); project.json 未改动"
+          "TEST_CONTRACT_NOTHING_TO_SET": "至少给一个 --timeout-seconds / --timeout-recent-runs / --timeout-factor / --serialize|--no-serialize / --mode / --execution / --runall-path / --scope / --remove-scope / --env-key",
+          "TEST_CONTRACT_INVALID": "将写内容不合 config.schema test_contract 声明(判定 = 唯一读取口 workspace_config.project_test_contract, 拒因原文同 config.schema test_contract.reject_codes.TEST_CONTRACT_INVALID); AIPOS-F355: 入口文件或目录不在该仓基线分支上、仓名未登记、多仓没给 --repo、--scope 写法不对同此, 逐条说明怎么改; project.json 未改动"
         },
         "derivation_line": "单次全量时限(post_merge_regression.full_run_timeout; 合并后回归 / loop 等交回上限 / 开工稿时限句同读): {when} {basis}",
         "derivation_labels": {
@@ -2995,6 +2995,7 @@
           "",
           "verify_title",
           "verify_runall",
+          "verify_once",
           "verify_long",
           "verify_baseline",
           "verify_baseline_sync",
@@ -3030,6 +3031,7 @@
           "runtime_evidence_lines",
           "",
           "verify_title",
+          "verify_evidence",
           "verify_runall",
           "verify_long",
           "verify_baseline",
@@ -3048,7 +3050,9 @@
         ],
         "station": [
           "search_bounds",
+          "verify_evidence",
           "verify_runall",
+          "verify_once",
           "verify_long",
           "verify_baseline",
           "verify_ratchet",
@@ -3093,10 +3097,12 @@
         "work_dirs_standard": "草稿 `{scratch_dir}`、日志 `{work_logs_dir}`、构建 `{build_dir}`(已建好)",
         "work_dirs_single": "草稿与日志 `{scratch_dir}`(自建)",
         "verify_title": "## 验证",
+        "verify_evidence": "{evidence_lines}",
         "verify_runall": "- 全量: {runall_command}; {runall_timing}",
+        "verify_once": "{once_line}",
         "verify_long": "- 耗时长的命令: 起 {run_long_start}, 等 {run_long_wait}(退出码 3 = 仍在跑, 再等)",
         "verify_baseline": "- {base} 侧基线: `{baseline_command}`; {baseline_state}",
-        "verify_baseline_sync": "- 交回前 {base} 若有新提交, 先合入 `{branch}`, 再按新提交查基线并重跑全量。",
+        "verify_baseline_sync": "- 交回前 {base} 若有新提交, 先合入 `{branch}`, 再按新提交查基线并重跑受影响的部分; 有全量入口就重跑全量。",
         "verify_ratchet": "- 棘轮: {ratchet}",
         "return_title": "## 交回",
         "return_report": "- 报告: `{report_path}`; frontmatter 必填({refusal_clause}):",
@@ -3108,8 +3114,8 @@
         "return_processes": "- 交回前跑 `pgrep -af \"{residual_pattern}\"`, 原文附报告。",
         "summary": "最后给顾问几句话: tip sha、改了什么、测试计数、已知局限。",
         "runall_absent": "本项目未声明全量测试清单",
-        "runall_absent_timeout": "按卡面验收跑, 并写明",
-        "runall_timing_sync": "时限 {runall_timeout}, 在单次工具时限 {tool_timeout} 秒内, 同步跑并把工具超时设足",
+        "runall_absent_timeout": "按卡面验收跑, 并写明跑了哪些; 受改动影响的既有测试一并跑",
+        "runall_timing_sync": "时限 {runall_timeout}, 在单次工具时限 {tool_timeout} 秒内, 用 run-long 跑, 等的时候把工具超时设足",
         "runall_timing_run_long": "时限 {runall_timeout}, 超过单次工具时限 {tool_timeout} 秒, 用 run-long 跑",
         "runall_timing_undeclared": "时限 {runall_timeout}, 本会话单次工具时限未声明, 用 run-long 跑",
         "runall_timeout_derived": "{seconds} 秒",
@@ -3121,8 +3127,9 @@
         "scratch_source_declared": "project.json paths.scratch_root",
         "scratch_source_default": "未声明 paths.scratch_root, 取系统临时目录",
         "baseline_state_recorded": "{label}: {ref}, 失败 {failure_count} 条, 直接引用",
+        "baseline_state_partial": "{label}: 已有结果的测试 {covered} 个, 还没有的 {missing} 个(清单见命令输出), 不是全量",
         "baseline_state_pending": "{label}: 卡 {task_id} 起于 {started_at}, 预计最迟 {deadline}; 先做别的, 交回前再查或加 `--wait <秒>`, 到点仍没好就自跑",
-        "baseline_state_self_run_required": "{label}: {reason}; 在草稿目录另建 {base} 检出串行自跑一次",
+        "baseline_state_self_run_required": "{label}: {reason}; {next_step}",
         "baseline_state_unavailable": "查询失败({error}), 按{label_self_run_required}处理并写进报告"
       },
       "validation_root_texts": {
@@ -4075,7 +4082,7 @@
       ]
     },
     "lybra_regression_baseline": {
-      "description": "AIPOS-F149 件③(gap #89) + AIPOS-F188 件①: `lybra [--workspace-root <治理根>] regression baseline [--sha <提交>] [--repo-root <产品仓>] [--wait <秒>] [--json]` —— main 侧基线按 sha 取已记录的合并后回归失败集合(只读: 不写文件、不起进程、不连门)。执行体(本卡分支一侧必跑全量, main 侧先查本命令)与审计体(被审 tip 一侧必跑, main 侧先查本命令)同一命令、同一判定。三态结论 states: recorded / pending / self_run_required。F188 前只有两态, 合并后回归仍在跑与根本无记录同判 self_run_required(10-18 F187 合并后实测: 事件记录 status=running 仍给须自跑), 调用方无从选择「先做卡、交回前再查」; 现 pending 单列, 给开始时刻、时限与预计最迟完成时刻, 并可 --wait 有界等待(经唯一等待原语 agent_watch_fs.run_fs_watch, 禁 sleep 自旋), 到点仍未完成 = self_run_required。sha 缺省 = 产品仓基线分支当前 HEAD(resolve_audit_sha)。",
+      "description": "AIPOS-F149 件③(gap #89) + AIPOS-F188 件①: `lybra [--workspace-root <治理根>] regression baseline [--sha <提交>] [--repo-root <产品仓>] [--wait <秒>] [--json]` —— main 侧基线按 sha 取已记录的合并后回归失败集合(只读: 不写文件、不起进程、不连门)。执行体与审计体同一命令、同一判定; 本卡 / 被审一侧跑哪些由已有证据和缺口决定(verbs lybra_evidence.reuse)。结论 states: recorded / partial / pending / self_run_required。F188 前只有两态, 合并后回归仍在跑与根本无记录同判 self_run_required(10-18 F187 合并后实测: 事件记录 status=running 仍给须自跑), 调用方无从选择「先做卡、交回前再查」; 现 pending 单列, 给开始时刻、时限与预计最迟完成时刻, 并可 --wait 有界等待(经唯一等待原语 agent_watch_fs.run_fs_watch, 禁 sleep 自旋), 到点仍未完成 = self_run_required。sha 缺省 = 产品仓基线分支当前 HEAD(resolve_audit_sha)。",
       "phase": "single",
       "surface": [
         "cli"
@@ -4085,13 +4092,15 @@
       "state_labels": {
         "description": "AIPOS-F212 件④(F208 P2-7: 三态标签原文散在两份角色母本 / verbs 三处 / post_merge_regression / audit_derivation / 技能约 8 处): 三态结论标签唯一声明。读取口 post_merge_regression.baseline_state_labels; 人读输出(render_audit_baseline)、开工稿(lybra_kickoff.texts 占位 {label_<态>})、章程三态条(charter_state_rules 经 baseline_state_rules 渲染为章程占位 {{regression_baseline_states}})、审计卡取证锚点同读; 角色母本禁写标签原文(棘轮 R10)。",
         "recorded": "已记录, 可复用",
+        "partial": "局部已有, 可复用",
         "pending": "合并后回归在跑",
         "self_run_required": "须自跑"
       },
-      "cli_help": "AIPOS-F149 / F188: 按 sha 取已记录的合并后回归失败集合(执行体与审计体 main 侧基线复用)。结论三态: 「{recorded}」= main 侧不必自跑; 「{pending}」= 该 sha 合并后回归在跑(先做卡, 交回前再查或 --wait 有界等待); 「{self_run_required}」= 无该 sha 的记录或记录为超时/未完成/读不出, main 侧须自跑。本卡 / 被审分支一侧无论如何须自跑。治理根用全局 `lybra --workspace-root <治理根> regression baseline`(缺省同其他命令的解析梯)",
-      "cli_help_note": "AIPOS-F215 件③(AIPOS-F212 RETURN 已知局限④): argparse `regression baseline` 的 help(占位 {recorded}/{pending}/{self_run_required} = state_labels); 唯一渲染 post_merge_regression.baseline_cli_help, 不再在 CLI 源码写三态说明。",
+      "cli_help": "按 sha 查基线(合并后回归的失败集合, 或产品在同一棵树上跑过的全量)。「{recorded}」= 直接引用; 「{partial}」= 没有全量入口的仓, 列出哪些测试已有结果、哪些没有; 「{pending}」= 该 sha 合并后回归在跑(先做卡, 交回前再查或 --wait 有界等待); 「{self_run_required}」= 没有可用记录。治理根用全局 `lybra --workspace-root <治理根> regression baseline`(缺省同其他命令的解析梯)",
+      "cli_help_note": "AIPOS-F215 件③(AIPOS-F212 RETURN 已知局限④): argparse `regression baseline` 的 help(占位 {recorded}/{partial}/{pending}/{self_run_required} = state_labels); 唯一渲染 post_merge_regression.baseline_cli_help, 不再在 CLI 源码写三态说明。",
       "states": {
-        "recorded": "有 merge_commit = 该 sha 且合并后集合完整(merged_complete)的记录——main 侧以记录的失败集合为基线, 不再自跑; 报告引用记录路径与失败集合",
+        "recorded": "有 merge_commit = 该 sha 且合并后集合完整(merged_complete)的记录——main 侧以记录的失败集合为基线, 不再自跑; 报告引用记录路径与失败集合; AIPOS-F355: 产品在内容完全相同的树上跑过声明的全量入口并通过, 同样算",
+        "partial": "AIPOS-F355: 仓没有声明全量入口(或按业务分范围), 有前面几张卡合入时登记的局部结果——列出哪些测试已有、哪些还没有; 局部不当全量。前面合入的结果只在之后的改动没有影响到该测试时才继续有效",
         "pending": "该 sha 的回归进行中记录(事件记录 status=running 或 finalization 记录 async_started)其进程仍在(regression_states state=running)——先做本卡 / 被审 tip 一侧, 交回前再查一次, 或 --wait <秒> 有界等待; 到点仍未完成 = self_run_required",
         "self_run_required": "无该 sha 的记录 / 记录为超时·出错·未完成(进程已不在)·集合不完整 / 进行中记录写于他机判不出 / 记录读不出 / --wait 到点仍在跑——main 侧建基线副本自跑一次"
       },
@@ -4110,7 +4119,13 @@
           "failure_nodes",
           "execution",
           "merged_seconds",
-          "runall_path"
+          "runall_path",
+          "evidence_id"
+        ],
+        "partial": [
+          "covered",
+          "missing",
+          "scopes"
         ],
         "pending": [
           "pending.task_id",
@@ -4125,7 +4140,9 @@
           "wait_command"
         ],
         "self_run_required": [
-          "reasons"
+          "reasons",
+          "no_entry",
+          "scopes"
         ],
         "wait": [
           "waited.requested_seconds",
@@ -4230,6 +4247,10 @@
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
+          },
+          "rerun_reason": {
+            "type": "string",
+            "description": "AIPOS-F355: 重跑理由一句话。给了就真跑: 已有完整结论也重跑, 内容相同的树也不引用已有证据; 理由写进记录"
           }
         },
         "required": [
@@ -4253,7 +4274,7 @@
       }
     },
     "lybra_run_long": {
-      "description": "AIPOS-F179 件①(10-16 实撞: 审计体跑 iOS UI 全量 38 项约 600s, 超过其 bash 工具单次时限 420s 被掐断, 改 nohup 后台又被会话收尾/设备残留破坏, 只能给 BLOCK): `lybra [--workspace-root <治理根>] run-long start --task-id <卡> --name <名> --cwd <目录> [--max-seconds <秒>] -- <命令>` / `run-long wait --task-id <卡> --name <名> [--timeout <秒>]` / `run-long status --task-id <卡> [--name <名>]`(均可加 --json)—— 长验证命令(全量测试 / UI 套件等, 跑得比 agent bash 工具单次时限长)的脱离运行器, 执行体与审计体共用。不是门动词: 不连门、不读凭据、不写记录区, 只在本机起进程并把日志 / 退出码落到卡产物落点。start: 在 record.dir 建运行目录(名字已用 = 拒, 换名, 绝不覆盖既有运行), 写 meta(命令原文 / cwd / 主机 / 开始时间 / 上限), 以新会话(setsid, 不随调用方工具超时或会话结束被收)脱离起 supervisor 跑命令(`--` 后只有一个参数 = 按 shell_argv 执行该命令串, 记录的命令原文即该串; 多个参数 = 按 argv 直接执行), stdout+stderr 落日志; 命令结束时原子写退出码文件、result 记结束时间与日志 sha256; 超 --max-seconds(缺省 max_seconds_default)= 终止命令进程组(TERM, term_grace_seconds 后 KILL), 退出码记 timeout_exit_code; start 立即返回。wait: 经唯一等待原语 agent watch(run_fs_watch, 禁 sleep 自旋)等退出码文件出现或 supervisor 进程消失, 一段 ≤ --timeout 秒(缺省 wait.default_segment_seconds, 上限 wait.max_segment_seconds; 取本会话工具单次时限以内的值), 每段返回进度(已运行秒数 / 日志大小 / 日志末行); 仍在跑 = exit_codes.still_running, 再调一次 wait。status: 只读。存活判定 = 进程启动时刻指纹(loop_run_record.process_alive, AIPOS-F137 同一判活)。运行证据(F162 独立运行证据节)可直接引用运行目录(transitions artifact_ingest.verdict.runtime_evidence.run_long)。",
+      "description": "AIPOS-F179 件①(10-16 实撞: 审计体跑 iOS UI 全量 38 项约 600s, 超过其 bash 工具单次时限 420s 被掐断, 改 nohup 后台又被会话收尾/设备残留破坏, 只能给 BLOCK): `lybra [--workspace-root <治理根>] run-long start --task-id <卡> --name <名> --cwd <目录> [--max-seconds <秒>] -- <命令>` / `run-long wait --task-id <卡> --name <名> [--timeout <秒>]` / `run-long status --task-id <卡> [--name <名>]`(均可加 --json)—— 长验证命令(全量测试 / UI 套件等, 跑得比 agent bash 工具单次时限长)的脱离运行器, 执行体与审计体共用。不是门动词: 不连门、不读凭据, 只在本机起进程并把日志 / 退出码落到卡产物落点。AIPOS-F355: 起跑前先查有没有同样的结果(verbs lybra_evidence.reuse), 有就引用不重跑(--rerun-reason 照跑并记理由); 跑完由产品把声明的测试入口、带 --artifact 的构建和认得出测试结果的运行登记进证据账本, 没登记的写明原因。start: 在 record.dir 建运行目录(名字已用 = 拒, 换名, 绝不覆盖既有运行), 写 meta(命令原文 / cwd / 主机 / 开始时间 / 上限), 以新会话(setsid, 不随调用方工具超时或会话结束被收)脱离起 supervisor 跑命令(`--` 后只有一个参数 = 按 shell_argv 执行该命令串, 记录的命令原文即该串; 多个参数 = 按 argv 直接执行), stdout+stderr 落日志; 命令结束时原子写退出码文件、result 记结束时间与日志 sha256; 超 --max-seconds(缺省 max_seconds_default)= 终止命令进程组(TERM, term_grace_seconds 后 KILL), 退出码记 timeout_exit_code; start 立即返回。wait: 经唯一等待原语 agent watch(run_fs_watch, 禁 sleep 自旋)等退出码文件出现或 supervisor 进程消失, 一段 ≤ --timeout 秒(缺省 wait.default_segment_seconds, 上限 wait.max_segment_seconds; 取本会话工具单次时限以内的值), 每段返回进度(已运行秒数 / 日志大小 / 日志末行); 仍在跑 = exit_codes.still_running, 再调一次 wait。status: 只读。存活判定 = 进程启动时刻指纹(loop_run_record.process_alive, AIPOS-F137 同一判活)。运行证据(F162 独立运行证据节)可直接引用运行目录(transitions artifact_ingest.verdict.runtime_evidence.run_long)。",
       "phase": "workstation",
       "surface": [
         "cli"
@@ -4268,7 +4289,8 @@
         "log_file": "output.log",
         "exit_file": "exit_code",
         "result_file": "result.json",
-        "name_pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        "name_pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "cases_file": "cases.json"
       },
       "shell_argv": [
         "bash",
@@ -4323,6 +4345,17 @@
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
+          },
+          "artifact": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "start: 本次要产出的制品(相对 --cwd 的路径或通配, 可重复); 结束后产品留存一份并登记哈希, 审计与部署用同一份"
+          },
+          "rerun_reason": {
+            "type": "string",
+            "description": "start: 重跑理由一句话。给了就一定真跑并记下理由; 不给时, 同一份代码、命令和环境已有可引用的结果就直接引用, 不重跑"
           }
         },
         "required": [
@@ -13420,7 +13453,8 @@
       ],
       "source_kinds": [
         "internal_run",
-        "external_admitted"
+        "external_admitted",
+        "product_run"
       ],
       "audit_evidence_kinds": [
         "audit",
@@ -13524,6 +13558,10 @@
           "json": {
             "type": "boolean",
             "description": "JSON 输出"
+          },
+          "card": {
+            "type": "string",
+            "description": "query 用: 卡 ID(执行卡或审计卡)。按这张卡当前提交列出可引用的证据、不能引用的原因、受影响而没跑到的既有测试(与审计开工稿同一判断)"
           }
         },
         "additionalProperties": false
@@ -13532,7 +13570,7 @@
         "EVIDENCE_GOVERNANCE_UNRESOLVED": "治理根不可解析",
         "EVIDENCE_INVALID_INPUT": "缺少必填字段或参数格式非法",
         "EVIDENCE_INVALID_OUTCOME": "outcome 不在声明值域(PASS | FAIL | NOT_RUN)",
-        "EVIDENCE_INVALID_SOURCE_KIND": "source_kind 不在声明值域(internal_run | external_admitted)",
+        "EVIDENCE_INVALID_SOURCE_KIND": "source_kind 不在声明值域(internal_run | external_admitted | product_run; product_run 只由产品自己的运行写入)",
         "EVIDENCE_REPO_UNRESOLVED": "目标 Git 仓不可解析或非有效 Git 仓库",
         "EVIDENCE_GIT_OBJECT_MISMATCH": "commit_sha 在目标仓不存在或 tree_hash 与实际不匹配",
         "EVIDENCE_FILE_MISSING": "声明的日志或产物文件不存在或为符号链接",
@@ -13644,10 +13682,517 @@
           "err_manifest_invalid": "failed to parse or validate external evidence manifest: {detail}",
           "err_request_conflict": "request_id={request_id!r} already archived as {evidence_id} with conflicting evidence payload"
         }
+      },
+      "reuse": {
+        "description": "AIPOS-F355: 一次构建和测试, 审计、合入和部署都能引用。唯一判断处 tools/aipos_cli/evidence_reuse.py: 执行体与审计体的开工稿、审计卡、run-long 起跑前查询、合并后回归、基线查询、部署核对都读同一判断和这里的文字。只有产品自己运行并记录的结果(source_kind)会自动引用; `evidence record` 手工登记的不会。能引用须同时满足: 源码树相同; 命令、依赖和环境相同; 退出码 0 且没有中断; 日志、用例清单和制品的哈希现在仍然对得上。任一不满足只重做那一项。登记范围: 声明的测试入口、给了 --artifact 的构建、日志里能认出测试结果的运行。",
+        "source_kind": "product_run",
+        "retained_dir": "builds",
+        "credential_mask": "[masked]",
+        "command_noise": {
+          "description": "归一命令时去掉的写法: 只影响日志落点或缓存位置, 不影响结果。",
+          "patterns": [
+            "^\\s*set\\s+-[a-z]*o\\s+pipefail\\s*(?:;|&&)\\s*(?=.*\\|\\s*tee\\s)",
+            "\\bmkdir\\s+-p\\s+[^;&|]+&&\\s*",
+            ";\\s*exit\\s+\\\"?\\$\\{PIPESTATUS\\[0\\]\\}\\\"?\\s*$",
+            "\\s*(?:2>&1\\s*)?\\|\\s*tee\\s+(?:-a\\s+)?[^;&|]+$",
+            "\\s*2>&1\\s*$",
+            "\\s-Dmaven\\.repo\\.local=\\S+",
+            "\\s--basetemp[= ]\\S+",
+            "\\s-o\\s+cache_dir=\\S+",
+            "\\s-p\\s+no:cacheprovider"
+          ],
+          "exit_kept_by": "pipefail|PIPESTATUS\\[0\\]",
+          "piped": "\\|\\s*tee\\s"
+        },
+        "outside_allowed": [
+          "/usr/",
+          "/bin/",
+          "/dev/null"
+        ],
+        "external_effects": {
+          "description": "命令里出现这些 = 会动外部系统或依赖外部状态, 不登记也不引用。",
+          "pattern": "(?:^|[\\s;&|(])(?:ssh|scp|sftp|rsync|kubectl|docker|podman|curl|wget|psql|mysql|redis-cli|adb|xcrun|systemctl|lybra)(?=\\s|$)"
+        },
+        "environment": {
+          "description": "环境指纹逐项记录、逐项比较, 变了能说出是哪一项。记系统与架构、仓里用到的语言的解释器或工具版本、声明的依赖及其传递依赖和 pytest 插件的已装版本、影响结果的环境变量(只记哈希)。不记主机名、内核版本、用户名、语言区域和无关软件包, 免得无关变化让证据落空; 项目另有影响结果的变量用 test_contract.env_keys 补充。",
+          "timeout_seconds": 20,
+          "variables": [
+            "PYTHONPATH",
+            "PYTEST_ADDOPTS",
+            "PYTHONHASHSEED",
+            "NODE_ENV",
+            "NODE_OPTIONS",
+            "NODE_PATH",
+            "JAVA_HOME",
+            "JAVA_TOOL_OPTIONS",
+            "MAVEN_OPTS",
+            "MAVEN_ARGS",
+            "GRADLE_OPTS",
+            "GOFLAGS",
+            "TZ"
+          ],
+          "toolchains": {
+            "python": {
+              "markers": [
+                "*.py",
+                "pyproject.toml"
+              ],
+              "probe": "python"
+            },
+            "node": {
+              "markers": [
+                "package.json",
+                "*.js",
+                "*.ts"
+              ],
+              "version": [
+                "node",
+                "--version"
+              ],
+              "lock": "node_modules/.package-lock.json"
+            },
+            "java": {
+              "markers": [
+                "pom.xml",
+                "build.gradle",
+                "build.gradle.kts",
+                "*.java"
+              ],
+              "version": [
+                "java",
+                "-version"
+              ]
+            },
+            "maven": {
+              "markers": [
+                "pom.xml"
+              ],
+              "version": [
+                "mvn",
+                "--version"
+              ]
+            },
+            "go": {
+              "markers": [
+                "go.mod"
+              ],
+              "version": [
+                "go",
+                "version"
+              ]
+            },
+            "rust": {
+              "markers": [
+                "Cargo.toml"
+              ],
+              "version": [
+                "cargo",
+                "--version"
+              ]
+            },
+            "swift": {
+              "markers": [
+                "Package.swift",
+                "*.swift"
+              ],
+              "version": [
+                "swift",
+                "--version"
+              ]
+            }
+          }
+        },
+        "case_formats": {
+          "description": "从运行日志认出实际跑到的用例。逐行按序匹配, 命中第一条即止。组: section = 之后的汇总行归它; file + mark = 该文件一条结果(verdict = 该文件的总结果); file + dots = pytest 进度; n + mark(items)、total / passed / failed / errors / skipped = 汇总数。marks 把日志里的字样对到通过 / 失败 / 跳过。",
+          "marks": {
+            "passed": [
+              "PASS",
+              "PASSED",
+              "✓",
+              "✔",
+              "ok",
+              "pass",
+              "passed",
+              "successful",
+              "XFAIL",
+              "XPASS",
+              "xfailed",
+              "xpassed",
+              ".",
+              "x",
+              "X"
+            ],
+            "failed": [
+              "FAIL",
+              "FAILED",
+              "ERROR",
+              "✗",
+              "✖",
+              "❯",
+              "not ok",
+              "fail",
+              "failed",
+              "error",
+              "errors",
+              "cancelled",
+              "F",
+              "E"
+            ],
+            "skipped": [
+              "SKIP",
+              "SKIPPED",
+              "skip",
+              "skipped",
+              "todo",
+              "s"
+            ]
+          },
+          "lines": [
+            {
+              "name": "run-all section",
+              "pattern": "^── (?P<section>\\S+)"
+            },
+            {
+              "name": "run-all",
+              "pattern": "^(?P<mark>[✓✗]) (?P<file>\\S+) (?:PASS|FAIL)$",
+              "verdict": true
+            },
+            {
+              "name": "pytest -v",
+              "pattern": "^(?P<file>[\\w./\\-]+\\.py)::\\S.* (?P<mark>PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\\b"
+            },
+            {
+              "name": "pytest",
+              "pattern": "^(?P<file>[\\w./\\-]+\\.py) (?P<dots>[.sFExX]+)(?:\\s+\\[\\s*\\d+%\\])?$"
+            },
+            {
+              "name": "pytest summary",
+              "pattern": "^(?:=+ )?(?=\\d+ (?:passed|failed|skipped|error))(?P<items>.*) in [\\d.]+s",
+              "item": "(?P<n>\\d+) (?P<mark>passed|failed|skipped|errors?|xfailed|xpassed)\\b"
+            },
+            {
+              "name": "surefire",
+              "pattern": "Tests run: (?P<total>\\d+),\\s*Failures: (?P<failed>\\d+),\\s*Errors: (?P<errors>\\d+),\\s*Skipped: (?P<skipped>\\d+)(?:.*?(?:--?\\s*in|:)\\s+(?P<file>[A-Za-z_][\\w.$]*))?\\s*$"
+            },
+            {
+              "name": "count line",
+              "pattern": "\\bcount=(?P<total>\\d+)\\s+(?:failures?|failed)=(?P<failed>\\d+)\\s+skipped=(?P<skipped>\\d+)"
+            },
+            {
+              "name": "node summary",
+              "pattern": "^(?:#|ℹ) (?P<mark>pass|fail|skipped|cancelled|todo) (?P<n>\\d+)$"
+            },
+            {
+              "name": "node file",
+              "pattern": "^(?P<mark>ok|not ok) \\d+ - (?P<file>\\S+\\.[cm]?[jt]s)\\s*$"
+            },
+            {
+              "name": "junit console",
+              "pattern": "^\\[\\s*(?P<n>\\d+) tests (?P<mark>successful|failed|skipped)\\s*\\]"
+            },
+            {
+              "name": "jest",
+              "pattern": "^(?P<mark>PASS|FAIL) (?P<file>\\S+\\.[cm]?[jt]sx?)\\b",
+              "verdict": true
+            },
+            {
+              "name": "jest summary",
+              "pattern": "^\\s*Tests:?\\s+(?=\\d+ (?:passed|failed|skipped|todo))(?P<items>.*)$",
+              "item": "(?P<n>\\d+) (?P<mark>passed|failed|skipped|todo)\\b"
+            },
+            {
+              "name": "vitest",
+              "pattern": "^\\s*(?P<mark>[✓✗❯]) (?P<file>\\S+\\.(?:test|spec)\\.[cm]?[jt]sx?)\\b",
+              "verdict": true
+            },
+            {
+              "name": "go",
+              "pattern": "^(?P<mark>ok|FAIL)\\s+(?P<file>[\\w.\\-]+(?:/[\\w.\\-]+)+)\\s",
+              "verdict": true
+            }
+          ]
+        },
+        "references": {
+          "description": "找受改动影响的既有测试: 在提交的树里按整词查引用改动文件名(或不带扩展名的名字)的文件, 再查引用这些文件的测试, 共两层。第一层 = 受影响, 第二层 = 可能受影响。太短或太常见的名字只按完整文件名查。",
+          "min_chars": 4,
+          "common_names": [
+            "index",
+            "main",
+            "utils",
+            "util",
+            "common",
+            "config",
+            "types",
+            "test",
+            "tests",
+            "conftest",
+            "setup",
+            "base",
+            "constants",
+            "helpers",
+            "helper",
+            "models",
+            "model",
+            "service",
+            "readme",
+            "package",
+            "application"
+          ],
+          "package_files": [
+            "__init__.py",
+            "index.js",
+            "index.ts"
+          ],
+          "max_files": 300,
+          "max_listed": 12
+        },
+        "history_commits": 50,
+        "texts": {
+          "zh": {
+            "none": "- 已有证据: 没有。",
+            "unreadable": "- 已有证据: 读不出({detail}), 按没有处理。",
+            "title": "- 已有证据(产品自己运行并登记; 查询时已核对源码树、命令、环境、日志和制品):",
+            "usable": "  - 可引用 {evidence_id}(卡 {task_id}): `{command}`, 退出码 0, {counts}, 用时 {seconds}s; 日志 `{log_path}`(sha256 {log_sha}){extra}",
+            "extra_cases": "; 用例清单 `{path}`",
+            "extra_artifact": "; 制品 `{path}`(sha256 {sha})",
+            "extra_masked": "; 日志打过码, 原件 sha256 {sha}",
+            "extra_skipped": "; 有用例跳过, 不算覆盖: {items}",
+            "unusable": "  - 不能引用 {evidence_id}(卡 {task_id}): `{command}`: {reasons}",
+            "counts": "{passed} 过 / {failed} 败 / {skipped} 跳",
+            "counts_unknown": "没读出用例数",
+            "missing": "- 受改动影响但没跑到的既有测试 {n} 个, 须补跑: {items}",
+            "missing_item": "`{test}`(引用 {names}{note})",
+            "missing_changed": "`{test}`(本次改过{note})",
+            "note_skipped": "; 有用例跳过",
+            "note_unclear": "; 日志里认不出它跑没跑",
+            "possible": "- 可能受影响、没跑到 {n} 个(隔一层引用), 由你判断要不要补跑: {items}",
+            "unreferenced": "- 按文件名查不到测试引用这些改动, 覆盖够不够由你判断: {items}",
+            "covered": "- 按文件名引用查到两层: 受影响的既有测试 {n} 个都跑过。",
+            "impact_unreadable": "- 受影响的测试查不出({detail}), 覆盖由你判断。",
+            "more": "…(共 {n})",
+            "entries": "- 本次改动对应的测试范围: {items}",
+            "entry_done": "{scope} `{runall}`(可引用 {evidence_id})",
+            "entry_todo": "{scope} `{runall}`(没有可引用的结果, 要跑)",
+            "scope_repo": "全仓",
+            "unmatched": "- 改动碰到没有声明归属的目录({paths}), 按全仓处理。",
+            "how": "- 可引用的先核对源码提交、日志内容、退出码、用例清单和制品哈希, 可信就直接引用, 不重新编译、不重跑; 上面列出的缺口和你不放心的才跑, 加 `--rerun-reason \"<一句理由>\"`。",
+            "how_high": "- 高档改动: 完整审查代码, 并亲自运行至少一项与风险直接相关的检查。",
+            "refresh": "- 随时重查: `{command}`",
+            "card_line": "- **已有证据**: `{command}` 列出能直接引用的构建和测试、不能引用的原因、受影响却没跑到的测试; 核对可信就引用, 只补跑缺口",
+            "once": "- 构建和测试对已提交的代码跑一次就够: 用 run-long 起, 产品自动登记, 审计、合入和部署直接引用; 有制品加 `--artifact <路径>`。同样的结果已经有了会直接引用, 要重跑加 `--rerun-reason \"<一句理由>\"`。交回前用 `{command}` 看哪些受影响的既有测试还没跑。",
+            "full_done": "可引用 {evidence_ids}",
+            "full_done_note": "不用再跑",
+            "scoped_runall": "本仓按业务分测试入口, 改到哪个跑哪个: {items}",
+            "scoped_item": "{scope} `bash {runall}`(目录 {paths})",
+            "scoped_whole": "改到别的目录按全仓跑{runall}",
+            "scoped_whole_all": "上面全部入口",
+            "run_reused": "run-long {task_id}/{name}: 已有同一份代码、命令和环境的结果, 直接引用 {evidence_id}, 没有重跑。\n  原日志: {log_path}\n  确需重跑: 换个运行名, 加 --rerun-reason \"<一句理由>\"",
+            "run_registered": "  已登记证据 {evidence_id}({outcome}{counts})",
+            "run_unregistered": "  没有登记为可复用证据: {reason}",
+            "run_why": "  本次运行的原因: {reason}",
+            "reused_log": "[run-long] {evidence_id}: {log_path} (sha256 {log_sha})\n",
+            "artifact_form": "--artifact {pattern} 写法不对; 应为相对 --cwd 的路径或通配",
+            "why_first": "还没有同样的结果",
+            "why_changed": "{evidence_id} 不能引用: {reasons}",
+            "why_required": "卡面要求审计亲自运行这条命令",
+            "reasons": {
+              "source": "源码变了(登记时提交 {commit})",
+              "environment": "环境变了: {names}",
+              "environment_unknown": "环境读不出: {names}",
+              "outcome": "结果不是通过({outcome}, 退出码 {exit_code})",
+              "log": "日志不在或被改过",
+              "cases": "用例清单不在或被改过",
+              "artifact": "制品不在或被改过: {path}",
+              "superseded": "后来同样的运行没有通过({evidence_id})",
+              "run_record": "运行记录对不上: {path}"
+            },
+            "not_registered": {
+              "no_source": "运行目录不是本卡产品仓的提交({detail})",
+              "dirty": "有未提交的文件({detail}); 先提交再跑",
+              "changed_during_run": "运行期间源码变了({detail})",
+              "exit_masked": "命令的写法会盖掉真实退出码({detail}); 用 && 连接, 不要接管道",
+              "outside_inputs": "命令用到仓外的文件({detail}), 源码树说明不了它的内容",
+              "external_effect": "命令会动外部系统({detail}), 每次都要真跑",
+              "nothing_to_register": "不是声明的测试入口, 没有给 --artifact, 日志里也没认出测试结果",
+              "refused": "账本没有接收: {detail}",
+              "error": "登记时出错: {detail}"
+            },
+            "outcome_notes": {
+              "timeout": "超过时限被终止",
+              "signal": "被中途终止",
+              "exit": "退出码 {exit_code}",
+              "cases_failed": "退出码 0 但日志里有 {n} 个用例失败",
+              "all_skipped": "没有一个用例真正通过",
+              "artifact_missing": "没有产出制品: {path}"
+            },
+            "baseline": {
+              "reused": "合入后内容与已验证的完全一致, 直接登记 {evidence_ids}, 没有重跑",
+              "tree_differs": "合入后内容与已验证的不一致, 照常跑",
+              "no_entry_inherit": "; 合入后内容与被审一致, 登记局部结果 {n} 项作后续基线",
+              "evidence_record": "本提交的树已由产品跑过全量并通过: {evidence_id}",
+              "partial_title": "结论: {label}(不是全量): 已有结果的测试 {covered} 个, 还没有的 {missing} 个",
+              "partial_item": "  {test}: {evidence_id}(卡 {task_id}, 合入 {commit})",
+              "partial_missing": "  还没有的: {items}",
+              "partial_none": "没有可继承的结果",
+              "partial_with_entry": "只有局部结果({covered} 个测试), 不能当全量",
+              "no_entry": "本仓没有声明全量测试入口",
+              "next_partial": "下一步: 上面已有的直接引用; 只跑本次改动影响到的测试, 有失败再到基线提交上复跑失败的那几项作对照。",
+              "next_no_entry": "下一步: 不用为基线跑全量; 只跑本次改动影响到的测试, 有失败再到基线提交上复跑失败的那几项作对照。",
+              "next_branch": "被审一侧按已有证据和缺口决定跑哪些, 口径相同, 逐条比对失败。",
+              "next_self_run": "下一步: 用 run-long 在基线提交的单独检出里跑一次全量, 结果会登记, 之后直接引用。",
+              "next_recorded": "下一步: 直接引用这份基线, 不再自跑; {branch}",
+              "scope_line": "  {scope}({runall}): {state}",
+              "scope_state_recorded": "已记录 {ref}, 失败 {n} 条",
+              "scope_state_missing": "没有可用记录",
+              "summary_scoped": "按业务范围: {items}",
+              "summary_scope_reused": "(引用 {evidence_id})"
+            },
+            "deploy": {
+              "mismatch": "安装包与审计核对过的制品不是同一份: {path} sha256 {actual}; 已登记的是 {registered}",
+              "after_verdict": "这份安装包的登记晚于审计裁决({evidence_id}), 审计没有核对过",
+              "matched": "安装包就是审计核对过的制品({evidence_id})",
+              "unregistered": "这个提交没有登记过制品, 没有核对安装包是不是审计用的那一份"
+            },
+            "contract": {
+              "line": "{path}: {before} → {after}",
+              "absent": "未声明",
+              "shared": "公共目录 {path}: 改它要跑 {scopes}",
+              "whole": "没列到任何业务的目录: 按全仓处理, 跑 {runall}",
+              "whole_all": "上面全部业务入口",
+              "runall_missing": "仓 {repo} 的 {ref} 上没有测试入口文件 {runall}; 先把它合入, 或改成已有的文件路径",
+              "path_missing": "仓 {repo} 的 {ref} 上没有目录 {path}(业务 {scope}); 改成相对仓根的已有目录",
+              "repo_unknown": "仓名 {repo} 没有登记, 已登记: {known}; 用其中一个, 或先运行 lybra project set-repo",
+              "repo_required": "项目有多个仓({known}), 测试入口按仓声明: 加 --repo <仓名>",
+              "scope_form": "--scope {value} 写法不对; 应为 <业务名>=<测试入口>:<目录>[,<目录>...]",
+              "scope_unknown": "没有名为 {scope} 的业务, 已有: {known}",
+              "ref_unreadable": "仓 {repo} 读不出分支 {ref}: {detail}"
+            }
+          },
+          "en": {
+            "none": "- Existing evidence: none.",
+            "unreadable": "- Existing evidence: unreadable ({detail}); treated as none.",
+            "title": "- Existing evidence (run and recorded by the product; source tree, command, environment, log and artifacts checked for this query):",
+            "usable": "  - usable {evidence_id} (card {task_id}): `{command}`, exit code 0, {counts}, {seconds}s; log `{log_path}` (sha256 {log_sha}){extra}",
+            "extra_cases": "; case list `{path}`",
+            "extra_artifact": "; artifact `{path}` (sha256 {sha})",
+            "extra_masked": "; log masked, original sha256 {sha}",
+            "extra_skipped": "; skipped cases do not count as covered: {items}",
+            "unusable": "  - not usable {evidence_id} (card {task_id}): `{command}`: {reasons}",
+            "counts": "{passed} passed / {failed} failed / {skipped} skipped",
+            "counts_unknown": "case count not readable",
+            "missing": "- {n} existing test(s) affected by the change but not run; run them: {items}",
+            "missing_item": "`{test}` (refers to {names}{note})",
+            "missing_changed": "`{test}` (changed here{note})",
+            "note_skipped": "; has skipped cases",
+            "note_unclear": "; the log does not show whether it ran",
+            "possible": "- {n} test(s) possibly affected and not run (one step removed); you decide whether to run them: {items}",
+            "unreferenced": "- No test refers to these changed files by name; you judge the coverage: {items}",
+            "covered": "- By file-name references, two levels deep: all {n} affected existing test(s) were run.",
+            "impact_unreadable": "- Affected tests could not be determined ({detail}); you judge the coverage.",
+            "more": "... ({n} in total)",
+            "entries": "- Test scopes of this change: {items}",
+            "entry_done": "{scope} `{runall}` (usable {evidence_id})",
+            "entry_todo": "{scope} `{runall}` (no usable result, run it)",
+            "scope_repo": "whole repository",
+            "unmatched": "- The change touches directories no scope declares ({paths}); treated as whole repository.",
+            "how": "- For usable evidence, check the source commit, log content, exit code, case list and artifact hash; if you trust it, cite it without rebuilding or rerunning. Run only the gaps listed above and whatever you doubt, with `--rerun-reason \"<one sentence>\"`.",
+            "how_high": "- High-tier change: review all of the code and run at least one check yourself that bears directly on the risk.",
+            "refresh": "- Query again any time: `{command}`",
+            "card_line": "- **Existing evidence**: `{command}` lists the builds and tests you can cite, why others cannot be cited, and affected tests that were not run; once checked, cite them and run only the gaps",
+            "once": "- Build and test committed code once: start it with run-long and the product records it; audit, merge and deployment cite it. Add `--artifact <path>` for build output. An identical earlier result is cited automatically; add `--rerun-reason \"<one sentence>\"` to run again. Before returning, use `{command}` to see affected existing tests that were not run.",
+            "full_done": "cite {evidence_ids}",
+            "full_done_note": "no need to run it again",
+            "scoped_runall": "tests are split by business area; run the areas you change: {items}",
+            "scoped_item": "{scope} `bash {runall}` (directories {paths})",
+            "scoped_whole": "other directories count as whole repository: {runall}",
+            "scoped_whole_all": "all of the above",
+            "run_reused": "run-long {task_id}/{name}: the same code, command and environment already have a result; cited {evidence_id}, nothing was run.\n  original log: {log_path}\n  to run anyway: use another name and add --rerun-reason \"<one sentence>\"",
+            "run_registered": "  evidence recorded: {evidence_id} ({outcome}{counts})",
+            "run_unregistered": "  not recorded as reusable evidence: {reason}",
+            "run_why": "  why this ran: {reason}",
+            "reused_log": "[run-long] {evidence_id}: {log_path} (sha256 {log_sha})\n",
+            "artifact_form": "--artifact {pattern} is malformed; give a path or glob relative to --cwd",
+            "why_first": "no identical result yet",
+            "why_changed": "{evidence_id} not usable: {reasons}",
+            "why_required": "the card requires the auditor to run this command",
+            "reasons": {
+              "source": "source changed (recorded at commit {commit})",
+              "environment": "environment changed: {names}",
+              "environment_unknown": "environment not readable: {names}",
+              "outcome": "did not pass ({outcome}, exit code {exit_code})",
+              "log": "log missing or altered",
+              "cases": "case list missing or altered",
+              "artifact": "artifact missing or altered: {path}",
+              "superseded": "a later identical run did not pass ({evidence_id})",
+              "run_record": "run record does not match: {path}"
+            },
+            "not_registered": {
+              "no_source": "the working directory is not a commit of this card's product repository ({detail})",
+              "dirty": "uncommitted files ({detail}); commit first",
+              "changed_during_run": "the source changed while running ({detail})",
+              "exit_masked": "the command hides the real exit code ({detail}); join with && and avoid pipes",
+              "outside_inputs": "the command uses files outside the repository ({detail}); the source tree does not describe them",
+              "external_effect": "the command acts on external systems ({detail}); it has to run every time",
+              "nothing_to_register": "not a declared test entry, no --artifact given, and no test result recognised in the log",
+              "refused": "the ledger did not accept it: {detail}",
+              "error": "recording failed: {detail}"
+            },
+            "outcome_notes": {
+              "timeout": "stopped at the time limit",
+              "signal": "stopped midway",
+              "exit": "exit code {exit_code}",
+              "cases_failed": "exit code 0 but the log shows {n} failed case(s)",
+              "all_skipped": "no case actually passed",
+              "artifact_missing": "artifact not produced: {path}"
+            },
+            "baseline": {
+              "reused": "the merged content is identical to the verified tree; {evidence_ids} recorded, nothing was rerun",
+              "tree_differs": "the merged content differs from the verified one; running as usual",
+              "no_entry_inherit": "; the merged content is what was audited, {n} partial result(s) recorded as later baseline",
+              "evidence_record": "the product already ran the full suite on this tree and it passed: {evidence_id}",
+              "partial_title": "Conclusion: {label} (not a full run): {covered} test(s) have a result, {missing} do not",
+              "partial_item": "  {test}: {evidence_id} (card {task_id}, merged {commit})",
+              "partial_missing": "  without a result: {items}",
+              "partial_none": "nothing to inherit",
+              "partial_with_entry": "only partial results ({covered} test(s)); they do not count as a full run",
+              "no_entry": "this repository declares no full test entry",
+              "next_partial": "Next: cite the results above; run only the tests this change affects, and if some fail, rerun just those on the base commit to compare.",
+              "next_no_entry": "Next: no full run is needed for the baseline; run only the tests this change affects, and if some fail, rerun just those on the base commit to compare.",
+              "next_branch": "on the audited side, decide what to run from the existing evidence and its gaps, and compare failures one by one.",
+              "next_self_run": "Next: run the full suite once with run-long in a separate checkout of the base commit; the result is recorded and cited afterwards.",
+              "next_recorded": "Next: cite this baseline instead of running it; {branch}",
+              "scope_line": "  {scope} ({runall}): {state}",
+              "scope_state_recorded": "recorded {ref}, {n} failure(s)",
+              "scope_state_missing": "no usable record",
+              "summary_scoped": "by scope: {items}",
+              "summary_scope_reused": " (cites {evidence_id})"
+            },
+            "deploy": {
+              "mismatch": "the package is not the artifact the audit checked: {path} sha256 {actual}; recorded: {registered}",
+              "after_verdict": "this package was recorded after the audit verdict ({evidence_id}); the audit did not check it",
+              "matched": "the package is the artifact the audit checked ({evidence_id})",
+              "unregistered": "no artifact is recorded for this commit; the package was not compared with what the audit used"
+            },
+            "contract": {
+              "line": "{path}: {before} -> {after}",
+              "absent": "not declared",
+              "shared": "shared directory {path}: changing it runs {scopes}",
+              "whole": "directories in no scope: treated as whole repository, runs {runall}",
+              "whole_all": "all scope entries above",
+              "runall_missing": "repository {repo} has no test entry {runall} on {ref}; merge it first or give an existing file",
+              "path_missing": "repository {repo} has no directory {path} on {ref} (scope {scope}); give an existing path relative to the repository root",
+              "repo_unknown": "repository {repo} is not registered; registered: {known}; use one of them or run lybra project set-repo first",
+              "repo_required": "the project has several repositories ({known}) and test entries are declared per repository: add --repo <name>",
+              "scope_form": "--scope {value} is malformed; use <name>=<test entry>:<directory>[,<directory>...]",
+              "scope_unknown": "no scope named {scope}; existing: {known}",
+              "ref_unreadable": "repository {repo}: branch {ref} cannot be read: {detail}"
+            }
+          }
+        }
       }
     },
     "lybra_risk_tier": {
-      "description": "AIPOS-F302 (P2-4, P0-A): `lybra audit {classify|triage-defect}` —— 单源风险分级审计(L1_LOW / L2_STANDARD / L3_HIGH, 可升级不可降级)与形式修补/实质阻断分流引擎。`classify` 按卡面与车道/变更路径确定性推导底线风险级 `floor_tier`, 拦截非法值(`RISK_TIER_INVALID`)与低于底线的降级(`RISK_TIER_DOWNGRADE_FORBIDDEN`), 缺省 `risk_tier` 的存量卡自动落 `floor_tier`, L2 标记可复用 `evidence_ledger` 有效 PASS 证据, L3 标记必须全量独立核验; `triage-defect` 按声明码表区分 `non_blocking_parallel` 非阻断形式修补与 `blocking_substantive` 实质阻断, 任何未登记未知缺陷码一律 fail-closed 归入 `blocking_substantive`。 AIPOS-F336: `lybra audit {auto-check|spot-check}` —— 按实际改动判档(change_tier, 唯一实现 risk_tier.classify_change): 低档改动由产品在被交回的提交上重跑卡面写明的检查命令(auto_check), 全过即合入并写明未经独立审计; 合入后按 spot_check.percent 抽查(补充审计); 抽查发现缺陷 = 本项目低档恢复逐张审计, 连续 full_audit.clean_cards 张无缺陷后放回。两动词由 next / loop 推进, 唯一实现 auto_check.py。",
+      "description": "AIPOS-F302 (P2-4, P0-A): `lybra audit {classify|triage-defect}` —— 单源风险分级审计(L1_LOW / L2_STANDARD / L3_HIGH, 可升级不可降级)与形式修补/实质阻断分流引擎。`classify` 按卡面与车道/变更路径确定性推导底线风险级 `floor_tier`, 拦截非法值(`RISK_TIER_INVALID`)与低于底线的降级(`RISK_TIER_DOWNGRADE_FORBIDDEN`), 缺省 `risk_tier` 的存量卡自动落 `floor_tier`, L2 核项目验收与受影响的部分, L3 须完整审查代码并亲自运行至少一项与风险直接相关的检查; 测试与构建结果能不能引用不看档位, 只看证据是否仍然成立(verbs lybra_evidence.reuse); `triage-defect` 按声明码表区分 `non_blocking_parallel` 非阻断形式修补与 `blocking_substantive` 实质阻断, 任何未登记未知缺陷码一律 fail-closed 归入 `blocking_substantive`。 AIPOS-F336: `lybra audit {auto-check|spot-check}` —— 按实际改动判档(change_tier, 唯一实现 risk_tier.classify_change): 低档改动由产品在被交回的提交上重跑卡面写明的检查命令(auto_check), 全过即合入并写明未经独立审计; 合入后按 spot_check.percent 抽查(补充审计); 抽查发现缺陷 = 本项目低档恢复逐张审计, 连续 full_audit.clean_cards 张无缺陷后放回。两动词由 next / loop 推进, 唯一实现 auto_check.py。",
       "phase": "driver",
       "surface": [
         "cli"
@@ -13812,7 +14357,7 @@
       "texts": {
         "zh": {
           "header_classify": "风险分级判定 {task_id}: effective={effective_tier} (floor={floor_tier}, declared={declared_tier})",
-          "line_flags": "  独立审计={independent_audit_required}, L2增量证据复用={incremental_evidence_reuse}, L3全量独立核验={full_audit_required}",
+          "line_flags": "  独立审计={independent_audit_required}, 可引用已有证据={incremental_evidence_reuse}, 须完整审查={full_audit_required}",
           "line_reasons": "  判定依据: {reasons}",
           "header_triage": "缺陷分流 {defect_code}: disposition={disposition} (blocking={blocking}, parallel_fix_allowed={parallel_fix_allowed})",
           "line_triage_desc": "  说明: {description}",
@@ -13820,17 +14365,17 @@
           "line_triage_detail": "  详情: {detail}",
           "unknown_defect_desc": "未登记的未知缺陷码({defect_code}): 按 fail-closed 原则一律归入 blocking_substantive 实质阻断",
           "anchor_l1": "- **风险分级**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 低风险卡(顾问复核结案), 无需重型独审",
-          "anchor_l2": "- **风险分级**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 常规增量审计, 可经 `lybra evidence query` 复用有效 PASS 证据(须候选/环境/未变范围匹配)",
-          "anchor_l3": "- **风险分级**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 高风险卡, 须全量独立核验(禁增量证据复用)",
-          "anchor_error": "- **风险分级**: 风险分级声明校验失败({code}: {detail}), 按 fail-closed 要求全量独立核验并先修正卡面 risk_tier",
+          "anchor_l2": "- **风险分级**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 核项目验收与受影响的部分, 已有证据见 `lybra evidence query --card <本卡>`",
+          "anchor_l3": "- **风险分级**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); 高风险卡, 完整审查代码并亲自运行至少一项与风险直接相关的检查",
+          "anchor_error": "- **风险分级**: 风险分级声明校验失败({code}: {detail}), 按高风险卡审, 并先修正卡面 risk_tier",
           "err_governance_unresolved": "治理根不可解析: {detail}",
           "err_task_not_found": "未在队列中找到任务卡 {task_id}",
           "err_risk_tier_invalid": "非法 risk_tier={declared!r} (仅允许 {allowed})",
           "err_risk_tier_downgrade": "严禁降级: 卡面声明 risk_tier={declared} 低于确定性底线 floor_tier={floor} (依据: {reasons})",
           "err_defect_code_required": "缺少必填参数 --defect-code",
-          "tier_high": "- **审计档位**: 高档, 完整独立审计。改动碰到: {reasons}",
-          "tier_standard": "- **审计档位**: 中档, 只核项目验收与受影响的部分; 已有的有效 PASS 证据可经 `lybra evidence query` 复用",
-          "tier_low": "- **审计档位**: 低档改动转独立审计({why}); 只核项目验收与受影响的部分, 已有的有效 PASS 证据可经 `lybra evidence query` 复用",
+          "tier_high": "- **审计档位**: 高档, 改动碰到: {reasons}。完整审查代码, 并亲自运行至少一项与风险直接相关的检查",
+          "tier_standard": "- **审计档位**: 中档, 只核项目验收与受影响的部分",
+          "tier_low": "- **审计档位**: 低档改动转独立审计({why}); 只核项目验收与受影响的部分",
           "not_audited": "未经独立审计，依据为自动检查",
           "why_checks_passed": "卡面 {count} 条检查命令全部通过",
           "why_not_low": "改动不属于低档: {reasons}",
@@ -13896,17 +14441,17 @@
           "line_triage_detail": "  detail: {detail}",
           "unknown_defect_desc": "Unregistered defect code ({defect_code}): fail-closed classified as blocking_substantive",
           "anchor_l1": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); low-risk card (advisor review closure)",
-          "anchor_l2": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); standard incremental audit, eligible to reuse valid PASS evidence via `lybra evidence query` (matching candidate/env/disjoint scope)",
-          "anchor_l3": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); high-risk card, full independent verification required (incremental evidence reuse disabled)",
-          "anchor_error": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: risk_tier validation failed ({code}: {detail}); fail-closed requires full independent verification and fixing card risk_tier",
+          "anchor_l2": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); check the project acceptance and the affected parts; existing evidence: `lybra evidence query --card <this card>`",
+          "anchor_l3": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: `effective_tier={effective_tier}` (`floor_tier={floor_tier}`); high-risk card: review all of the code and run at least one check yourself that bears directly on the risk",
+          "anchor_error": "- **Risk tier and evidence reuse guidance (AIPOS-F302)**: risk_tier validation failed ({code}: {detail}); audit it as a high-risk card and fix card risk_tier first",
           "err_governance_unresolved": "cannot resolve governance root: {detail}",
           "err_task_not_found": "task card not found in queue: {task_id}",
           "err_risk_tier_invalid": "invalid risk_tier={declared!r} (allowed: {allowed})",
           "err_risk_tier_downgrade": "downgrade forbidden: declared risk_tier={declared} is below deterministic floor_tier={floor} (reasons: {reasons})",
           "err_defect_code_required": "missing required parameter --defect-code",
-          "tier_high": "- **Audit tier**: high, full independent audit. The change touches: {reasons}",
-          "tier_standard": "- **Audit tier**: standard, check only the project acceptance and the affected parts; valid PASS evidence may be reused via `lybra evidence query`",
-          "tier_low": "- **Audit tier**: low, sent to an independent audit ({why}); check only the project acceptance and the affected parts, valid PASS evidence may be reused via `lybra evidence query`",
+          "tier_high": "- **Audit tier**: high, the change touches: {reasons}. Review all of the code and run at least one check yourself that bears directly on the risk",
+          "tier_standard": "- **Audit tier**: standard, check only the project acceptance and the affected parts",
+          "tier_low": "- **Audit tier**: low, sent to an independent audit ({why}); check only the project acceptance and the affected parts",
           "not_audited": "Not independently audited; accepted on automatic checks",
           "why_checks_passed": "all {count} check commands on the card passed",
           "why_not_low": "the change is not low risk: {reasons}",
@@ -13964,7 +14509,7 @@
         }
       },
       "change_tier": {
-        "description": "AIPOS-F336 / AIPOS-F341: 按实际改动判审计档(唯一实现 risk_tier.classify_change)。只看交回提交相对基线改了哪些文件、改了什么, 不看卡面标签; 卡面 risk_tier 与项目补充只能调高。high = 每张完整独立审计; low = 每个文件的改动都被 harmless 认定无害; 其余与判不出的 = 中档。式样都是正则, 不分大小写; 路径对整条相对路径匹配, 内容对增删的行匹配; device_file 对改到的代码文件全文匹配(直接和设备通信的文件, 改哪一行都算设备控制)。 / Tier of the actual change. low = every changed file is confirmed harmless by the harmless declaration; anything not recognised is at least standard.",
+        "description": "AIPOS-F336 / AIPOS-F341: 按实际改动判审计档(唯一实现 risk_tier.classify_change)。只看交回提交相对基线改了哪些文件、改了什么, 不看卡面标签; 卡面 risk_tier 与项目补充只能调高。high = 每张独立审计, 完整审查代码并亲自运行至少一项与风险直接相关的检查; low = 每个文件的改动都被 harmless 认定无害; 其余与判不出的 = 中档。式样都是正则, 不分大小写; 路径对整条相对路径匹配, 内容对增删的行匹配; device_file 对改到的代码文件全文匹配(直接和设备通信的文件, 改哪一行都算设备控制)。 / Tier of the actual change. low = every changed file is confirmed harmless by the harmless declaration; anything not recognised is at least standard.",
         "always_audited_repo_files": [
           "tools/aipos_cli/aipos_cli.py",
           "tools/aipos_cli/risk_tier.py"

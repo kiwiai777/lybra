@@ -141,10 +141,10 @@ def test_invalid_test_contract_fails_closed(tmp_path, monkeypatch, bad):
 # ===========================================================================
 
 def test_master_baseline_rule_content():
-    """母本条文(AIPOS-F335 短版): 被审提交自己完整跑一次、目标分支一侧先用已记录基线、新增失败判 FAIL、存量只记录; 不写死清单名。"""
+    """母本条文(AIPOS-F335 短版; AIPOS-F355 起): 只补跑缺口、目标分支一侧先用已记录基线、新增失败判 FAIL、存量只记录; 不写死清单名。"""
     text = AUDITOR_MASTER.read_text(encoding="utf-8")
-    [rule] = [ln for ln in text.splitlines() if "全量" in ln and "基线" in ln]
-    for needle in ("被审提交", "自己完整跑一次", "目标分支一侧先用已记录的基线", "新增失败判 FAIL", "两边同红只记录"):
+    [rule] = [ln for ln in text.splitlines() if "基线" in ln]
+    for needle in ("只补跑缺口和不放心的", "目标分支一侧先用已记录的基线", "新增失败判 FAIL", "两边同红只记录"):
         assert needle in rule, needle
     assert "run-all" not in text  # 禁写死清单名(位置只读声明)
 
@@ -168,6 +168,6 @@ def test_runall_path_single_key_table_and_single_reader():
 
 def test_skill_references_charter_without_duplicating_details():
     text = AUDIT_SKILL.read_text(encoding="utf-8")
-    assert "开工材料给出的执行行" in text and "自己重跑" in text
+    assert "开工材料给出的执行行" in text and "核对产品登记" in text and "自己重跑" not in text
     # 不复述细则(防两处漂移)
     assert 'grep -c' not in text and "串行重跑" not in text and "run-all" not in text
